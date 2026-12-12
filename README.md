@@ -111,6 +111,28 @@ Two sample meshes ship in `assets/meshes` and two presets use them:
 Both meshes are our own work: `# OpenEmber sample mesh, made by the OpenEmber
 authors, CC0`.
 
+## Moving shapes
+
+A Shape can move, scale and change strength as the shot runs. Its placement,
+scale, density, temperature and emit speed are keyed on the same timeline as
+every other animated value, so they get diamonds, the `linear` / `smooth` / `step`
+curve kinds and a place in the scene file.
+
+- `shape.position.0/1/2` and `shape.rotation.0/1/2` move the source.
+- `shape.scale` grows or shrinks it.
+- `shape.density`, `shape.temperature` and `shape.velocity` set its gain.
+
+The solver reads the shape at every substep moment of a frame
+(`frame + k / substeps`), so a fast move smears along its path instead of
+jumping from one cell to the next.
+
+Two presets use this:
+
+| preset | what moves | keys |
+|---|---|---|
+| `sweeping_flame` | x from −0.42 to +0.42, smooth | `shape.position.0` at frames 30 and 50 |
+| `pulsing_jet` | density 0.35 to 1.70 and scale 0.55 to 1.55 | `shape.density`, `shape.scale` at 30, 45, 60, 75, 90 |
+
 ## Export
 
 Every export runs without a window. In the app, the **Export** button opens the

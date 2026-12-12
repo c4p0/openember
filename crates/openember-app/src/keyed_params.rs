@@ -191,9 +191,14 @@ pub fn shape_key_rows(
     };
     ui.separator();
     ui.label(
-        RichText::new("Shape keys")
+        RichText::new("Shape")
             .size(theme::FONT_LABEL)
             .strong()
+            .color(theme::TEXT_SUBDUED),
+    );
+    ui.label(
+        RichText::new("◇ keys placement, scale and gain on the timeline")
+            .size(theme::FONT_SMALL)
             .color(theme::TEXT_SUBDUED),
     );
     let mut changed = false;
