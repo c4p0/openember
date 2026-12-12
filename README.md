@@ -131,9 +131,15 @@ same exporter too.
 ./target/release/openember --export sequence --out assets/exports/plume_seq \
   --start 1 --end 24 --size 512x288 --pattern "{name}_{frame:04}.png"
 
-# One linear float EXR per frame, and one VDB per frame at a 64 grid.
+# One linear HDR EXR per frame, and one VDB per frame at a 64 grid. The EXR
+# keeps the light: a flame leaves values near 40, not 1.0.
 ./target/release/openember --export exr --out assets/exports/plume_exr \
   --start 40 --end 40 --size 160x90
+./target/release/openember --export exr --out assets/exports/exr_hdr \
+  --preset jet_engine --start 45 --end 45 --size 320x180
+# Read a written EXR back: max, mean, and how many samples are above 1.0.
+cargo run --release -p openember-io --example exr_stats -- \
+  assets/exports/exr_hdr/exr_hdr_0045.exr
 ./target/release/openember --export vdb --out assets/exports/plume_vdb \
   --start 40 --end 40 --resolution 64
 
@@ -218,7 +224,7 @@ Other variables: `OPENEMBER_EXPORT_STEP`, `OPENEMBER_EXPORT_PASS`,
 | `OPENEMBER_EXPORT_RUN` | Files | Notes |
 | --- | --- | --- |
 | `sequence` / `png` | one PNG per frame | 8-bit sRGB with alpha, tone-mapped |
-| `exr` | one EXR per frame | 32-bit float, no tone map; linearised from the sRGB frame, so it is not raw HDR |
+| `exr` | one EXR per frame | 32-bit float, linear HDR: the radiance read from the render's half-float target, scaled by the exposure and with no tone curve, so values above 1.0 are kept |
 | `vdb` | one VDB per frame | OpenVDB, `density` and `temperature` as 32-bit float grids, uncompressed at the scene resolution |
 | `flipbook` | one PNG atlas + one JSON sidecar + manifest | cells `columns x rows`, frames left to right, top to bottom |
 | `gif` | one looping GIF + one JSON sidecar + manifest | 256 colours, no dithering, loops forever |
@@ -258,9 +264,27 @@ openember: mp4 export needs ffmpeg; install it and try again
 
 It never writes an empty file and never writes a fake container.
 
+**What each pass means**
+
+| Pass | What it writes |
+| --- | --- |
+| Beauty | The graded look: tonemapped, display-referred. The window and the PNG show this. |
+| Shaded | The graded look with a stronger light term, for shape over glow. |
+| Density, Temperature | The solver fields as plain grey and through the fire ramp. |
+| Velocity | The solver velocity: direction as RGB, brightness from the speed. Rising gas is green. |
+| Pressure | The pressure field of the last projection solve: grey with a warm sign tint where the pressure is positive and a cool one where it is negative. It is not the divergence; a vortex shows a dipole. |
+| Matte, Depth | Coverage on a transparent background, and the distance to the first smoke sample. |
+| Isosurface | The smoke surface at a density threshold, shaded from the density gradient. |
+
+An EXR of Beauty holds the linear radiance before the tone curve, so it is
+what a compositor wants: `exr_hdr_0045.exr` of `jet_engine` reaches **43.36** at
+its brightest texel, with a mean of **1.25** and 10,576 of 172,800 samples above
+1.0. An EXR of a data pass holds that field unclamped, so a velocity EXR is in
+metres per second.
+
 Examples in this repo: `assets/exports/sequence_320/`,
-`assets/exports/flipbook_2x3/`, `assets/exports/plume_exr/` and
-`assets/exports/plume_vdb/`.
+`assets/exports/flipbook_2x3/`, `assets/exports/plume_exr/`,
+`assets/exports/exr_hdr/exr_hdr_0045.exr` and `assets/exports/plume_vdb/`.
 
 ## Controls
 
@@ -397,7 +421,9 @@ With `OPENEMBER_CPU=1` it runs the CPU solver at all three sizes.
 - No hardware GPU was measured. All GPU numbers come from software Vulkan.
 - The MCP server is local stdio only: no HTTP transport, auth or multi-client
   support.
-- No VDB or image import, no meshes, no multiple lights, no render farm.
+- No image import, no multiple lights, no render farm.
+- An EXR holds one RGBA colour layer: no named AOVs, no deep samples, and no
+  white point baked in (only the exposure).
 - The exporter writes one 128³ field per file, with no animation or velocity
   grids.
 - The macOS build is arm64 only. Windows and macOS binaries are built by CI but
