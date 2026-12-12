@@ -52,7 +52,7 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
 /// The pass name in the top right corner, plus a note under it.
 pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
     let painter = ui.painter_at(viewport);
-    let at = pos2(viewport.max.x - 12.0, viewport.min.y + 14.0);
+    let at = pos2(viewport.max.x - 28.0, viewport.min.y + 14.0);
     painter.text(
         at,
         Align2::RIGHT_TOP,

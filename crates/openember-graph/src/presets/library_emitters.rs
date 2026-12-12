@@ -7,7 +7,7 @@
 
 use crate::Document;
 use crate::params::{
-    EmitterParams, ForceKind, ForceParams, MaskChannel, RenderParams, ShapeParams,
+    EmitterParams, ForceKind, ForceParams, MaskChannel, ParticleParams, RenderParams, ShapeParams,
     SimulationParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
@@ -81,4 +81,55 @@ pub fn split_jet_document() -> Document {
     link(&mut graph, simulation, PinKind::Simulation, render);
 
     ranged(Document::new("split_jet", graph), 0, 110)
+}
+
+/// A plume of lit puffs: the particle emitter writes straight into the density
+/// and temperature fields, so the solver and the passes read it as smoke.
+pub fn ember_puffs_document() -> Document {
+    let puffs = ParticleParams {
+        count: 700,
+        life: 1.8,
+        size: 0.055,
+        fuel: 0.22,
+        heat: 1.6,
+        velocity: [0.0, 1.0, 0.0],
+        velocity_rate: 0.9,
+        spread: 0.16,
+        seed: 11,
+        lit: true,
+        shadows: true,
+        roundness: 0.85,
+        sharpness: 0.35,
+        size_over_life: [0.35, 1.0, 0.75, 0.15],
+        colour_over_life: vec![
+            crate::params::ColourStop::new(0.0, [1.0, 0.9, 0.6]),
+            crate::params::ColourStop::new(0.45, [1.0, 0.42, 0.12]),
+            crate::params::ColourStop::new(1.0, [0.3, 0.28, 0.3]),
+        ],
+        shape: ShapeParams::sphere(0.18, [0.0, -0.8, 0.0]),
+    };
+    let sim = SimulationParams {
+        buoyancy: 2.2,
+        vorticity_confinement: 0.9,
+        turbulence: 0.8,
+        smoke_dissipation: 0.03,
+        pressure_iterations: 18,
+        ..base_sim()
+    };
+    let look: RenderParams = smoke_look(3.0, [0.10, 0.10, 0.12], [0.02, 0.02, 0.03]);
+
+    let mut graph = Graph::default();
+    let simulation = graph
+        .add_node(NodeKind::Simulation(sim))
+        .expect("the graph has no Simulation node yet");
+    let emitter = graph
+        .add_node(NodeKind::ParticleEmitter(puffs))
+        .expect("an emitter always fits");
+    link(&mut graph, emitter, PinKind::Emitter, simulation);
+    let render = graph
+        .add_node(NodeKind::Render(look))
+        .expect("a render node always fits");
+    link(&mut graph, simulation, PinKind::Simulation, render);
+
+    ranged(Document::new("ember_puffs", graph), 0, 110)
 }

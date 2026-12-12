@@ -33,6 +33,7 @@ mod mesh_panel;
 mod mesh_root;
 mod paint;
 mod panels;
+mod particle_panel;
 mod preset_source;
 mod save_preset;
 mod scene;

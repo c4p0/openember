@@ -151,11 +151,28 @@ pub(crate) fn step(
     solver
         .apply_colliders(&solid)
         .map_err(|error| error.to_string())?;
-    let specs: Vec<ForceSpec> = scene
+    let mut specs: Vec<ForceSpec> = scene
         .forces
         .iter()
         .map(|force| spec(force, time, scene.force_scale))
         .collect();
+    // An emitter's own forces run over that emitter's region only, so the same
+    // Force node reads the same way here as it does on the Simulation.
+    for emitter in scene
+        .emitters
+        .iter()
+        .filter(|emitter| emitter.is_active(time))
+    {
+        let (min, max) = openember_graph::sample::bounds(&emitter.shape);
+        let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+        for force in &emitter.forces {
+            let mut regional = force.clone();
+            regional.centre = emitter.shape.position;
+            regional.size = size;
+            regional.falloff = 0.6;
+            specs.push(spec(&regional, time, scene.force_scale));
+        }
+    }
     solver
         .step_with_forces(sim, &specs)
         .map_err(|error| error.to_string())

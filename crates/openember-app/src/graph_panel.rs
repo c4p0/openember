@@ -25,6 +25,17 @@ pub(crate) fn graph_panel(
     egui::Panel::right("openember_graph")
         .exact_size(WIDTH)
         .resizable(false)
+        .frame(
+            egui::Frame::new()
+                .fill(theme::SURFACE)
+                .stroke(egui::Stroke::new(1.0, theme::LINE))
+                .inner_margin(egui::Margin {
+                    left: theme::SPACE_8 as i8,
+                    right: theme::SPACE_8 as i8,
+                    top: 0,
+                    bottom: theme::SPACE_8 as i8,
+                }),
+        )
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("openember_graph_list")
@@ -61,6 +72,14 @@ pub(crate) fn graph_panel(
                         )
                     {
                         shape_changed |= crate::emitter_panel::panel(ui, &mut document.graph, id);
+                    }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::ParticleEmitter(_))
+                        )
+                    {
+                        shape_changed |= crate::particle_panel::panel(ui, &mut document.graph, id);
                     }
                     if let Some(id) = id
                         && matches!(

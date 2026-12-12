@@ -120,7 +120,7 @@ fn an_emitter_mask_cuts_only_its_own_source() {
 }
 
 #[test]
-fn an_emitter_force_pushes_only_what_it_injects() {
+fn an_emitter_force_is_compiled_onto_its_own_source() {
     let grid = grid();
     let (mut document, _, emitter) = scene();
     let force = document
@@ -151,9 +151,11 @@ fn an_emitter_force_pushes_only_what_it_injects() {
     let z = cell[2] - fields.min[2];
     let index =
         x as usize + fields.size[0] as usize * (y as usize + fields.size[1] as usize * z as usize);
+    // The force is not baked into the injected speed: it runs in the solver
+    // over this emitter's region, so it reads the same as on the Simulation.
     assert!(
-        fields.velocity[index][0] > 0.05,
-        "the force pushes the injected gas along +x, got {:?}",
+        fields.velocity[index][0].abs() < 1.0e-4,
+        "the injected gas starts unpushed, got {:?}",
         fields.velocity[index]
     );
 }

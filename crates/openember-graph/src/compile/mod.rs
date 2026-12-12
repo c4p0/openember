@@ -46,6 +46,8 @@ pub struct EmitterSource {
     pub forces: Vec<CompiledForce>,
     /// Masks linked to this emitter alone, applied to what it injects.
     pub masks: Vec<CompiledMask>,
+    /// Set when this source is a particle emitter.
+    pub particles: Option<crate::params::ParticleParams>,
 }
 
 impl EmitterSource {
@@ -141,8 +143,21 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
     ids.into_iter()
         .filter_map(|id| {
             let node = graph.node(id)?;
-            let NodeKind::Emitter(params) = &node.kind else {
-                return None;
+            let (params, particles) = match &node.kind {
+                NodeKind::Emitter(params) => (params.clone(), None),
+                NodeKind::ParticleEmitter(particles) => {
+                    let mut params = crate::params::EmitterParams {
+                        fuel: particles.fuel,
+                        temperature: particles.heat,
+                        velocity: particles.velocity,
+                        velocity_rate: particles.velocity_rate,
+                        shape: particles.shape.clone(),
+                        ..crate::params::EmitterParams::default()
+                    };
+                    params.shape.density = 1.0;
+                    (params, Some(particles.clone()))
+                }
+                _ => return None,
             };
             let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.clone());
             let samples = resolve_samples(&mut shape, root);
@@ -165,6 +180,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 samples,
                 forces,
                 masks,
+                particles,
             })
         })
         .collect()

@@ -8,6 +8,7 @@
 use openember_core::Grid;
 
 use crate::EmitterSource;
+use crate::params::ParticleParams;
 use crate::sample::{mesh, shape};
 
 /// Per-cell sources over one box of cells, row-major with x fastest.
@@ -54,6 +55,23 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
             for axis in 0..3 {
                 low[axis] = low[axis].min(min[axis]);
                 high[axis] = high[axis].max(max[axis]);
+            }
+        }
+    }
+    // The puffs of every particle emitter, placed from their own age, so the
+    // same frame always gives the same cloud.
+    let clouds: Vec<Vec<Puff>> = active
+        .iter()
+        .map(|emitter| match &emitter.particles {
+            Some(params) => puffs(params, time),
+            None => Vec::new(),
+        })
+        .collect();
+    for cloud in &clouds {
+        for puff in cloud {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(puff.at[axis] - puff.radius);
+                high[axis] = high[axis].max(puff.at[axis] + puff.radius);
             }
         }
     }
@@ -107,7 +125,139 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
             }
         }
     }
+    // Puffs are splatted after the cell loop, so a cloud that rises above its
+    // shape still lands in the block.
+    for (emitter, cloud) in active.iter().zip(&clouds) {
+        if cloud.is_empty() {
+            continue;
+        }
+        let Some(params) = &emitter.particles else {
+            continue;
+        };
+        splat(&mut out, grid, cloud, params);
+    }
     out
+}
+
+/// One puff of a particle emitter, placed for one moment.
+struct Puff {
+    /// Centre in metres from the box centre.
+    at: [f32; 3],
+    /// Radius in metres.
+    radius: f32,
+    /// Where it is in its life, 0 at birth and 1 at death.
+    life: f32,
+}
+
+/// Every puff of a particle emitter at `time`, in seconds.
+fn puffs(params: &ParticleParams, time: f32) -> Vec<Puff> {
+    let count = params.count.clamp(1, 20_000);
+    let life = params.life.max(0.05);
+    let axis = unit(params.velocity);
+    let origin = params.shape.position;
+    let mut out = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let phase = index as f32 / count as f32;
+        let age = ((time / life) + phase).fract() * life;
+        let life_fraction = age / life;
+        let jitter = scatter(params.seed, index);
+        let at = [
+            origin[0] + jitter[0] * params.spread + axis[0] * params.velocity_rate * age,
+            origin[1] + jitter[1] * params.spread + axis[1] * params.velocity_rate * age
+                - 0.15 * age * age,
+            origin[2] + jitter[2] * params.spread + axis[2] * params.velocity_rate * age,
+        ];
+        out.push(Puff {
+            at,
+            radius: (params.size * params.size_at(life_fraction)).max(1.0e-4),
+            life: life_fraction,
+        });
+    }
+    out
+}
+
+/// A point in a unit ball, the same for the same seed and index every time.
+fn scatter(seed: u64, index: u32) -> [f32; 3] {
+    let mut h = seed
+        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        .wrapping_add(index as u64);
+    let mut next = || {
+        h ^= h >> 30;
+        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        h ^= h >> 27;
+        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^= h >> 31;
+        (h >> 11) as f32 / (1u64 << 53) as f32
+    };
+    let a = next() * 2.0 - 1.0;
+    let b = next() * 2.0 - 1.0;
+    let c = next() * 2.0 - 1.0;
+    [a, b, c]
+}
+
+/// Adds one cloud of puffs into the field block.
+fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleParams) {
+    let cell = grid.cell_size;
+    let half = [
+        grid.size[0] as f32 * 0.5,
+        grid.size[1] as f32 * 0.5,
+        grid.size[2] as f32 * 0.5,
+    ];
+    let sharpness = params.sharpness.clamp(0.0, 1.0);
+    for puff in cloud {
+        let colour = params.colour_at(puff.life);
+        let heat =
+            params.heat.max(0.0) * (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]);
+        let radius = puff.radius;
+        let low = [
+            ((puff.at[0] - radius) / cell + half[0]).floor() as i64,
+            ((puff.at[1] - radius) / cell + half[1]).floor() as i64,
+            ((puff.at[2] - radius) / cell + half[2]).floor() as i64,
+        ];
+        let high = [
+            ((puff.at[0] + radius) / cell + half[0]).ceil() as i64,
+            ((puff.at[1] + radius) / cell + half[1]).ceil() as i64,
+            ((puff.at[2] + radius) / cell + half[2]).ceil() as i64,
+        ];
+        for z in low[2].max(out.min[2] as i64)..=high[2].min((out.min[2] + out.size[2]) as i64 - 1)
+        {
+            for y in
+                low[1].max(out.min[1] as i64)..=high[1].min((out.min[1] + out.size[1]) as i64 - 1)
+            {
+                for x in low[0].max(out.min[0] as i64)
+                    ..=high[0].min((out.min[0] + out.size[0]) as i64 - 1)
+                {
+                    let point = [
+                        (x as f32 + 0.5 - half[0]) * cell,
+                        (y as f32 + 0.5 - half[1]) * cell,
+                        (z as f32 + 0.5 - half[2]) * cell,
+                    ];
+                    let d = [
+                        point[0] - puff.at[0],
+                        point[1] - puff.at[1],
+                        point[2] - puff.at[2],
+                    ];
+                    // Roundness blends a round puff with a square one.
+                    let round = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / radius;
+                    let square = d[0].abs().max(d[1].abs()).max(d[2].abs()) / radius;
+                    let distance = round * params.roundness.clamp(0.0, 1.0)
+                        + square * (1.0 - params.roundness.clamp(0.0, 1.0));
+                    if distance >= 1.0 {
+                        continue;
+                    }
+                    let mut w = 1.0 - distance;
+                    w = w.powf(1.0 + sharpness * 3.0);
+                    let index = (x - out.min[0] as i64) as usize
+                        + out.size[0] as usize
+                            * ((y - out.min[1] as i64) as usize
+                                + out.size[1] as usize * (z - out.min[2] as i64) as usize);
+                    out.density[index] += params.fuel.max(0.0) * w;
+                    out.temperature[index] += heat * w;
+                    out.weight[index] = out.weight[index].max(w);
+                }
+            }
+        }
+    }
 }
 
 /// Adds up every emitter that covers `point`. `None` when none does.
@@ -167,16 +317,6 @@ fn cell_source(
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
             *slot += axis[channel] * speed * w;
         }
-        // The emitter's own forces push what it injects. The push is applied
-        // where the emitter is, not over the whole box, so two emitters with
-        // different forces go different ways.
-        for force in &emitter.forces {
-            let sign = if force.attract { -1.0 } else { 1.0 };
-            let magnitude = force.strength * sign * PUSH_PER_NEWTON;
-            for (channel, slot) in target.iter_mut().enumerate() {
-                *slot += force.axis[channel] * magnitude * w * own_mask;
-            }
-        }
         sum += w;
         weight = weight.max(w);
     }
@@ -188,11 +328,6 @@ fn cell_source(
     }
     Some((density / sum, heat / sum, target, weight))
 }
-
-/// How much of an emitter force's strength becomes injected speed. A force of
-/// 2 m/s^2 adds a tenth of that as a starting speed, so the same node reads the
-/// same way here as it does on the Simulation.
-const PUSH_PER_NEWTON: f32 = 0.05;
 
 /// Unit vector in the direction of `v`, or zero when `v` has no length.
 fn unit(v: [f32; 3]) -> [f32; 3] {

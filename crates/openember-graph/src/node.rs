@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::params::{
-    ColliderParams, EmitterParams, ForceParams, RenderParams, ShapeBlendParams,
+    ColliderParams, EmitterParams, ForceParams, ParticleParams, RenderParams, ShapeBlendParams,
     ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
     VolumeMaskParams,
 };
@@ -34,6 +34,8 @@ pub enum NodeKind {
     Simulation(SimulationParams),
     /// A source of fuel and temperature.
     Emitter(EmitterParams),
+    /// A cloud of small puffs that writes into the same fields.
+    ParticleEmitter(ParticleParams),
     /// A reusable primitive: box, sphere, cylinder, cone, torus, plane or
     /// capsule.
     Shape(ShapeParams),
@@ -61,6 +63,7 @@ impl NodeKind {
         match self {
             Self::Simulation(_) => "Simulation",
             Self::Emitter(_) => "Emitter",
+            Self::ParticleEmitter(_) => "Particle Emitter",
             Self::Shape(_) => "Shape",
             Self::ShapeTransform(_) => "Shape: Transform",
             Self::ShapeBlend(_) => "Shape: Blend",
@@ -84,7 +87,9 @@ impl NodeKind {
             ],
             // An emitter takes its own force and its own mask, so one source
             // can be pushed and cut differently from another.
-            Self::Emitter(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
+            Self::Emitter(_) | Self::ParticleEmitter(_) => {
+                &[PinKind::Shape, PinKind::Force, PinKind::Mask]
+            }
             Self::Render(_) => &[PinKind::Simulation],
             Self::Force(_) => &[PinKind::Force],
             Self::Collider(_) => &[],
@@ -101,7 +106,7 @@ impl NodeKind {
     pub fn outputs(&self) -> &'static [PinKind] {
         match self {
             Self::Simulation(_) => &[PinKind::Simulation],
-            Self::Emitter(_) => &[PinKind::Emitter],
+            Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -122,6 +127,7 @@ impl NodeKind {
         vec![
             Self::Simulation(SimulationParams::default()),
             Self::Emitter(EmitterParams::default()),
+            Self::ParticleEmitter(ParticleParams::default()),
             Self::Shape(ShapeParams::default()),
             Self::ShapeTransform(ShapeTransformParams::default()),
             Self::ShapeBlend(ShapeBlendParams::default()),
@@ -144,6 +150,7 @@ impl NodeKind {
         match self {
             Self::Simulation(params) => params.summary(),
             Self::Emitter(params) => params.summary(),
+            Self::ParticleEmitter(params) => params.summary(),
             Self::Shape(params) => params.summary(),
             Self::ShapeTransform(params) => params.summary(),
             Self::ShapeBlend(params) => params.summary(),
