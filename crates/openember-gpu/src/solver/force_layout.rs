@@ -41,6 +41,7 @@ pub(crate) struct ForceUniforms {
     pad2: f32,
     region_centre: [f32; 4],
     region_size: [f32; 4],
+    region_axis: [f32; 4],
 }
 
 impl ForceUniforms {
@@ -76,6 +77,7 @@ impl ForceUniforms {
             pad2: 0.0,
             region_centre: spec.region_centre,
             region_size: spec.region_size,
+            region_axis: spec.region_axis,
         }
     }
 }

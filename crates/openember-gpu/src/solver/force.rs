@@ -69,6 +69,8 @@ pub struct ForceSpec {
     pub region_centre: [f32; 4],
     /// Size of the region in metres; `w` is the soft edge in metres.
     pub region_size: [f32; 4],
+    /// Axis of a cylinder region; `w` is unused.
+    pub region_axis: [f32; 4],
 }
 
 impl Default for ForceSpec {
@@ -101,6 +103,7 @@ impl Default for ForceSpec {
             pad2: 0.0,
             region_centre: [0.0; 4],
             region_size: [0.0; 4],
+            region_axis: [0.0; 4],
         }
     }
 }

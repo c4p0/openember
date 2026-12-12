@@ -67,6 +67,7 @@ fn a_solid_cell_loses_everything() {
             bounce: 0.0,
             friction: 1.0,
             kill_on_contact: false,
+            gravity: 0.0,
         }])
         .expect("colliders");
     let volume = solver.read_volume().expect("read");
@@ -99,6 +100,7 @@ fn one_way_stops_the_flow_that_enters() {
                 bounce: 0.0,
                 friction: 1.0,
                 kill_on_contact: false,
+                gravity: 0.0,
             }])
             .expect("colliders");
         let after = solver.read_volume().expect("read").velocity[i][0];
@@ -148,6 +150,7 @@ fn a_wrong_mask_length_is_an_error() {
             bounce: 0.0,
             friction: 1.0,
             kill_on_contact: false,
+            gravity: 0.0,
         }])
         .expect_err("a short mask is an error");
     assert!(
@@ -186,6 +189,7 @@ fn colliders_keep_smoke_out_over_steps() {
                 bounce: 0.0,
                 friction: 1.0,
                 kill_on_contact: false,
+                gravity: 0.0,
             }])
             .expect("colliders");
         solver
@@ -199,6 +203,7 @@ fn colliders_keep_smoke_out_over_steps() {
             bounce: 0.0,
             friction: 1.0,
             kill_on_contact: false,
+            gravity: 0.0,
         }])
         .expect("colliders");
     let volume = solver.read_volume().expect("read");

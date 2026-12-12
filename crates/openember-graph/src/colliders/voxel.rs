@@ -21,7 +21,16 @@ pub fn voxelise(
     for collider in colliders {
         let mut mask = vec![0.0; cells];
         match collider.kind {
-            ColliderKind::Mesh => fill_mesh(grid, collider, root, &mut mask)?,
+            ColliderKind::Mesh if collider.needs_mesh() => {
+                fill_mesh(grid, collider, root, &mut mask)?
+            }
+            ColliderKind::Mesh => {
+                // A mesh collider with no OBJ file takes a primitive shape.
+                let shape = collider.shape.clone();
+                fill(grid, &mut mask, |point| {
+                    crate::sample::weight(&shape, point) > 0.0
+                })
+            }
             ColliderKind::Box => fill(grid, &mut mask, |point| {
                 box_solid(collider, point, grid.cell_size)
             }),
@@ -248,10 +257,50 @@ fn sphere_solid(collider: &ColliderParams, point: [f32; 3]) -> bool {
 }
 
 fn cylinder_solid(collider: &ColliderParams, point: [f32; 3]) -> bool {
-    let local = local(collider, point);
+    let local = along_axis(collider, local(collider, point));
     let radius = collider.radius.max(1.0e-4);
     let half = collider.size[1].abs().max(1.0e-4) * 0.5;
-    local[1].abs() <= half && local[0] * local[0] + local[2] * local[2] <= radius * radius
+    let radial = local[0] * local[0] + local[2] * local[2];
+    if local[1].abs() > half || radial > radius * radius {
+        return false;
+    }
+    // A wall thickness above zero leaves the middle empty, so the smoke can
+    // flow through the tube.
+    if collider.thickness > 0.0 {
+        let inner = (radius - collider.thickness).max(1.0e-4);
+        return radial >= inner * inner;
+    }
+    true
+}
+
+/// Turns a point in the collider's frame so `axis` becomes the y axis, which
+/// is the frame every cylinder test uses.
+fn along_axis(collider: &ColliderParams, local: [f32; 3]) -> [f32; 3] {
+    let n = unit(collider.axis);
+    if (n[1].abs() - 1.0).abs() < 1.0e-6 {
+        return local;
+    }
+    let helper = if n[1].abs() < 0.9 {
+        [0.0, 1.0, 0.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let u = unit(cross(n, helper));
+    let v = cross(n, u);
+    [
+        local[0] * u[0] + local[1] * u[1] + local[2] * u[2],
+        local[0] * n[0] + local[1] * n[1] + local[2] * n[2],
+        local[0] * v[0] + local[1] * v[1] + local[2] * v[2],
+    ]
+}
+
+/// Cross product of two vectors.
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 
 /// A plane is a half-space: everything below the surface, along `normal`, is
@@ -260,7 +309,12 @@ fn plane_solid(collider: &ColliderParams, point: [f32; 3]) -> bool {
     let local = local(collider, point);
     let normal = unit(collider.normal);
     let distance = local[0] * normal[0] + local[1] * normal[1] + local[2] * normal[2];
-    distance <= collider.radius
+    let half = if collider.thickness > 0.0 {
+        collider.thickness * 0.5
+    } else {
+        collider.radius
+    };
+    distance.abs() <= half
 }
 
 /// The point in the collider's own frame: moved to its centre, then turned

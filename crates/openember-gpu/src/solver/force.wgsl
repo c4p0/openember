@@ -40,6 +40,7 @@ struct ForceInfo {
     pad: f32,
     region_centre: vec4<f32>,
     region_size: vec4<f32>,
+    region_axis: vec4<f32>,
 };
 
 struct Uniforms {
@@ -98,6 +99,21 @@ fn region_weight(point: vec3<f32>) -> f32 {
     }
     let soft = max(f.region_size.w, 1.0e-4);
     let d = point - f.region_centre.xyz;
+    if (f.region_kind == 3u) {
+        // Cylinder: radius in size.x, height in size.y, along the axis.
+        let axis = safe_normal(f.region_axis.xyz) + vec3<f32>(0.0, 1.0e-6, 0.0);
+        let along = dot(d, axis);
+        let radial = length(d - axis * along);
+        let radius = max(f.region_size.x * 0.5, 1.0e-4);
+        let half = max(f.region_size.y * 0.5, 1.0e-4);
+        if (abs(along) > half || radial > radius) {
+            return 0.0;
+        }
+        let edge_radial = clamp((radial - (radius - soft)) / soft, 0.0, 1.0);
+        let edge_cap = clamp((abs(along) - (half - soft)) / soft, 0.0, 1.0);
+        let e = max(edge_radial, edge_cap);
+        return 1.0 - e * e;
+    }
     if (f.region_kind == 2u) {
         let radius = max(f.region_size.x * 0.5, 1.0e-4);
         let t = clamp((length(d) - (radius - soft)) / soft, 0.0, 1.0);

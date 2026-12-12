@@ -67,12 +67,50 @@ pub struct ForceRegion {
     pub size: [f32; 3],
     /// Soft edge in metres, 0 for a hard cut.
     pub softness: f32,
+    /// Axis of a cylinder region, already normalised.
+    pub axis: [f32; 3],
 }
 
 impl ForceRegion {
     /// True when the force is cut to a region at all.
     pub fn is_set(&self) -> bool {
         self.kind != 0
+    }
+
+    /// A cylinder region: radius in `size[0]`, height in `size[1]`.
+    fn cut_to_cylinder(
+        &mut self,
+        centre: [f32; 3],
+        radius: f32,
+        height: f32,
+        axis: [f32; 3],
+        softness: f32,
+    ) {
+        if self.is_set() {
+            // Two regions: keep the box that holds both.
+            let half = [
+                radius.max(self.size[0] * 0.5),
+                (height * 0.5).max(self.size[1] * 0.5),
+                radius.max(self.size[2] * 0.5),
+            ];
+            let min = [
+                (self.centre[0] - self.size[0] * 0.5).max(centre[0] - half[0]),
+                (self.centre[1] - self.size[1] * 0.5).max(centre[1] - half[1]),
+                (self.centre[2] - self.size[2] * 0.5).max(centre[2] - half[2]),
+            ];
+            let max = [
+                (self.centre[0] + self.size[0] * 0.5).min(centre[0] + half[0]),
+                (self.centre[1] + self.size[1] * 0.5).min(centre[1] + half[1]),
+                (self.centre[2] + self.size[2] * 0.5).min(centre[2] + half[2]),
+            ];
+            self.cut_to_box(min, max, softness, false);
+            return;
+        }
+        self.kind = 3;
+        self.centre = centre;
+        self.size = [radius * 2.0, height, radius * 2.0];
+        self.softness = softness;
+        self.axis = axis;
     }
 
     /// Narrows the region to a box, keeping the smaller of the two.
@@ -218,8 +256,42 @@ fn region_of(graph: &Graph, id: NodeId) -> ForceRegion {
     if let Some(node) = first(PinKind::Shape).and_then(|node| graph.node(node))
         && let NodeKind::Shape(shape) = &node.kind
     {
-        let (min, max) = crate::sample::bounds(shape);
-        region.cut_to_box(min, max, 0.0, false);
+        if shape.kind == ShapeKind::Cylinder {
+            // A cylinder is cut to the cylinder itself, not its bounding box.
+            let m = crate::sample::rotation_matrix(shape.rotation);
+            let axis = [m[0][1], m[1][1], m[2][1]];
+            let length = axis[0].hypot(axis[1]).hypot(axis[2]).max(1.0e-6);
+            let axis = [axis[0] / length, axis[1] / length, axis[2] / length];
+            region.cut_to_cylinder(
+                shape.position,
+                shape.radius * shape.scale.abs().max(1.0e-4),
+                shape.height * shape.scale.abs().max(1.0e-4),
+                axis,
+                0.0,
+            );
+        } else if shape.kind == ShapeKind::Box {
+            // A box is cut to its own extents, not to the ball around it.
+            let scale = shape.scale.abs().max(1.0e-4);
+            let half = [
+                shape.size[0].abs() * 0.5 * scale,
+                shape.size[1].abs() * 0.5 * scale,
+                shape.size[2].abs() * 0.5 * scale,
+            ];
+            let min = [
+                shape.position[0] - half[0],
+                shape.position[1] - half[1],
+                shape.position[2] - half[2],
+            ];
+            let max = [
+                shape.position[0] + half[0],
+                shape.position[1] + half[1],
+                shape.position[2] + half[2],
+            ];
+            region.cut_to_box(min, max, 0.0, false);
+        } else {
+            let (min, max) = crate::sample::bounds(shape);
+            region.cut_to_box(min, max, 0.0, shape.kind == ShapeKind::Sphere);
+        }
     }
     if let Some(node) = first(PinKind::Mask).and_then(|node| graph.node(node))
         && let NodeKind::VolumeMask(mask) = &node.kind

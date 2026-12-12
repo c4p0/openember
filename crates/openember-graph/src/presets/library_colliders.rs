@@ -153,3 +153,35 @@ pub fn wind_past_sphere_document() -> Document {
 fn inlet(radius: f32, position: [f32; 3]) -> ShapeParams {
     ShapeParams::sphere(radius, position).with_falloff(Falloff::radial(radius * 0.6))
 }
+
+/// A plume that rises into a sphere collider, so the smoke wraps around it.
+/// The collider is a mesh collider that takes its shape from a primitive, and
+/// its preview is on so the sphere shows in the viewport before a run.
+pub fn smoke_hits_sphere_document() -> Document {
+    let shape = ShapeParams::sphere(0.26, [0.0, -0.85, 0.0]);
+    let source = EmitterParams {
+        fuel: 14.0,
+        temperature: 0.6,
+        velocity: [0.0, 1.9, 0.0],
+        velocity_rate: 1.5,
+        shape: shape.clone(),
+        ..EmitterParams::default()
+    };
+    let sim = SimulationParams {
+        buoyancy: 2.2,
+        vorticity_confinement: 1.1,
+        turbulence: 1.0,
+        pressure_iterations: 18,
+        ..base_sim()
+    };
+    let mut collider = ColliderParams::primitive(
+        ShapeParams::sphere(0.55, [0.0, 0.05, 0.0]),
+        [0.0, 0.05, 0.0],
+    );
+    collider.bounce = 0.35;
+    collider.friction = 0.45;
+    collider.colour = [0.30, 0.70, 1.0];
+    collider.preview = true;
+    let look: RenderParams = smoke_look(3.2, [0.10, 0.10, 0.12], [0.02, 0.02, 0.03]);
+    scene("smoke_hits_sphere", sim, shape, source, collider, look)
+}

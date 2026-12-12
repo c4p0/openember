@@ -231,6 +231,7 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
         openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
         openember_graph::NodeKind::Emitter(_) => Some(("emitter", theme::NOTICE)),
         openember_graph::NodeKind::ParticleEmitter(_) => Some(("puffs", theme::NOTICE)),
+        openember_graph::NodeKind::CylinderCollider(_) => Some(("cylinder", theme::NOTICE)),
         openember_graph::NodeKind::Shape(params) => Some((params.kind.label(), theme::NOTICE)),
         openember_graph::NodeKind::ShapeTransform(_) => Some(("transform", theme::NOTICE)),
         openember_graph::NodeKind::ShapeBlend(_) => Some(("blend", theme::NOTICE)),

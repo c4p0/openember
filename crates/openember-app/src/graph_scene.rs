@@ -27,15 +27,15 @@ pub(crate) struct SolidField {
     pub one_way: Option<[f32; 3]>,
     /// Feel of the surface: bounce, friction and kill on contact.
     pub feel: (f32, f32, bool),
+    /// Downward pull near the surface.
+    pub gravity: f32,
 }
 
 impl SolidField {
     fn field(&self) -> ColliderField<'_> {
-        ColliderField::new(&self.solid, self.one_way).with_feel(
-            self.feel.0,
-            self.feel.1,
-            self.feel.2,
-        )
+        ColliderField::new(&self.solid, self.one_way)
+            .with_feel(self.feel.0, self.feel.1, self.feel.2)
+            .with_gravity(self.gravity)
     }
 }
 
@@ -69,6 +69,7 @@ pub(crate) fn load_colliders(
             solid,
             one_way: collider.one_way.then_some(collider.normal),
             feel: (collider.bounce, collider.friction, collider.kill_on_contact),
+            gravity: collider.gravity,
         })
         .collect())
 }
@@ -126,6 +127,12 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
             force.region.size[1],
             force.region.size[2],
             force.region.softness,
+        ],
+        region_axis: [
+            force.region.axis[0],
+            force.region.axis[1],
+            force.region.axis[2],
+            0.0,
         ],
     }
 }

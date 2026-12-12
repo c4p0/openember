@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::ShapeParams;
+
 /// The kinds of solid a graph can hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +75,18 @@ pub struct ColliderParams {
     pub inside: bool,
     /// Uniform scale applied to a mesh collider's file.
     pub mesh_scale: f32,
+    /// Thickness of the wall in metres. 0 is a solid body.
+    pub thickness: f32,
+    /// Downward pull near the surface, 0 for none.
+    pub gravity: f32,
+    /// Axis of a cylinder collider, before rotation.
+    pub axis: [f32; 3],
+    /// Draw this collider's outline in the viewport.
+    pub preview: bool,
+    /// Colour of that outline, 0 to 1 per channel.
+    pub colour: [f32; 3],
+    /// Primitive used by a mesh collider that has no OBJ file.
+    pub shape: ShapeParams,
 }
 
 impl Default for ColliderParams {
@@ -93,6 +107,12 @@ impl Default for ColliderParams {
             mesh: None,
             inside: false,
             mesh_scale: 1.0,
+            thickness: 0.0,
+            gravity: 0.0,
+            axis: [0.0, 1.0, 0.0],
+            preview: true,
+            colour: [0.95, 0.47, 0.16],
+            shape: ShapeParams::sphere(0.25, [0.0, 0.0, 0.0]),
         }
     }
 }
@@ -143,9 +163,33 @@ impl ColliderParams {
         self
     }
 
-    /// True when the collider needs an OBJ file.
+    /// True when the collider needs an OBJ file. A mesh collider that carries
+    /// a primitive shape needs no file.
     pub fn needs_mesh(&self) -> bool {
-        self.kind == ColliderKind::Mesh
+        self.kind == ColliderKind::Mesh && self.mesh.as_deref().is_some_and(|path| !path.is_empty())
+    }
+
+    /// A cylinder collider of `radius` and `height`, along `axis`.
+    pub fn cylinder_along(radius: f32, height: f32, axis: [f32; 3], position: [f32; 3]) -> Self {
+        Self {
+            kind: ColliderKind::Cylinder,
+            radius,
+            size: [radius * 2.0, height, radius * 2.0],
+            position,
+            axis,
+            ..Self::default()
+        }
+    }
+
+    /// A mesh collider that takes its shape from a primitive.
+    pub fn primitive(shape: ShapeParams, position: [f32; 3]) -> Self {
+        Self {
+            kind: ColliderKind::Mesh,
+            mesh: None,
+            shape,
+            position,
+            ..Self::default()
+        }
     }
 
     /// A closed mesh whose inside is solid, placed at `position`.

@@ -12,7 +12,6 @@ use egui::{ClippedPrimitive, Pos2, Rect, Shape, Stroke};
 use glam::{Mat4, Vec3};
 use openember_core::Grid;
 use openember_graph::{ColliderParams, Graph, NodeId, NodeKind};
-use openember_ui::theme;
 
 pub(crate) use project::{drag_delta, frame_camera, project};
 use shapes::outline;
@@ -23,7 +22,9 @@ pub(crate) fn shapes(graph: &Graph) -> Vec<(NodeId, ColliderParams)> {
         .nodes()
         .iter()
         .filter_map(|node| match &node.kind {
-            NodeKind::Collider(params) => Some((node.id, params.clone())),
+            NodeKind::Collider(params) | NodeKind::CylinderCollider(params) => {
+                Some((node.id, params.clone()))
+            }
             _ => None,
         })
         .collect()
@@ -46,9 +47,13 @@ pub(crate) fn shapes_to_draw(
     rect: Rect,
 ) -> Vec<Shape> {
     let view = cam.view;
-    let stroke = Stroke::new(1.0, theme::ACCENT);
     let mut out = Vec::new();
     for (_, params) in colliders {
+        // The preview toggle and the collider's own colour.
+        if !params.preview {
+            continue;
+        }
+        let stroke = Stroke::new(1.6, colour_of(params));
         for (from, to) in outline(params) {
             let (Some(a), Some(b)) = (project(from, view, rect), project(to, view, rect)) else {
                 continue;
@@ -60,6 +65,16 @@ pub(crate) fn shapes_to_draw(
         }
     }
     out
+}
+
+/// The collider's own preview colour, kept visible on the dark panel.
+fn colour_of(params: &ColliderParams) -> egui::Color32 {
+    let lift = |value: f32| (value.clamp(0.0, 1.0) * 0.55 + 0.45) * 255.0;
+    egui::Color32::from_rgb(
+        lift(params.colour[0]) as u8,
+        lift(params.colour[1]) as u8,
+        lift(params.colour[2]) as u8,
+    )
 }
 
 /// Tessellates the outlines into paint jobs that go on top of the volume.

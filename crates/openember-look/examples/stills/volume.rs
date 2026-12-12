@@ -67,6 +67,12 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
             force.region.size[2],
             force.region.softness,
         ],
+        region_axis: [
+            force.region.axis[0],
+            force.region.axis[1],
+            force.region.axis[2],
+            0.0,
+        ],
     }
 }
 

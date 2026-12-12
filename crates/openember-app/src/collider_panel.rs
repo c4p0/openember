@@ -1,0 +1,225 @@
+//! The Collider inspector: geometry, the feel of a hit, and the preview.
+//!
+//! The rows write the document, so a change saves with the scene. A collider
+//! with a Shape linked to it follows that shape; the rows then say so instead
+//! of showing a size that does nothing.
+
+use egui::{RichText, Ui};
+use openember_graph::{ColliderKind, Graph, NodeId, NodeKind, PinKind};
+use openember_ui::theme;
+
+/// Draws the collider rows. True when something changed.
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+    let pinned = pinned_shape(graph, id);
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    let cylinder_node = matches!(node.kind, NodeKind::CylinderCollider(_));
+    let params = match &mut node.kind {
+        NodeKind::Collider(params) | NodeKind::CylinderCollider(params) => params,
+        _ => return false,
+    };
+    let mut changed = false;
+    section(ui, "Collider", "◇ a solid the smoke cannot enter");
+    if cylinder_node {
+        changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
+        changed |= row(ui, "Height", &mut params.size[1], 0.01, 0.01..=10.0);
+        changed |= row(ui, "Axis x", &mut params.axis[0], 0.05, -1.0..=1.0);
+        changed |= row(ui, "Axis y", &mut params.axis[1], 0.05, -1.0..=1.0);
+        changed |= row(ui, "Axis z", &mut params.axis[2], 0.05, -1.0..=1.0);
+    } else {
+        changed |= kind_row(ui, id, &mut params.kind);
+        match params.kind {
+            ColliderKind::Box => {
+                for axis in 0..3 {
+                    changed |= row(
+                        ui,
+                        &format!("Size {}", ["x", "y", "z"][axis]),
+                        &mut params.size[axis],
+                        0.01,
+                        0.01..=10.0,
+                    );
+                }
+            }
+            ColliderKind::Sphere => {
+                changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
+            }
+            ColliderKind::Plane => {
+                changed |= row(ui, "Half thickness", &mut params.radius, 0.01, 0.0..=2.0);
+            }
+            ColliderKind::Cylinder => {
+                changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
+                changed |= row(ui, "Height", &mut params.size[1], 0.01, 0.01..=10.0);
+            }
+            ColliderKind::Mesh => {
+                changed |= primitive_row(ui, id, params);
+            }
+        }
+    }
+    changed |= row(ui, "Thickness", &mut params.thickness, 0.005, 0.0..=2.0);
+    ui.separator();
+    changed |= row(ui, "Restitution", &mut params.bounce, 0.01, 0.0..=1.0);
+    changed |= row(ui, "Bounce friction", &mut params.friction, 0.01, 0.0..=1.0);
+    changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
+    if ui
+        .checkbox(&mut params.kill_on_contact, "Kill smoke on contact")
+        .changed()
+    {
+        changed = true;
+    }
+    if ui.checkbox(&mut params.one_way, "One way").changed() {
+        changed = true;
+    }
+    ui.separator();
+    section(ui, "Preview", "◇ the outline in the viewport");
+    if ui.checkbox(&mut params.preview, "Show preview").changed() {
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Colour")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        if ui.color_edit_button_rgb(&mut params.colour).changed() {
+            changed = true;
+        }
+    });
+    if let Some(name) = pinned {
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("Follows the shape {name}"))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::MUTED),
+            )
+            .wrap(),
+        );
+    }
+    changed
+}
+
+/// The collider kind, as a dropdown.
+fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ColliderKind) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Kind")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("collider_kind", id.to_string()))
+            .selected_text(kind.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in [
+                    ColliderKind::Box,
+                    ColliderKind::Sphere,
+                    ColliderKind::Plane,
+                    ColliderKind::Cylinder,
+                    ColliderKind::Mesh,
+                ] {
+                    if ui.selectable_label(*kind == each, each.label()).clicked() {
+                        *kind = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// The primitive a mesh collider takes, when it has no OBJ file.
+fn primitive_row(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ColliderParams) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Primitive")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("collider_primitive", id.to_string()))
+            .selected_text(params.shape.kind.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in openember_graph::ShapeKind::ALL {
+                    if ui
+                        .selectable_label(params.shape.kind == each, each.label())
+                        .clicked()
+                    {
+                        params.shape.kind = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed |= row(
+        ui,
+        "Primitive size",
+        &mut params.shape.size[0],
+        0.01,
+        0.01..=5.0,
+    );
+    changed |= row(
+        ui,
+        "Primitive radius",
+        &mut params.shape.radius,
+        0.01,
+        0.01..=5.0,
+    );
+    changed |= row(
+        ui,
+        "Primitive height",
+        &mut params.shape.height,
+        0.01,
+        0.01..=5.0,
+    );
+    changed
+}
+
+/// Name of the Shape node linked into this collider, when there is one.
+fn pinned_shape(graph: &Graph, id: NodeId) -> Option<String> {
+    let pin = openember_graph::PinRef::new(id, openember_graph::Pin::input(PinKind::Shape));
+    graph
+        .links_into(pin)
+        .iter()
+        .filter_map(|link| graph.node(link.from.node))
+        .map(|node| node.name.clone())
+        .next()
+}
+
+fn section(ui: &mut Ui, title: &str, hint: &str) {
+    ui.separator();
+    ui.label(
+        RichText::new(title)
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::MUTED),
+    );
+    ui.label(
+        RichText::new(hint)
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+}
+
+fn row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        ui.add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed()
+    })
+    .inner
+}

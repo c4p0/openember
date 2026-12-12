@@ -76,6 +76,15 @@ pub(crate) fn graph_panel(
                     if let Some(id) = id
                         && matches!(
                             document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::Collider(_))
+                                | Some(openember_graph::NodeKind::CylinderCollider(_))
+                        )
+                    {
+                        shape_changed |= crate::collider_panel::panel(ui, &mut document.graph, id);
+                    }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
                             Some(openember_graph::NodeKind::ParticleEmitter(_))
                         )
                     {

@@ -74,7 +74,12 @@ fn a_shape_cuts_a_force_to_its_own_region() {
     let (mut document, force) = scene(ForceParams::default());
     let shape = document
         .graph
-        .add_node(NodeKind::Shape(ShapeParams::sphere(0.25, [0.0, 0.4, 0.0])))
+        .add_node(NodeKind::Shape(ShapeParams {
+            kind: openember_graph::params::ShapeKind::Box,
+            size: [0.5, 0.5, 0.5],
+            position: [0.0, 0.4, 0.0],
+            ..ShapeParams::default()
+        }))
         .expect("a shape");
     link(&mut document.graph, shape, PinKind::Shape, force);
     let compiled = document.compile().expect("the document compiles");

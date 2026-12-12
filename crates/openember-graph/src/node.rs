@@ -51,6 +51,8 @@ pub enum NodeKind {
     Force(ForceParams),
     /// A solid that smoke cannot enter.
     Collider(ColliderParams),
+    /// A cylinder collider, along any axis.
+    CylinderCollider(ColliderParams),
     /// Scales one channel inside a shape.
     VolumeMask(VolumeMaskParams),
     /// The look of the finished volume.
@@ -71,6 +73,7 @@ impl NodeKind {
             Self::ShapeNoise(_) => "Shape: Noise",
             Self::Force(_) => "Force",
             Self::Collider(_) => "Collider",
+            Self::CylinderCollider(_) => "Cylinder Collider",
             Self::VolumeMask(_) => "Mask",
             Self::Render(_) => "Render",
         }
@@ -92,7 +95,7 @@ impl NodeKind {
             }
             Self::Render(_) => &[PinKind::Simulation],
             Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
-            Self::Collider(_) => &[],
+            Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
             Self::Shape(_) => &[],
             Self::ShapeTransform(_)
@@ -113,7 +116,7 @@ impl NodeKind {
             | Self::ShapeModifier(_)
             | Self::ShapeNoise(_) => &[PinKind::Shape],
             Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
-            Self::Collider(_) => &[PinKind::Collider],
+            Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Collider],
             Self::VolumeMask(_) => &[PinKind::Mask],
             Self::Render(_) => &[],
         }
@@ -135,6 +138,12 @@ impl NodeKind {
             Self::ShapeNoise(ShapeNoiseParams::default()),
             Self::Force(ForceParams::default()),
             Self::Collider(ColliderParams::default()),
+            Self::CylinderCollider(ColliderParams::cylinder_along(
+                0.3,
+                0.9,
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0],
+            )),
             Self::VolumeMask(VolumeMaskParams::default()),
             Self::Render(RenderParams::default()),
         ]
@@ -158,6 +167,7 @@ impl NodeKind {
             Self::ShapeNoise(params) => params.summary(),
             Self::Force(params) => params.summary(),
             Self::Collider(params) => params.summary(),
+            Self::CylinderCollider(params) => params.summary(),
             Self::VolumeMask(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }

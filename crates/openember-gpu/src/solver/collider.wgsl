@@ -15,7 +15,7 @@ struct Uniforms {
     nz: u32,
     one_way: u32,
     axis: vec4<f32>,
-    // x bounce, y friction, z kill on contact, w unused.
+    // x bounce, y friction, z kill on contact, w gravity.
     feel: vec4<f32>,
 };
 
@@ -27,6 +27,9 @@ struct Uniforms {
 @group(1) @binding(15) var<storage, read_write> rho: array<f32>;
 @group(1) @binding(16) var<storage, read_write> temp: array<f32>;
 @group(1) @binding(37) var<storage, read> solid: array<f32>;
+
+/// Downward speed one collider pass adds per unit of the gravity row.
+const GRAVITY_PER_PASS: f32 = 0.02;
 
 fn is_solid(x: i32, y: i32, z: i32) -> bool {
     if (x < 0 || y < 0 || z < 0) {
@@ -102,6 +105,12 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (other != axis) {
             v[other] = v[other] * keep;
         }
+    }
+    // Gravity on the collider: a downward pull in the cell that touches the
+    // surface, so smoke near it sinks. The pull is per collider pass, which is
+    // one substep, so it is tuned rather than scaled by `dt`.
+    if (u.feel.w > 0.0) {
+        v.y = v.y - u.feel.w * GRAVITY_PER_PASS;
     }
     vx[i] = v.x;
     vy[i] = v.y;

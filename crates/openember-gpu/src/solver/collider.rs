@@ -23,6 +23,8 @@ pub struct ColliderField<'a> {
     pub friction: f32,
     /// Clear smoke and heat in every free cell that touches the solid.
     pub kill_on_contact: bool,
+    /// Downward pull near the surface, 0 for none.
+    pub gravity: f32,
 }
 
 impl<'a> ColliderField<'a> {
@@ -34,6 +36,7 @@ impl<'a> ColliderField<'a> {
             bounce: 0.0,
             friction: 0.2,
             kill_on_contact: false,
+            gravity: 0.0,
         }
     }
 
@@ -42,6 +45,12 @@ impl<'a> ColliderField<'a> {
         self.bounce = bounce.clamp(0.0, 1.0);
         self.friction = friction.clamp(0.0, 1.0);
         self.kill_on_contact = kill_on_contact;
+        self
+    }
+
+    /// The same solid, pulling the smoke near it downwards.
+    pub fn with_gravity(mut self, gravity: f32) -> Self {
+        self.gravity = gravity.max(0.0);
         self
     }
 }
@@ -107,7 +116,7 @@ impl GpuSolver {
                     field.bounce.clamp(0.0, 1.0),
                     field.friction.clamp(0.0, 1.0),
                     if field.kill_on_contact { 1.0 } else { 0.0 },
-                    0.0,
+                    field.gravity.max(0.0),
                 ],
             };
             self.queue.write_buffer(

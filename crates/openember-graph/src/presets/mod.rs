@@ -28,7 +28,8 @@ pub use colliders::smoke_wall_document;
 pub use emitters::{dust_jet_document, hot_lowjet_document};
 pub use forces::{noise_burst_document, vortex_plume_document, wind_gust_document};
 pub use library_colliders::{
-    plume_around_box_document, smoke_floor_plane_document, wind_past_sphere_document,
+    plume_around_box_document, smoke_floor_plane_document, smoke_hits_sphere_document,
+    wind_past_sphere_document,
 };
 pub use library_emitters::{ember_puffs_document, split_jet_document};
 pub use library_fire::{
@@ -55,7 +56,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 46] = [
+pub const GRAPH_PRESET_NAMES: [&str; 47] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -102,6 +103,7 @@ pub const GRAPH_PRESET_NAMES: [&str; 46] = [
     "ember_puffs",
     "line_and_swirl",
     "line_and_swirl_off",
+    "smoke_hits_sphere",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -152,6 +154,7 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "ember_puffs" => Some(ember_puffs_document()),
         "line_and_swirl" => Some(line_and_swirl_document()),
         "line_and_swirl_off" => Some(line_and_swirl_off_document()),
+        "smoke_hits_sphere" => Some(smoke_hits_sphere_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;
