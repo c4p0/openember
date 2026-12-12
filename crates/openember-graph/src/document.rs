@@ -10,7 +10,7 @@ use crate::timeline::Timeline;
 use crate::{CompiledGraph, Graph, GraphError, compile};
 
 /// The document version this build writes.
-pub const DOCUMENT_VERSION: u32 = 1;
+pub const DOCUMENT_VERSION: u32 = 2;
 
 /// Extension used by the app for a graph document.
 pub const DOCUMENT_EXTENSION: &str = "oeg";
@@ -84,6 +84,12 @@ impl Document {
     }
 
     /// Reads JSON. Missing fields take their defaults; a newer version fails.
+    ///
+    /// A file written before version 2 is upgraded here: the old `noise`,
+    /// `point` and `directional` force kinds already read as `turbulence`,
+    /// `vortex` and `wind` through serde aliases, and `attract: true` becomes
+    /// a vortex pull of -1 when the force compiles. The version is set to the
+    /// current one so the next save is a version 2 file.
     pub fn parse_json(text: &str) -> Result<Self, GraphError> {
         let mut document: Self = serde_json::from_str(text)?;
         if document.version > DOCUMENT_VERSION {
@@ -91,6 +97,7 @@ impl Document {
                 found: document.version,
             });
         }
+        document.version = DOCUMENT_VERSION;
         document.graph.reindex();
         document.graph.validate()?;
         Ok(document)

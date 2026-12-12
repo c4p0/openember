@@ -18,7 +18,7 @@ struct ForceInfo {
     kind: u32,
     mask: u32,
     octaves: u32,
-    attract: u32,
+    pull: f32,
     strength: f32,
     scale: f32,
     speed: f32,
@@ -29,6 +29,7 @@ struct ForceInfo {
     time: f32,
     dt: f32,
     cell: f32,
+    size: vec4<f32>,
 };
 
 struct Uniforms {
@@ -70,26 +71,52 @@ fn falloff(t: f32) -> f32 {
     return left * left;
 }
 
+/// Largest velocity one substep may gain from a force, in metres per second.
+const MAX_ADDED: f32 = 1.5;
+
+/// Weight of the force at `point`, 0 outside its box and 1 in its core.
+fn box_weight(point: vec3<f32>) -> f32 {
+    let f = u.force;
+    let half = max(f.size.xyz * 0.5, vec3<f32>(1.0e-4));
+    let t = abs(point - f.centre.xyz) / half;
+    // `falloff` 0 is a hard box, 1 fades from the centre out.
+    let soft = max(f.size.w * 0.5, 1.0e-4);
+    var w = 1.0;
+    if (t.x > 1.0 || t.y > 1.0 || t.z > 1.0) {
+        return 0.0;
+    }
+    for (var i = 0; i < 3; i = i + 1) {
+        let edge = clamp((t[i] - (1.0 - soft)) / soft, 0.0, 1.0);
+        w = w * (1.0 - edge * edge);
+    }
+    return w;
+}
+
 /// Acceleration in metres per second squared at `point`, in metres.
 fn acceleration(point: vec3<f32>) -> vec3<f32> {
     let f = u.force;
-    if (f.kind == 1u || f.kind == 4u) {
-        return safe_normal(f.axis.xyz) * f.strength;
+    let weight = box_weight(point);
+    if (weight <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    if (f.kind == 1u) {
+        return safe_normal(f.axis.xyz) * (f.strength * weight);
     }
     if (f.kind == 2u) {
         let axis = safe_normal(f.axis.xyz);
         let d = point - f.centre.xyz;
         let radial = d - axis * dot(d, axis);
-        let weight = falloff(length(radial) / max(f.radius, 1.0e-4));
-        return safe_normal(cross(axis, radial)) * (f.strength * weight);
+        let swirl = falloff(length(radial) / max(f.radius, 1.0e-4)) * weight;
+        let tangential = safe_normal(cross(axis, radial)) * f.strength * swirl;
+        let inward = -safe_normal(radial) * f.strength * abs(f.pull) * swirl;
+        return tangential + inward * sign(f.pull);
     }
     if (f.kind == 3u) {
-        let d = point - f.centre.xyz;
-        let weight = falloff(length(d) / max(f.radius, 1.0e-4));
-        let sign = select(1.0, -1.0, f.attract == 1u);
-        return safe_normal(d) * (f.strength * weight * sign);
+        // Drag damps the velocity in `apply_force`; it adds no acceleration.
+        return vec3<f32>(0.0);
     }
-    return noise_direction(point, f.scale, f.octaves, f.time, f.speed, f.seed) * f.strength;
+    let noise = noise_direction(point, f.scale, f.octaves, f.time, f.speed, f.seed);
+    return noise * (f.strength * weight);
 }
 
 fn load_cell(t: texture_3d<f32>, cell: vec3<i32>, hi: vec3<i32>) -> f32 {
@@ -134,9 +161,30 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.grid.nx * (gid.y + u.grid.ny * gid.z);
     let size = vec3<f32>(f32(u.grid.nx), f32(u.grid.ny), f32(u.grid.nz));
     let point = (vec3<f32>(gid) + vec3<f32>(0.5) - size * 0.5) * f.cell;
-    let a = acceleration(point) * f.dt;
-
     var v = vec3<f32>(vx[i], vy[i], vz[i]);
+
+    if (f.kind == 3u) {
+        // Drag: damp the velocity inside the box, never add to it.
+        let weight = box_weight(point);
+        let damp = 1.0 / (1.0 + max(f.strength, 0.0) * f.dt * weight);
+        v = v * damp;
+        if (has_bit(f.mask, MASK_VX)) {
+            vx[i] = v.x;
+        }
+        if (has_bit(f.mask, MASK_VY)) {
+            vy[i] = v.y;
+        }
+        if (has_bit(f.mask, MASK_VZ)) {
+            vz[i] = v.z;
+        }
+        return;
+    }
+
+    var a = acceleration(point) * f.dt;
+    let added = length(a);
+    if (added > MAX_ADDED) {
+        a = a * (MAX_ADDED / added);
+    }
     if (has_bit(f.mask, MASK_VX)) {
         v.x = v.x + a.x;
         vx[i] = v.x;

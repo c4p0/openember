@@ -21,8 +21,14 @@ pub struct CompiledForce {
     pub speed: f32,
     /// Octaves of noise, 1 to 4.
     pub octaves: u32,
-    /// Radius of effect in metres.
+    /// Radius of the vortex swirl in metres.
     pub radius: f32,
+    /// Size of the box the force acts in, in metres.
+    pub size: [f32; 3],
+    /// Soft edge of that box, 0 sharp to 1 faded from the centre.
+    pub falloff: f32,
+    /// Vortex pull, -1 in to +1 out.
+    pub pull: f32,
     /// Centre in metres from the box centre.
     pub centre: [f32; 3],
     /// Push vector, turned by the node rotation and normalised.
@@ -60,6 +66,9 @@ pub(super) fn collect_forces(graph: &Graph, sim: NodeId) -> Vec<CompiledForce> {
                 speed: params.speed,
                 octaves: params.octaves.clamp(1, 4),
                 radius: params.radius,
+                size: params.size,
+                falloff: params.falloff.clamp(0.0, 1.0),
+                pull: params.pull_amount(),
                 centre: params.position,
                 axis: params.vector(),
                 attract: params.attract,

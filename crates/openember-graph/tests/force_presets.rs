@@ -19,7 +19,7 @@ fn save_load_compile_gives_the_same_forces() {
 #[test]
 fn the_three_force_presets_compile() {
     // Twenty eight after the twelve library presets and the three collider presets.
-    assert_eq!(presets::GRAPH_PRESET_NAMES.len(), 32);
+    assert_eq!(presets::GRAPH_PRESET_NAMES.len(), 34);
     for name in ["vortex_plume", "wind_gust", "noise_burst"] {
         let document = presets::graph_preset(name).expect("the preset is known");
         assert_eq!(document.name, name);
@@ -45,7 +45,7 @@ fn the_three_force_presets_compile() {
     let noise = presets::noise_burst_document()
         .compile()
         .expect("noise compiles");
-    assert_eq!(noise.forces[0].kind, ForceKind::Noise);
+    assert_eq!(noise.forces[0].kind, ForceKind::Turbulence);
     assert_eq!(noise.forces[0].octaves, 3);
 }
 
@@ -56,7 +56,7 @@ fn the_plume_force_still_compiles() {
         .expect("the plume compiles");
     assert_eq!(compiled.forces.len(), 1);
     let force = &compiled.forces[0];
-    assert_eq!(force.kind, ForceKind::Noise);
+    assert_eq!(force.kind, ForceKind::Turbulence);
     assert_eq!(force.strength, 2.5);
     assert_eq!(force.scale, 1.0);
     assert_eq!(force.mask, ChannelMask::all());

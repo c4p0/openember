@@ -26,7 +26,7 @@ fn graph_with_sim() -> (Graph, NodeId) {
 fn every_kind_keeps_its_mask_bits() {
     let (mut graph, sim) = graph_with_sim();
     let cases = [
-        (ForceKind::Noise, ChannelMask::all(), 31),
+        (ForceKind::Turbulence, ChannelMask::all(), 31),
         (ForceKind::Wind, ChannelMask::velocity_only(), 28),
         (
             ForceKind::Vortex,
@@ -38,7 +38,7 @@ fn every_kind_keeps_its_mask_bits() {
             1,
         ),
         (
-            ForceKind::Point,
+            ForceKind::Vortex,
             ChannelMask {
                 density: false,
                 temperature: true,
@@ -46,7 +46,7 @@ fn every_kind_keeps_its_mask_bits() {
             },
             6,
         ),
-        (ForceKind::Directional, ChannelMask::none(), 0),
+        (ForceKind::Drag, ChannelMask::none(), 0),
     ];
     for (kind, mask, _) in cases {
         let id = graph

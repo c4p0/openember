@@ -38,7 +38,7 @@ pub fn plume_graph() -> Graph {
         .expect("the first emitter always fits");
     let force = graph
         .add_node(NodeKind::Force(ForceParams {
-            kind: ForceKind::Noise,
+            kind: ForceKind::Turbulence,
             strength: 2.5,
             seed: PLUME_SEED,
             scale: 1.0,

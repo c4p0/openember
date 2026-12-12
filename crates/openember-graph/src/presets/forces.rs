@@ -125,7 +125,7 @@ pub fn vortex_plume_document() -> Document {
     };
     // A slow noise force bends the swirl, so the twist is not a clean spiral.
     let twist = ForceParams {
-        kind: ForceKind::Noise,
+        kind: ForceKind::Turbulence,
         strength: 2.5,
         scale: 0.25,
         speed: 1.2,
@@ -185,7 +185,7 @@ pub fn wind_gust_document() -> Document {
 pub fn noise_burst_document() -> Document {
     let mut graph = Graph::default();
     let noise = ForceParams {
-        kind: ForceKind::Noise,
+        kind: ForceKind::Turbulence,
         strength: 6.0,
         scale: 0.30,
         speed: 1.5,

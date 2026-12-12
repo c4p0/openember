@@ -36,7 +36,11 @@ fn a_missing_field_takes_its_default() {
 #[test]
 fn an_empty_object_loads() {
     let document = Document::parse_json("{}").expect("an empty file loads");
-    assert_eq!(document.version, 1);
+    // An old file with no version is upgraded to the current one on load.
+    assert_eq!(
+        document.version,
+        openember_graph::document::DOCUMENT_VERSION
+    );
     assert!(document.graph.nodes().is_empty());
     assert!(
         document.compile().is_err(),

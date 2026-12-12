@@ -59,48 +59,55 @@ fn vortex_turns_the_other_way_on_each_side() {
 }
 
 #[test]
-fn point_force_pulls_or_pushes() {
+fn vortex_pull_pulls_or_pushes() {
     if !has_gpu() {
         return;
     }
+    // A vortex with no swirl strength but a pull still moves the gas radially.
     let base = ForceSpec {
-        kind: 3,
+        kind: 2,
         mask: 4 | 8 | 16,
-        strength: 5.0,
+        strength: 0.0,
         radius: 1.0,
+        size: [2.0, 2.0, 2.0, 1.0],
         ..ForceSpec::default()
     };
-    let pull = run(&[ForceSpec { attract: 1, ..base }]).expect("attract step");
-    let push = run(&[base]).expect("push step");
+    // The radial term scales with strength, so give the pull a strength too.
+    let inward = ForceSpec {
+        strength: 5.0,
+        pull: -1.0,
+        ..base
+    };
+    let outward = ForceSpec {
+        strength: 5.0,
+        pull: 1.0,
+        ..base
+    };
+    let pull = run(&[inward]).expect("pull step");
+    let push = run(&[outward]).expect("push step");
     let i = index(24, 16, 16);
-    let point = [0.425, 0.025, 0.025];
-    let to_centre = [-point[0], -point[1], -point[2]];
-    let dot = |v: [f32; 3]| v[0] * to_centre[0] + v[1] * to_centre[1] + v[2] * to_centre[2];
+    // Outward is +x at this cell; inward is -x.
     assert!(
-        dot(pull.velocity[i]) > 1.0e-4,
+        pull.velocity[i][0] < -1.0e-4,
         "pull {}",
-        dot(pull.velocity[i])
+        pull.velocity[i][0]
     );
-    assert!(
-        dot(push.velocity[i]) < -1.0e-4,
-        "push {}",
-        dot(push.velocity[i])
-    );
+    assert!(push.velocity[i][0] > 1.0e-4, "push {}", push.velocity[i][0]);
 }
 
 #[test]
-fn directional_adds_strength_times_dt() {
+fn wind_adds_strength_times_dt() {
     if !has_gpu() {
         return;
     }
     let force = ForceSpec {
-        kind: 4,
+        kind: 1,
         mask: 8,
         strength: 3.0,
         axis: [0.0, 1.0, 0.0, 0.0],
         ..ForceSpec::default()
     };
-    let volume = run(&[force]).expect("directional step");
+    let volume = run(&[force]).expect("wind step");
     let i = index(16, 16, 16);
     assert!(
         (volume.velocity[i][1] - 3.0 / 60.0).abs() < 2.0e-3,

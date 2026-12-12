@@ -17,7 +17,7 @@ fn save_then_load_gives_the_same_document() {
     let loaded = Document::load(&path).expect("load the document");
 
     assert_eq!(loaded, document);
-    assert_eq!(loaded.version, 1);
+    assert_eq!(loaded.version, openember_graph::document::DOCUMENT_VERSION);
     assert_eq!(loaded.name, "plume");
     assert_eq!(loaded.graph.nodes().len(), 5);
     assert_eq!(loaded.graph.links().len(), 4);
@@ -25,13 +25,13 @@ fn save_then_load_gives_the_same_document() {
 
     let text = std::fs::read_to_string(&path).expect("read the file back");
     assert_eq!(text.trim_start().chars().next(), Some('{'));
-    assert!(text.contains("\"version\": 1"));
+    assert!(text.contains("\"version\": 2"));
 
     let _ = std::fs::remove_dir_all(path.parent().expect("parent folder"));
 }
 
 #[test]
 fn a_newer_version_is_refused() {
-    let text = r#"{"version": 2, "graph": {}}"#;
+    let text = r#"{"version": 3, "graph": {}}"#;
     assert!(Document::parse_json(text).is_err());
 }

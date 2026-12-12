@@ -1,8 +1,21 @@
 //! Forces that move the smoke.
 //!
-//! A force has a kind, a strength, a place in the box and a mask. The mask
-//! says which channels it may touch. The compiler turns each Force node into a
-//! [`crate::CompiledForce`], and the solver applies it every substep.
+//! One Force node, four kinds. Every force acts inside its box (`position`,
+//! `size`) with a soft edge (`falloff`) and touches only the channels its mask
+//! allows. The compiler turns a node into a [`crate::CompiledForce`] and the
+//! solver applies it every substep.
+//!
+//! Which fields each kind reads:
+//!
+//! - `wind`: `direction`, `strength`, box, `falloff`.
+//! - `vortex`: `axis`, `radius`, `strength`, `pull`, box, `falloff`.
+//! - `drag`: `strength` only; it damps the velocity inside the box.
+//! - `turbulence`: `scale`, `speed`, `octaves`, `seed`, `strength`, box,
+//!   `falloff`.
+//!
+//! A force applies to the whole simulation: the graph has one Simulation node
+//! and the compiler collects every Force node wired into it. A Force node that
+//! is not wired to the Simulation does nothing.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,65 +26,75 @@ use crate::sample::rotation_matrix;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ForceKind {
-    /// Turbulence noise that breaks the smoke into puffs.
-    #[default]
-    Noise,
     /// A steady push along a direction.
+    #[serde(alias = "directional")]
     Wind,
-    /// A swirl around an axis.
+    /// A swirl around an axis, with a pull in or out.
+    #[serde(alias = "point")]
     Vortex,
-    /// A radial push from a point, or a pull towards it.
-    Point,
-    /// A push along a fixed vector.
-    Directional,
+    /// Damping of the velocity inside the box.
+    Drag,
+    /// Noise that breaks the smoke into folds.
+    #[default]
+    #[serde(alias = "noise")]
+    Turbulence,
 }
 
 impl ForceKind {
-    /// Word used in the UI.
+    /// Word used in the UI and in the kind chip.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Noise => "noise",
             Self::Wind => "wind",
             Self::Vortex => "vortex",
-            Self::Point => "point",
-            Self::Directional => "directional",
+            Self::Drag => "drag",
+            Self::Turbulence => "turbulence",
         }
     }
+
+    /// Every kind, in menu order.
+    pub const ALL: [ForceKind; 4] = [Self::Wind, Self::Vortex, Self::Drag, Self::Turbulence];
 }
 
 /// Parameters of one force.
 ///
-/// Only the fields of the chosen kind are read. `position` is in metres from
-/// the centre of the box, and `rotation` is Euler degrees about x, then y,
-/// then z, the same convention the Shape node uses.
+/// `position` is in metres from the centre of the box and `rotation` is Euler
+/// degrees about x, then y, then z, the same convention the Shape node uses.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ForceParams {
     /// Force kind.
     pub kind: ForceKind,
-    /// Overall strength, in metres per second squared.
+    /// Overall strength. Metres per second squared for wind, vortex and
+    /// turbulence; a damping rate per second for drag.
     pub strength: f32,
-    /// Centre of the force in metres.
+    /// Centre of the box the force acts in, in metres.
     pub position: [f32; 3],
+    /// Full size of that box, in metres.
+    pub size: [f32; 3],
+    /// Soft edge of the box, 0 (sharp) to 1 (fades from the centre).
+    pub falloff: f32,
     /// Euler degrees that turn `direction` and `axis`.
     pub rotation: [f32; 3],
     /// Direction of a wind, before rotation.
     pub direction: [f32; 3],
-    /// Axis of a vortex or a directional push, before rotation.
+    /// Axis of a vortex, before rotation.
     pub axis: [f32; 3],
-    /// Radius of effect in metres, for vortex and point.
+    /// Radius of the vortex swirl, in metres.
     pub radius: f32,
-    /// Spatial scale of the noise, in metres.
+    /// Pull of the vortex: -1 inwards, 0 none, +1 outwards.
+    pub pull: f32,
+    /// Spatial scale of the turbulence, in metres.
     #[serde(alias = "frequency")]
     pub scale: f32,
-    /// How fast the noise pattern moves, in cycles per second.
+    /// How fast the turbulence pattern moves, in cycles per second.
     pub speed: f32,
-    /// Octaves of noise, 1 to 4.
+    /// Octaves of turbulence, 1 to 4.
     pub octaves: u32,
-    /// True pulls towards the centre, false pushes away.
-    pub attract: bool,
-    /// Random seed for noise forces.
+    /// Random seed for the turbulence.
     pub seed: u32,
+    /// Old files stored "pull in" as a switch. Read when `pull` is 0.
+    #[serde(default)]
+    pub attract: bool,
     /// Channels the force may touch.
     pub mask: ChannelMask,
 }
@@ -79,27 +102,40 @@ pub struct ForceParams {
 impl Default for ForceParams {
     fn default() -> Self {
         Self {
-            kind: ForceKind::Noise,
+            kind: ForceKind::default(),
             strength: 1.0,
             position: [0.0; 3],
+            size: [1.0, 1.0, 1.0],
+            falloff: 0.5,
             rotation: [0.0; 3],
             direction: [1.0, 0.0, 0.0],
             axis: [0.0, 1.0, 0.0],
             radius: 1.0,
+            pull: 0.0,
             scale: 0.3,
             speed: 1.0,
             octaves: 2,
-            attract: true,
             seed: 0,
+            attract: false,
             mask: ChannelMask::all(),
         }
     }
 }
 
 impl ForceParams {
-    /// The vector the force pushes along, turned by `rotation` and normalised.
-    ///
-    /// Wind uses `direction`; every other kind uses `axis`.
+    /// The pull of the vortex, -1 in to +1 out, honouring the old switch.
+    pub fn pull_amount(&self) -> f32 {
+        if self.pull != 0.0 {
+            self.pull.clamp(-1.0, 1.0)
+        } else if self.attract {
+            -1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// The direction the force pushes along, turned by `rotation` and
+    /// normalised. Wind uses `direction`; the vortex uses `axis`.
     pub fn vector(&self) -> [f32; 3] {
         let base = match self.kind {
             ForceKind::Wind => self.direction,

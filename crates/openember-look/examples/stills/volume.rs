@@ -18,11 +18,10 @@ pub(crate) struct Raw {
 
 fn kind_code(kind: ForceKind) -> u32 {
     match kind {
-        ForceKind::Noise => 0,
+        ForceKind::Turbulence => 0,
         ForceKind::Wind => 1,
         ForceKind::Vortex => 2,
-        ForceKind::Point => 3,
-        ForceKind::Directional => 4,
+        ForceKind::Drag => 3,
     }
 }
 
@@ -31,7 +30,8 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
         kind: kind_code(force.kind),
         mask: force.mask.bits(),
         octaves: force.octaves.clamp(1, 4),
-        attract: u32::from(force.attract),
+        pull: force.pull,
+        size: [force.size[0], force.size[1], force.size[2], force.falloff],
         strength: force.strength * scale,
         scale: force.scale,
         speed: force.speed,

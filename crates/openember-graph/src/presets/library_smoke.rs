@@ -150,7 +150,7 @@ pub fn ghost_wisp_document() -> Document {
     };
     // A slow noise force curls the ribbon as the wind carries it.
     let curl = ForceParams {
-        kind: ForceKind::Noise,
+        kind: ForceKind::Turbulence,
         strength: 3.0,
         scale: 0.40,
         speed: 1.0,

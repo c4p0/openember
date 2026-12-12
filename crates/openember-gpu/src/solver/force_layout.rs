@@ -19,7 +19,7 @@ pub(crate) struct ForceUniforms {
     kind: u32,
     mask: u32,
     octaves: u32,
-    attract: u32,
+    pull: f32,
     strength: f32,
     scale: f32,
     speed: f32,
@@ -30,6 +30,7 @@ pub(crate) struct ForceUniforms {
     time: f32,
     dt: f32,
     cell: f32,
+    size: [f32; 4],
 }
 
 impl ForceUniforms {
@@ -43,7 +44,7 @@ impl ForceUniforms {
             kind: spec.kind,
             mask: spec.mask,
             octaves: spec.octaves.clamp(1, 4),
-            attract: spec.attract,
+            pull: spec.pull,
             strength: spec.strength,
             scale: spec.scale,
             speed: spec.speed,
@@ -54,6 +55,7 @@ impl ForceUniforms {
             time: spec.time,
             dt,
             cell,
+            size: spec.size,
         }
     }
 }
