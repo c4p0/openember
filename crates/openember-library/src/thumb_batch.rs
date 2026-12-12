@@ -70,6 +70,10 @@ impl ThumbnailRenderer {
             scene::step(&mut solver, grid, &scene, &sim, frame as f32 * sim.dt)?;
         }
         let mut look = look_from(&compiled.render);
+        // Thumbnails use a slightly darker sky than the viewport, so pale smoke
+        // separates from it at card size. Exports and the live view are unaffected.
+        look.background_top = look.background_top.map(|channel| channel * 0.75);
+        look.background_bottom = look.background_bottom.map(|channel| channel * 0.75);
         look.quality = 1;
         self.renderer.set_look(look);
         self.renderer.set_pass(Pass::Beauty);

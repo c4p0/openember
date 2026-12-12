@@ -486,9 +486,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         var color = smoke * ambient;
         color = color + smoke * vec3<f32>(1.00, 0.82, 0.60) * (key_lambert * 0.30 * shadow);
         color = color + smoke * vec3<f32>(0.45, 0.60, 0.90) * (fill_lambert * 0.10);
-        // A little rim light, so the silhouette separates from the sky.
-        let rim = pow(1.0 - max(dot(normal, -direction), 0.0), 3.0);
-        color = color + vec3<f32>(0.35, 0.42, 0.55) * (rim * 0.06 * (0.4 + 0.6 * shadow));
+        // A thin cool rim, so the silhouette separates from the sky instead of
+        // looking like a cut-out.
+        let rim = pow(1.0 - max(dot(normal, -direction), 0.0), 5.0);
+        color = color + vec3<f32>(0.38, 0.48, 0.62) * (rim * 0.13 * (0.4 + 0.6 * shadow));
         if (look_on()) {
             color = color + smoke * look_light_at(point) * (0.20 + 0.5 * key_lambert);
         }
@@ -504,13 +505,35 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         // emissive ramp keeps its orange and yellow instead of turning salmon.
         let inside = point - normal * 0.05;
         let temperature = max(sample_temperature(point), sample_temperature(inside));
-        let heat = clamp((temperature - camera.settings.w * 0.85) / 2.2, 0.0, 1.0);
-        color = color * (1.0 - 0.80 * heat);
-        if (heat > 0.0 && look_on()) {
+        let density_here = sample_density(point);
+        // The heat curve is steep, so only the hottest tips reach full glow and
+        // the warm body stays a shaded orange instead of one flat sheet.
+        let heat = pow(
+            clamp((temperature - camera.settings.w) / 2.2, 0.0, 1.0),
+            1.4,
+        );
+        // Warm gas that is not really hot stays smoke, so only the flame body
+        // and the tips turn to fire.
+        let flame_present = smoothstep(0.16, 0.55, heat);
+        color = color * (1.0 - 0.82 * flame_present);
+        if (flame_present > 0.0 && look_on()) {
+            // Folds inside the flame go dark: a short step along the normal
+            // finds the gas that sits over the surface, and the key-side self
+            // shadow does the same from the lit side.
+            let span = length(bounds_max - bounds_min) * 0.035;
+            let fold_gas = smoothstep(
+                pass_iso_threshold() * 0.70,
+                pass_iso_threshold() * 2.40,
+                sample_density(point + normal * span),
+            );
+            let fold = (1.0 - 0.45 * fold_gas) * (0.45 + 0.55 * shadow);
             // The colour of the flame comes from the same ramp the beauty pass
             // uses, so the core is orange and only the hottest tips go yellow.
-            let fire = flame_color(temperature * 0.85, sample_density(point));
-            color = color + fire * (0.85 * camera.settings.z * heat * sqrt(heat));
+            let body = flame_color(temperature * 0.82, density_here) * fold;
+            color = mix(color, body, 0.92 * flame_present);
+            // Emissive only where it is very hot, so a fold in the middle of
+            // the flame keeps its shading.
+            color = color + body * camera.settings.z * (0.85 * pow(heat, 1.6));
         }
         return vec4<f32>(color * camera.settings.x, 1.0);
     }
@@ -575,6 +598,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     if (look_on()) {
                         emission = look_ramp(300.0 + temperature * 620.0)
                             * (FIRE_GAIN * camera.settings.z * 0.35);
+                        // Soft knee per channel before the tone map: the hottest
+                        // centre stays coloured instead of clipping to white.
+                        emission = emission / (vec3<f32>(1.0) + emission * 1.20);
                     }
                     scattered = scattered + transmittance * alpha * (smoke + emission);
                     hit_depth = min(hit_depth, t);

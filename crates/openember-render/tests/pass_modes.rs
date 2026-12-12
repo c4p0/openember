@@ -209,3 +209,46 @@ fn self_shadowing_darkens_the_hidden_side() {
         "the slab above the column must darken it: {lit:.1} -> {shadowed:.1}"
     );
 }
+
+/// The flame body must keep a warm hue and show shading inside it: a flat
+/// orange sheet would have almost no luminance spread and no dark folds.
+#[test]
+fn the_flame_body_is_shaded_and_stays_warm() {
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let pixels = scene(&gpu, LookSettings::fire(), Pass::Isosurface);
+    let mut warm = 0usize;
+    let mut sum = 0.0f64;
+    let mut squares = 0.0f64;
+    let mut red = 0.0f64;
+    let mut blue = 0.0f64;
+    for pixel in pixels.as_chunks::<4>().0 {
+        let (r, g, b) = (pixel[0] as f64, pixel[1] as f64, pixel[2] as f64);
+        if r > 70.0 && r > b * 1.5 {
+            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            warm += 1;
+            sum += luminance;
+            squares += luminance * luminance;
+            red += r;
+            blue += b;
+        }
+    }
+    assert!(warm > 200, "the test scene must show a flame, got {warm}");
+    let mean = sum / warm as f64;
+    let deviation = (squares / warm as f64 - mean * mean).max(0.0).sqrt();
+    assert!(
+        deviation > 8.0,
+        "the flame body must be shaded, luminance spread {deviation:.2}"
+    );
+    assert!(
+        red > blue * 2.0,
+        "the flame must stay warm, red {:.0} against blue {:.0}",
+        red / warm as f64,
+        blue / warm as f64
+    );
+}
