@@ -69,6 +69,14 @@ impl State {
         ) {
             self.refresh_forces();
         }
+        // A modulator writes its value into the compiled copies, so the
+        // document keeps the typed value and nothing drifts.
+        crate::modulate::apply(
+            &self.document.graph,
+            self.ui.frame as f32,
+            &mut self.graph_forces,
+            &mut self.graph_emitters,
+        );
         // Shape keys reach the solver through the compiled emitters, which read
         // the timeline again at every substep.
         openember_graph::shape_keys::apply(

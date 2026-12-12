@@ -42,6 +42,8 @@ pub enum PinKind {
     Mask,
     /// A solved volume.
     Simulation,
+    /// A number that moves over the timeline.
+    Modulator,
 }
 
 impl PinKind {
@@ -54,6 +56,7 @@ impl PinKind {
             Self::Collider => "collider",
             Self::Mask => "mask",
             Self::Simulation => "simulation",
+            Self::Modulator => "modulator",
         }
     }
 }

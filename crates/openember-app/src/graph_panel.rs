@@ -85,6 +85,20 @@ pub(crate) fn graph_panel(
                     if let Some(id) = id
                         && matches!(
                             document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::Modulator(_))
+                        )
+                    {
+                        shape_changed |= crate::modulator_panel::panel(
+                            ui,
+                            &mut document.graph,
+                            id,
+                            state.frame as f32,
+                            &document.timeline,
+                        );
+                    }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
                             Some(openember_graph::NodeKind::ParticleEmitter(_))
                         )
                     {

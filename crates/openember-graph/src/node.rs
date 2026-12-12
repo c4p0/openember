@@ -3,9 +3,9 @@
 use std::fmt;
 
 use crate::params::{
-    ColliderParams, EmitterParams, ForceParams, ParticleParams, RenderParams, ShapeBlendParams,
-    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
-    VolumeMaskParams,
+    ColliderParams, EmitterParams, ForceParams, ModulatorParams, ParticleParams, RenderParams,
+    ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams,
+    SimulationParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,8 @@ pub enum NodeKind {
     Emitter(EmitterParams),
     /// A cloud of small puffs that writes into the same fields.
     ParticleEmitter(ParticleParams),
+    /// A number that moves over the timeline.
+    Modulator(ModulatorParams),
     /// A reusable primitive: box, sphere, cylinder, cone, torus, plane or
     /// capsule.
     Shape(ShapeParams),
@@ -66,6 +68,7 @@ impl NodeKind {
             Self::Simulation(_) => "Simulation",
             Self::Emitter(_) => "Emitter",
             Self::ParticleEmitter(_) => "Particle Emitter",
+            Self::Modulator(_) => "Modulator",
             Self::Shape(_) => "Shape",
             Self::ShapeTransform(_) => "Shape: Transform",
             Self::ShapeBlend(_) => "Shape: Blend",
@@ -90,14 +93,23 @@ impl NodeKind {
             ],
             // An emitter takes its own force and its own mask, so one source
             // can be pushed and cut differently from another.
-            Self::Emitter(_) | Self::ParticleEmitter(_) => {
-                &[PinKind::Shape, PinKind::Force, PinKind::Mask]
-            }
+            Self::Emitter(_) | Self::ParticleEmitter(_) => &[
+                PinKind::Shape,
+                PinKind::Force,
+                PinKind::Mask,
+                PinKind::Modulator,
+            ],
             Self::Render(_) => &[PinKind::Simulation],
-            Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
+            Self::Force(_) => &[
+                PinKind::Shape,
+                PinKind::Force,
+                PinKind::Mask,
+                PinKind::Modulator,
+            ],
+            Self::Modulator(_) => &[PinKind::Modulator],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
-            Self::Shape(_) => &[],
+            Self::Shape(_) => &[PinKind::Modulator],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
             | Self::ShapeModifier(_)
@@ -110,12 +122,18 @@ impl NodeKind {
         match self {
             Self::Simulation(_) => &[PinKind::Simulation],
             Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
+            Self::Modulator(_) => &[PinKind::Modulator],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
             | Self::ShapeModifier(_)
             | Self::ShapeNoise(_) => &[PinKind::Shape],
-            Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
+            Self::Force(_) => &[
+                PinKind::Shape,
+                PinKind::Force,
+                PinKind::Mask,
+                PinKind::Modulator,
+            ],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Collider],
             Self::VolumeMask(_) => &[PinKind::Mask],
             Self::Render(_) => &[],
@@ -146,6 +164,7 @@ impl NodeKind {
             )),
             Self::VolumeMask(VolumeMaskParams::default()),
             Self::Render(RenderParams::default()),
+            Self::Modulator(ModulatorParams::default()),
         ]
     }
 
@@ -160,6 +179,7 @@ impl NodeKind {
             Self::Simulation(params) => params.summary(),
             Self::Emitter(params) => params.summary(),
             Self::ParticleEmitter(params) => params.summary(),
+            Self::Modulator(params) => params.summary(),
             Self::Shape(params) => params.summary(),
             Self::ShapeTransform(params) => params.summary(),
             Self::ShapeBlend(params) => params.summary(),

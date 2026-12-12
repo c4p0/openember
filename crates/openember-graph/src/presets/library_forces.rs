@@ -243,3 +243,60 @@ pub fn line_and_swirl_document() -> Document {
 pub fn line_and_swirl_off_document() -> Document {
     document("line_and_swirl_off", false)
 }
+
+/// A plume whose emitter rate is pushed up and down by an oscillator, so the
+/// smoke comes in pulses.
+pub fn pulse_rate_document() -> Document {
+    use crate::params::{ModulatorParams, WaveShape};
+
+    let shape = ShapeParams::sphere(0.28, [0.0, -0.85, 0.0]);
+    let source = EmitterParams {
+        fuel: 16.0,
+        temperature: 0.5,
+        velocity: [0.0, 2.6, 0.0],
+        velocity_rate: 1.4,
+        shape: shape.clone(),
+        ..EmitterParams::default()
+    };
+    let sim = SimulationParams {
+        buoyancy: 2.4,
+        vorticity_confinement: 1.0,
+        turbulence: 0.9,
+        smoke_dissipation: 0.02,
+        pressure_iterations: 18,
+        ..base_sim()
+    };
+    let look: RenderParams = smoke_look(3.0, [0.10, 0.10, 0.12], [0.02, 0.02, 0.03]);
+
+    let mut graph = Graph::default();
+    let simulation = graph
+        .add_node(NodeKind::Simulation(sim))
+        .expect("the graph has no Simulation node yet");
+    let primitive = graph
+        .add_node(NodeKind::Shape(shape))
+        .expect("a shape always fits");
+    let emitter = graph
+        .add_node(NodeKind::Emitter(source))
+        .expect("an emitter always fits");
+    link(&mut graph, primitive, PinKind::Shape, emitter);
+    link(&mut graph, emitter, PinKind::Emitter, simulation);
+
+    // The oscillator: one pulse a second, swinging the rate between 0 and twice
+    // its typed value.
+    let osc = graph
+        .add_node(NodeKind::Modulator(ModulatorParams::oscillator(
+            WaveShape::Sine,
+            1.0,
+            0.25,
+            1.0,
+        )))
+        .expect("a modulator always fits");
+    link(&mut graph, osc, PinKind::Modulator, emitter);
+
+    let render = graph
+        .add_node(NodeKind::Render(look))
+        .expect("a render node always fits");
+    link(&mut graph, simulation, PinKind::Simulation, render);
+
+    ranged(Document::new("pulse_rate", graph), 0, 110)
+}

@@ -9,6 +9,8 @@ use crate::{Graph, NodeId, NodeKind, PinRef};
 /// One force, ready for the app to apply every substep.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompiledForce {
+    /// Id of the Force node.
+    pub node: crate::NodeId,
     /// Name of the Force node.
     pub name: String,
     /// Force kind.
@@ -186,6 +188,7 @@ pub(super) fn forces_into(graph: &Graph, node: NodeId) -> Vec<CompiledForce> {
                 return None;
             };
             Some(CompiledForce {
+                node: id,
                 name: node.name.clone(),
                 kind: params.kind,
                 strength: params.strength,

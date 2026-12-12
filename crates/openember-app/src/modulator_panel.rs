@@ -1,0 +1,298 @@
+//! The Modulator inspector: its own rows, the live value, and its curve.
+//!
+//! The rows write the document. The readout shows what the modulator gives on
+//! the current frame, and the plot draws it over the timeline range, so a wave
+//! can be seen before it is wired to anything.
+
+use egui::{RichText, Sense, Stroke, Ui, pos2};
+use openember_graph::params::{BlendKind, MathOp, ModulatorKind, WaveShape};
+use openember_graph::{Graph, NodeId, NodeKind, PinKind, Timeline};
+use openember_ui::theme;
+
+/// Draws the modulator rows. True when something changed.
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &Timeline) -> bool {
+    let pinned = pinned_targets(graph, id);
+    let value = openember_graph::modulator_value(graph, id, frame, 60.0);
+    let curve = openember_graph::modulator_curve(
+        graph,
+        id,
+        timeline.start as f32,
+        timeline.end as f32,
+        120,
+    );
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    let NodeKind::Modulator(params) = &mut node.kind else {
+        return false;
+    };
+    let mut changed = false;
+    section(ui, "Modulator", "◇ a number that moves over the timeline");
+    changed |= kind_row(ui, id, &mut params.kind);
+    match params.kind {
+        ModulatorKind::Constant => {
+            changed |= row(ui, "Value", &mut params.value, 0.01, -100.0..=100.0);
+        }
+        ModulatorKind::Oscillator => {
+            changed |= wave_row(ui, id, &mut params.shape);
+            changed |= row(ui, "Rate (Hz)", &mut params.rate, 0.01, 0.0..=20.0);
+            changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
+            changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
+        }
+        ModulatorKind::Cycle => {
+            changed |= row(ui, "Period (frames)", &mut params.period, 1.0, 1.0..=600.0);
+            changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
+        }
+        ModulatorKind::Math => {
+            changed |= op_row(ui, id, &mut params.operation);
+        }
+        ModulatorKind::TimeShift => {
+            changed |= row(
+                ui,
+                "Offset (frames)",
+                &mut params.offset,
+                0.5,
+                -600.0..=600.0,
+            );
+        }
+        ModulatorKind::Combine => {
+            changed |= blend_row(ui, id, &mut params.blend);
+            changed |= row(ui, "Weight", &mut params.weight, 0.01, 0.0..=1.0);
+        }
+        ModulatorKind::Adsr => {
+            changed |= row(ui, "Attack (frames)", &mut params.attack, 1.0, 0.0..=600.0);
+            changed |= row(ui, "Decay (frames)", &mut params.decay, 1.0, 0.0..=600.0);
+            changed |= row(ui, "Sustain", &mut params.sustain, 0.01, 0.0..=1.0);
+            changed |= row(
+                ui,
+                "Release (frames)",
+                &mut params.release,
+                1.0,
+                0.0..=600.0,
+            );
+        }
+    }
+    ui.separator();
+    // The live value on this frame.
+    ui.label(
+        RichText::new(format!("Value here: {value:+.3}"))
+            .size(theme::FONT_LABEL)
+            .color(theme::TEXT)
+            .monospace(),
+    );
+    // The curve over the timeline range, with a mark on the play head.
+    let width = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 56.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    let low = curve.iter().copied().fold(f32::MAX, f32::min).min(0.0);
+    let high = curve.iter().copied().fold(f32::MIN, f32::max).max(0.0);
+    let span = (high - low).max(1.0e-3);
+    let x_of = |index: usize| {
+        rect.min.x + 6.0 + (rect.width() - 12.0) * index as f32 / (curve.len().max(2) - 1) as f32
+    };
+    let y_of = |value: f32| rect.max.y - 6.0 - (value - low) / span * (rect.height() - 12.0);
+    painter.line_segment(
+        [
+            pos2(rect.min.x + 6.0, y_of(0.0)),
+            pos2(rect.max.x - 6.0, y_of(0.0)),
+        ],
+        Stroke::new(1.0, theme::LINE),
+    );
+    let line: Vec<_> = curve
+        .iter()
+        .enumerate()
+        .map(|(index, value)| pos2(x_of(index), y_of(*value)))
+        .collect();
+    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::ACCENT)));
+    let frames = (timeline.end.saturating_sub(timeline.start)).max(1) as f32;
+    let here = ((frame - timeline.start as f32) / frames).clamp(0.0, 1.0);
+    let head = rect.min.x + 6.0 + (rect.width() - 12.0) * here;
+    painter.line_segment(
+        [pos2(head, rect.min.y), pos2(head, rect.max.y)],
+        Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)),
+    );
+    ui.label(
+        RichText::new(format!(
+            "{:+.2} .. {:+.2} over {} frames",
+            low, high, frames as u32
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    if !pinned.is_empty() {
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("Drives: {}", pinned.join(", ")))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::MUTED),
+            )
+            .wrap(),
+        );
+    } else {
+        ui.label(
+            RichText::new("Wire the Mod output into a Force, an Emitter or a Shape.")
+                .size(theme::FONT_SMALL)
+                .color(theme::FAINT),
+        );
+    }
+    changed
+}
+
+/// Names of the nodes this modulator is wired into.
+fn pinned_targets(graph: &Graph, id: NodeId) -> Vec<String> {
+    let mut out: Vec<String> = graph
+        .links()
+        .iter()
+        .filter(|link| {
+            link.from.node == id
+                && link.from.pin.kind == PinKind::Modulator
+                && link.from.pin.direction == openember_graph::Direction::Output
+        })
+        .filter_map(|link| graph.node(link.to.node))
+        .map(|node| node.name.clone())
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ModulatorKind) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Kind")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("modulator_kind", id.to_string()))
+            .selected_text(kind.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in ModulatorKind::ALL {
+                    if ui.selectable_label(*kind == each, each.label()).clicked() {
+                        *kind = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+fn wave_row(ui: &mut Ui, id: NodeId, shape: &mut WaveShape) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Shape")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("modulator_wave", id.to_string()))
+            .selected_text(shape.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in WaveShape::ALL {
+                    if ui.selectable_label(*shape == each, each.label()).clicked() {
+                        *shape = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+fn op_row(ui: &mut Ui, id: NodeId, operation: &mut MathOp) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Operation")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("modulator_op", id.to_string()))
+            .selected_text(operation.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in MathOp::ALL {
+                    if ui
+                        .selectable_label(*operation == each, each.label())
+                        .clicked()
+                    {
+                        *operation = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+fn blend_row(ui: &mut Ui, id: NodeId, blend: &mut BlendKind) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Blend")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("modulator_blend", id.to_string()))
+            .selected_text(blend.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in BlendKind::ALL {
+                    if ui.selectable_label(*blend == each, each.label()).clicked() {
+                        *blend = each;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+fn section(ui: &mut Ui, title: &str, hint: &str) {
+    ui.separator();
+    ui.label(
+        RichText::new(title)
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::MUTED),
+    );
+    ui.label(
+        RichText::new(hint)
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+}
+
+fn row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        ui.add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed()
+    })
+    .inner
+}

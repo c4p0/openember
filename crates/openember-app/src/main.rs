@@ -32,6 +32,8 @@ mod menu;
 mod mesh_gizmo;
 mod mesh_panel;
 mod mesh_root;
+mod modulate;
+mod modulator_panel;
 mod paint;
 mod panels;
 mod particle_panel;

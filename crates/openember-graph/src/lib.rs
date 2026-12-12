@@ -41,6 +41,7 @@ pub use graph::{Graph, Link};
 pub use mask_keys::MASK as MASK_KEYS;
 pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, mask_fields};
 pub use node::{Node, NodeId, NodeKind};
+pub use params::modulator::{curve as modulator_curve, value as modulator_value, wave};
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
     ForceKind, ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind,

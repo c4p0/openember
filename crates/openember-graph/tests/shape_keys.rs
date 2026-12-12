@@ -20,6 +20,7 @@ fn grid() -> Grid {
 
 fn source(shape: ShapeParams) -> EmitterSource {
     EmitterSource {
+        node: openember_graph::NodeId(1),
         name: "moving".to_string(),
         shape,
         fuel: 1.0,

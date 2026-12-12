@@ -17,6 +17,8 @@ use crate::{Graph, GraphError, NodeId, NodeKind, PinRef, RenderParams};
 /// One emitter, ready for the app to inject.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EmitterSource {
+    /// Id of the Emitter or Particle Emitter node.
+    pub node: crate::NodeId,
     /// Name of the Emitter node.
     pub name: String,
     /// Shape of the source volume.
@@ -166,6 +168,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
             let forces = forces_into(graph, id);
             let masks = masks_linked(graph, id);
             Some(EmitterSource {
+                node: id,
                 name: node.name.clone(),
                 shape,
                 fuel: params.fuel,
