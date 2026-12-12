@@ -270,3 +270,122 @@ fn a_mask_without_keys_keeps_its_own_values() {
     );
     assert!((animated.strength - 0.5).abs() < 1e-6, "strength untouched");
 }
+
+/// A mask on `heat` drains the temperature inside the shape and leaves the
+/// density alone, so a fire can be hollow.
+#[test]
+fn a_heat_mask_drops_temperature_inside_and_keeps_it_outside() {
+    let mut mask = sphere_mask(0.3, 0.0, 0.0, false);
+    mask.channel = MaskChannel::Heat;
+    let document = document(mask);
+    let compiled = document.compile().expect("compiles");
+    let grid = grid();
+    let cells = (SIZE * SIZE * SIZE) as usize;
+    let mut fields = EmitterFields {
+        min: [0, 0, 0],
+        size: [SIZE; 3],
+        density: vec![1.0; cells],
+        temperature: vec![1.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+        weight: vec![0.0; cells],
+    };
+    apply_masks(&mut fields, grid, &compiled.masks);
+    let middle = (SIZE / 2 + SIZE * (SIZE / 2 + SIZE * (SIZE / 2))) as usize;
+    let corner = 0usize;
+    assert!(
+        fields.temperature[middle] < 1e-6,
+        "heat inside {}",
+        fields.temperature[middle]
+    );
+    assert!(
+        (fields.temperature[corner] - 1.0).abs() < 1e-6,
+        "heat outside {}",
+        fields.temperature[corner]
+    );
+    assert!(
+        (fields.density[middle] - 1.0).abs() < 1e-6,
+        "density must not change: {}",
+        fields.density[middle]
+    );
+    // The solver mask pass carries the heat bit only.
+    let fields = mask_fields(grid, &compiled.masks);
+    assert_eq!(fields[0].channels, 2, "heat only");
+}
+
+/// The `Cuts` choice is saved with the scene, and a keyed cut survives too.
+#[test]
+fn a_cuts_value_reloads_with_the_scene() {
+    let mut mask = sphere_mask(0.3, 0.0, 0.0, false);
+    mask.channel = MaskChannel::Both;
+    let mut document = document(mask);
+    document
+        .timeline
+        .set_key(mask_keys::CUTS, 10, MaskChannel::Velocity.cuts_code());
+
+    let text = document.to_json().expect("the document writes");
+    let back: Document = serde_json::from_str(&text).expect("the document reads");
+    let reloaded = back
+        .graph
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::VolumeMask(mask) => Some(mask.clone()),
+            _ => None,
+        })
+        .expect("the mask is still there");
+    assert_eq!(reloaded.channel, MaskChannel::Both, "the cut survives");
+    let keys: Vec<_> = back
+        .timeline
+        .keys
+        .iter()
+        .filter(|key| key.path == mask_keys::CUTS)
+        .collect();
+    assert_eq!(keys.len(), 1, "the cut key survives");
+    assert_eq!(
+        MaskChannel::from_cuts_code(keys[0].value),
+        MaskChannel::Velocity
+    );
+
+    // An old scene that stored `temperature` still loads as heat.
+    let old = text.replace("\"channel\": \"both\"", "\"channel\": \"temperature\"");
+    assert_ne!(old, text, "the old name was written into the copy");
+    let old: Document = serde_json::from_str(&old).expect("the old name reads");
+    let old_mask = old
+        .graph
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::VolumeMask(mask) => Some(mask.clone()),
+            _ => None,
+        })
+        .expect("the mask is still there");
+    assert_eq!(old_mask.channel, MaskChannel::Heat, "old name maps to heat");
+}
+
+/// The `Keep` row is the factor that survives inside: keep 0 removes
+/// everything, keep 1 cuts nothing, and the summary uses the same word.
+#[test]
+fn the_keep_row_matches_the_cut() {
+    let removed = document(sphere_mask(0.3, 0.0, 0.0, false));
+    assert!(factor(&removed, [0.0, 0.0, 0.0]) < 1e-6, "keep 0 removes");
+    let kept = document(sphere_mask(0.3, 0.0, 1.0, false));
+    assert!(
+        (factor(&kept, [0.0, 0.0, 0.0]) - 1.0).abs() < 1e-6,
+        "keep 1 cuts nothing"
+    );
+    let half = document(sphere_mask(0.3, 0.0, 0.5, false));
+    let inside = factor(&half, [0.0, 0.0, 0.0]);
+    assert!(
+        (inside - 0.5).abs() < 1e-6,
+        "keep 0.5 leaves half: {inside}"
+    );
+    let summary = sphere_mask(0.3, 0.0, 0.25, false).summary();
+    assert!(
+        summary.contains("keep 0.25"),
+        "the summary says keep: {summary}"
+    );
+    assert!(
+        !summary.contains("strength"),
+        "the summary does not say strength: {summary}"
+    );
+}

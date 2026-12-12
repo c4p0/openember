@@ -100,7 +100,7 @@ fn a_density_mask_scales_only_density() {
 
 #[test]
 fn a_temperature_mask_leaves_density_alone() {
-    let masks = [mask(MaskChannel::Temperature, 0.0, 0.4, false)];
+    let masks = [mask(MaskChannel::Heat, 0.0, 0.4, false)];
     let mut values = fields();
     apply_masks(&mut values, grid(), &masks);
     let (density, temperature) = sample(&values, [0.0, 0.0, 0.0]);

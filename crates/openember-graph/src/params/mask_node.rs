@@ -29,6 +29,10 @@ impl MaskShape {
 }
 
 /// The channel a mask multiplies.
+///
+/// `Heat` was called `temperature` in older scenes; the alias keeps them
+/// loading. `Force` is kept for the force masks that predate the `Cuts` row and
+/// is not offered in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MaskChannel {
@@ -36,7 +40,12 @@ pub enum MaskChannel {
     #[default]
     Density,
     /// Heat.
-    Temperature,
+    #[serde(alias = "temperature")]
+    Heat,
+    /// Smoke and heat together.
+    Both,
+    /// The three velocity components.
+    Velocity,
     /// Strength of the forces.
     Force,
 }
@@ -46,8 +55,36 @@ impl MaskChannel {
     pub fn label(self) -> &'static str {
         match self {
             Self::Density => "density",
-            Self::Temperature => "temperature",
+            Self::Heat => "heat",
+            Self::Both => "both",
+            Self::Velocity => "velocity",
             Self::Force => "force",
+        }
+    }
+
+    /// The four choices of the `Cuts` row, in menu order.
+    pub const CUTS: [MaskChannel; 4] = [Self::Density, Self::Heat, Self::Both, Self::Velocity];
+
+    /// Number stored in a timeline key for this channel.
+    pub fn cuts_code(self) -> f32 {
+        match self {
+            Self::Density => 0.0,
+            Self::Heat => 1.0,
+            Self::Both => 2.0,
+            Self::Velocity => 3.0,
+            Self::Force => 4.0,
+        }
+    }
+
+    /// The channel a timeline key holds. A value between two keys rounds to the
+    /// nearest choice, so a curve can switch the cut on a frame.
+    pub fn from_cuts_code(code: f32) -> Self {
+        match code.round() as i32 {
+            1 => Self::Heat,
+            2 => Self::Both,
+            3 => Self::Velocity,
+            4 => Self::Force,
+            _ => Self::Density,
         }
     }
 }
@@ -143,9 +180,12 @@ impl VolumeMaskParams {
     }
 
     /// One line for the read-only panel.
+    ///
+    /// `strength` is the factor that survives inside the shape, so the line
+    /// calls it `keep`: keep 0 removes everything inside, keep 1 cuts nothing.
     pub fn summary(&self) -> String {
         format!(
-            "{} x{:.2}{}, {} {:.2} at {:?} soft {:.2}",
+            "{} keep {:.2}{}, {} {:.2} at {:?} soft {:.2}",
             self.channel.label(),
             self.strength,
             if self.invert { " outside" } else { "" },

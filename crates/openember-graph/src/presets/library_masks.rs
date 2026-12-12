@@ -13,7 +13,7 @@ use crate::params::{
 use crate::pin::PinKind;
 use crate::{Graph, NodeKind};
 
-use super::library::{base_sim, smoke_look};
+use super::library::{base_sim, fire_look, smoke_look};
 use super::{link, ranged};
 
 /// A mask that wipes the density inside a sphere or a box.
@@ -64,20 +64,22 @@ fn masked_graph(
 /// A plume that rises from a vent until a box mask wipes its right half, so
 /// only the left of the column survives and the plume leans as it climbs.
 pub fn half_room_document() -> Document {
-    let shape = ShapeParams::cylinder(0.16, 0.12, true, [0.0, -0.95, 0.0])
-        .with_falloff(Falloff::radial(0.05));
+    // A wide, slow vent: a thin column is lost at card size, and the cut only
+    // reads when there is a broad face of smoke to cut.
+    let shape = ShapeParams::cylinder(0.26, 0.16, true, [0.0, -0.95, 0.0])
+        .with_falloff(Falloff::radial(0.08));
     let source = EmitterParams {
-        fuel: 18.0,
+        fuel: 26.0,
         temperature: 0.4,
-        velocity: [0.0, 5.0, 0.0],
-        velocity_rate: 2.0,
+        velocity: [0.0, 4.0, 0.0],
+        velocity_rate: 2.6,
         shape: shape.clone(),
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
         buoyancy: 5.0,
         vorticity_confinement: 1.0,
-        smoke_dissipation: 0.015,
+        smoke_dissipation: 0.010,
         temperature_dissipation: 0.4,
         pressure_iterations: 18,
         turbulence: 1.0,
@@ -95,6 +97,50 @@ pub fn half_room_document() -> Document {
         cut(room, 0.0, false, 0.12),
         smoke_look(3.4, [0.10, 0.10, 0.12], [0.02, 0.02, 0.03]),
         (40, 130),
+    )
+}
+
+/// A hot ball whose core is drained of heat, so the middle is dark and the
+/// shell still glows.
+///
+/// The mask cuts **heat**, not density: the gas stays, the glow goes. It sits
+/// just inside the source and runs every step, so the hole holds while the
+/// ball expands.
+pub fn hollow_fire_document() -> Document {
+    let shape = ShapeParams::sphere(0.26, [0.0, -0.05, 0.0]).with_falloff(Falloff::radial(0.14));
+    let source = EmitterParams {
+        duration: Some(0.16),
+        fuel: 5.0,
+        temperature: 3.5,
+        velocity: [0.0, 1.2, 0.0],
+        velocity_rate: 2.5,
+        shape: shape.clone(),
+        ..EmitterParams::default()
+    };
+    let sim = SimulationParams {
+        buoyancy: 1.2,
+        vorticity_confinement: 1.2,
+        smoke_dissipation: 0.06,
+        temperature_dissipation: 0.25,
+        pressure_iterations: 20,
+        turbulence: 1.6,
+        confinement: 1.0,
+        substeps: 2,
+        ..base_sim()
+    };
+    // The ball rises as it burns, so the cut sits above the source and follows
+    // the bright part once the burst has stopped.
+    let core = ShapeParams::sphere(0.30, [0.0, 0.02, 0.0]);
+    let mut mask = cut(core, 0.0, false, 0.06);
+    mask.channel = MaskChannel::Heat;
+    masked_graph(
+        "hollow_fire",
+        sim,
+        shape,
+        source,
+        mask,
+        fire_look(1.0, 0.5, 1.1),
+        (18, 110),
     )
 }
 

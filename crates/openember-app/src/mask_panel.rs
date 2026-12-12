@@ -1,10 +1,11 @@
 //! Rows for the selected Mask node: the shape, the cut and the keys.
 //!
-//! The mask cuts density only, so its rows say so. Every numeric row carries a
-//! diamond and uses the timeline keys of every other animated value.
+//! `Keep` is the factor that survives inside the shape: keep 0 removes
+//! everything inside, keep 1 cuts nothing. Every row carries a diamond and uses
+//! the timeline keys of every other animated value.
 
 use egui::{RichText, Ui};
-use openember_graph::{Graph, MaskShape, NodeId, NodeKind, Timeline};
+use openember_graph::{Graph, MaskChannel, MaskShape, NodeId, NodeKind, Timeline};
 use openember_ui::theme;
 
 /// Rows for one Mask node. True when the document or its keys changed.
@@ -29,9 +30,12 @@ pub fn mask_panel(
             .color(theme::TEXT_SUBDUED),
     );
     ui.label(
-        RichText::new("cuts density only · ◇ keys the cut on the timeline")
-            .size(theme::FONT_SMALL)
-            .color(theme::TEXT_SUBDUED),
+        RichText::new(format!(
+            "cuts {} · Keep 0 removes it inside, Keep 1 cuts nothing · ◇ keys the cut",
+            mask.channel.label()
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::TEXT_SUBDUED),
     );
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -50,6 +54,7 @@ pub fn mask_panel(
             }
         }
     });
+    changed |= cuts_row(ui, timeline, frame, &mut mask.channel);
     for (path, label) in openember_graph::mask_keys::MASK {
         if let Some(field) = openember_graph::mask_keys::field(mask, path) {
             changed |= crate::keyed_params::row(ui, timeline, frame, path, label, field);
@@ -72,5 +77,56 @@ pub fn mask_panel(
     }
     // A softness typed into the row above needs the radial falloff switched on.
     mask.set_softness(mask.softness());
+    changed
+}
+
+/// The `Cuts` row: four choices and a diamond that keys the choice.
+///
+/// The timeline holds numbers, so the channel is keyed as a code (0 density,
+/// 1 heat, 2 both, 3 velocity) and read back with the same mapping.
+fn cuts_row(ui: &mut Ui, timeline: &mut Timeline, frame: u32, channel: &mut MaskChannel) -> bool {
+    let path = openember_graph::mask_keys::CUTS;
+    let keyed = !timeline.keys_of(path).is_empty();
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Cuts")
+                .size(theme::FONT_SMALL)
+                .color(theme::TEXT_SUBDUED),
+        );
+        let shown = timeline
+            .value(path, frame as f32)
+            .map(MaskChannel::from_cuts_code)
+            .unwrap_or(*channel);
+        for choice in MaskChannel::CUTS {
+            if ui
+                .add_enabled(
+                    !keyed,
+                    egui::Button::selectable(shown == choice, choice.label()),
+                )
+                .clicked()
+            {
+                *channel = choice;
+                changed = true;
+            }
+        }
+        let here = timeline.has_key_at(path, frame);
+        let glyph = if here { "◆" } else { "◇" };
+        let button = ui
+            .add(egui::Button::new(RichText::new(glyph).size(12.0)).frame(false))
+            .on_hover_text(if here {
+                "remove the key on this frame"
+            } else {
+                "key this cut on this frame"
+            });
+        if button.clicked() {
+            if here {
+                timeline.remove_key(path, frame);
+            } else {
+                timeline.set_key(path, frame, shown.cuts_code());
+            }
+            changed = true;
+        }
+    });
     changed
 }

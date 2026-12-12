@@ -5,7 +5,7 @@
 //! [`crate::Timeline`], so they share the diamonds, the curve kinds and the
 //! scene file. A path with no keys leaves the mask's own value alone.
 
-use crate::params::{MaskShape, VolumeMaskParams};
+use crate::params::{MaskChannel, MaskShape, VolumeMaskParams};
 use crate::{Graph, NodeKind, Timeline};
 
 /// Mask fields the timeline can drive, with their path and panel label.
@@ -15,8 +15,12 @@ pub const MASK: [(&str, &str); 6] = [
     ("mask.centre.2", "Mask z"),
     ("mask.size", "Mask size"),
     ("mask.softness", "Mask softness"),
-    ("mask.strength", "Mask strength"),
+    ("mask.strength", "Keep"),
 ];
+
+/// Path of the `Cuts` row. The timeline holds numbers, so the channel is
+/// stored as a code: 0 density, 1 heat, 2 both, 3 velocity.
+pub const CUTS: &str = "mask.cuts";
 
 /// The field behind a path, or None when the path is not a Mask field.
 pub fn field<'a>(mask: &'a mut VolumeMaskParams, path: &str) -> Option<&'a mut f32> {
@@ -56,6 +60,9 @@ pub fn animated(mask: &VolumeMaskParams, timeline: &Timeline, frame: f32) -> Vol
             *slot = value;
         }
     }
+    if let Some(code) = timeline.value(CUTS, frame) {
+        out.channel = MaskChannel::from_cuts_code(code);
+    }
     out.set_softness(out.softness());
     out
 }
@@ -85,6 +92,13 @@ pub fn apply(graph: &mut Graph, timeline: &Timeline, frame: f32) -> bool {
                 && *slot != value
             {
                 *slot = value;
+                touched = true;
+            }
+        }
+        if let Some(code) = timeline.value(CUTS, frame) {
+            let channel = MaskChannel::from_cuts_code(code);
+            if mask.channel != channel {
+                mask.channel = channel;
                 touched = true;
             }
         }

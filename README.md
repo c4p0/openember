@@ -144,16 +144,22 @@ input and it runs on every step.
 | centre x, y, z | where the mask sits, in metres from the box centre |
 | size | the radius of a sphere, or the half-size of a box |
 | softness | the width of the blended edge; 0 is a hard cut |
-| strength | how much is left inside: 0 wipes it out, 1 does nothing |
+| **Keep** | the part that survives inside the shape: 0 removes everything inside, 1 cuts nothing |
+| Cuts | `density`, `heat`, `both` or `velocity` |
 | inside / outside | cut inside the shape, or keep only the inside |
 
-Density is scaled; temperature is left alone, so a cut keeps the heat where it
-was and the smoke thins without going cold.
+`Keep` is the factor that is left, not the amount removed. A mask with
+`Keep 0` wipes its channel inside the shape; `Keep 1` changes nothing.
+
+`Cuts` picks the channel. `density` thins the smoke, `heat` drains the
+temperature so a fire can be hollow, `both` does the two, and `velocity` slows
+the gas inside the shape. The default is `density`.
 
 Every row is keyed on the same timeline as the Shape rows (`mask.centre.0/1/2`,
-`mask.size`, `mask.softness`, `mask.strength`), with the same diamonds and the
-same `linear` / `smooth` / `step` curves. A keyed mask moves the cut as the
-shot runs.
+`mask.size`, `mask.softness`, `mask.strength`, `mask.cuts`), with the same
+diamonds and the same `linear` / `smooth` / `step` curves. A keyed mask moves
+the cut as the shot runs. The `Cuts` key holds a number: 0 density, 1 heat,
+2 both, 3 velocity.
 
 The selected mask draws as a green wire shape in the viewport: three rings for a
 sphere, twelve edges for a box, dashed when the mask keeps the outside. The card
@@ -165,6 +171,7 @@ Two presets need a mask:
 |---|---|
 | `half_room` | a box mask wipes the right half of the room, so the plume is cut down one side and leans as it climbs |
 | `ball_cut` | a sphere mask eats the middle of a short explosion, so the blast burns as a shell around a dark core |
+| `hollow_fire` | a sphere mask on `heat` drains the core of a hot ball, so the middle is dark and the shell still glows |
 
 ## Export
 

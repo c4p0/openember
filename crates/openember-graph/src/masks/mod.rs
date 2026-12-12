@@ -80,7 +80,16 @@ pub fn apply_masks(fields: &mut EmitterFields, grid: Grid, masks: &[CompiledMask
                     let factor = mask_factor(masks, index, point);
                     match mask.channel {
                         MaskChannel::Density => fields.density[offset] *= factor,
-                        MaskChannel::Temperature => fields.temperature[offset] *= factor,
+                        MaskChannel::Heat => fields.temperature[offset] *= factor,
+                        MaskChannel::Both => {
+                            fields.density[offset] *= factor;
+                            fields.temperature[offset] *= factor;
+                        }
+                        MaskChannel::Velocity => {
+                            for channel in &mut fields.velocity[offset] {
+                                *channel *= factor;
+                            }
+                        }
                         MaskChannel::Force => {}
                     }
                 }
@@ -120,7 +129,9 @@ pub fn mask_fields(grid: Grid, masks: &[CompiledMask]) -> Vec<MaskGrid> {
             let mask = &masks[index];
             let channels = match mask.channel {
                 MaskChannel::Density => 1,
-                MaskChannel::Temperature => 2,
+                MaskChannel::Heat => 2,
+                MaskChannel::Both => 3,
+                MaskChannel::Velocity => 4 | 8 | 16,
                 MaskChannel::Force => 0,
             };
             let mut factor = vec![1.0; cells];
