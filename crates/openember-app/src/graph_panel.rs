@@ -123,16 +123,16 @@ fn inspector(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
         RichText::new(format!("Inspector · {id}"))
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::TEXT_SUBDUED),
+            .color(theme::MUTED),
     );
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Name").color(theme::TEXT_SUBDUED));
+        ui.label(RichText::new("Name").color(theme::MUTED));
         ui.add_space(theme::SPACE_8);
         if ui.text_edit_singleline(&mut name).changed() {
             document.graph.set_name(id, &name);
         }
     });
-    ui.label(RichText::new(kind).color(theme::TEXT_SUBDUED));
+    ui.label(RichText::new(kind).color(theme::MUTED));
     ui.label(
         RichText::new(summary)
             .size(theme::FONT_SMALL)
@@ -167,7 +167,7 @@ fn nodes(
                     ui.label(
                         RichText::new(format!("      {}", node.kind.summary()))
                             .size(theme::FONT_SMALL)
-                            .color(theme::TEXT_SUBDUED),
+                            .color(theme::MUTED),
                     );
                 })
                 .response;
@@ -183,7 +183,7 @@ fn nodes(
             ui.label(
                 RichText::new(format!("      {}", timing_text(state)))
                     .size(theme::FONT_SMALL)
-                    .color(theme::TEXT_SUBDUED),
+                    .color(theme::MUTED),
             );
         }
     }
@@ -212,7 +212,7 @@ fn links(ui: &mut Ui, document: &Document, theme: Theme, selected: Option<NodeId
             RichText::new("Links")
                 .size(theme::FONT_LABEL)
                 .strong()
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
     } else {
         ui.label(RichText::new("Links").strong());
@@ -269,6 +269,6 @@ fn rule(ui: &mut Ui) {
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::LINE),
     );
 }

@@ -28,13 +28,13 @@ pub(crate) fn force_panel(
         RichText::new("Force")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::TEXT_SUBDUED),
+            .color(theme::MUTED),
     );
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Kind")
                 .size(theme::FONT_SMALL)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
         egui::ComboBox::from_id_salt(("force_kind", id.to_string()))
             .selected_text(params.kind.label())
@@ -86,7 +86,7 @@ fn number(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_SMALL)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
         changed = ui.add(egui::DragValue::new(value).speed(0.01)).changed();
     });

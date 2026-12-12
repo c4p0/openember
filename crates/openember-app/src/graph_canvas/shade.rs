@@ -12,7 +12,7 @@ pub fn grid(painter: &Painter, rect: Rect, view: View) {
     if step < 6.0 {
         return;
     }
-    let dot = Stroke::new(1.0, openember_ui::theme::BORDER_SUBTLE);
+    let dot = Stroke::new(1.0, openember_ui::theme::LINE);
     let start_x = rect.min.x + view.offset.x.rem_euclid(step);
     let start_y = rect.min.y + view.offset.y.rem_euclid(step);
     let mut x = start_x;

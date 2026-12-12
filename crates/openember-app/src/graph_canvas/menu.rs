@@ -54,8 +54,8 @@ pub fn show(
         .constrain_to(rect);
     area.show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style())
-            .fill(theme::LAYER_1)
-            .stroke(egui::Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .fill(theme::SURFACE)
+            .stroke(egui::Stroke::new(1.0, theme::LINE))
             .corner_radius(theme::RADIUS_PANEL)
             .show(ui, |ui| {
                 ui.set_min_width(200.0);
@@ -63,7 +63,7 @@ pub fn show(
                     egui::RichText::new("Add node")
                         .size(theme::FONT_LABEL)
                         .strong()
-                        .color(theme::TEXT_SUBDUED),
+                        .color(theme::MUTED),
                 );
                 let field = ui.add(
                     egui::TextEdit::singleline(&mut menu.query)

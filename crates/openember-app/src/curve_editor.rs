@@ -19,7 +19,7 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
                 ui.label(
                     RichText::new("No keys yet. Use the diamond next to a parameter.")
                         .size(12.0)
-                        .color(theme::TEXT_SUBDUED),
+                        .color(theme::MUTED),
                 );
                 return;
             }
@@ -28,7 +28,7 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
                     "drag a key to move it · click to change the curve · right-click to delete",
                 )
                 .size(11.0)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
             );
             for path in paths {
                 row(ui, timeline, &path, frame);
@@ -52,7 +52,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
         ui.label(
             RichText::new(format!("{low:.2} .. {high:.2}"))
                 .size(11.0)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
     });
     let width = ui.available_width().max(120.0);
@@ -62,10 +62,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
         pos2(rect.min.x + 4.0, rect.center().y),
         pos2(rect.max.x - 4.0, rect.center().y),
     );
-    painter.line_segment(
-        [track.min, track.max],
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
-    );
+    painter.line_segment([track.min, track.max], Stroke::new(1.0, theme::LINE));
     let start = timeline.start;
     let span_frames = timeline.end.saturating_sub(start).max(1) as f32;
     let x_of = |value: f32| track.min.x + (value - start as f32) / span_frames * track.width();
@@ -85,7 +82,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
                 pos2(at.x - 4.0, at.y),
             ],
             theme::ACCENT,
-            Stroke::new(1.0, theme::PASTEBOARD),
+            Stroke::new(1.0, theme::BG),
         );
         painter.add(diamond);
         painter.text(
@@ -93,7 +90,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
             Align2::LEFT_BOTTOM,
             key.interpolation.label(),
             FontId::proportional(10.0),
-            theme::TEXT_SUBDUED,
+            theme::MUTED,
         );
         let hit = egui::Rect::from_center_size(at, egui::vec2(14.0, 14.0));
         let response = ui.interact(

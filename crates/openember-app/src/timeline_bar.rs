@@ -83,7 +83,7 @@ pub fn bar(
                 ui.label(
                     RichText::new(format!("{} fps", timeline.fps))
                         .size(theme::FONT_SMALL)
-                        .color(theme::TEXT_SUBDUED),
+                        .color(theme::MUTED),
                 );
                 if ui.button("Curves").clicked() {
                     actions.push(Action::Curve);
@@ -98,7 +98,7 @@ pub fn bar(
                     ui.label(
                         RichText::new(format!("last scrub {seconds:.1}s"))
                             .size(theme::FONT_SMALL)
-                            .color(theme::TEXT_SUBDUED),
+                            .color(theme::MUTED),
                     );
                 }
             });
@@ -138,7 +138,7 @@ fn track(ui: &mut Ui, timeline: &Timeline, frame: u64) -> Option<u32> {
     painter.rect_stroke(
         rail,
         radius,
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::LINE),
         egui::StrokeKind::Inside,
     );
     for key in &timeline.keys {
@@ -158,7 +158,7 @@ fn track(ui: &mut Ui, timeline: &Timeline, frame: u64) -> Option<u32> {
             align,
             text,
             FontId::proportional(theme::FONT_SMALL),
-            theme::TEXT_SUBDUED,
+            theme::MUTED,
         );
     };
     label(

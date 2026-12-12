@@ -4,7 +4,7 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
-pub mod basis;
+pub mod meridian;
 pub mod theme;
 pub mod theme_style;
 
@@ -500,7 +500,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str) -> UiOutput {
         .resizable(false)
         .frame(
             egui::Frame::new()
-                .fill(theme::LAYER_1)
+                .fill(theme::SURFACE)
                 .stroke(egui::Stroke::new(1.0, theme::PANEL_EDGE))
                 .inner_margin(egui::Margin {
                     left: margin,
@@ -615,7 +615,7 @@ fn quality_row(ui: &mut Ui, state: &mut UiState) {
     ui.label(
         egui::RichText::new(caption)
             .size(theme::FONT_SMALL)
-            .color(theme::TEXT_SUBDUED),
+            .color(theme::MUTED),
     );
 }
 
@@ -662,7 +662,7 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
     ui.label(
         egui::RichText::new(timing_line(state))
             .size(theme::FONT_SMALL)
-            .color(theme::TEXT_SUBDUED),
+            .color(theme::MUTED),
     );
     if reset {
         let defaults = SimParams::default();
@@ -924,7 +924,7 @@ fn group_header(ui: &mut Ui, title: &str) -> bool {
                 egui::RichText::new(title.to_uppercase())
                     .size(theme::FONT_LABEL)
                     .strong()
-                    .color(theme::TEXT_SUBDUED),
+                    .color(theme::MUTED),
             );
         } else {
             ui.strong(title);
@@ -939,7 +939,7 @@ fn group_header(ui: &mut Ui, title: &str) -> bool {
         ui.painter().hline(
             rect.x_range(),
             rect.center().y,
-            egui::Stroke::new(1.0, theme::BORDER_SUBTLE),
+            egui::Stroke::new(1.0, theme::LINE),
         );
     }
     reset

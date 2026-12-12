@@ -26,11 +26,11 @@ pub enum Overlay {
 }
 
 /// Card fill: Basis neutral-1000.
-const CARD_FILL: Color32 = openember_ui::theme::LAYER_2;
+const CARD_FILL: Color32 = openember_ui::theme::SURFACE_2;
 /// Card title bar: Basis neutral-900, one step above the body.
-const CARD_HEADER: Color32 = openember_ui::theme::ELEVATED;
+const CARD_HEADER: Color32 = openember_ui::theme::SURFACE_3;
 /// Card border: Basis neutral-900.
-const CARD_BORDER: Color32 = openember_ui::theme::BORDER_SUBTLE;
+const CARD_BORDER: Color32 = openember_ui::theme::LINE;
 
 /// The selection and drag marks one frame draws.
 pub struct Marks<'a> {
@@ -53,7 +53,7 @@ pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) 
         overlay,
     } = marks;
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::PASTEBOARD);
+    painter.rect_filled(rect, 0.0, theme::BG);
     shade::grid(&painter, rect, view);
     for link in graph.links() {
         let Some((from, to)) = links::ends(graph, *link, view, rect) else {
@@ -132,7 +132,7 @@ pub fn card(
     painter.rect_filled(
         shadow,
         corner(),
-        theme::SHADOW_INK.gamma_multiply(alpha as f32 / 255.0),
+        theme::SHADOW_COLOR.gamma_multiply(alpha as f32 / 255.0),
     );
     painter.rect_filled(screen.rect, corner(), CARD_FILL);
     painter.rect_stroke(screen.rect, corner(), border, StrokeKind::Inside);
@@ -175,10 +175,10 @@ pub fn card(
     let summary = painter.layout(
         node.kind.summary().to_string(),
         FontId::proportional(theme::FONT_SMALL),
-        theme::TEXT_SUBDUED,
+        theme::MUTED,
         screen.body.width(),
     );
-    painter.galley(screen.body.left_top(), summary, theme::TEXT_SUBDUED);
+    painter.galley(screen.body.left_top(), summary, theme::MUTED);
     for (kind, at) in &screen.inputs {
         port(painter, *at, *kind);
         painter.text(
@@ -221,7 +221,7 @@ fn card_title(node: &openember_graph::Node) -> String {
 /// A port dot in its channel colour.
 pub fn port(painter: &Painter, at: Pos2, kind: openember_graph::PinKind) {
     painter.circle_filled(at, PORT_R, layout::port_color(kind));
-    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::PASTEBOARD));
+    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::BG));
 }
 
 /// Maps a card from graph space to screen space.
@@ -260,6 +260,6 @@ pub fn status(painter: &Painter, rect: Rect, text: &str) {
         Align2::LEFT_BOTTOM,
         text,
         FontId::proportional(12.0),
-        theme::TEXT_SUBDUED,
+        theme::MUTED,
     );
 }

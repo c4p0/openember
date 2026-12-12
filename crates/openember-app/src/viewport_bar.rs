@@ -16,7 +16,7 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
     area.show(ui.ctx(), |ui| {
         egui::Frame::new()
             .fill(theme::OVERLAY)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .stroke(Stroke::new(1.0, theme::LINE))
             .corner_radius(theme::RADIUS_PANEL)
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
@@ -24,13 +24,9 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for option in Pass::ALL {
                         let active = *pass == option;
-                        let label = RichText::new(option.label()).size(theme::FONT_SMALL).color(
-                            if active {
-                                theme::TEXT
-                            } else {
-                                theme::TEXT_SUBDUED
-                            },
-                        );
+                        let label = RichText::new(option.label())
+                            .size(theme::FONT_SMALL)
+                            .color(if active { theme::TEXT } else { theme::MUTED });
                         let button = ui.selectable_label(active, label);
                         let button = if option == Pass::Pressure {
                             button.on_hover_text("pressure field of the projection solve")
@@ -80,7 +76,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
         Align2::RIGHT_TOP,
         sub,
         FontId::proportional(11.0),
-        theme::TEXT_SUBDUED,
+        theme::MUTED,
     );
     if !note.is_empty() {
         painter.text(
@@ -88,7 +84,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
             Align2::LEFT_BOTTOM,
             note,
             FontId::proportional(11.0),
-            theme::TEXT_SUBDUED,
+            theme::MUTED,
         );
     }
 }
@@ -110,7 +106,7 @@ pub fn library_button(ui: &mut Ui, viewport: Rect) -> bool {
     area.show(ui.ctx(), |ui| {
         egui::Frame::new()
             .fill(theme::OVERLAY)
-            .stroke(Stroke::new(1.0, theme::BORDER_SUBTLE))
+            .stroke(Stroke::new(1.0, theme::LINE))
             .corner_radius(theme::RADIUS_PANEL)
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {

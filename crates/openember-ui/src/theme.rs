@@ -1,21 +1,21 @@
-//! The window theme: Basis by default, with the retired Spectrum 2 dark look
-//! and the old egui look still selectable.
+//! The window theme: Meridian 1.1 by default, with the retired Spectrum 2 dark
+//! look and the old egui look still selectable.
 //!
 //! The layout does not change: only colour, type, spacing, radius, control
-//! shape and states. Every colour comes from [`crate::basis`].
+//! shape and states. Every colour comes from [`crate::meridian`].
 
 use egui::{Id, RichText, Stroke, Ui, vec2};
 
-use crate::theme_style::{basis_dark, legacy, spectrum_dark};
+use crate::theme_style::{legacy, meridian_dark, spectrum_dark};
 
-pub use crate::basis::*;
+pub use crate::meridian::*;
 
 /// Which look the window draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Theme {
-    /// Basis, the design system every product uses.
+    /// Meridian 1.1, the design system the window uses.
     #[default]
-    Basis,
+    Meridian,
     /// The retired Spectrum 2 dark look.
     Spectrum,
     /// The egui look the window had before.
@@ -23,18 +23,19 @@ pub enum Theme {
 }
 
 impl Theme {
-    /// The theme named by `OPENEMBER_THEME`, Basis when it is unset.
+    /// The theme named by `OPENEMBER_THEME`, Meridian when it is unset.
+    /// `basis` is accepted as an old name for Meridian.
     pub fn from_env() -> Self {
         match std::env::var("OPENEMBER_THEME").as_deref() {
             Ok("spectrum") => Self::Spectrum,
             Ok("legacy") => Self::Legacy,
-            _ => Self::Basis,
+            _ => Self::Meridian,
         }
     }
 
-    /// True for the Basis theme.
-    pub fn is_basis(self) -> bool {
-        self == Self::Basis
+    /// True for the Meridian theme.
+    pub fn is_meridian(self) -> bool {
+        self == Self::Meridian
     }
 
     /// True for the retired Spectrum theme.
@@ -50,7 +51,7 @@ impl Theme {
     /// The egui style for this theme.
     pub fn style(self) -> egui::Style {
         match self {
-            Self::Basis => basis_dark(),
+            Self::Meridian => meridian_dark(),
             Self::Spectrum => spectrum_dark(),
             Self::Legacy => legacy(),
         }
@@ -72,19 +73,19 @@ pub fn current(context: &egui::Context) -> Theme {
 /// Fill and border of one node card in the graph panel.
 pub fn node_colors(selected: bool) -> (egui::Color32, Stroke) {
     if selected {
-        (LAYER_2, Stroke::new(FOCUS_WIDTH, ACCENT))
+        (SURFACE_2, Stroke::new(FOCUS_WIDTH, ACCENT))
     } else {
-        (LAYER_2, Stroke::new(1.0, BORDER_SUBTLE))
+        (SURFACE_2, Stroke::new(1.0, LINE))
     }
 }
 
 /// Colour of a link line in the graph panel.
 pub fn link_color(active: bool) -> egui::Color32 {
-    if active { ACCENT } else { TEXT_SUBDUED }
+    if active { ACCENT } else { MUTED }
 }
 
-/// One inspector row: subdued label on the left, control on the right, an
-/// 8 px gap. The legacy theme keeps the old row.
+/// One inspector row: muted label on the left, control on the right, an 8 px
+/// gap. The legacy theme keeps the old row.
 pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
     if current(ui.ctx()).is_legacy() {
         ui.horizontal(|ui| {
@@ -93,31 +94,38 @@ pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
         });
     } else {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(label).size(FONT_LABEL).color(TEXT_SUBDUED));
+            ui.label(RichText::new(label).size(FONT_LABEL).color(MUTED));
             ui.add_space(SPACE_8);
             add(ui);
         });
     }
 }
 
-/// The primary button: blue-600 fill with a white label, blue-700 on hover.
+/// The primary button: the brand fill with the inverted label, brand-hover on
+/// hover. Meridian allows one per view.
 pub fn primary_button(ui: &mut Ui, text: &str) -> egui::Response {
     ui.scope(|ui| {
+        // The style forces one text colour on every widget, so the inverted
+        // label has to be set here as well as on the stroke.
+        ui.visuals_mut().override_text_color = Some(ON_BRAND);
         let widgets = &mut ui.style_mut().visuals.widgets;
-        widgets.inactive.bg_fill = ACCENT_STRONG;
-        widgets.inactive.weak_bg_fill = ACCENT_STRONG;
-        widgets.inactive.bg_stroke = Stroke::new(1.0, ACCENT_STRONG);
-        widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-        widgets.hovered.bg_fill = ACCENT_DEEP;
-        widgets.hovered.weak_bg_fill = ACCENT_DEEP;
-        widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
-        widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+        widgets.inactive.bg_fill = BRAND;
+        widgets.inactive.weak_bg_fill = BRAND;
+        widgets.inactive.bg_stroke = Stroke::new(1.0, BRAND);
+        widgets.inactive.fg_stroke = Stroke::new(1.0, ON_BRAND);
+        widgets.hovered.bg_fill = BRAND_HOVER;
+        widgets.hovered.weak_bg_fill = BRAND_HOVER;
+        widgets.hovered.bg_stroke = Stroke::new(1.0, BRAND_HOVER);
+        widgets.hovered.fg_stroke = Stroke::new(1.0, ON_BRAND);
+        widgets.active.bg_fill = BRAND_HOVER;
+        widgets.active.weak_bg_fill = BRAND_HOVER;
+        widgets.active.fg_stroke = Stroke::new(1.0, ON_BRAND);
         ui.button(RichText::new(text).size(FONT_LABEL))
     })
     .inner
 }
 
-/// A section header: 12 px semibold, subdued, with a 1 px rule under it.
+/// A section header: 12 px semibold, muted, with a 1 px rule under it.
 pub fn section_header(ui: &mut Ui, title: &str) {
     if current(ui.ctx()).is_legacy() {
         ui.strong(title);
@@ -126,14 +134,11 @@ pub fn section_header(ui: &mut Ui, title: &str) {
             RichText::new(title.to_uppercase())
                 .size(FONT_LABEL)
                 .strong()
-                .color(TEXT_SUBDUED),
+                .color(MUTED),
         );
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(vec2(width, 1.0), egui::Sense::hover());
-        ui.painter().hline(
-            rect.x_range(),
-            rect.center().y,
-            Stroke::new(1.0, BORDER_SUBTLE),
-        );
+        ui.painter()
+            .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, LINE));
     }
 }

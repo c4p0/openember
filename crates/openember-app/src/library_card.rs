@@ -35,7 +35,7 @@ pub fn card(
     let mut action = None;
     let size = Vec2::new(CARD_WIDTH, CARD_HEIGHT);
     let frame = egui::Frame::new()
-        .fill(theme::LAYER_2)
+        .fill(theme::SURFACE_2)
         .stroke(Stroke::new(
             if is_open { 2.0 } else { 1.0 },
             if is_open {
@@ -67,13 +67,13 @@ pub fn card(
                     );
                 }
                 None => {
-                    ui.painter().rect_filled(rect, 3.0, theme::PASTEBOARD);
+                    ui.painter().rect_filled(rect, 3.0, theme::BG);
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
                         &preset.title,
                         egui::FontId::proportional(theme::FONT_SMALL),
-                        theme::TEXT_SUBDUED,
+                        theme::MUTED,
                     );
                 }
             }
@@ -96,17 +96,17 @@ pub fn card(
             ui.label(
                 RichText::new(one_line(&preset.description, 34))
                     .size(theme::FONT_SMALL)
-                    .color(theme::TEXT_SUBDUED),
+                    .color(theme::MUTED),
             );
             ui.label(
                 RichText::new(preset.tags.join(" · "))
                     .size(theme::FONT_SMALL)
-                    .color(theme::TEXT_DISABLED),
+                    .color(theme::FAINT),
             );
             ui.label(
                 RichText::new(format!("{}³ · {} frames", preset.resolution, preset.frames))
                     .size(theme::FONT_SMALL)
-                    .color(theme::TEXT_DISABLED),
+                    .color(theme::FAINT),
             );
             ui.horizontal(|ui| {
                 if theme::primary_button(ui, "Open").clicked() {

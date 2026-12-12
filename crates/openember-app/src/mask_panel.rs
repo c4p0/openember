@@ -27,7 +27,7 @@ pub fn mask_panel(
         RichText::new("Mask")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::TEXT_SUBDUED),
+            .color(theme::MUTED),
     );
     ui.label(
         RichText::new(format!(
@@ -35,14 +35,14 @@ pub fn mask_panel(
             mask.channel.label()
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::TEXT_SUBDUED),
+        .color(theme::MUTED),
     );
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Shape")
                 .size(theme::FONT_SMALL)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
         for shape in MaskShape::ALL {
             if ui
@@ -66,7 +66,7 @@ pub fn mask_panel(
         ui.label(
             RichText::new("Keeps")
                 .size(theme::FONT_SMALL)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
         ui.selectable_value(&mut now_inside, true, "inside");
         ui.selectable_value(&mut now_inside, false, "outside");
@@ -92,7 +92,7 @@ fn cuts_row(ui: &mut Ui, timeline: &mut Timeline, frame: u32, channel: &mut Mask
         ui.label(
             RichText::new("Cuts")
                 .size(theme::FONT_SMALL)
-                .color(theme::TEXT_SUBDUED),
+                .color(theme::MUTED),
         );
         let shown = timeline
             .value(path, frame as f32)
