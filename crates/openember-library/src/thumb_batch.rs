@@ -11,7 +11,7 @@ use openember_graph::{force_scale, mask_fields};
 use openember_render::{Pass, RenderSettings, VolumeRenderer, render_to_buffer};
 
 use crate::look::look_from;
-use crate::scene::{self, GraphScene, SEED_FRAMES};
+use crate::scene::{self, GraphScene};
 use crate::thumb::THUMB_OFFSET;
 
 /// Solver size used for a thumbnail. Small on purpose: a card is 320 wide.
@@ -50,7 +50,10 @@ impl ThumbnailRenderer {
     /// [`THUMB_OFFSET`]. Returns RGBA8 pixels.
     pub fn render(&mut self, document: &Document, width: u32) -> Result<Vec<u8>, String> {
         let root = crate::mesh_root::root_for(None);
-        let compiled = document
+        // A copy, because the card is stepped frame by frame: a moving preset
+        // must show its shape where the timeline puts it, not at frame zero.
+        let mut document = document.clone();
+        let mut compiled = document
             .compile_with_root(&root)
             .map_err(|error| error.to_string())?;
         let grid = grid_for(compiled.resolution.min(THUMB_RESOLUTION));
@@ -59,17 +62,36 @@ impl ThumbnailRenderer {
         let colliders = scene::load_colliders(grid, &compiled.colliders, None)?;
         let masks = mask_fields(grid, &compiled.masks);
         let force_scale = force_scale(&compiled.masks);
-        let scene = GraphScene {
-            emitters: &compiled.emitters,
-            forces: &compiled.forces,
-            masks: &masks,
-            force_scale,
-            colliders: &colliders,
-        };
+        let forces = compiled.forces.clone();
         let sim = compiled.params;
-        scene::seed(&mut solver, grid, &scene, &sim, SEED_FRAMES)?;
-        let target = document.timeline.start + THUMB_OFFSET;
-        for frame in SEED_FRAMES..=u64::from(target) {
+        let mut emitters = compiled.emitters.clone();
+        // A still preset is shown a few frames in. A moving preset is shown at
+        // the middle of its timeline, or its card is a still with no motion.
+        let target = if openember_graph::shape_keys::has_keys(&document.timeline) {
+            (document.timeline.start + document.timeline.end) / 2
+        } else {
+            document.timeline.start + THUMB_OFFSET
+        };
+        for frame in 0..=u64::from(target) {
+            // Move a keyed shape, then re-read the emitters so the card sees it.
+            let moved = openember_graph::shape_keys::apply(
+                &mut document.graph,
+                &document.timeline,
+                frame as f32,
+            );
+            if moved {
+                compiled = document
+                    .compile_with_root(&root)
+                    .map_err(|error| error.to_string())?;
+                emitters = compiled.emitters.clone();
+            }
+            let scene = GraphScene {
+                emitters: &emitters,
+                forces: &forces,
+                masks: &masks,
+                force_scale,
+                colliders: &colliders,
+            };
             scene::step(&mut solver, grid, &scene, &sim, frame as f32 * sim.dt)?;
         }
         let mut look = look_from(&compiled.render);

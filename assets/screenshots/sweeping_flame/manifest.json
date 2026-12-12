@@ -1,0 +1,27 @@
+{
+  "name": "sweeping_flame",
+  "start": 50,
+  "end": 50,
+  "step": 1,
+  "width": 640,
+  "height": 360,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "png",
+  "pattern": "{name}_{frame:04}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "fit_subject": false,
+  "frames": 1,
+  "file_count": 1,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "sweeping_flame_0050.png",
+      "frame": 50,
+      "bytes": 542241,
+      "checksum": "18e0f5f880ef496f"
+    }
+  ]
+}

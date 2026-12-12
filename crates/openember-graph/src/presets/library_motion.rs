@@ -26,6 +26,15 @@ fn fire_render() -> RenderParams {
     }
 }
 
+/// The sweep needs a dimmer look, or the trail burns to white at its head.
+fn sweep_render() -> RenderParams {
+    RenderParams {
+        emission_strength: 0.6,
+        exposure: 0.85,
+        ..fire_render()
+    }
+}
+
 /// A keyed move across x, smooth in between: slow at the ends, fast in the
 /// middle, so the trail forms where the shape travels quickest.
 fn sweep(timeline: &mut Timeline, path: &str, first: (u32, f32), last: (u32, f32)) {
@@ -40,6 +49,7 @@ fn scene(
     shape: ShapeParams,
     emitter: EmitterParams,
     sim: SimulationParams,
+    render: RenderParams,
 ) -> crate::NodeId {
     let simulation = graph
         .add_node(NodeKind::Simulation(sim))
@@ -53,7 +63,7 @@ fn scene(
     link(graph, shape_node, PinKind::Shape, emitter_node);
     link(graph, emitter_node, PinKind::Emitter, simulation);
     let render_node = graph
-        .add_node(NodeKind::Render(fire_render()))
+        .add_node(NodeKind::Render(render))
         .expect("a render node always fits");
     link(graph, simulation, PinKind::Simulation, render_node);
     simulation
@@ -65,10 +75,10 @@ fn scene(
 /// the lit gas stays behind it as a warm ribbon.
 pub fn sweeping_flame_document() -> Document {
     let mut graph = Graph::default();
-    let shape = ShapeParams::sphere(0.22, [0.0, -0.84, 0.0]);
+    let shape = ShapeParams::sphere(0.28, [0.0, -0.84, 0.0]);
     let emitter = EmitterParams {
         fuel: 3.2,
-        temperature: 3.2,
+        temperature: 2.6,
         velocity: [0.0, 2.0, 0.0],
         velocity_rate: 1.4,
         shape: shape.clone(),
@@ -88,14 +98,16 @@ pub fn sweeping_flame_document() -> Document {
         confinement: 0.7,
         ..base_sim()
     };
-    scene(&mut graph, shape, emitter, sim);
+    scene(&mut graph, shape, emitter, sim, sweep_render());
 
-    let mut document = ranged(Document::new("sweeping_flame", graph), 40, 110);
+    // The sweep runs on frames 10 to 50, so the three stills at 10, 30 and 50
+    // catch the start, the middle and the end of the move.
+    let mut document = ranged(Document::new("sweeping_flame", graph), 10, 110);
     sweep(
         &mut document.timeline,
         "shape.position.0",
-        (30, -0.42),
-        (50, 0.42),
+        (10, -0.85),
+        (50, 0.85),
     );
     document
 }
@@ -130,7 +142,7 @@ pub fn pulsing_jet_document() -> Document {
         confinement: 0.6,
         ..base_sim()
     };
-    scene(&mut graph, shape, emitter, sim);
+    scene(&mut graph, shape, emitter, sim, fire_render());
 
     let mut document = ranged(Document::new("pulsing_jet", graph), 40, 110);
     // Two beats: down at 30, 60 and 90, up at 45 and 75.
