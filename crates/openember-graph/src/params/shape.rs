@@ -157,6 +157,15 @@ pub struct ShapeParams {
     pub position: [f32; 3],
     /// Euler rotation about x, y and z in degrees.
     pub rotation: [f32; 3],
+    /// Uniform scale of the primitive about its position. 1 by default, so an
+    /// older shape keeps its size.
+    pub scale: f32,
+    /// Multiplier on the fuel of the emitter that uses this shape.
+    pub density: f32,
+    /// Multiplier on the injected temperature.
+    pub temperature: f32,
+    /// Multiplier on the emit speed of the emitter that uses this shape.
+    pub emit_velocity: f32,
     /// Falloff towards the edge.
     pub falloff: Falloff,
     /// Regions cut out of the shape.
@@ -182,6 +191,10 @@ impl Default for ShapeParams {
             minor_radius: 0.1,
             position: [0.0; 3],
             rotation: [0.0; 3],
+            scale: 1.0,
+            density: 1.0,
+            temperature: 1.0,
+            emit_velocity: 1.0,
             falloff: Falloff::none(),
             holes: Vec::new(),
             mesh: MeshShape::default(),

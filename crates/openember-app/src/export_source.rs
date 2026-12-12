@@ -120,6 +120,14 @@ impl SceneSource {
         })
     }
 
+    /// Centre of the first emitter shape at the current frame, for tests.
+    #[cfg(test)]
+    pub(crate) fn emitter_position(&self, index: usize) -> Option<[f32; 3]> {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.shape.position)
+    }
+
     /// Runs the frames up to `index`, including the seed the viewport uses.
     fn advance(&mut self, index: u32) -> Result<(), ExportFailure> {
         let grid = self.grid;
@@ -127,6 +135,7 @@ impl SceneSource {
         if self.frame == 0 && index > 0 {
             let scene = GraphScene {
                 emitters: &self.emitters,
+                timeline: &self.timeline,
                 forces: &self.forces,
                 masks: &self.mask_grids,
                 force_scale: self.force_scale,
@@ -140,13 +149,21 @@ impl SceneSource {
             let time = self.frame as f32 * self.sim.dt;
             let scene = GraphScene {
                 emitters: &self.emitters,
+                timeline: &self.timeline,
                 forces: &self.forces,
                 masks: &self.mask_grids,
                 force_scale: self.force_scale,
                 colliders: &self.colliders,
             };
-            graph_scene::step(&mut self.solver, grid, &scene, &sim, time)
-                .map_err(ExportFailure::Frames)?;
+            graph_scene::step(
+                &mut self.solver,
+                grid,
+                &scene,
+                &sim,
+                time,
+                self.frame as f32,
+            )
+            .map_err(ExportFailure::Frames)?;
             self.frame += 1;
         }
         Ok(())
@@ -238,10 +255,18 @@ impl FrameSource for SceneSource {
             &mut self.look,
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
-        if crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph)
+        let force_moved =
+            crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph);
+        let shape_moved = openember_graph::shape_keys::apply(
+            &mut self.document.graph,
+            &self.timeline,
+            index as f32,
+        );
+        if (force_moved || shape_moved)
             && let Ok(compiled) = crate::mesh_root::compile(&mut self.document, None)
         {
             self.forces = compiled.forces;
+            self.emitters = compiled.emitters;
         }
         self.advance(index)?;
         self.render()

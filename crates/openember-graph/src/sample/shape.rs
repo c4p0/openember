@@ -33,27 +33,41 @@ pub fn bounds(shape: &ShapeParams) -> ([f32; 3], [f32; 3]) {
 }
 
 fn bounding_radius(shape: &ShapeParams) -> f32 {
-    match shape.kind {
-        ShapeKind::Box => {
-            0.5 * (shape.size[0] * shape.size[0]
-                + shape.size[1] * shape.size[1]
-                + shape.size[2] * shape.size[2])
-                .sqrt()
+    let scale = scale_of(shape);
+    scale
+        * match shape.kind {
+            ShapeKind::Box => {
+                0.5 * (shape.size[0] * shape.size[0]
+                    + shape.size[1] * shape.size[1]
+                    + shape.size[2] * shape.size[2])
+                    .sqrt()
+            }
+            ShapeKind::Sphere => shape.radius,
+            ShapeKind::Cylinder => {
+                (shape.radius * shape.radius + shape.height * shape.height * 0.25).sqrt()
+            }
+            ShapeKind::Torus => shape.major_radius + shape.minor_radius,
         }
-        ShapeKind::Sphere => shape.radius,
-        ShapeKind::Cylinder => {
-            (shape.radius * shape.radius + shape.height * shape.height * 0.25).sqrt()
-        }
-        ShapeKind::Torus => shape.major_radius + shape.minor_radius,
+}
+
+/// Uniform scale of the shape, never zero or negative.
+pub(crate) fn scale_of(shape: &ShapeParams) -> f32 {
+    let scale = shape.scale;
+    if scale.is_finite() && scale > 1.0e-4 {
+        scale
+    } else {
+        1.0e-4
     }
 }
 
 /// Moves `point` into the shape's local space: no translation, no rotation.
 fn to_local(shape: &ShapeParams, point: [f32; 3]) -> [f32; 3] {
+    // A scaled shape is the same shape measured in smaller or larger units.
+    let scale = scale_of(shape);
     let d = [
-        point[0] - shape.position[0],
-        point[1] - shape.position[1],
-        point[2] - shape.position[2],
+        (point[0] - shape.position[0]) / scale,
+        (point[1] - shape.position[1]) / scale,
+        (point[2] - shape.position[2]) / scale,
     ];
     let m = rotation_matrix(shape.rotation);
     [

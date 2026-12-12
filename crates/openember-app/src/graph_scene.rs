@@ -12,7 +12,8 @@ use openember_core::{Grid, SimParams};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, MaskField};
 use openember_graph::colliders::voxelise;
 use openember_graph::{
-    ColliderParams, CompiledForce, EmitterSource, ForceKind, MaskGrid, emitter_fields,
+    ColliderParams, CompiledForce, EmitterSource, ForceKind, MaskGrid, Timeline,
+    emitter_fields_over,
 };
 
 /// Frames a graph preset runs before the window shows it.
@@ -42,6 +43,8 @@ impl SolidField {
 pub(crate) struct GraphScene<'a> {
     /// Active emitter sources.
     pub emitters: &'a [EmitterSource],
+    /// Keys of the scene, so a moving shape is read at each substep.
+    pub timeline: &'a Timeline,
     /// Compiled forces.
     pub forces: &'a [CompiledForce],
     /// Per-cell volume masks, one per chain.
@@ -102,16 +105,25 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
     }
 }
 
-/// Samples the emitters at `time` seconds, masks them, injects them, clears
-/// the colliders, and steps once with every force applied at each substep.
+/// Samples the emitters at every substep moment of `frame`, masks them,
+/// injects them, clears the colliders, and steps once with every force applied
+/// at each substep.
 pub(crate) fn step(
     solver: &mut GpuSolver,
     grid: Grid,
     scene: &GraphScene<'_>,
     sim: &SimParams,
     time: f32,
+    frame: f32,
 ) -> Result<(), String> {
-    let fields = emitter_fields(grid, scene.emitters, time);
+    let fields = emitter_fields_over(
+        grid,
+        scene.emitters,
+        scene.timeline,
+        frame,
+        sim.substeps,
+        time,
+    );
     let source = FieldSource {
         min: fields.min,
         size: fields.size,
@@ -158,7 +170,14 @@ pub(crate) fn seed(
     frames: u64,
 ) -> Result<(), String> {
     for frame in 0..frames {
-        step(solver, grid, scene, sim, frame as f32 * sim.dt)?;
+        step(
+            solver,
+            grid,
+            scene,
+            sim,
+            frame as f32 * sim.dt,
+            frame as f32,
+        )?;
     }
     Ok(())
 }

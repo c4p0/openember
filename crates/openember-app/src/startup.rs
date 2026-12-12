@@ -172,6 +172,36 @@ impl State {
                 eprintln!("openember: cannot resize for {name}: {error}");
             }
         }
+        // A capture can sweep a Shape across the box, so one still shows a
+        // shape on the move. The keys are the same ones the timeline edits.
+        if std::env::var("OPENEMBER_SHAPE_MOVE").is_ok() {
+            // Keys from the first frame to frame 60, so a capture at frame 30
+            // catches the shape half way across with a trail behind it.
+            let (before, after) = (0u32, 60u32);
+            app.document.timeline.start = before;
+            app.document
+                .timeline
+                .set_key("shape.position.0", before, -0.34);
+            app.document
+                .timeline
+                .set_key("shape.position.0", after, 0.34);
+            for frame in [before, after] {
+                app.document.timeline.set_interpolation(
+                    "shape.position.0",
+                    frame,
+                    openember_graph::Interpolation::Smooth,
+                );
+            }
+            let frame = app.ui.frame as f32;
+            openember_graph::shape_keys::apply(
+                &mut app.document.graph,
+                &app.document.timeline,
+                frame,
+            );
+            if let Err(error) = app.apply_graph() {
+                eprintln!("openember: cannot reload the moving shape: {error}");
+            }
+        }
         // A capture can point a Shape at a file that is not there, to show the
         // plain error line without a pointer.
         if std::env::var("OPENEMBER_MESH_MISSING").is_ok() {

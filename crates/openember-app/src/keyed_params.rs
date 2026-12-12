@@ -2,7 +2,7 @@
 
 use egui::{RichText, Ui};
 use openember_core::SimParams;
-use openember_graph::{ForceParams, Graph, NodeKind, Timeline};
+use openember_graph::{ForceParams, Graph, NodeId, NodeKind, Timeline};
 use openember_render::{LookSettings, RenderSettings};
 use openember_ui::RenderKnobs;
 use openember_ui::theme;
@@ -166,6 +166,39 @@ pub fn panel(
     }
     for (path, label) in RENDER {
         if let Some(field) = render_field(render, path) {
+            changed |= row(ui, timeline, frame, path, label, field);
+        }
+    }
+    changed
+}
+
+/// The keyed rows for one Shape node: its placement and its injection gain.
+///
+/// These use the same keys as every other animated value, so they share the
+/// diamonds, the linear/smooth/step curve kinds and the scene file.
+pub fn shape_key_rows(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    graph: &mut Graph,
+    id: NodeId,
+) -> bool {
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    let NodeKind::Shape(shape) = &mut node.kind else {
+        return false;
+    };
+    ui.separator();
+    ui.label(
+        RichText::new("Shape keys")
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::TEXT_SUBDUED),
+    );
+    let mut changed = false;
+    for (path, label) in openember_graph::shape_keys::SHAPE {
+        if let Some(field) = openember_graph::shape_keys::field(shape, path) {
             changed |= row(ui, timeline, frame, path, label, field);
         }
     }

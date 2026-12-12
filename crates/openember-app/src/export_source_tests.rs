@@ -109,3 +109,50 @@ fn the_export_settings_keep_their_size() {
     assert_eq!(settings.width, 64);
     assert_eq!(settings.height, 36);
 }
+
+/// A headless export evaluates the scene at the frame it renders, so a keyed
+/// shape sits where its curve says on frame N, not at its frame-0 place.
+#[test]
+fn the_export_at_frame_n_puts_the_shape_where_the_curve_says() {
+    openember_gpu::test_support::ensure_adapter();
+    if openember_gpu::headless().is_err() {
+        println!("openember: GPU tests skipped, no Vulkan adapter found");
+        return;
+    }
+    let mut document = crate::export_util::with_grid_resolution(&presets::plume_document(), 32)
+        .expect("resolution patch");
+    document.timeline.set_key("shape.position.0", 0, -0.6);
+    document.timeline.set_key("shape.position.0", 40, 0.6);
+    let folder = std::env::temp_dir().join(format!("openember-move-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let settings = ExportSettings {
+        name: "moving".to_string(),
+        start: 0,
+        end: 20,
+        width: 64,
+        height: 36,
+        format: Format::Png,
+        pass: "beauty".to_string(),
+        quality: "low".to_string(),
+        folder: folder.clone(),
+        ..Default::default()
+    };
+    let mut source = SceneSource::new(&document, &settings).expect("a scene source");
+    source.frame(20).expect("frame 20 renders");
+    let placement = source.emitter_position(0).expect("one emitter shape");
+    // Half way along a linear curve from -0.6 to 0.6 is 0.0.
+    assert!(
+        placement[0].abs() < 0.05,
+        "frame 20 should be half way, got x {}",
+        placement[0]
+    );
+    source.frame(40).expect("frame 40 renders");
+    let late = source.emitter_position(0).expect("one emitter shape");
+    assert!(
+        (late[0] - 0.6).abs() < 0.05,
+        "frame 40 should be at the last key, got x {}",
+        late[0]
+    );
+    assert!(late[0] > placement[0] + 0.5, "the shape really moved");
+    let _ = std::fs::remove_dir_all(&folder);
+}

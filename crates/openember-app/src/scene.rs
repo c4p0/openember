@@ -20,6 +20,7 @@ impl State {
         }
         let scene = graph_scene::GraphScene {
             emitters: &self.graph_emitters,
+            timeline: &self.document.timeline,
             forces: &self.graph_forces,
             masks: &self.graph_mask_grids,
             force_scale: self.graph_force_scale,

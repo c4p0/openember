@@ -24,13 +24,21 @@ impl State {
             let time = self.ui.elapsed as f32;
             let scene = graph_scene::GraphScene {
                 emitters: &self.graph_emitters,
+                timeline: &self.document.timeline,
                 forces: &self.graph_forces,
                 masks: &self.graph_mask_grids,
                 force_scale: self.graph_force_scale,
                 colliders: &self.graph_colliders,
             };
-            graph_scene::step(&mut self.solver, self.grid, &scene, &self.ui.sim, time)
-                .map_err(AppError::Simulation)?;
+            graph_scene::step(
+                &mut self.solver,
+                self.grid,
+                &scene,
+                &self.ui.sim,
+                time,
+                self.ui.frame as f32,
+            )
+            .map_err(AppError::Simulation)?;
         }
         self.ui.substeps = self.solver.last_substeps();
         self.ui.frame += 1;
@@ -61,6 +69,13 @@ impl State {
         ) {
             self.refresh_forces();
         }
+        // Shape keys reach the solver through the compiled emitters, which read
+        // the timeline again at every substep.
+        openember_graph::shape_keys::apply(
+            &mut self.document.graph,
+            &timeline,
+            self.ui.frame as f32,
+        );
     }
 
     /// Recompiles the forces so a keyed force reaches the solver.

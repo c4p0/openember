@@ -45,7 +45,9 @@ pub use params::{
     RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
 };
 pub use pin::{Direction, Pin, PinKind, PinRef};
-pub use sample::{EmitterFields, emitter_field, emitter_fields};
+pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};
+pub use shape_keys::SHAPE as SHAPE_KEYS;
+pub mod shape_keys;
 pub use timeline::{Interpolation, Key, Timeline};
 
 /// A graph rule that a link or a document breaks.
