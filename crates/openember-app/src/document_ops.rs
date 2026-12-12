@@ -103,6 +103,7 @@ impl State {
             exposure: compiled.render.exposure,
             emission: compiled.render.emission_strength,
             fire_threshold: compiled.render.blackbody_ramp_position,
+            iso_threshold: compiled.render.iso_threshold,
             ..base
         };
         if let Some(resolution) = resolution_for(compiled.resolution) {
@@ -177,6 +178,7 @@ impl State {
             smoke_sigma: scene.render.smoke_sigma,
             emission: scene.render.emission,
             fire_threshold: scene.render.fire_threshold,
+            iso_threshold: 0.35,
             detail: 1.0,
         };
         self.ui.zoom = scene.render.zoom;

@@ -115,6 +115,8 @@ pub(crate) struct Parts {
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) size: [u32; 2],
     pub(crate) adapter_name: String,
+    /// Frame the headless startup must reach before the first picture.
+    pub(crate) frame: Option<u64>,
 }
 
 /// What a headless capture shows.

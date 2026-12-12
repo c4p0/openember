@@ -29,6 +29,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
             strength: light.strength,
         };
     }
+    look.iso_threshold = params.iso_threshold;
     look.quality = 1;
     look.pass = Pass::from_name(params.pass_name()).unwrap_or_default().id();
     look

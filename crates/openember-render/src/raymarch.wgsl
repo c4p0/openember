@@ -324,6 +324,37 @@ fn flame_color(temperature: f32, density: f32) -> vec3<f32> {
     return color;
 }
 
+// Warm key and cool fill directions for the isosurface pass. The key follows
+// the scene light so the shell agrees with the volume shadows; the fill comes
+// from the other side, lower and bluer.
+fn iso_key_direction() -> vec3<f32> {
+    return normalize(camera.light_direction.xyz);
+}
+
+fn iso_fill_direction() -> vec3<f32> {
+    let key = iso_key_direction();
+    return normalize(vec3<f32>(-key.x * 0.9 + 0.15, max(key.y * 0.4, 0.25), -key.z * 0.9 - 0.2));
+}
+
+// Short shadow march from the surface toward the key light. Inside a fold or
+// under an overhang the density stays high, so the key term fades there. This
+// is what gives the shape.
+fn iso_self_shadow(point: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let key = iso_key_direction();
+    let extent = camera.bounds_max.xyz - camera.bounds_min.xyz;
+    let steps = 10;
+    let step_length = length(extent) * 0.30 / f32(steps);
+    var travel = step_length * 0.75;
+    var occlusion = 0.0;
+    for (var i = 0; i < steps; i = i + 1) {
+        let at = point + normal * 0.015 + key * travel;
+        occlusion = max(occlusion, sample_density(at));
+        travel = travel + step_length;
+    }
+    let threshold = pass_iso_threshold();
+    return 1.0 - 0.92 * smoothstep(threshold * 0.75, threshold * 1.8, occlusion);
+}
+
 const ISO_BISECT: i32 = 5;
 
 // Outward normal of the density surface, from central differences.
@@ -443,22 +474,43 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         let point = origin + direction * surface;
         let normal = iso_normal(point);
-        let shadow = shadow_transmittance(point, jitter);
-        let lambert = max(dot(normal, light), 0.0);
-        let phase = 0.6 + 0.4 * max(dot(direction, light), 0.0);
-        let base = vec3<f32>(0.72, 0.74, 0.78);
-        var color = base * (camera.misc.y + camera.misc.z * shadow * lambert * phase);
+        let key = iso_key_direction();
+        let fill = iso_fill_direction();
+        let key_lambert = max(dot(normal, key), 0.0);
+        let fill_lambert = max(dot(normal, fill), 0.0);
+        let shadow = iso_self_shadow(point, normal);
+        // Neutral smoke grey, never white: the key light warms the lit side and
+        // the fill cools the shadow side.
+        let smoke = vec3<f32>(0.46, 0.46, 0.48);
+        let ambient = 0.03 + camera.misc.y * 0.3;
+        var color = smoke * ambient;
+        color = color + smoke * vec3<f32>(1.00, 0.82, 0.60) * (key_lambert * 0.30 * shadow);
+        color = color + smoke * vec3<f32>(0.45, 0.60, 0.90) * (fill_lambert * 0.10);
+        // A little rim light, so the silhouette separates from the sky.
+        let rim = pow(1.0 - max(dot(normal, -direction), 0.0), 3.0);
+        color = color + vec3<f32>(0.35, 0.42, 0.55) * (rim * 0.06 * (0.4 + 0.6 * shadow));
         if (look_on()) {
-            color = color + base * look_light_at(point) * (0.35 + 0.65 * lambert);
+            color = color + smoke * look_light_at(point) * (0.20 + 0.5 * key_lambert);
         }
-        // The hot gas sits just inside the shell, so look a little way in.
-        let inside = point - normal * 0.06;
+        // Soft edge: the gas just in front of the shell veils the silhouette.
+        let veil_span = length(bounds_max - bounds_min) * 0.02;
+        let veil = clamp(
+            sample_density(point - direction * veil_span) / max(pass_iso_threshold(), 0.01),
+            0.0,
+            1.0,
+        );
+        color = mix(color, smoke * (0.12 + 0.30 * key_lambert * shadow), veil * 0.35);
+        // Fire on the hot part of the shell: the smoke term fades so the
+        // emissive ramp keeps its orange and yellow instead of turning salmon.
+        let inside = point - normal * 0.05;
         let temperature = max(sample_temperature(point), sample_temperature(inside));
-        let heat = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);
-        if (temperature > camera.settings.w * 0.55) {
-            color = color
-                + look_ramp(300.0 + temperature * 620.0)
-                    * (FIRE_GAIN * camera.settings.z * 0.22 * heat);
+        let heat = clamp((temperature - camera.settings.w * 0.85) / 2.2, 0.0, 1.0);
+        color = color * (1.0 - 0.80 * heat);
+        if (heat > 0.0 && look_on()) {
+            // The colour of the flame comes from the same ramp the beauty pass
+            // uses, so the core is orange and only the hottest tips go yellow.
+            let fire = flame_color(temperature * 0.85, sample_density(point));
+            color = color + fire * (0.85 * camera.settings.z * heat * sqrt(heat));
         }
         return vec4<f32>(color * camera.settings.x, 1.0);
     }

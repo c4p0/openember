@@ -54,6 +54,7 @@ impl State {
             format: gpu.config.format,
             size: [gpu.config.width, gpu.config.height],
             adapter_name: gpu.adapter_info.name.clone(),
+            frame: None,
         };
         let mut app = Self::assemble(parts)?;
         app.egui_winit = Some(egui_winit::State::new(
@@ -72,6 +73,7 @@ impl State {
     /// Builds everything a frame needs except the window, the surface and the
     /// egui input state, so a headless capture runs the same code as the window.
     pub(crate) fn assemble(parts: Parts) -> Result<Self, AppError> {
+        let parts_frame = parts.frame;
         let mut ui = UiState::default();
         if parts.device.limits().max_texture_dimension_3d < 128 {
             ui.resolution = Resolution::Preview;
@@ -135,16 +137,6 @@ impl State {
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             library: LibraryState::default(),
         };
-        if let Ok(steps) = std::env::var("OPENEMBER_STEPS")
-            && let Ok(count) = steps.parse::<u64>()
-        {
-            for _ in 0..count {
-                // `step_once` already counts the frame and the time.
-                if app.step_once().is_err() {
-                    break;
-                }
-            }
-        }
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;
             app.document.graph.set_render_pass(pass.name());
@@ -162,6 +154,22 @@ impl State {
             && let Err(error) = app.apply_graph_preset(&name)
         {
             eprintln!("openember: cannot load {name}: {error}");
+        }
+        // A capture must reach a real solver frame, and only after its preset
+        // is loaded, otherwise the preset reset throws the work away.
+        if let Some(target) = parts_frame
+            && let Ok(target) = u32::try_from(target)
+        {
+            app.seek(target);
+        } else if let Ok(steps) = std::env::var("OPENEMBER_STEPS")
+            && let Ok(count) = steps.parse::<u64>()
+        {
+            for _ in 0..count {
+                // `step_once` already counts the frame and the time.
+                if app.step_once().is_err() {
+                    break;
+                }
+            }
         }
         // A capture can show keys, a scrub and the curve editor.
         if std::env::var("OPENEMBER_TIMELINE_KEYS").is_ok() {

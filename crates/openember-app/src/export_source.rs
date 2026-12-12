@@ -99,6 +99,7 @@ impl SceneSource {
                 emission: compiled.render.emission_strength,
                 fire_threshold: compiled.render.blackbody_ramp_position,
                 detail: 1.0,
+                iso_threshold: compiled.render.iso_threshold,
             },
             pass,
             samples,

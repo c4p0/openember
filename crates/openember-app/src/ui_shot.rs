@@ -18,6 +18,8 @@ pub struct Options {
     pub size: [u32; 2],
     /// Which view to show.
     pub view: ShotView,
+    /// Frame the solver must reach before the shot.
+    pub frame: Option<u64>,
 }
 
 impl Default for Options {
@@ -26,11 +28,13 @@ impl Default for Options {
             path: PathBuf::from("ui_shot.png"),
             size: [1600, 1000],
             view: ShotView::Viewport,
+            frame: None,
         }
     }
 }
 
-/// Reads `--ui-shot <path> [--size <w>x<h>] [--view viewport|graph|library]`.
+/// Reads `--ui-shot <path> [--size <w>x<h>] [--view viewport|graph|library]
+/// [--frame <n>]`.
 /// None when the arguments do not ask for a shot.
 pub fn parse(args: &[String]) -> Option<Options> {
     let mut options = Options::default();
@@ -61,6 +65,10 @@ pub fn parse(args: &[String]) -> Option<Options> {
                 };
                 index += 2;
             }
+            "--frame" => {
+                options.frame = args.get(index + 1)?.parse().ok();
+                index += 2;
+            }
             _ => index += 1,
         }
     }
@@ -84,6 +92,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         size: options.size,
         adapter_name: gpu.adapter_info.name,
+        frame: options.frame,
     };
     let mut state = State::new_headless(parts, options.view).map_err(|error| error.to_string())?;
     if options.view == ShotView::Library {
@@ -165,6 +174,8 @@ mod tests {
             "640x480",
             "--view",
             "graph",
+            "--frame",
+            "60",
         ]
         .iter()
         .map(|value| value.to_string())
@@ -173,7 +184,34 @@ mod tests {
         assert_eq!(options.path, PathBuf::from("/tmp/shot.png"));
         assert_eq!(options.size, [640, 480]);
         assert_eq!(options.view, ShotView::Graph);
+        assert_eq!(options.frame, Some(60));
         assert!(parse(&[]).is_none());
+    }
+
+    #[test]
+    fn the_frame_option_changes_the_shot() {
+        if openember_gpu::headless().is_err() {
+            return;
+        }
+        let mut shots = Vec::new();
+        for frame in [5u64, 60] {
+            let path = std::env::temp_dir().join(format!(
+                "openember-frame-{}-{frame}.png",
+                std::process::id()
+            ));
+            let options = Options {
+                path: path.clone(),
+                size: [240, 180],
+                view: ShotView::Viewport,
+                frame: Some(frame),
+            };
+            run(&options).expect("a shot");
+            shots.push(std::fs::read(path).expect("the png bytes"));
+        }
+        assert_ne!(
+            shots[0], shots[1],
+            "frame 5 and frame 60 must not be the same picture"
+        );
     }
 
     #[test]
@@ -186,6 +224,7 @@ mod tests {
         let options = Options {
             path: path.clone(),
             size: [400, 300],
+            frame: None,
             view: ShotView::Viewport,
         };
         run(&options).expect("a shot");

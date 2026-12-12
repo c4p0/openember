@@ -734,6 +734,17 @@ impl VolumeRenderer {
         self.orbit_pitch = pitch.clamp(-1.2, 1.2);
     }
 
+    /// Moves the point the camera looks at, in grid units. The app uses this
+    /// for panning; the eye follows the target on the next render.
+    pub fn set_camera_target(&mut self, target: [f32; 3]) {
+        self.camera_target = Vec3::from_array(target);
+    }
+
+    /// The point the camera looks at, in grid units.
+    pub fn camera_target(&self) -> [f32; 3] {
+        self.camera_target.to_array()
+    }
+
     /// Uploads one volume snapshot. The textures are reused when the grid is
     /// unchanged, so a live view can call this every frame.
     pub fn set_volume(

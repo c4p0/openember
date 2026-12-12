@@ -109,7 +109,7 @@ impl LookSettings {
             velocity_scale: 0.0,
             pressure_scale: 1.0,
             iso_threshold: 0.35,
-            shade_gain: 2.5,
+            shade_gain: 1.4,
         }
     }
 
@@ -134,7 +134,7 @@ impl LookSettings {
             velocity_scale: 0.0,
             pressure_scale: 1.0,
             iso_threshold: 0.35,
-            shade_gain: 2.5,
+            shade_gain: 1.4,
         }
     }
 

@@ -113,6 +113,7 @@ pub fn orbit_yaw(frame: u64) -> f32 {
 }
 
 /// The camera to save with the document, from the live view.
+#[allow(clippy::too_many_arguments)]
 pub fn saved_camera(
     yaw: f32,
     pitch: f32,
@@ -121,6 +122,7 @@ pub fn saved_camera(
     aperture: f32,
     orthographic: bool,
     grid: Grid,
+    target: [f32; 3],
 ) -> CameraParams {
     let centre = centre(grid);
     CameraParams {
@@ -130,6 +132,7 @@ pub fn saved_camera(
         focal_length,
         aperture,
         orthographic,
+        target,
         ..CameraParams::default()
     }
     .with_eye(centre, distance(grid, zoom))
@@ -199,5 +202,63 @@ mod tests {
     fn the_orbit_moves_with_the_frame() {
         assert!(orbit_yaw(120) > orbit_yaw(0));
         assert!(orbit_yaw(60) > orbit_yaw(30));
+    }
+}
+
+/// Moves the target by a screen drag across the ground plane.
+///
+/// `drag` is in points, `extent` is the widest side of the grid in grid units,
+/// and `yaw` turns the screen axes with the camera.
+pub fn pan_target(target: [f32; 3], drag: egui::Vec2, yaw: f32, extent: f32) -> [f32; 3] {
+    let scale = (extent / 600.0).max(1e-4);
+    let (sin, cos) = yaw.sin_cos();
+    let dx = drag.x * scale;
+    let dz = drag.y * scale;
+    let limit = extent * 2.0;
+    [
+        (target[0] + dx * cos - dz * sin).clamp(-limit, limit),
+        target[1],
+        (target[2] + dx * sin + dz * cos).clamp(-limit, limit),
+    ]
+}
+
+impl crate::app::State {
+    /// Middle drag or shift+left drag moves the camera target.
+    pub(crate) fn pan_camera(&mut self, viewport: egui::Rect) {
+        let (middle, delta, shift, primary, hover) = self.egui_ctx.input(|input| {
+            (
+                input.pointer.button_down(egui::PointerButton::Middle),
+                input.pointer.delta(),
+                input.modifiers.shift,
+                input.pointer.button_down(egui::PointerButton::Primary),
+                input.pointer.hover_pos().unwrap_or_default(),
+            )
+        });
+        if !(middle || (shift && primary)) || !viewport.contains(hover) {
+            return;
+        }
+        let extent = self.grid.cell_size * self.grid.size[0] as f32;
+        self.document.camera.target = pan_target(
+            self.document.camera.target,
+            egui::vec2(delta.x, delta.y),
+            self.ui.yaw,
+            extent,
+        );
+    }
+}
+
+#[cfg(test)]
+mod pan_tests {
+    use super::*;
+
+    #[test]
+    fn pan_moves_the_target() {
+        let start = [0.0, 0.0, 0.0];
+        let moved = pan_target(start, egui::vec2(60.0, 0.0), 0.0, 600.0);
+        assert!(moved[0] > start[0], "a right drag moves x: {moved:?}");
+        assert_eq!(moved[1], start[1], "pan stays on the ground plane");
+        assert_eq!(moved[2], start[2]);
+        let back = pan_target(moved, egui::vec2(-60.0, 0.0), 0.0, 600.0);
+        assert!((back[0] - start[0]).abs() < 1e-5, "pan is reversible");
     }
 }

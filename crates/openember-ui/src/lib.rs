@@ -265,6 +265,7 @@ impl ScenePreset {
                 emission: 0.0,
                 fire_threshold: 2.0,
                 detail: 1.0,
+                iso_threshold: 0.35,
             },
             Self::Explosion => RenderKnobs {
                 exposure: 1.8,
@@ -275,6 +276,7 @@ impl ScenePreset {
                 emission: 1.0,
                 fire_threshold: 0.8,
                 detail: 1.0,
+                iso_threshold: 0.35,
             },
             Self::Candle => RenderKnobs {
                 exposure: 2.0,
@@ -285,6 +287,7 @@ impl ScenePreset {
                 emission: 2.2,
                 fire_threshold: 0.4,
                 detail: 1.0,
+                iso_threshold: 0.35,
             },
             Self::Chimney => RenderKnobs {
                 exposure: 2.0,
@@ -295,6 +298,7 @@ impl ScenePreset {
                 emission: 0.0,
                 fire_threshold: 2.0,
                 detail: 1.0,
+                iso_threshold: 0.35,
             },
         }
     }
@@ -319,6 +323,8 @@ pub struct RenderKnobs {
     pub fire_threshold: f32,
     /// Multiplier on primary raymarch steps.
     pub detail: f32,
+    /// Density threshold of the isosurface pass, 0 to 1.
+    pub iso_threshold: f32,
 }
 
 impl Default for RenderKnobs {
@@ -740,6 +746,14 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
     state.touch("focal_length");
     slider(ui, "Aperture", &mut state.aperture, 0.0..=1.0);
     state.touch("aperture");
+    slider(
+        ui,
+        "Iso threshold",
+        &mut state.render.iso_threshold,
+        0.0..=1.0,
+    );
+    state.look.iso_threshold = state.render.iso_threshold;
+    state.touch("iso_threshold");
     slider(ui, "White point", &mut state.render.white_point, 1.0..=16.0);
     state.touch("white_point");
     slider(ui, "Bloom", &mut state.render.bloom, 0.0..=0.6);

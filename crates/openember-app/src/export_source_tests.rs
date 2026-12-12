@@ -33,6 +33,7 @@ fn a_keyed_value_reaches_the_export_frame() {
         smoke_sigma: 5.0,
         emission: 0.0,
         fire_threshold: 1.0,
+        iso_threshold: 0.35,
         detail: 1.0,
     };
     let mut look = LookSettings::default();

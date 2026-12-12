@@ -79,8 +79,10 @@ pub struct RenderParams {
     /// `look` draws the graded look, `legacy` draws the old viewport look.
     pub grade: String,
     /// Output pass of the viewport: `beauty`, `density`, `temperature`,
-    /// `velocity`, `pressure`, `matte` or `depth`.
+    /// `velocity`, `pressure`, `matte`, `depth`, `isosurface` or `shaded`.
     pub pass: String,
+    /// Density at which the isosurface pass places its shell, 0 to 1.
+    pub iso_threshold: f32,
 }
 
 impl Default for RenderParams {
@@ -103,6 +105,7 @@ impl Default for RenderParams {
             lights: Vec::new(),
             grade: "look".to_string(),
             pass: "beauty".to_string(),
+            iso_threshold: 0.35,
         }
     }
 }
@@ -111,9 +114,8 @@ impl RenderParams {
     /// The output pass, or `beauty` when the name is not one we know.
     pub fn pass_name(&self) -> &str {
         match self.pass.as_str() {
-            "density" | "temperature" | "velocity" | "pressure" | "matte" | "depth" => {
-                self.pass.as_str()
-            }
+            "density" | "temperature" | "velocity" | "pressure" | "matte" | "depth"
+            | "isosurface" | "shaded" => self.pass.as_str(),
             _ => "beauty",
         }
     }

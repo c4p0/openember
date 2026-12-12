@@ -50,6 +50,7 @@ impl State {
         );
         if draw_scene {
             self.drag_colliders(points);
+            self.pan_camera(points);
         }
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
         if draw_scene {
@@ -131,8 +132,10 @@ impl State {
                 self.ui.aperture,
                 false,
                 self.grid,
+                self.document.camera.target,
             );
             self.renderer.set_look(look);
+            self.renderer.set_camera_target(self.document.camera.target);
             accumulated = self.renderer.render(
                 &self.device,
                 &self.queue,

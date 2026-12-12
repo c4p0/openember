@@ -51,3 +51,47 @@ pub fn smoke_ball_hard_document() -> Document {
         (28, 108),
     )
 }
+
+/// A tall hot flame with a clear orange core, made for the isosurface pass.
+pub fn hot_flame_iso_document() -> Document {
+    let shape = soft_sphere(0.16, [0.0, -0.78, 0.0]);
+    let source = emitter(&shape, 10.0, 4.2, [0.0, 2.0, 0.0], 1.2);
+    let sim = SimulationParams {
+        buoyancy: 4.5,
+        vorticity_confinement: 1.2,
+        smoke_dissipation: 0.06,
+        temperature_dissipation: 0.10,
+        pressure_iterations: 20,
+        turbulence: 0.9,
+        confinement: 0.8,
+        ..base_sim()
+    };
+    let mut look = fire_look(2.4, 1.6, 0.8);
+    look.iso_threshold = 0.42;
+    build("hot_flame_iso", vec![(shape, source)], sim, look, (40, 130))
+}
+
+/// A thick smoke column with folds, made for the isosurface pass.
+pub fn thick_smoke_iso_document() -> Document {
+    let shape = floor_box([0.26, 0.10, 0.26], -0.82);
+    let source = emitter(&shape, 14.0, 0.10, [0.0, 1.6, 0.0], 1.6);
+    let sim = SimulationParams {
+        buoyancy: 2.8,
+        vorticity_confinement: 1.6,
+        smoke_dissipation: 0.004,
+        temperature_dissipation: 0.9,
+        pressure_iterations: 20,
+        turbulence: 1.1,
+        confinement: 1.0,
+        ..base_sim()
+    };
+    let mut look = smoke_look(2.6, [0.20, 0.22, 0.26], [0.03, 0.03, 0.04]);
+    look.iso_threshold = 0.20;
+    build(
+        "thick_smoke_iso",
+        vec![(shape, source)],
+        sim,
+        look,
+        (92, 170),
+    )
+}

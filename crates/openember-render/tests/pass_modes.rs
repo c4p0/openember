@@ -53,6 +53,71 @@ fn scene(gpu: &openember_gpu::HeadlessGpu, look: LookSettings, pass: Pass) -> Ve
         .expect("pixels")
 }
 
+/// The same column, with a dense slab hanging above it so the key light is
+/// blocked: the self-shadow march must darken the shell under the slab.
+fn scene_with_overhang(gpu: &openember_gpu::HeadlessGpu, look: LookSettings) -> Vec<u8> {
+    let grid = Grid {
+        size: [SIZE, SIZE, SIZE],
+        cell_size: 0.1,
+    };
+    let cells = grid.cell_count();
+    let mut volume = Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    };
+    let nx = SIZE as usize;
+    for z in 0..nx {
+        for y in 0..nx {
+            for x in 0..nx {
+                let index = (z * nx + y) * nx + x;
+                let in_column = (5..11).contains(&x) && (5..11).contains(&z) && y >= 3;
+                if in_column {
+                    volume.density[index] = 0.5 + y as f32 * 0.05;
+                    volume.temperature[index] = 3.5 - y as f32 * 0.1;
+                }
+                // A slab just above the column, toward the key light.
+                if (4..12).contains(&x) && (4..12).contains(&z) && (12..14).contains(&y) {
+                    volume.density[index] = 1.4;
+                }
+            }
+        }
+    }
+    let settings = RenderSettings {
+        exposure: 0.0,
+        white_point: 8.0,
+        bloom: 0.0,
+        bloom_threshold: 1.0,
+        smoke_sigma: 5.0,
+        emission: 1.0,
+        fire_threshold: 1.0,
+        zoom: 1.0,
+        detail: 0.5,
+        solid: 0,
+    };
+    let mut renderer =
+        VolumeRenderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8UnormSrgb)
+            .expect("renderer");
+    renderer.set_look(look);
+    renderer.set_pass(Pass::Isosurface);
+    renderer
+        .set_volume(&gpu.device, &gpu.queue, grid, &volume)
+        .expect("volume");
+    openember_render::render_to_buffer(&gpu.device, &gpu.queue, &mut renderer, 64, 64, &settings, 1)
+        .expect("pixels")
+}
+
+/// Mean luminance of the lower half of a frame, where the column sits.
+fn lower_luminance(pixels: &[u8]) -> f32 {
+    let rows = pixels.as_chunks::<4>().0;
+    let half = rows.len() / 2;
+    let sum: f32 = rows[half..]
+        .iter()
+        .map(|p| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32)
+        .sum();
+    sum / (rows.len() - half) as f32
+}
+
 fn differing(left: &[u8], right: &[u8]) -> usize {
     let left = left.as_chunks::<4>().0;
     let right = right.as_chunks::<4>().0;
@@ -123,5 +188,24 @@ fn the_shaded_pass_changes_the_volume() {
     assert!(
         differ > 512,
         "shaded trades glow for shape, so it differs from beauty: {differ}"
+    );
+}
+
+#[test]
+fn self_shadowing_darkens_the_hidden_side() {
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let open = scene(&gpu, LookSettings::fire(), Pass::Isosurface);
+    let blocked = scene_with_overhang(&gpu, LookSettings::fire());
+    let lit = lower_luminance(&open);
+    let shadowed = lower_luminance(&blocked);
+    assert!(
+        shadowed < lit * 0.92,
+        "the slab above the column must darken it: {lit:.1} -> {shadowed:.1}"
     );
 }

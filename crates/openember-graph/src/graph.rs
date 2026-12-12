@@ -258,6 +258,17 @@ impl Graph {
         false
     }
 
+    /// Sets the density threshold the isosurface pass uses.
+    pub fn set_render_iso_threshold(&mut self, value: f32) -> bool {
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Render(params) = &mut node.kind {
+                params.iso_threshold = value.clamp(0.0, 1.0);
+                return true;
+            }
+        }
+        false
+    }
+
     /// The pin used to feed an emitter into the Simulation node.
     pub fn sim_emitter_input(sim: NodeId) -> PinRef {
         PinRef::new(sim, Pin::input(crate::PinKind::Emitter))
