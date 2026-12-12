@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Falloff, Hole};
+use super::Falloff;
+use super::Hole;
+use super::shape_nodes::{ShapeBlend, ShapeNoise};
 
 /// A primitive source volume.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,9 +19,26 @@ pub enum ShapeKind {
     Cylinder,
     /// A ring of `major_radius` with a tube of `minor_radius`.
     Torus,
+    /// A cone of `radius` at its base, `height` tall, point up.
+    Cone,
+    /// A flat plate `size[0]` by `size[2]`, `shell` thick.
+    Plane,
+    /// A cylinder of `radius` with a round cap at each end, `height` tall.
+    Capsule,
 }
 
 impl ShapeKind {
+    /// Every primitive, in menu order.
+    pub const ALL: [Self; 7] = [
+        Self::Box,
+        Self::Sphere,
+        Self::Cylinder,
+        Self::Cone,
+        Self::Torus,
+        Self::Plane,
+        Self::Capsule,
+    ];
+
     /// Word used in the UI.
     pub fn label(self) -> &'static str {
         match self {
@@ -27,6 +46,9 @@ impl ShapeKind {
             Self::Sphere => "sphere",
             Self::Cylinder => "cylinder",
             Self::Torus => "torus",
+            Self::Cone => "cone",
+            Self::Plane => "plane",
+            Self::Capsule => "capsule",
         }
     }
 }
@@ -48,6 +70,65 @@ impl MeshMode {
         match self {
             Self::Emit => "emit",
             Self::Collide => "collide",
+        }
+    }
+}
+
+/// A small shape record used as the fallback of a shape node.
+///
+/// A `Shape: Transform`, `Shape: Blend`, `Shape: Modifier` or `Shape: Noise`
+/// node needs a shape of its own for the case where nothing is linked into it,
+/// and this is that shape: a primitive and where it sits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShapeSource {
+    /// Which primitive this is.
+    pub kind: ShapeKind,
+    /// Box extents, also the plate size of a plane.
+    pub size: [f32; 3],
+    /// Sphere, cylinder, cone and capsule radius.
+    pub radius: f32,
+    /// Cylinder, cone and capsule height.
+    pub height: f32,
+    /// Centre in metres from the middle of the simulation box.
+    pub position: [f32; 3],
+}
+
+impl Default for ShapeSource {
+    fn default() -> Self {
+        Self {
+            kind: ShapeKind::Sphere,
+            size: [0.3; 3],
+            radius: 0.2,
+            height: 0.4,
+            position: [0.0; 3],
+        }
+    }
+}
+
+impl ShapeSource {
+    /// A ball of 0.2 m at the middle.
+    pub fn sphere() -> Self {
+        Self::default()
+    }
+
+    /// A 0.3 m box at the middle.
+    pub fn boxed() -> Self {
+        Self {
+            kind: ShapeKind::Box,
+            ..Self::default()
+        }
+    }
+
+    /// The shape itself, ready to compile.
+    pub fn resolve(&self) -> ShapeParams {
+        ShapeParams {
+            kind: self.kind,
+            size: self.size,
+            radius: self.radius,
+            height: self.height,
+            position: self.position,
+            ..ShapeParams::default()
         }
     }
 }
@@ -179,6 +260,17 @@ pub struct ShapeParams {
     /// An OBJ mesh for this shape. Empty by default, so every older shape
     /// keeps its primitive.
     pub mesh: MeshShape,
+    /// Metres added to the surface by a `Shape: Modifier` above this shape.
+    /// Zero keeps the primitive it was before.
+    pub inflate: f32,
+    /// Power on the falloff curve. 1 keeps it.
+    pub falloff_power: f32,
+    /// A second shape folded in by a `Shape: Blend`.
+    pub blend: ShapeBlend,
+    /// Surface noise folded in by a `Shape: Noise`.
+    pub noise: ShapeNoise,
+    /// A region cut out by a `Shape: Modifier`.
+    pub clip: Option<Box<ShapeParams>>,
     /// Why the mesh could not be read, when it could not. Not saved.
     #[serde(skip)]
     pub mesh_error: Option<String>,
@@ -204,6 +296,11 @@ impl Default for ShapeParams {
             falloff: Falloff::none(),
             holes: Vec::new(),
             mesh: MeshShape::default(),
+            inflate: 0.0,
+            falloff_power: 1.0,
+            blend: ShapeBlend::default(),
+            noise: ShapeNoise::default(),
+            clip: None,
             mesh_error: None,
         }
     }
@@ -290,6 +387,9 @@ impl ShapeParams {
                 "torus R {:.3} r {:.3}",
                 self.major_radius, self.minor_radius
             ),
+            ShapeKind::Cone => format!("cone r {:.3} h {:.3}", self.radius, self.height),
+            ShapeKind::Plane => format!("plane {:.3} × {:.3}", self.size[0], self.size[2]),
+            ShapeKind::Capsule => format!("capsule r {:.3} h {:.3}", self.radius, self.height),
         };
         let holes = match self.holes.len() {
             0 => String::new(),

@@ -3,7 +3,8 @@
 use std::fmt;
 
 use crate::params::{
-    ColliderParams, EmitterParams, ForceParams, RenderParams, ShapeParams, SimulationParams,
+    ColliderParams, EmitterParams, ForceParams, RenderParams, ShapeBlendParams,
+    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
     VolumeMaskParams,
 };
 use crate::pin::PinKind;
@@ -33,8 +34,17 @@ pub enum NodeKind {
     Simulation(SimulationParams),
     /// A source of fuel and temperature.
     Emitter(EmitterParams),
-    /// A reusable box, sphere or cylinder.
+    /// A reusable primitive: box, sphere, cylinder, cone, torus, plane or
+    /// capsule.
     Shape(ShapeParams),
+    /// Moves, turns and scales a shape.
+    ShapeTransform(ShapeTransformParams),
+    /// Combines two shapes.
+    ShapeBlend(ShapeBlendParams),
+    /// Inflates, sharpens or clips a shape.
+    ShapeModifier(ShapeModifierParams),
+    /// Roughens the surface of a shape.
+    ShapeNoise(ShapeNoiseParams),
     /// A force that moves the smoke.
     Force(ForceParams),
     /// A solid that smoke cannot enter.
@@ -52,6 +62,10 @@ impl NodeKind {
             Self::Simulation(_) => "Simulation",
             Self::Emitter(_) => "Emitter",
             Self::Shape(_) => "Shape",
+            Self::ShapeTransform(_) => "Shape: Transform",
+            Self::ShapeBlend(_) => "Shape: Blend",
+            Self::ShapeModifier(_) => "Shape: Modifier",
+            Self::ShapeNoise(_) => "Shape: Noise",
             Self::Force(_) => "Force",
             Self::Collider(_) => "Collider",
             Self::VolumeMask(_) => "Mask",
@@ -74,6 +88,10 @@ impl NodeKind {
             Self::Collider(_) => &[],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
             Self::Shape(_) => &[],
+            Self::ShapeTransform(_)
+            | Self::ShapeBlend(_)
+            | Self::ShapeModifier(_)
+            | Self::ShapeNoise(_) => &[PinKind::Shape],
         }
     }
 
@@ -83,6 +101,10 @@ impl NodeKind {
             Self::Simulation(_) => &[PinKind::Simulation],
             Self::Emitter(_) => &[PinKind::Emitter],
             Self::Shape(_) => &[PinKind::Shape],
+            Self::ShapeTransform(_)
+            | Self::ShapeBlend(_)
+            | Self::ShapeModifier(_)
+            | Self::ShapeNoise(_) => &[PinKind::Shape],
             Self::Force(_) => &[PinKind::Force],
             Self::Collider(_) => &[PinKind::Collider],
             Self::VolumeMask(_) => &[PinKind::Mask],
@@ -99,6 +121,10 @@ impl NodeKind {
             Self::Simulation(SimulationParams::default()),
             Self::Emitter(EmitterParams::default()),
             Self::Shape(ShapeParams::default()),
+            Self::ShapeTransform(ShapeTransformParams::default()),
+            Self::ShapeBlend(ShapeBlendParams::default()),
+            Self::ShapeModifier(ShapeModifierParams::default()),
+            Self::ShapeNoise(ShapeNoiseParams::default()),
             Self::Force(ForceParams::default()),
             Self::Collider(ColliderParams::default()),
             Self::VolumeMask(VolumeMaskParams::default()),
@@ -117,6 +143,10 @@ impl NodeKind {
             Self::Simulation(params) => params.summary(),
             Self::Emitter(params) => params.summary(),
             Self::Shape(params) => params.summary(),
+            Self::ShapeTransform(params) => params.summary(),
+            Self::ShapeBlend(params) => params.summary(),
+            Self::ShapeModifier(params) => params.summary(),
+            Self::ShapeNoise(params) => params.summary(),
             Self::Force(params) => params.summary(),
             Self::Collider(params) => params.summary(),
             Self::VolumeMask(params) => params.summary(),

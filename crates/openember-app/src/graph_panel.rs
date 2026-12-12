@@ -57,6 +57,15 @@ pub(crate) fn graph_panel(
                     if let Some(id) = id
                         && matches!(
                             document.graph.node(id).map(|node| &node.kind),
+                            Some(kind) if crate::shape_nodes_panel::owns(kind)
+                        )
+                    {
+                        shape_changed |=
+                            crate::shape_nodes_panel::panel(ui, &mut document.graph, id);
+                    }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
                             Some(openember_graph::NodeKind::Shape(_))
                         )
                     {

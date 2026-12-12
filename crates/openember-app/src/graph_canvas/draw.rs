@@ -210,6 +210,11 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     match &node.kind {
         openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::ACCENT)),
         openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
+        openember_graph::NodeKind::Shape(params) => Some((params.kind.label(), theme::NOTICE)),
+        openember_graph::NodeKind::ShapeTransform(_) => Some(("transform", theme::NOTICE)),
+        openember_graph::NodeKind::ShapeBlend(_) => Some(("blend", theme::NOTICE)),
+        openember_graph::NodeKind::ShapeModifier(_) => Some(("modifier", theme::NOTICE)),
+        openember_graph::NodeKind::ShapeNoise(_) => Some(("noise", theme::NOTICE)),
         _ => None,
     }
 }

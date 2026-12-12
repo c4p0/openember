@@ -47,6 +47,7 @@ pub use params::{
     Quality, RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
 };
 pub use pin::{Direction, Pin, PinKind, PinRef};
+pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};
 pub use shape_keys::SHAPE as SHAPE_KEYS;
 pub mod shape_keys;

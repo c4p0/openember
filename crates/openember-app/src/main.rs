@@ -35,6 +35,7 @@ mod panels;
 mod preset_source;
 mod save_preset;
 mod scene;
+mod shape_nodes_panel;
 mod startup;
 mod stepping;
 mod subject_fit;

@@ -10,6 +10,7 @@ mod mask_node;
 mod quality;
 mod render;
 mod shape;
+mod shape_nodes;
 mod simulation;
 
 pub use channel_mask::ChannelMask;
@@ -21,5 +22,9 @@ pub use hole::{Hole, HoleKind};
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
-pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams};
+pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams, ShapeSource};
+pub use shape_nodes::{
+    BlendMode, ShapeBlend, ShapeBlendParams, ShapeModifierParams, ShapeNoise, ShapeNoiseParams,
+    ShapeTransformParams,
+};
 pub use simulation::SimulationParams;

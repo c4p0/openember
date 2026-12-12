@@ -161,19 +161,92 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
         .collect()
 }
 
-/// The first Shape node linked to a node, by node id.
-pub(super) fn linked_shape(graph: &Graph, emitter: NodeId) -> Option<ShapeParams> {
-    let input = PinRef::new(emitter, Pin::input(PinKind::Shape));
+/// The shapes linked to a node, by node id, with every shape node applied.
+pub(super) fn linked_shapes(graph: &Graph, node: NodeId) -> Vec<ShapeParams> {
+    upstream(graph, node)
+        .into_iter()
+        .filter_map(|id| resolve_shape(graph, id, 0))
+        .collect()
+}
+
+/// The first shape linked to a node.
+pub(super) fn linked_shape(graph: &Graph, node: NodeId) -> Option<ShapeParams> {
+    linked_shapes(graph, node).into_iter().next()
+}
+
+/// Node ids feeding the shape input of `node`, lowest first.
+fn upstream(graph: &Graph, node: NodeId) -> Vec<NodeId> {
+    let input = PinRef::new(node, Pin::input(PinKind::Shape));
     let mut ids: Vec<NodeId> = graph
         .links_into(input)
         .iter()
         .map(|link| link.from.node)
         .collect();
     ids.sort_unstable();
-    ids.into_iter().find_map(|id| match &graph.node(id)?.kind {
+    ids.dedup();
+    ids
+}
+
+/// Folds a shape node and everything above it into one [`ShapeParams`].
+///
+/// Transform, Blend, Modifier and Noise nodes do not reach the solver as
+/// separate things: each one edits the shape it reads, so the emitter, the
+/// collider, the mask and the viewport all see the same final shape they saw
+/// before these nodes existed. `depth` stops a link loop.
+fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
+    if depth > 16 {
+        return None;
+    }
+    let node = graph.node(id)?;
+    match &node.kind {
         NodeKind::Shape(shape) => Some(shape.clone()),
+        NodeKind::ShapeTransform(params) => {
+            let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.resolve());
+            for axis in 0..3 {
+                shape.position[axis] += params.offset[axis];
+                shape.rotation[axis] += params.rotation[axis];
+            }
+            shape.scale *= params.scale;
+            Some(shape)
+        }
+        NodeKind::ShapeBlend(params) => {
+            let mut shapes = linked_shapes(graph, id);
+            let second = if shapes.len() > 1 {
+                shapes.remove(1)
+            } else {
+                params.second.resolve()
+            };
+            let mut first = shapes
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| params.second.resolve());
+            first.blend = crate::params::ShapeBlend {
+                mode: params.mode,
+                weight: params.weight.clamp(0.0, 1.0),
+                other: Some(Box::new(second)),
+            };
+            Some(first)
+        }
+        NodeKind::ShapeModifier(params) => {
+            let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.resolve());
+            shape.inflate += params.inflate;
+            shape.falloff_power = params.sharpen.max(0.05);
+            if params.clip_on {
+                shape.clip = Some(Box::new(params.clip.resolve()));
+            }
+            Some(shape)
+        }
+        NodeKind::ShapeNoise(params) => {
+            let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.resolve());
+            shape.noise = crate::params::ShapeNoise {
+                amplitude: params.amplitude,
+                frequency: params.frequency,
+                seed: params.seed,
+            };
+            Some(shape)
+        }
         _ => None,
-    })
+    }
 }
 
 /// The Render node fed by the Simulation output, or its default.
