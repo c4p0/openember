@@ -95,6 +95,15 @@ pub fn run(options: &Options) -> Result<(), String> {
         frame: options.frame,
     };
     let mut state = State::new_headless(parts, options.view).map_err(|error| error.to_string())?;
+    // A capture must draw the frame it was asked for. Startup seeks to it, but
+    // anything that rebuilds the scene afterwards can leave the shot at frame
+    // zero, so the frame is set again here, at the very end.
+    if let Some(target) = options.frame
+        && let Ok(target) = u32::try_from(target)
+        && state.ui.frame != u64::from(target)
+    {
+        state.seek(target);
+    }
     if options.view == ShotView::Library {
         warm(&state)?;
     }

@@ -42,6 +42,10 @@ pub struct EmitterSource {
     pub sample_density: f32,
     /// Temperature of each sample.
     pub sample_temperature: f32,
+    /// Forces linked to this emitter alone, applied to what it injects.
+    pub forces: Vec<CompiledForce>,
+    /// Masks linked to this emitter alone, applied to what it injects.
+    pub masks: Vec<CompiledMask>,
 }
 
 impl EmitterSource {
@@ -67,8 +71,9 @@ impl EmitterSource {
 
 use colliders::collect_colliders;
 pub use forces::CompiledForce;
-use forces::collect_forces;
+use forces::{collect_forces, forces_into};
 use masks::collect_masks;
+use masks::masks_into;
 
 /// What the app needs to run the document.
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +148,8 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
             let samples = resolve_samples(&mut shape, root);
             let sample_density = shape.mesh.density;
             let sample_temperature = shape.mesh.temperature;
+            let forces = forces_into(graph, id);
+            let masks = masks_linked(graph, id);
             Some(EmitterSource {
                 name: node.name.clone(),
                 shape,
@@ -156,6 +163,8 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 sample_density,
                 sample_temperature,
                 samples,
+                forces,
+                masks,
             })
         })
         .collect()
@@ -172,6 +181,11 @@ pub(super) fn linked_shapes(graph: &Graph, node: NodeId) -> Vec<ShapeParams> {
 /// The first shape linked to a node.
 pub(super) fn linked_shape(graph: &Graph, node: NodeId) -> Option<ShapeParams> {
     linked_shapes(graph, node).into_iter().next()
+}
+
+/// Masks linked to a node's own mask input.
+fn masks_linked(graph: &Graph, node: NodeId) -> Vec<CompiledMask> {
+    masks_into(graph, node)
 }
 
 /// Node ids feeding the shape input of `node`, lowest first.

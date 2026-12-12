@@ -142,10 +142,29 @@ pub fn card(
         screen.header.max.y,
         Stroke::new(1.0, CARD_BORDER),
     );
+    // The chip sits at the right of the header, so the title gets what is
+    // left and is shortened with an ellipsis rather than run under the chip.
+    let chip = kind_chip(node).map(|(kind, _)| {
+        let galley = painter.layout_no_wrap(
+            kind.to_string(),
+            FontId::proportional(theme::FONT_SMALL),
+            theme::TEXT,
+        );
+        let size = galley.size() + vec2(theme::SPACE_4, 2.0) * 2.0;
+        (kind, size)
+    });
+    let chip_width = chip.as_ref().map(|(_, size)| size.x).unwrap_or(0.0);
+    let room = (screen.header.width() - chip_width - theme::SPACE_8 * 3.0).max(0.0);
+    let title = elided(
+        painter,
+        &card_title(node),
+        FontId::proportional(theme::FONT_LABEL),
+        room,
+    );
     painter.text(
         screen.header.left_center() + vec2(theme::SPACE_8, 0.0),
         Align2::LEFT_CENTER,
-        card_title(node),
+        title,
         FontId::proportional(theme::FONT_LABEL),
         theme::TEXT,
     );
@@ -210,6 +229,7 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     match &node.kind {
         openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::ACCENT)),
         openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
+        openember_graph::NodeKind::Emitter(_) => Some(("emitter", theme::NOTICE)),
         openember_graph::NodeKind::Shape(params) => Some((params.kind.label(), theme::NOTICE)),
         openember_graph::NodeKind::ShapeTransform(_) => Some(("transform", theme::NOTICE)),
         openember_graph::NodeKind::ShapeBlend(_) => Some(("blend", theme::NOTICE)),
@@ -217,6 +237,34 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
         openember_graph::NodeKind::ShapeNoise(_) => Some(("noise", theme::NOTICE)),
         _ => None,
     }
+}
+
+/// `text` cut down to `room` pixels, with an ellipsis when it does not fit.
+fn elided(painter: &Painter, text: &str, font: FontId, room: f32) -> String {
+    if room <= 0.0 {
+        return String::new();
+    }
+    let fits = |candidate: &str| {
+        painter
+            .layout_no_wrap(candidate.to_string(), font.clone(), theme::TEXT)
+            .size()
+            .x
+            <= room
+    };
+    if fits(text) {
+        return text.to_string();
+    }
+    let mut cut = String::new();
+    for ch in text.chars() {
+        let mut next = cut.clone();
+        next.push(ch);
+        next.push('…');
+        if !fits(&next) {
+            break;
+        }
+        cut.push(ch);
+    }
+    format!("{cut}…")
 }
 
 fn card_title(node: &openember_graph::Node) -> String {

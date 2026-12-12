@@ -28,6 +28,8 @@ fn source(shape: ShapeParams) -> EmitterSource {
         samples: Vec::new(),
         sample_density: 0.0,
         sample_temperature: 0.0,
+        forces: Vec::new(),
+        masks: Vec::new(),
     }
 }
 

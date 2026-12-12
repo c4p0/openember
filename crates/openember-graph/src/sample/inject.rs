@@ -138,6 +138,12 @@ fn cell_source(
         if w <= 0.0 {
             continue;
         }
+        // The emitter's own masks scale what it injects, before the
+        // simulation-wide masks run over the whole field.
+        let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
+        if own_mask <= 0.0 {
+            continue;
+        }
         // The shape carries its own gain, so a keyed density or temperature
         // changes the injection without recompiling the graph.
         let density_gain = emitter.shape.density.max(0.0);
@@ -154,12 +160,22 @@ fn cell_source(
                 emitter.sample_temperature.max(0.0) * heat_gain,
             )
         };
-        density += fuel * w;
-        heat += temperature * w;
+        density += fuel * w * own_mask;
+        heat += temperature * w * own_mask;
         let axis = unit(emitter.velocity);
         for (channel, slot) in target.iter_mut().enumerate() {
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
             *slot += axis[channel] * speed * w;
+        }
+        // The emitter's own forces push what it injects. The push is applied
+        // where the emitter is, not over the whole box, so two emitters with
+        // different forces go different ways.
+        for force in &emitter.forces {
+            let sign = if force.attract { -1.0 } else { 1.0 };
+            let magnitude = force.strength * sign * PUSH_PER_NEWTON;
+            for (channel, slot) in target.iter_mut().enumerate() {
+                *slot += force.axis[channel] * magnitude * w * own_mask;
+            }
         }
         sum += w;
         weight = weight.max(w);
@@ -172,6 +188,11 @@ fn cell_source(
     }
     Some((density / sum, heat / sum, target, weight))
 }
+
+/// How much of an emitter force's strength becomes injected speed. A force of
+/// 2 m/s^2 adds a tenth of that as a starting speed, so the same node reads the
+/// same way here as it does on the Simulation.
+const PUSH_PER_NEWTON: f32 = 0.05;
 
 /// Unit vector in the direction of `v`, or zero when `v` has no length.
 fn unit(v: [f32; 3]) -> [f32; 3] {

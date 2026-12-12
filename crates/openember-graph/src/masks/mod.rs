@@ -38,6 +38,17 @@ pub fn mask_factor(masks: &[CompiledMask], index: usize, point: [f32; 3]) -> f32
     product
 }
 
+/// Product of every mask chain in one list, at `point`.
+///
+/// This is the multiplier an emitter's own masks give its injection: two masks
+/// on the same emitter multiply, the same way two masks on the Simulation do.
+pub fn combined_mask_factor(masks: &[CompiledMask], point: [f32; 3]) -> f32 {
+    chain_heads(masks)
+        .into_iter()
+        .map(|index| mask_factor(masks, index, point))
+        .product()
+}
+
 /// Multiplier of one mask alone.
 fn single(mask: &CompiledMask, point: [f32; 3]) -> f32 {
     let w = weight(&mask.shape, point).clamp(0.0, 1.0);

@@ -43,7 +43,12 @@ pub struct CompiledForce {
 
 /// Every Force node linked to the Simulation input, by node id.
 pub(super) fn collect_forces(graph: &Graph, sim: NodeId) -> Vec<CompiledForce> {
-    let input = PinRef::new(sim, Pin::input(PinKind::Force));
+    forces_into(graph, sim)
+}
+
+/// Every Force node linked to any node's force input, by node id.
+pub(super) fn forces_into(graph: &Graph, node: NodeId) -> Vec<CompiledForce> {
+    let input = PinRef::new(node, Pin::input(PinKind::Force));
     let mut ids: Vec<NodeId> = graph
         .links_into(input)
         .iter()

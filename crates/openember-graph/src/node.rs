@@ -82,7 +82,9 @@ impl NodeKind {
                 PinKind::Collider,
                 PinKind::Mask,
             ],
-            Self::Emitter(_) => &[PinKind::Shape],
+            // An emitter takes its own force and its own mask, so one source
+            // can be pushed and cut differently from another.
+            Self::Emitter(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
             Self::Render(_) => &[PinKind::Simulation],
             Self::Force(_) => &[PinKind::Force],
             Self::Collider(_) => &[],

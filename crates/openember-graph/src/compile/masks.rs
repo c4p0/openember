@@ -8,7 +8,12 @@ use super::linked_shape;
 
 /// Every mask reachable from the Simulation input, upstream masks first.
 pub fn collect_masks(graph: &Graph, sim: NodeId) -> Vec<CompiledMask> {
-    let input = PinRef::new(sim, Pin::input(PinKind::Mask));
+    masks_into(graph, sim)
+}
+
+/// Every mask linked to any node's mask input, upstream masks first.
+pub(super) fn masks_into(graph: &Graph, node: NodeId) -> Vec<CompiledMask> {
+    let input = PinRef::new(node, Pin::input(PinKind::Mask));
     let mut roots: Vec<NodeId> = graph
         .links_into(input)
         .iter()
