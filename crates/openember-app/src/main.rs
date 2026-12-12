@@ -41,6 +41,16 @@ mod window;
 
 use std::process::ExitCode;
 
+/// Prints an export failure. The missing-ffmpeg line is already a full
+/// sentence, so it is printed as it is; every other failure is prefixed.
+fn report_export_error(error: &str) {
+    if error == openember_io::export::mp4::MISSING {
+        eprintln!("openember: {error}");
+    } else {
+        eprintln!("openember: export failed: {error}");
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(options) = ui_shot::parse(&args) {
@@ -62,7 +72,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("openember: export failed: {error}");
+                report_export_error(&error);
                 ExitCode::FAILURE
             }
         };
@@ -74,7 +84,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("openember: export failed: {error}");
+                report_export_error(&error);
                 ExitCode::FAILURE
             }
         };

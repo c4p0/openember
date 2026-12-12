@@ -1,0 +1,74 @@
+{
+  "gif": "plume.gif",
+  "frames": 12,
+  "fps": 30,
+  "pass": "beauty",
+  "start": 0,
+  "end": 11,
+  "width": 320,
+  "height": 180,
+  "loop_count": 0,
+  "palette": "6x6x6 colour cube plus a 40-step grey ramp, no dithering",
+  "checksums": [
+    {
+      "frame": 0,
+      "index": 0,
+      "checksum": "33f5c90454bf1743"
+    },
+    {
+      "frame": 1,
+      "index": 1,
+      "checksum": "1daa9280eed5db09"
+    },
+    {
+      "frame": 2,
+      "index": 2,
+      "checksum": "405477eaa4472c6b"
+    },
+    {
+      "frame": 3,
+      "index": 3,
+      "checksum": "09e31d3b2f184be7"
+    },
+    {
+      "frame": 4,
+      "index": 4,
+      "checksum": "88e5fe219e219723"
+    },
+    {
+      "frame": 5,
+      "index": 5,
+      "checksum": "5ba9842c4823f39c"
+    },
+    {
+      "frame": 6,
+      "index": 6,
+      "checksum": "51c598c347d5d858"
+    },
+    {
+      "frame": 7,
+      "index": 7,
+      "checksum": "b8d5a03029c16421"
+    },
+    {
+      "frame": 8,
+      "index": 8,
+      "checksum": "53ce412498f98eb3"
+    },
+    {
+      "frame": 9,
+      "index": 9,
+      "checksum": "2998cdfb0c824b3c"
+    },
+    {
+      "frame": 10,
+      "index": 10,
+      "checksum": "8f3188b504841a3f"
+    },
+    {
+      "frame": 11,
+      "index": 11,
+      "checksum": "1f03fcab16ac1719"
+    }
+  ]
+}

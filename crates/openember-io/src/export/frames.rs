@@ -17,6 +17,9 @@ pub enum ExportFailure {
     /// The settings do not form a valid run.
     #[error("export settings are not valid: {0}")]
     Settings(String),
+    /// A tool the run needs is not installed. The text is the message.
+    #[error("{0}")]
+    Missing(String),
     /// The frame source could not produce a frame.
     #[error("the frame source failed: {0}")]
     Frames(String),

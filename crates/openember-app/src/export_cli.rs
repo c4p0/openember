@@ -43,6 +43,17 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(out) = value("--out") {
         request.aim_at(&out);
     }
+    if let Some(name) = value("--preset") {
+        request.document = openember_graph::presets::graph_preset(&name)
+            .ok_or_else(|| format!("unknown preset {name:?}"))?;
+    }
+    if let Some(pass) = value("--pass") {
+        request.settings.pass = pass;
+        request
+            .document
+            .graph
+            .set_render_pass(&request.settings.pass);
+    }
     let settings = &mut request.settings;
     if let Some(columns) = number("--columns")? {
         settings.columns = columns.max(1);
@@ -59,7 +70,7 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(step) = number("--step")? {
         settings.step = step.max(1);
     }
-    if let Some(fps) = number("--fps")? {
+    if let Some(fps) = number("--fps")?.or(number("--frames-per-second")?) {
         settings.fps = fps.max(1);
     }
     if let Some(resolution) = number("--resolution")? {

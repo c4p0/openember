@@ -35,6 +35,16 @@ pub fn write_frame(
                 "a flipbook is written from every frame at the end of the run".to_string(),
             ));
         }
+        Format::Gif => {
+            return Err(ExportFailure::Frames(
+                "a GIF is written from every frame at the end of the run".to_string(),
+            ));
+        }
+        Format::Mp4 => {
+            return Err(ExportFailure::Frames(
+                "an MP4 is written from every frame at the end of the run".to_string(),
+            ));
+        }
     }
     Ok(())
 }

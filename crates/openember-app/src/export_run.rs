@@ -46,6 +46,26 @@ impl Request {
                 settings.name = "plume_vdb".to_string();
                 Format::Vdb
             }
+            "gif" => {
+                settings.name = "plume_gif".to_string();
+                settings.start = 0;
+                settings.end = 23;
+                settings.width = 320;
+                settings.height = 180;
+                settings.fps = 30;
+                settings.pattern = "{name}.{ext}".to_string();
+                settings.quality = "high".to_string();
+                Format::Gif
+            }
+            "mp4" => {
+                settings.name = "plume_mp4".to_string();
+                settings.width = 320;
+                settings.height = 180;
+                settings.end = 23;
+                settings.fps = 30;
+                settings.pattern = "{name}.{ext}".to_string();
+                Format::Mp4
+            }
             "flipbook" => {
                 settings.name = "plume_4x4".to_string();
                 settings.end = 15;
@@ -56,7 +76,7 @@ impl Request {
             }
             other => {
                 return Err(format!(
-                    "unknown export kind {other}, use sequence, exr, vdb or flipbook"
+                    "unknown export kind {other}, use sequence, gif, mp4, exr, vdb or flipbook"
                 ));
             }
         };
@@ -136,7 +156,7 @@ impl Request {
             (_, Some(name)) => (PathBuf::from("."), name.to_string_lossy()),
             _ => return,
         };
-        if self.settings.format == Format::Flipbook {
+        if self.settings.format.joins_frames() {
             let stem = match name.rsplit_once('.') {
                 Some((stem, _)) => stem.to_string(),
                 None => name.to_string(),
@@ -155,6 +175,11 @@ impl Request {
 
     /// Renders and writes every frame. One line on success.
     pub fn run(&self) -> Result<String, String> {
+        // Fail before a single frame is rendered: an MP4 without ffmpeg must
+        // leave no folder and no empty file behind.
+        if self.settings.format == Format::Mp4 && !openember_io::export::mp4::available() {
+            return Err(openember_io::export::mp4::MISSING.to_string());
+        }
         let mut document = self.document.clone();
         if let Some(resolution) = self.resolution {
             document = crate::export_util::with_grid_resolution(&document, resolution)

@@ -17,6 +17,10 @@ pub enum Format {
     Vdb,
     /// One PNG atlas of every frame, plus a JSON sidecar.
     Flipbook,
+    /// One looping animated GIF of every frame, plus a JSON sidecar.
+    Gif,
+    /// One H.264 file per run, written through `ffmpeg`.
+    Mp4,
 }
 
 impl Format {
@@ -27,6 +31,8 @@ impl Format {
             Self::Exr => "exr",
             Self::Vdb => "vdb",
             Self::Flipbook => "flipbook",
+            Self::Gif => "gif",
+            Self::Mp4 => "mp4",
         }
     }
 
@@ -37,6 +43,8 @@ impl Format {
             Self::Exr => "EXR sequence",
             Self::Vdb => "VDB sequence",
             Self::Flipbook => "Flipbook",
+            Self::Gif => "Animated GIF",
+            Self::Mp4 => "MP4 (needs ffmpeg)",
         }
     }
 
@@ -46,7 +54,19 @@ impl Format {
     }
 
     /// Every format, in menu order.
-    pub const ALL: [Self; 4] = [Self::Png, Self::Exr, Self::Vdb, Self::Flipbook];
+    pub const ALL: [Self; 6] = [
+        Self::Png,
+        Self::Exr,
+        Self::Vdb,
+        Self::Flipbook,
+        Self::Gif,
+        Self::Mp4,
+    ];
+
+    /// True when the format writes one file for the whole run.
+    pub fn joins_frames(self) -> bool {
+        matches!(self, Self::Flipbook | Self::Gif | Self::Mp4)
+    }
 }
 
 /// Every setting of one run.
@@ -137,6 +157,11 @@ impl ExportSettings {
         }
         if self.step == 0 {
             return Err(ExportFailure::Settings("the frame step is zero".into()));
+        }
+        if self.format.joins_frames() && self.fps == 0 {
+            return Err(ExportFailure::Settings(
+                "a frame rate of zero is not valid for this format".into(),
+            ));
         }
         if self.format == Format::Flipbook && (self.columns == 0 || self.rows == 0) {
             return Err(ExportFailure::Settings(

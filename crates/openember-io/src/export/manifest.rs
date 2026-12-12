@@ -161,6 +161,8 @@ pub fn extension_of(format: Format) -> &'static str {
         Format::Png | Format::Flipbook => "png",
         Format::Exr => "exr",
         Format::Vdb => "vdb",
+        Format::Gif => "gif",
+        Format::Mp4 => "mp4",
     }
 }
 

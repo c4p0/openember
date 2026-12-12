@@ -1,0 +1,32 @@
+{
+  "name": "plume",
+  "start": 0,
+  "end": 11,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 30,
+  "format": "gif",
+  "pattern": "{name}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 12,
+  "file_count": 2,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume.gif",
+      "frame": 0,
+      "bytes": 33781,
+      "checksum": "276e25f45c2864e8"
+    },
+    {
+      "path": "plume.json",
+      "frame": 0,
+      "bytes": 1282,
+      "checksum": "ded2acc125dd3a3e"
+    }
+  ]
+}

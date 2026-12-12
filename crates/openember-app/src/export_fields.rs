@@ -49,7 +49,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                 }
             });
             ui.end_row();
-            ui.label("Frame rate");
+            ui.label("Frames / second");
             ui.add(egui::DragValue::new(&mut s.fps).range(1..=240));
             ui.end_row();
             ui.label("Format");
@@ -61,6 +61,16 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                     }
                 });
             ui.end_row();
+            if s.format == Format::Gif {
+                ui.label("");
+                ui.label("Loops forever, 256 colours, no dithering");
+                ui.end_row();
+            }
+            if s.format == Format::Mp4 {
+                ui.label("");
+                ui.label("MP4 needs ffmpeg on the PATH");
+                ui.end_row();
+            }
             ui.label("Pattern");
             ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
             ui.end_row();

@@ -14,7 +14,9 @@
 pub mod exr;
 pub mod flipbook;
 pub mod frames;
+pub mod gif;
 pub mod manifest;
+pub mod mp4;
 pub mod naming;
 pub mod run;
 pub mod settings;

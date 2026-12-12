@@ -102,12 +102,27 @@ same exporter too.
   --start 40 --end 40 --size 160x90
 ./target/release/openember --export vdb --out assets/exports/plume_vdb \
   --start 40 --end 40 --resolution 64
+
+# A looping animated GIF of a fire preset, 30 frames a second.
+./target/release/openember --export gif --out assets/exports/gif_flame/flame.gif \
+  --preset hot_flame_iso --pass isosurface --start 30 --end 41 \
+  --frames-per-second 30 --size 320x180
+
+# An MP4 of the same range. This needs ffmpeg on the PATH.
+./target/release/openember --export mp4 --out assets/exports/flame.mp4 \
+  --preset hot_flame_iso --pass isosurface --start 30 --end 41 \
+  --frames-per-second 30 --size 512x288
 ```
 
 `--out` is the folder the files land in. For a flipbook it names the run, and
 the atlas takes that name inside it: `--out flip.png` writes `flip/flip.png`,
-`flip/flip.json` and `flip/manifest.json`. Other flags: `--step`, `--fps`,
-`--pass`, `--quality`, `--resolution` (solver grid for VDB) and `--pattern`.
+`flip/flip.json` and `flip/manifest.json`. A GIF and an MP4 work the same way:
+`--out flame.gif` writes `flame/flame.gif`, `flame/flame.json` and
+`flame/manifest.json`.
+
+Other flags: `--step`, `--fps` (also `--frames-per-second`), `--pass`,
+`--quality`, `--preset <name>` (any library preset), `--resolution` (solver
+grid for VDB) and `--pattern`.
 
 ### From environment variables
 
@@ -160,6 +175,8 @@ Other variables: `OPENEMBER_EXPORT_STEP`, `OPENEMBER_EXPORT_PASS`,
 | `exr` | one EXR per frame | 32-bit float, no tone map; linearised from the sRGB frame, so it is not raw HDR |
 | `vdb` | one VDB per frame | OpenVDB, `density` and `temperature` as 32-bit float grids, uncompressed at the scene resolution |
 | `flipbook` | one PNG atlas + one JSON sidecar + manifest | cells `columns x rows`, frames left to right, top to bottom |
+| `gif` | one looping GIF + one JSON sidecar + manifest | 256 colours, no dithering, loops forever |
+| `mp4` | one H.264 file + manifest | written through `ffmpeg`; fails with a clear message when ffmpeg is missing |
 
 **Names**: `{name}`, `{frame}`, `{frame:04}` (zero padded) and `{ext}`. A
 pattern without a frame token writes the same file again for each frame. The
@@ -173,6 +190,24 @@ FNV-1a 64 checksum as 16 hex characters. The manifest does not list itself.
 **Flipbook sidecar**: `flake_0150.json` next to the atlas holds `frame_width`,
 `frame_height`, `count`, `columns`, `rows`, `atlas`, `start`, `end`, `step` and
 `pass`. Cells the frames do not fill stay transparent.
+
+**GIF sidecar**: `<name>.json` next to the GIF holds `gif`, `frames`, `fps`,
+`pass`, `start`, `end`, `width`, `height`, `loop_count` (0 means forever), a
+`palette` description and a `checksums` list with one FNV-1a 64 per frame.
+The palette is one global 6x6x6 colour cube plus a 40-step grey ramp, so smoke
+keeps its grey and there is no dithering. The encoder is the `gif` crate
+(version 0.14, MIT/Apache-2.0, pure Rust).
+
+**MP4 and ffmpeg**: `--export mp4` pipes raw RGBA frames to
+`ffmpeg -f rawvideo -pix_fmt rgba -c:v libx264 -pix_fmt yuv420p`. When
+`ffmpeg` is not on the `PATH` the run stops before any frame is rendered and
+prints exactly:
+
+```
+openember: mp4 export needs ffmpeg; install it and try again
+```
+
+It never writes an empty file and never writes a fake container.
 
 Examples in this repo: `assets/exports/sequence_320/`,
 `assets/exports/flipbook_2x3/`, `assets/exports/plume_exr/` and

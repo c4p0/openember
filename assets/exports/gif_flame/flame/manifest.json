@@ -1,0 +1,32 @@
+{
+  "name": "flame",
+  "start": 30,
+  "end": 41,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "isosurface",
+  "quality": "high",
+  "fps": 30,
+  "format": "gif",
+  "pattern": "{name}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 12,
+  "file_count": 2,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "flame.gif",
+      "frame": 30,
+      "bytes": 25185,
+      "checksum": "e4d97bb865332719"
+    },
+    {
+      "path": "flame.json",
+      "frame": 30,
+      "bytes": 1297,
+      "checksum": "e55146d9bb261ecf"
+    }
+  ]
+}

@@ -10,6 +10,7 @@ use super::manifest::{self, Manifest, ManifestFile};
 use super::naming;
 use super::settings::{ExportSettings, Format};
 use super::writer;
+use super::{gif, mp4};
 
 /// Runs one export. `cancel` is checked before every frame.
 pub fn export(
@@ -38,7 +39,7 @@ pub fn export(
             break;
         }
         let frame = source.frame(*frame_number)?;
-        if settings.format == Format::Flipbook {
+        if settings.format.joins_frames() {
             tiles.push(frame.rgba8);
         } else {
             let name =
@@ -58,10 +59,24 @@ pub fn export(
         });
     }
 
-    if settings.format == Format::Flipbook && !cancelled {
-        let (atlas, sidecar) = flipbook::write(settings, &numbers, &tiles, &folder)?;
-        files.push(atlas);
-        files.push(sidecar);
+    if settings.format.joins_frames() && !cancelled {
+        match settings.format {
+            Format::Flipbook => {
+                let (atlas, sidecar) = flipbook::write(settings, &numbers, &tiles, &folder)?;
+                files.push(atlas);
+                files.push(sidecar);
+            }
+            Format::Gif => {
+                let (path, sidecar) = gif::write(settings, &numbers, &tiles, &folder)?;
+                files.push(path);
+                files.push(sidecar);
+            }
+            Format::Mp4 => {
+                let path = mp4::write(settings, &tiles, &folder)?;
+                files.push(path);
+            }
+            _ => {}
+        }
     }
 
     let mut written: Vec<ManifestFile> = Vec::new();

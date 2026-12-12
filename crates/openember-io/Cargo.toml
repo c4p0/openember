@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 openember-core = { path = "../openember-core" }
+gif = "0.14"
 png = "0.18"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
