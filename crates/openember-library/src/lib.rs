@@ -7,6 +7,7 @@
 
 pub mod library;
 pub mod look;
+pub mod mesh_root;
 pub mod meta;
 pub mod save;
 pub mod scene;

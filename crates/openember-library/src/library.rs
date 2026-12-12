@@ -128,7 +128,7 @@ fn read_folder(folder: &Path, settings: &Settings) -> Vec<PresetInfo> {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(document) = Document::parse_json(&text) else {
+        let Ok(mut document) = Document::parse_json(&text) else {
             continue;
         };
         let id = path
@@ -148,10 +148,12 @@ fn read_folder(folder: &Path, settings: &Settings) -> Vec<PresetInfo> {
             title: document.name.clone(),
             description: document.description.clone(),
             tags: document.tags.clone(),
-            resolution: document
-                .compile()
-                .map(|compiled| compiled.resolution)
-                .unwrap_or(128),
+            resolution: {
+                let root = crate::mesh_root::root_for(Some(path.as_path()));
+                crate::mesh_root::compile(&mut document, &root)
+                    .map(|compiled| compiled.resolution)
+                    .unwrap_or(128)
+            },
             frames: document.timeline.frame_count(),
             builtin: false,
             path: Some(path),

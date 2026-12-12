@@ -49,7 +49,10 @@ impl ThumbnailRenderer {
     /// Renders one scene at `width` wide, 16:9, at the timeline start plus
     /// [`THUMB_OFFSET`]. Returns RGBA8 pixels.
     pub fn render(&mut self, document: &Document, width: u32) -> Result<Vec<u8>, String> {
-        let compiled = document.compile().map_err(|error| error.to_string())?;
+        let root = crate::mesh_root::root_for(None);
+        let compiled = document
+            .compile_with_root(&root)
+            .map_err(|error| error.to_string())?;
         let grid = grid_for(compiled.resolution.min(THUMB_RESOLUTION));
         let mut solver = GpuSolver::new(self.gpu.device.clone(), self.gpu.queue.clone(), grid)
             .map_err(|error| error.to_string())?;
