@@ -18,7 +18,7 @@ pub use channel_mask::ChannelMask;
 pub use collider::{ColliderKind, ColliderParams};
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
-pub use force::{ForceKind, ForceParams};
+pub use force::{ForceFalloff, ForceKind, ForceParams};
 pub use hole::{Hole, HoleKind};
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use particles::{ColourStop, ParticleParams};

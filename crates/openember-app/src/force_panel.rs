@@ -6,7 +6,7 @@
 //! falloff are shared by every kind.
 
 use egui::{RichText, Ui};
-use openember_graph::{ForceKind, Graph, NodeId, NodeKind};
+use openember_graph::{ForceFalloff, ForceKind, Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the selected Force node's settings. True when one was edited.
@@ -68,10 +68,63 @@ pub(crate) fn force_panel(
             changed |= number(ui, "Strength", &mut params.strength);
             changed |= number(ui, "Scale", &mut params.scale);
         }
+        ForceKind::Line => {
+            changed |= axes(ui, "Direction", &mut params.direction);
+            changed |= number(ui, "Length", &mut params.length);
+            changed |= number(ui, "Radius", &mut params.radius);
+            changed |= number(ui, "Strength", &mut params.strength);
+        }
+        ForceKind::Toroidal => {
+            changed |= axes(ui, "Axis", &mut params.axis);
+            changed |= number(ui, "Radius", &mut params.radius);
+            changed |= number(ui, "Swirl", &mut params.swirl);
+            changed |= number(ui, "Pull", &mut params.pull);
+            changed |= number(ui, "Strength", &mut params.strength);
+        }
+        ForceKind::Point => {
+            changed |= axes(ui, "Centre", &mut params.position);
+            changed |= number(ui, "Radius", &mut params.radius);
+            changed |= number(ui, "Pull", &mut params.pull);
+            changed |= number(ui, "Strength", &mut params.strength);
+        }
+        ForceKind::VectorField => {
+            changed |= number(ui, "Strength", &mut params.strength);
+            changed |= number(ui, "Scale", &mut params.scale);
+            changed |= count(ui, "Seed", &mut params.seed);
+        }
+        ForceKind::Vorticles => {
+            changed |= count(ui, "Count", &mut params.vorticles);
+            changed |= number(ui, "Size", &mut params.vorticle_size);
+            changed |= number(ui, "Spin", &mut params.spin);
+            changed |= number(ui, "Strength", &mut params.strength);
+            changed |= count(ui, "Seed", &mut params.seed);
+        }
     }
-    changed |= axes(ui, "Centre", &mut params.position);
+    if params.kind != ForceKind::Point {
+        changed |= axes(ui, "Centre", &mut params.position);
+    }
     changed |= axes(ui, "Box", &mut params.size);
     changed |= number(ui, "Falloff", &mut params.falloff);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Falloff curve")
+                .size(theme::FONT_SMALL)
+                .color(theme::MUTED),
+        );
+        egui::ComboBox::from_id_salt(("force_falloff", id.to_string()))
+            .selected_text(params.falloff_mode.label())
+            .show_ui(ui, |ui| {
+                for mode in ForceFalloff::ALL {
+                    if ui
+                        .selectable_label(params.falloff_mode == mode, mode.label())
+                        .clicked()
+                    {
+                        params.falloff_mode = mode;
+                        changed = true;
+                    }
+                }
+            });
+    });
     ui.separator();
     if crate::keyed_params::force_key_rows(ui, timeline, frame, params) {
         changed = true;
@@ -80,6 +133,19 @@ pub(crate) fn force_panel(
 }
 
 /// One labelled drag value.
+/// A whole-number row, for counts.
+fn count(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_SMALL)
+                .color(theme::MUTED),
+        );
+        ui.add(egui::DragValue::new(value).range(1..=64)).changed()
+    })
+    .inner
+}
+
 fn number(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {

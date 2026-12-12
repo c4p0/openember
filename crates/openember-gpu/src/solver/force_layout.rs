@@ -31,6 +31,16 @@ pub(crate) struct ForceUniforms {
     dt: f32,
     cell: f32,
     size: [f32; 4],
+    falloff_mode: u32,
+    region_kind: u32,
+    vorticles: u32,
+    spin: f32,
+    length: f32,
+    swirl: f32,
+    vorticle_size: f32,
+    pad2: f32,
+    region_centre: [f32; 4],
+    region_size: [f32; 4],
 }
 
 impl ForceUniforms {
@@ -56,6 +66,16 @@ impl ForceUniforms {
             dt,
             cell,
             size: spec.size,
+            falloff_mode: spec.falloff_mode,
+            region_kind: spec.region_kind,
+            vorticles: spec.vorticles,
+            spin: spec.spin,
+            length: spec.length,
+            swirl: spec.swirl,
+            vorticle_size: spec.vorticle_size,
+            pad2: 0.0,
+            region_centre: spec.region_centre,
+            region_size: spec.region_size,
         }
     }
 }

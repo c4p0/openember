@@ -30,6 +30,16 @@ struct ForceInfo {
     dt: f32,
     cell: f32,
     size: vec4<f32>,
+    falloff_mode: u32,
+    region_kind: u32,
+    vorticles: u32,
+    spin: f32,
+    length: f32,
+    swirl: f32,
+    vorticle_size: f32,
+    pad: f32,
+    region_centre: vec4<f32>,
+    region_size: vec4<f32>,
 };
 
 struct Uniforms {
@@ -65,10 +75,67 @@ fn safe_normal(v: vec3<f32>) -> vec3<f32> {
     return v / len;
 }
 
-/// Smooth falloff: 1 at the centre, 0 at the radius and beyond.
+/// How the force fades with distance: 1 at the centre, 0 at the radius.
 fn falloff(t: f32) -> f32 {
     let left = clamp(1.0 - t, 0.0, 1.0);
+    if (u.force.falloff_mode == 0u) {
+        return left;
+    }
+    if (u.force.falloff_mode == 2u) {
+        // Inverse square: strong near the centre, a long thin tail.
+        let near = left * left;
+        let far = t * t * 0.25;
+        return near / (near + far + 1.0e-6);
+    }
     return left * left;
+}
+
+/// Weight of the region the force is cut to: 1 inside, 0 outside.
+fn region_weight(point: vec3<f32>) -> f32 {
+    let f = u.force;
+    if (f.region_kind == 0u) {
+        return 1.0;
+    }
+    let soft = max(f.region_size.w, 1.0e-4);
+    let d = point - f.region_centre.xyz;
+    if (f.region_kind == 2u) {
+        let radius = max(f.region_size.x * 0.5, 1.0e-4);
+        let t = clamp((length(d) - (radius - soft)) / soft, 0.0, 1.0);
+        return 1.0 - t * t;
+    }
+    let half = max(f.region_size.xyz * 0.5, vec3<f32>(1.0e-4));
+    let t = abs(d) / half;
+    if (t.x > 1.0 || t.y > 1.0 || t.z > 1.0) {
+        return 0.0;
+    }
+    let edge = max((abs(d) - (half - vec3<f32>(soft))) / soft, vec3<f32>(0.0));
+    let e = clamp(max(edge.x, max(edge.y, edge.z)), 0.0, 1.0);
+    return 1.0 - e * e;
+}
+
+/// A repeatable number in 0..1 from a seed and an index.
+fn hash01(seed: u32, index: u32) -> f32 {
+    var h = seed * 747796405u + index * 2891336453u;
+    h = (h ^ (h >> 16u)) * 2246822519u;
+    h = (h ^ (h >> 13u)) * 3266489917u;
+    h = h ^ (h >> 16u);
+    return f32(h) / 4294967295.0;
+}
+
+/// A repeatable point in the box, from a seed and an index.
+fn hash_point(seed: u32, index: u32) -> vec3<f32> {
+    let a = hash01(seed, index * 3u + 1u) - 0.5;
+    let b = hash01(seed, index * 3u + 2u) - 0.5;
+    let c = hash01(seed, index * 3u + 3u) - 0.5;
+    return vec3<f32>(a, b, c) * u.force.size.xyz;
+}
+
+/// A repeatable unit axis, from a seed and an index.
+fn hash_axis(seed: u32, index: u32) -> vec3<f32> {
+    let a = hash01(seed, index * 3u + 11u) * 2.0 - 1.0;
+    let b = hash01(seed, index * 3u + 12u) * 2.0 - 1.0;
+    let c = hash01(seed, index * 3u + 13u) * 2.0 - 1.0;
+    return safe_normal(vec3<f32>(a, b, c) + vec3<f32>(0.0, 0.001, 0.0));
 }
 
 /// Largest velocity one substep may gain from a force, in metres per second.
@@ -95,7 +162,7 @@ fn box_weight(point: vec3<f32>) -> f32 {
 /// Acceleration in metres per second squared at `point`, in metres.
 fn acceleration(point: vec3<f32>) -> vec3<f32> {
     let f = u.force;
-    let weight = box_weight(point);
+    let weight = box_weight(point) * region_weight(point);
     if (weight <= 0.0) {
         return vec3<f32>(0.0);
     }
@@ -116,6 +183,64 @@ fn acceleration(point: vec3<f32>) -> vec3<f32> {
     if (f.kind == 3u) {
         // Drag damps the velocity in `apply_force`; it adds no acceleration.
         return vec3<f32>(0.0);
+    }
+    if (f.kind == 4u) {
+        // Line: a push along the axis, strongest on the line itself.
+        let axis = safe_normal(f.axis.xyz);
+        let d = point - f.centre.xyz;
+        let along = dot(d, axis);
+        if (abs(along) > max(f.length, 1.0e-4)) {
+            return vec3<f32>(0.0);
+        }
+        let radial = d - axis * along;
+        let w = falloff(clamp(length(radial) / max(f.radius, 1.0e-4), 0.0, 1.0)) * weight;
+        return axis * (f.strength * w);
+    }
+    if (f.kind == 5u) {
+        // Toroidal: a swirl around a ring, with a pull towards the ring.
+        let axis = safe_normal(f.axis.xyz);
+        let d = point - f.centre.xyz;
+        let radial = d - axis * dot(d, axis);
+        let ring = safe_normal(radial);
+        let nearest = f.centre.xyz + ring * f.radius;
+        let to_ring = nearest - point;
+        let tube = max(f.radius * 0.5, 1.0e-4);
+        let w = falloff(clamp(length(to_ring) / tube, 0.0, 1.0)) * weight;
+        let tangent = safe_normal(cross(axis, ring));
+        let swirl = tangent * (f.strength * f.swirl * w);
+        let pull = safe_normal(to_ring) * (f.strength * f.pull * w);
+        return swirl + pull;
+    }
+    if (f.kind == 6u) {
+        // Point: a push away from one point, or towards it when `pull` is
+        // negative.
+        let d = point - f.centre.xyz;
+        let w = falloff(clamp(length(d) / max(f.radius, 1.0e-4), 0.0, 1.0)) * weight;
+        let sign = select(1.0, -1.0, f.pull < 0.0);
+        return safe_normal(d) * (f.strength * w * sign);
+    }
+    if (f.kind == 7u) {
+        // Vector field: the same directions every frame, so the smoke follows a
+        // fixed pattern.
+        let field = noise_direction(point, f.scale, f.octaves, 0.0, 0.0, f.seed);
+        return field * (f.strength * weight);
+    }
+    if (f.kind == 8u) {
+        // Vorticles: a seeded set of small vortices, the same every frame.
+        let count = min(f.vorticles, 32u);
+        if (count == 0u) {
+            return vec3<f32>(0.0);
+        }
+        var sum = vec3<f32>(0.0);
+        for (var i = 0u; i < count; i = i + 1u) {
+            let at = f.centre.xyz + hash_point(f.seed, i);
+            let axis = hash_axis(f.seed, i);
+            let d = point - at;
+            let radial = d - axis * dot(d, axis);
+            let w = falloff(clamp(length(radial) / max(f.vorticle_size, 1.0e-4), 0.0, 1.0));
+            sum = sum + safe_normal(cross(axis, radial)) * (w * f.spin);
+        }
+        return sum * (f.strength * weight / sqrt(f32(count)));
     }
     let noise = noise_direction(point, f.scale, f.octaves, f.time, f.speed, f.seed);
     return noise * (f.strength * weight);
@@ -167,7 +292,7 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     if (f.kind == 3u) {
         // Drag: damp the velocity inside the box, never add to it.
-        let weight = box_weight(point);
+        let weight = box_weight(point) * region_weight(point);
         let damp = 1.0 / (1.0 + max(f.strength, 0.0) * f.dt * weight);
         v = v * damp;
         if (has_bit(f.mask, MASK_VX)) {

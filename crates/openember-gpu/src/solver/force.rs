@@ -18,7 +18,8 @@ use super::{ScalarBuffers, VelocityBuffers};
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct ForceSpec {
-    /// 0 turbulence, 1 wind, 2 vortex, 3 drag.
+    /// 0 turbulence, 1 wind, 2 vortex, 3 drag, 4 line, 5 toroidal, 6 point,
+    /// 7 vector field, 8 vorticles.
     pub kind: u32,
     /// Channel bits, see the type doc.
     pub mask: u32,
@@ -48,6 +49,26 @@ pub struct ForceSpec {
     pub cell: f32,
     /// Box size in metres; `w` is the falloff, 0 sharp to 1 faded.
     pub size: [f32; 4],
+    /// How the force fades with distance: 0 linear, 1 smooth, 2 inverse square.
+    pub falloff_mode: u32,
+    /// Region the force is cut to: 0 none, 1 box, 2 sphere.
+    pub region_kind: u32,
+    /// Number of vorticles.
+    pub vorticles: u32,
+    /// Spin of a vorticle, -1 to +1.
+    pub spin: f32,
+    /// Half length of a line force, in metres.
+    pub length: f32,
+    /// Swirl of a toroidal force, 0 to 1.
+    pub swirl: f32,
+    /// Radius of one vorticle, in metres.
+    pub vorticle_size: f32,
+    /// Unused, keeps the uniform aligned.
+    pub pad2: f32,
+    /// Centre of the region in metres; `w` is unused.
+    pub region_centre: [f32; 4],
+    /// Size of the region in metres; `w` is the soft edge in metres.
+    pub region_size: [f32; 4],
 }
 
 impl Default for ForceSpec {
@@ -70,6 +91,16 @@ impl Default for ForceSpec {
             // A roomy box, so a spec built with `..Default::default()` acts
             // on the whole grid unless the caller sets a smaller one.
             size: [4.0, 4.0, 4.0, 1.0],
+            falloff_mode: 1,
+            region_kind: 0,
+            vorticles: 0,
+            spin: 0.0,
+            length: 1.0,
+            swirl: 0.0,
+            vorticle_size: 0.2,
+            pad2: 0.0,
+            region_centre: [0.0; 4],
+            region_size: [0.0; 4],
         }
     }
 }

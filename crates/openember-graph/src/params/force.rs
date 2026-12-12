@@ -30,6 +30,9 @@ pub enum ForceKind {
     #[serde(alias = "directional")]
     Wind,
     /// A swirl around an axis, with a pull in or out.
+    ///
+    /// Old files wrote this kind as `point`, so that name still reads as a
+    /// vortex. The newer point force saves as `point_push`.
     #[serde(alias = "point")]
     Vortex,
     /// Damping of the velocity inside the box.
@@ -38,6 +41,18 @@ pub enum ForceKind {
     #[default]
     #[serde(alias = "noise")]
     Turbulence,
+    /// A push along a line, strongest on the line itself.
+    Line,
+    /// A swirl around a ring.
+    Toroidal,
+    /// A push away from, or towards, one point.
+    #[serde(rename = "point_push")]
+    Point,
+    /// A fixed field of directions, the same every frame.
+    #[serde(alias = "vector_field")]
+    VectorField,
+    /// A seeded set of small vortices.
+    Vorticles,
 }
 
 impl ForceKind {
@@ -48,11 +63,62 @@ impl ForceKind {
             Self::Vortex => "vortex",
             Self::Drag => "drag",
             Self::Turbulence => "turbulence",
+            Self::Line => "line",
+            Self::Toroidal => "toroidal",
+            Self::Point => "point",
+            Self::VectorField => "vector field",
+            Self::Vorticles => "vorticles",
         }
     }
 
     /// Every kind, in menu order.
-    pub const ALL: [ForceKind; 4] = [Self::Wind, Self::Vortex, Self::Drag, Self::Turbulence];
+    pub const ALL: [ForceKind; 9] = [
+        Self::Wind,
+        Self::Vortex,
+        Self::Drag,
+        Self::Turbulence,
+        Self::Line,
+        Self::Toroidal,
+        Self::Point,
+        Self::VectorField,
+        Self::Vorticles,
+    ];
+}
+
+/// How a force fades with distance from its centre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForceFalloff {
+    /// Straight line from the centre to the radius.
+    Linear,
+    /// Smooth at both ends.
+    #[default]
+    Smooth,
+    /// Fast near the centre, long tail.
+    InverseSquare,
+}
+
+impl ForceFalloff {
+    /// Word used in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Smooth => "smooth",
+            Self::InverseSquare => "inverse square",
+        }
+    }
+
+    /// Every mode, in menu order.
+    pub const ALL: [ForceFalloff; 3] = [Self::Linear, Self::Smooth, Self::InverseSquare];
+
+    /// Code the solver reads.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::Smooth => 1,
+            Self::InverseSquare => 2,
+        }
+    }
 }
 
 /// Parameters of one force.
@@ -97,6 +163,18 @@ pub struct ForceParams {
     pub attract: bool,
     /// Channels the force may touch.
     pub mask: ChannelMask,
+    /// Half length of a line force, in metres.
+    pub length: f32,
+    /// How hard a toroidal force swirls around its ring, 0 to 1.
+    pub swirl: f32,
+    /// How the force fades with distance.
+    pub falloff_mode: ForceFalloff,
+    /// Number of vorticles.
+    pub vorticles: u32,
+    /// Radius of one vorticle, in metres.
+    pub vorticle_size: f32,
+    /// Spin of a vorticle, -1 to +1.
+    pub spin: f32,
 }
 
 impl Default for ForceParams {
@@ -118,6 +196,12 @@ impl Default for ForceParams {
             seed: 0,
             attract: false,
             mask: ChannelMask::all(),
+            length: 0.6,
+            swirl: 0.6,
+            falloff_mode: ForceFalloff::default(),
+            vorticles: 12,
+            vorticle_size: 0.18,
+            spin: 0.7,
         }
     }
 }
@@ -138,7 +222,7 @@ impl ForceParams {
     /// normalised. Wind uses `direction`; the vortex uses `axis`.
     pub fn vector(&self) -> [f32; 3] {
         let base = match self.kind {
-            ForceKind::Wind => self.direction,
+            ForceKind::Wind | ForceKind::Line | ForceKind::VectorField => self.direction,
             _ => self.axis,
         };
         normalise(rotate(base, self.rotation))

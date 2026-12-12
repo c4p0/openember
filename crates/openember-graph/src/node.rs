@@ -91,7 +91,7 @@ impl NodeKind {
                 &[PinKind::Shape, PinKind::Force, PinKind::Mask]
             }
             Self::Render(_) => &[PinKind::Simulation],
-            Self::Force(_) => &[PinKind::Force],
+            Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
             Self::Collider(_) => &[],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
             Self::Shape(_) => &[],
@@ -112,7 +112,7 @@ impl NodeKind {
             | Self::ShapeBlend(_)
             | Self::ShapeModifier(_)
             | Self::ShapeNoise(_) => &[PinKind::Shape],
-            Self::Force(_) => &[PinKind::Force],
+            Self::Force(_) => &[PinKind::Shape, PinKind::Force, PinKind::Mask],
             Self::Collider(_) => &[PinKind::Collider],
             Self::VolumeMask(_) => &[PinKind::Mask],
             Self::Render(_) => &[],

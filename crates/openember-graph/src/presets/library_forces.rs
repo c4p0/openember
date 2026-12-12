@@ -1,4 +1,5 @@
-//! Two presets that show the Force node: wind and vortex.
+//! Presets that show the Force node: wind, vortex, and the newer line and
+//! toroidal forces together.
 
 use crate::params::{
     ChannelMask, EmitterParams, Falloff, ForceKind, ForceParams, RenderParams, ShapeParams,
@@ -7,6 +8,7 @@ use crate::params::{
 use crate::pin::PinKind;
 use crate::{Document, Graph, NodeKind};
 
+use super::library::{base_sim, smoke_look};
 use super::{link, ranged};
 
 /// A flame on the floor, bent to one side by a steady wind.
@@ -155,4 +157,89 @@ fn scene(
         .add_node(NodeKind::Render(look))
         .expect("a render node always fits");
     link(graph, simulation, PinKind::Simulation, render_node);
+}
+
+/// The plume, with or without the two forces.
+fn document(name: &str, forces: bool) -> Document {
+    let shape = ShapeParams::sphere(0.3, [0.0, -0.85, 0.0]);
+    let source = EmitterParams {
+        fuel: 14.0,
+        temperature: 0.35,
+        velocity: [0.0, 2.6, 0.0],
+        velocity_rate: 1.6,
+        shape: shape.clone(),
+        ..EmitterParams::default()
+    };
+    let sim = SimulationParams {
+        buoyancy: 2.4,
+        vorticity_confinement: 1.0,
+        turbulence: 0.9,
+        smoke_dissipation: 0.02,
+        pressure_iterations: 18,
+        ..base_sim()
+    };
+    let look: RenderParams = smoke_look(3.0, [0.10, 0.10, 0.12], [0.02, 0.02, 0.03]);
+
+    let mut graph = Graph::default();
+    let simulation = graph
+        .add_node(NodeKind::Simulation(sim))
+        .expect("the graph has no Simulation node yet");
+    let primitive = graph
+        .add_node(NodeKind::Shape(shape))
+        .expect("a shape always fits");
+    let emitter = graph
+        .add_node(NodeKind::Emitter(source))
+        .expect("an emitter always fits");
+    link(&mut graph, primitive, PinKind::Shape, emitter);
+    link(&mut graph, emitter, PinKind::Emitter, simulation);
+
+    if forces {
+        // A line wind: a sideways push, strongest along a line up the plume.
+        let line = graph
+            .add_node(NodeKind::Force(ForceParams {
+                kind: ForceKind::Line,
+                strength: 3.4,
+                position: [0.0, -0.2, 0.0],
+                size: [1.6, 2.0, 1.6],
+                direction: [1.0, 0.0, 0.0],
+                length: 1.0,
+                radius: 0.55,
+                ..ForceParams::default()
+            }))
+            .expect("a force always fits");
+        link(&mut graph, line, PinKind::Force, simulation);
+
+        // A toroidal swirl: a ring around the plume that twists it.
+        let ring = graph
+            .add_node(NodeKind::Force(ForceParams {
+                kind: ForceKind::Toroidal,
+                strength: 2.6,
+                position: [0.0, 0.35, 0.0],
+                size: [1.6, 1.6, 1.6],
+                axis: [0.0, 1.0, 0.0],
+                radius: 0.45,
+                swirl: 0.9,
+                pull: 0.1,
+                ..ForceParams::default()
+            }))
+            .expect("a force always fits");
+        link(&mut graph, ring, PinKind::Force, simulation);
+    }
+
+    let render = graph
+        .add_node(NodeKind::Render(look))
+        .expect("a render node always fits");
+    link(&mut graph, simulation, PinKind::Simulation, render);
+
+    ranged(Document::new(name, graph), 0, 110)
+}
+
+/// A plume pushed by a line wind and twisted by a toroidal swirl.
+pub fn line_and_swirl_document() -> Document {
+    document("line_and_swirl", true)
+}
+
+/// The same plume with both forces left out, for the comparison shot.
+pub fn line_and_swirl_off_document() -> Document {
+    document("line_and_swirl_off", false)
 }

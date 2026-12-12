@@ -22,6 +22,11 @@ fn kind_code(kind: ForceKind) -> u32 {
         ForceKind::Wind => 1,
         ForceKind::Vortex => 2,
         ForceKind::Drag => 3,
+        ForceKind::Line => 4,
+        ForceKind::Toroidal => 5,
+        ForceKind::Point => 6,
+        ForceKind::VectorField => 7,
+        ForceKind::Vorticles => 8,
     }
 }
 
@@ -42,6 +47,26 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
         time,
         dt: 0.0,
         cell: 0.0,
+        falloff_mode: force.falloff_mode.code(),
+        region_kind: force.region.kind,
+        vorticles: force.vorticles,
+        spin: force.spin,
+        length: force.length,
+        swirl: force.swirl,
+        vorticle_size: force.vorticle_size,
+        pad2: 0.0,
+        region_centre: [
+            force.region.centre[0],
+            force.region.centre[1],
+            force.region.centre[2],
+            0.0,
+        ],
+        region_size: [
+            force.region.size[0],
+            force.region.size[1],
+            force.region.size[2],
+            force.region.softness,
+        ],
     }
 }
 

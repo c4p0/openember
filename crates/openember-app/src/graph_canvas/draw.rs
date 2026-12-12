@@ -227,7 +227,7 @@ pub fn card(
 /// is told apart from the other cards at a glance.
 fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     match &node.kind {
-        openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::ACCENT)),
+        openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::NOTICE)),
         openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
         openember_graph::NodeKind::Emitter(_) => Some(("emitter", theme::NOTICE)),
         openember_graph::NodeKind::ParticleEmitter(_) => Some(("puffs", theme::NOTICE)),
