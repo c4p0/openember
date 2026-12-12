@@ -28,7 +28,10 @@ impl State {
             ShotView::Viewport => {}
             ShotView::Graph => {
                 app.mode = ViewMode::Graph;
-                if let Err(error) = app.open_library_preset("vortex_plume") {
+                // A preset named by the capture hook wins over the showcase.
+                if std::env::var("OPENEMBER_PRESET").is_err()
+                    && let Err(error) = app.open_library_preset("vortex_plume")
+                {
                     app.menu.message = Some(error);
                 }
                 app.canvas_needs_fit = true;
@@ -154,6 +157,22 @@ impl State {
             && let Err(error) = app.apply_graph_preset(&name)
         {
             eprintln!("openember: cannot load {name}: {error}");
+        }
+        // A capture can select a node by kind or name (for example `force`).
+        if let Ok(want) = std::env::var("OPENEMBER_SELECT") {
+            let want = want.to_lowercase();
+            if let Some(node) = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .find(|node| {
+                    node.kind.label().to_lowercase() == want || node.name.to_lowercase() == want
+                })
+                .map(|node| node.id)
+            {
+                app.selected_node = Some(node);
+            }
         }
         // A capture must reach a real solver frame, and only after its preset
         // is loaded, otherwise the preset reset throws the work away.

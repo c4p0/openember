@@ -57,7 +57,7 @@ impl State {
             &mut document.timeline,
             ui_state.frame as u32,
         );
-        graph_panel(ui, document, theme, selected_node, ui_state);
+        let force_changed = graph_panel(ui, document, theme, selected_node, ui_state);
         let ui_output = openember_ui::show(ui, ui_state, &adapter_name);
         if *mode == ViewMode::Viewport {
             pass_changed = crate::viewport_bar::bar(ui, ui_output.viewport, pass);
@@ -97,6 +97,7 @@ impl State {
             timeline_actions,
             library_actions,
             pass_changed,
+            graph_changed: force_changed,
         }
     }
 
@@ -106,6 +107,7 @@ impl State {
             timeline_actions,
             library_actions,
             pass_changed,
+            graph_changed,
         } = out;
         if pass_changed {
             self.document.graph.set_render_pass(self.pass.name());
@@ -114,7 +116,7 @@ impl State {
         self.apply_library_actions(library_actions);
         self.library_save_dialog();
 
-        self.graph_dirty |= self.canvas.edited;
+        self.graph_dirty |= self.canvas.edited || graph_changed;
 
         if let Some(action) = self.menu.pending.take() {
             self.menu.message = Some(match self.handle_menu(action) {

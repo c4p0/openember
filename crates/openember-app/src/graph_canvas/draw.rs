@@ -149,6 +149,29 @@ pub fn card(
         FontId::proportional(theme::FONT_LABEL),
         theme::TEXT,
     );
+    if let Some(kind) = kind_chip(node) {
+        let galley = painter.layout_no_wrap(
+            kind.to_string(),
+            FontId::proportional(theme::FONT_SMALL),
+            theme::ACCENT,
+        );
+        let pad = vec2(theme::SPACE_4, 2.0);
+        let size = galley.size() + pad * 2.0;
+        let top = screen.header.center().y - size.y * 0.5;
+        let chip = Rect::from_min_size(
+            pos2(screen.header.max.x - size.x - theme::SPACE_8, top),
+            size,
+        );
+        let round = egui::CornerRadius::same(theme::RADIUS_CHIP);
+        painter.rect_filled(chip, round, CARD_FILL);
+        painter.rect_stroke(
+            chip,
+            round,
+            Stroke::new(1.0, theme::ACCENT_DEEP),
+            StrokeKind::Inside,
+        );
+        painter.galley(chip.min + pad, galley, theme::ACCENT);
+    }
     let summary = painter.layout(
         node.kind.summary().to_string(),
         FontId::proportional(theme::FONT_SMALL),
@@ -177,6 +200,14 @@ pub fn card(
         );
     }
     let _ = &card;
+}
+
+/// The kind word shown in the header chip: only the Force node has one.
+fn kind_chip(node: &openember_graph::Node) -> Option<&'static str> {
+    match &node.kind {
+        openember_graph::NodeKind::Force(params) => Some(params.kind.label()),
+        _ => None,
+    }
 }
 
 fn card_title(node: &openember_graph::Node) -> String {

@@ -17,7 +17,8 @@ pub(crate) fn graph_panel(
     theme: Theme,
     selected: &mut Option<NodeId>,
     state: &mut openember_ui::UiState,
-) {
+) -> bool {
+    let mut force_changed = false;
     egui::Panel::right("openember_graph")
         .exact_size(WIDTH)
         .resizable(false)
@@ -39,7 +40,12 @@ pub(crate) fn graph_panel(
                         .small(),
                     );
                     ui.separator();
-                    inspector(ui, document, *selected);
+                    let id = *selected;
+                    inspector(ui, document, id);
+                    if let Some(id) = id {
+                        force_changed |=
+                            crate::force_panel::force_panel(ui, id, &mut document.graph);
+                    }
                     crate::keyed_params::panel(
                         ui,
                         &mut document.timeline,
@@ -62,6 +68,7 @@ pub(crate) fn graph_panel(
                     ui.add_space(6.0);
                 });
         });
+    force_changed
 }
 
 /// The selected node: its name, its type and its summary.

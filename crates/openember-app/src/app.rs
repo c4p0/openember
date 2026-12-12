@@ -138,6 +138,8 @@ pub(crate) struct DrawOut {
     pub(crate) timeline_actions: Vec<crate::timeline_bar::Action>,
     pub(crate) library_actions: Vec<CardAction>,
     pub(crate) pass_changed: bool,
+    /// True when the right panel edited the graph this frame.
+    pub(crate) graph_changed: bool,
 }
 
 /// What the central area shows.

@@ -50,7 +50,11 @@ impl Default for LibraryState {
             library,
             settings,
             folder,
-            filter: Filter::default(),
+            filter: Filter {
+                // A capture can open the library on one search.
+                query: std::env::var("OPENEMBER_LIBRARY_SEARCH").unwrap_or_default(),
+                ..Filter::default()
+            },
             tags,
             thumbs: HashMap::new(),
             keys: HashMap::new(),
