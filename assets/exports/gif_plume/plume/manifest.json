@@ -1,32 +1,33 @@
 {
   "name": "plume",
-  "start": 0,
-  "end": 11,
+  "start": 56,
+  "end": 67,
   "step": 1,
-  "width": 320,
-  "height": 180,
+  "width": 480,
+  "height": 270,
   "pass": "beauty",
   "quality": "high",
-  "fps": 30,
+  "fps": 24,
   "format": "gif",
   "pattern": "{name}.{ext}",
   "columns": 4,
   "rows": 4,
+  "fit_subject": true,
   "frames": 12,
   "file_count": 2,
   "cancelled": false,
   "files": [
     {
       "path": "plume.gif",
-      "frame": 0,
-      "bytes": 33781,
-      "checksum": "276e25f45c2864e8"
+      "frame": 56,
+      "bytes": 154149,
+      "checksum": "c0e0e0a50a0b789f"
     },
     {
       "path": "plume.json",
-      "frame": 0,
-      "bytes": 1282,
-      "checksum": "ded2acc125dd3a3e"
+      "frame": 56,
+      "bytes": 1316,
+      "checksum": "c27e6b99bc3da9ff"
     }
   ]
 }

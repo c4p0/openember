@@ -1,74 +1,75 @@
 {
   "gif": "plume.gif",
   "frames": 12,
-  "fps": 30,
+  "fps": 24,
   "pass": "beauty",
-  "start": 0,
-  "end": 11,
-  "width": 320,
-  "height": 180,
+  "start": 56,
+  "end": 67,
+  "width": 480,
+  "height": 270,
   "loop_count": 0,
-  "palette": "6x6x6 colour cube plus a 40-step grey ramp, no dithering",
+  "palette": "median cut from the frames, 256 colours, no dithering",
+  "palette_colours": 256,
   "checksums": [
     {
-      "frame": 0,
+      "frame": 56,
       "index": 0,
-      "checksum": "33f5c90454bf1743"
+      "checksum": "ced96d2d8571c624"
     },
     {
-      "frame": 1,
+      "frame": 57,
       "index": 1,
-      "checksum": "1daa9280eed5db09"
+      "checksum": "67737aa04b934df0"
     },
     {
-      "frame": 2,
+      "frame": 58,
       "index": 2,
-      "checksum": "405477eaa4472c6b"
+      "checksum": "fb1c8530322f3529"
     },
     {
-      "frame": 3,
+      "frame": 59,
       "index": 3,
-      "checksum": "09e31d3b2f184be7"
+      "checksum": "af867078e7534fb9"
     },
     {
-      "frame": 4,
+      "frame": 60,
       "index": 4,
-      "checksum": "88e5fe219e219723"
+      "checksum": "53f00b84a19067d1"
     },
     {
-      "frame": 5,
+      "frame": 61,
       "index": 5,
-      "checksum": "5ba9842c4823f39c"
+      "checksum": "0389281bd5c9b0ba"
     },
     {
-      "frame": 6,
+      "frame": 62,
       "index": 6,
-      "checksum": "51c598c347d5d858"
+      "checksum": "ccacea8417a3c246"
     },
     {
-      "frame": 7,
+      "frame": 63,
       "index": 7,
-      "checksum": "b8d5a03029c16421"
+      "checksum": "d0dd392bf31ec888"
     },
     {
-      "frame": 8,
+      "frame": 64,
       "index": 8,
-      "checksum": "53ce412498f98eb3"
+      "checksum": "5e0dad3468a92992"
     },
     {
-      "frame": 9,
+      "frame": 65,
       "index": 9,
-      "checksum": "2998cdfb0c824b3c"
+      "checksum": "38e9304ede07a742"
     },
     {
-      "frame": 10,
+      "frame": 66,
       "index": 10,
-      "checksum": "8f3188b504841a3f"
+      "checksum": "00c2a9c9e81407b2"
     },
     {
-      "frame": 11,
+      "frame": 67,
       "index": 11,
-      "checksum": "1f03fcab16ac1719"
+      "checksum": "0e45591d823c973c"
     }
   ]
 }

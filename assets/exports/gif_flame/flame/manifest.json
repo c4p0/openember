@@ -1,32 +1,33 @@
 {
   "name": "flame",
-  "start": 30,
-  "end": 41,
+  "start": 20,
+  "end": 31,
   "step": 1,
-  "width": 320,
-  "height": 180,
+  "width": 480,
+  "height": 270,
   "pass": "isosurface",
   "quality": "high",
-  "fps": 30,
+  "fps": 24,
   "format": "gif",
   "pattern": "{name}.{ext}",
   "columns": 4,
   "rows": 4,
+  "fit_subject": true,
   "frames": 12,
   "file_count": 2,
   "cancelled": false,
   "files": [
     {
       "path": "flame.gif",
-      "frame": 30,
-      "bytes": 25185,
-      "checksum": "e4d97bb865332719"
+      "frame": 20,
+      "bytes": 109465,
+      "checksum": "93379a35b5369b29"
     },
     {
       "path": "flame.json",
-      "frame": 30,
-      "bytes": 1297,
-      "checksum": "e55146d9bb261ecf"
+      "frame": 20,
+      "bytes": 1320,
+      "checksum": "b47815eb6ec69e34"
     }
   ]
 }

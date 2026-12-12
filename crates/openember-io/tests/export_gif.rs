@@ -116,6 +116,69 @@ fn the_palette_is_256_colours_and_a_grey_stays_grey() {
 }
 
 #[test]
+fn the_median_cut_palette_keeps_forty_hues() {
+    // A coloured fire: the hue sweeps once around the wheel, with a bright core.
+    let (width, height) = (128usize, 64usize);
+    let mut rgba = vec![0u8; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let hue = x as f32 / width as f32 * 360.0;
+            let value = 1.0 - 0.5 * (y as f32 / height as f32);
+            let (r, g, b) = hue_rgb(hue, 0.9, value);
+            let at = (y * width + x) * 4;
+            rgba[at..at + 4].copy_from_slice(&[r, g, b, 255]);
+        }
+    }
+    let palette = openember_io::export::gif::median_cut(&[rgba]);
+    assert_eq!(palette.len(), 256 * 3, "256 colours");
+    let mut bins = std::collections::BTreeSet::new();
+    for entry in palette.as_chunks::<3>().0 {
+        let (r, g, b) = (
+            entry[0] as f32 / 255.0,
+            entry[1] as f32 / 255.0,
+            entry[2] as f32 / 255.0,
+        );
+        let high = r.max(g).max(b);
+        let low = r.min(g).min(b);
+        if high <= 0.0 || high - low < 0.15 {
+            continue;
+        }
+        let hue = if high == r {
+            60.0 * (((g - b) / (high - low)).rem_euclid(6.0))
+        } else if high == g {
+            60.0 * ((b - r) / (high - low) + 2.0)
+        } else {
+            60.0 * ((r - g) / (high - low) + 4.0)
+        };
+        bins.insert((hue / 5.0) as i32);
+    }
+    assert!(
+        bins.len() >= 40,
+        "the palette keeps {} distinct hues in 5-degree bins, wanted at least 40",
+        bins.len()
+    );
+}
+
+fn hue_rgb(hue: f32, saturation: f32, value: f32) -> (u8, u8, u8) {
+    let c = value * saturation;
+    let x = c * (1.0 - ((hue / 60.0) % 2.0 - 1.0).abs());
+    let m = value - c;
+    let (r, g, b) = match hue as u32 / 60 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (
+        ((r + m) * 255.0) as u8,
+        ((g + m) * 255.0) as u8,
+        ((b + m) * 255.0) as u8,
+    )
+}
+
+#[test]
 fn an_mp4_without_ffmpeg_reports_one_plain_error_and_writes_nothing() {
     let folder = temp_dir("mp4");
     let mut settings = settings(&folder);

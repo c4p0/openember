@@ -32,6 +32,7 @@ mod save_preset;
 mod scene;
 mod startup;
 mod stepping;
+mod subject_fit;
 mod timeline_bar;
 mod timeline_panel;
 mod timeline_seek;

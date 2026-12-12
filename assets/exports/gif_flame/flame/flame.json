@@ -1,74 +1,75 @@
 {
   "gif": "flame.gif",
   "frames": 12,
-  "fps": 30,
+  "fps": 24,
   "pass": "isosurface",
-  "start": 30,
-  "end": 41,
-  "width": 320,
-  "height": 180,
+  "start": 20,
+  "end": 31,
+  "width": 480,
+  "height": 270,
   "loop_count": 0,
-  "palette": "6x6x6 colour cube plus a 40-step grey ramp, no dithering",
+  "palette": "median cut from the frames, 256 colours, no dithering",
+  "palette_colours": 256,
   "checksums": [
     {
-      "frame": 30,
+      "frame": 20,
       "index": 0,
-      "checksum": "bf663cdd6c116b94"
+      "checksum": "faee757f472a65d8"
+    },
+    {
+      "frame": 21,
+      "index": 1,
+      "checksum": "f350bafeac7d42e7"
+    },
+    {
+      "frame": 22,
+      "index": 2,
+      "checksum": "bb1b7ace474868b2"
+    },
+    {
+      "frame": 23,
+      "index": 3,
+      "checksum": "5a1572d0d9691a39"
+    },
+    {
+      "frame": 24,
+      "index": 4,
+      "checksum": "1e0c9ccac144763c"
+    },
+    {
+      "frame": 25,
+      "index": 5,
+      "checksum": "4fc705e5c887f174"
+    },
+    {
+      "frame": 26,
+      "index": 6,
+      "checksum": "9ff0c2fa79f7a424"
+    },
+    {
+      "frame": 27,
+      "index": 7,
+      "checksum": "8469461ffd02dcfb"
+    },
+    {
+      "frame": 28,
+      "index": 8,
+      "checksum": "adeb5bc94f266950"
+    },
+    {
+      "frame": 29,
+      "index": 9,
+      "checksum": "abb46992f431db64"
+    },
+    {
+      "frame": 30,
+      "index": 10,
+      "checksum": "4dff7e47176fff74"
     },
     {
       "frame": 31,
-      "index": 1,
-      "checksum": "e9e80ea87a070e41"
-    },
-    {
-      "frame": 32,
-      "index": 2,
-      "checksum": "0fd191c5346a8a63"
-    },
-    {
-      "frame": 33,
-      "index": 3,
-      "checksum": "0934250a3f83d83e"
-    },
-    {
-      "frame": 34,
-      "index": 4,
-      "checksum": "a52cd97f770b1b01"
-    },
-    {
-      "frame": 35,
-      "index": 5,
-      "checksum": "50de3dcfd657d8db"
-    },
-    {
-      "frame": 36,
-      "index": 6,
-      "checksum": "c0d2568f25a4ea1d"
-    },
-    {
-      "frame": 37,
-      "index": 7,
-      "checksum": "5c9295586c8ca548"
-    },
-    {
-      "frame": 38,
-      "index": 8,
-      "checksum": "35dc815a2ec039a2"
-    },
-    {
-      "frame": 39,
-      "index": 9,
-      "checksum": "227395979d5c7553"
-    },
-    {
-      "frame": 40,
-      "index": 10,
-      "checksum": "d23821e21bd8862a"
-    },
-    {
-      "frame": 41,
       "index": 11,
-      "checksum": "b98ecb78cede0888"
+      "checksum": "5323721b9972285b"
     }
   ]
 }

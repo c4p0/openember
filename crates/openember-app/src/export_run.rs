@@ -132,6 +132,9 @@ impl Request {
                 *field = value;
             }
         }
+        if let Ok(fit) = std::env::var("OPENEMBER_EXPORT_FIT") {
+            settings.fit_subject = fit.eq_ignore_ascii_case("subject");
+        }
         if let Ok(folder) = std::env::var("OPENEMBER_EXPORT_FOLDER")
             && !folder.is_empty()
         {

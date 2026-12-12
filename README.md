@@ -103,15 +103,21 @@ same exporter too.
 ./target/release/openember --export vdb --out assets/exports/plume_vdb \
   --start 40 --end 40 --resolution 64
 
-# A looping animated GIF of a fire preset, 30 frames a second.
+# A looping animated GIF of a fire preset, 24 frames a second, framed on the
+# subject so the flame fills the picture.
 ./target/release/openember --export gif --out assets/exports/gif_flame/flame.gif \
-  --preset hot_flame_iso --pass isosurface --start 30 --end 41 \
-  --frames-per-second 30 --size 320x180
+  --preset hot_flame_iso --pass isosurface --start 20 --end 31 \
+  --frames-per-second 24 --size 480x270 --fit subject
+
+# A smoke column, the same way.
+./target/release/openember --export gif --out assets/exports/gif_plume/plume.gif \
+  --preset chimney_smoke --start 56 --end 67 \
+  --frames-per-second 24 --size 480x270 --fit subject
 
 # An MP4 of the same range. This needs ffmpeg on the PATH.
 ./target/release/openember --export mp4 --out assets/exports/flame.mp4 \
-  --preset hot_flame_iso --pass isosurface --start 30 --end 41 \
-  --frames-per-second 30 --size 512x288
+  --preset hot_flame_iso --pass isosurface --start 1 --end 24 \
+  --frames-per-second 24 --size 320x180 --fit subject
 ```
 
 `--out` is the folder the files land in. For a flipbook it names the run, and
@@ -122,7 +128,13 @@ the atlas takes that name inside it: `--out flip.png` writes `flip/flip.png`,
 
 Other flags: `--step`, `--fps` (also `--frames-per-second`), `--pass`,
 `--quality`, `--preset <name>` (any library preset), `--resolution` (solver
-grid for VDB) and `--pattern`.
+grid for VDB), `--pattern`, and `--fit subject`.
+
+`--fit subject` moves and zooms the camera so the part of the volume that
+carries smoke or heat fills about 70 % of the frame; the rest of the framing
+is unchanged. `--fit none` is the default. The environment variable is
+`OPENEMBER_EXPORT_FIT=subject`. The camera is refitted on every frame, so a
+plume that grows stays in the picture.
 
 ### From environment variables
 
@@ -194,8 +206,11 @@ FNV-1a 64 checksum as 16 hex characters. The manifest does not list itself.
 **GIF sidecar**: `<name>.json` next to the GIF holds `gif`, `frames`, `fps`,
 `pass`, `start`, `end`, `width`, `height`, `loop_count` (0 means forever), a
 `palette` description and a `checksums` list with one FNV-1a 64 per frame.
-The palette is one global 6x6x6 colour cube plus a 40-step grey ramp, so smoke
-keeps its grey and there is no dithering. The encoder is the `gif` crate
+The palette is built with **median cut** from the frames of the shot itself:
+the colour space is split along its widest channel at the median until there
+are 256 boxes and each box becomes the average of its colours. There is no
+dithering. A grey ramp fills the palette only when the shot has fewer than 256
+colours, so a mostly grey scene keeps fine steps in its smoke. The encoder is the `gif` crate
 (version 0.14, MIT/Apache-2.0, pure Rust).
 
 **MP4 and ffmpeg**: `--export mp4` pipes raw RGBA frames to

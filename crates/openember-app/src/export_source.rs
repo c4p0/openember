@@ -18,6 +18,7 @@ use openember_render::{
 };
 
 use crate::graph_scene::{self, GraphScene, SolidField};
+use crate::subject_fit::{self, frame, subject_box};
 
 /// How many frames the viewport runs before it shows a scene.
 const SEED_FRAMES: u64 = graph_scene::SEED_FRAMES;
@@ -48,6 +49,8 @@ pub struct SceneSource {
     timeline: Timeline,
     /// The scene itself, so a keyed force can be recompiled per frame.
     document: Document,
+    /// True when the camera should fit the subject instead of the volume.
+    fit_subject: bool,
 }
 
 impl SceneSource {
@@ -110,6 +113,7 @@ impl SceneSource {
             frame: 0,
             timeline: document.timeline.clone(),
             document: document.clone(),
+            fit_subject: settings.fit_subject,
         })
     }
 
@@ -147,12 +151,19 @@ impl SceneSource {
 
     /// Reads the fields back, sets the pass and renders one frame.
     fn render(&mut self) -> Result<Frame, ExportFailure> {
-        let device = &self.gpu.device;
-        let queue = &self.gpu.queue;
         let volume: Volume = self
             .solver
             .read_volume()
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        let fit = if self.fit_subject {
+            let aspect = self.width as f32 / self.height.max(1) as f32;
+            subject_box(&volume, self.grid)
+                .map(|(centre, half)| frame(centre, half, subject_fit::extent(self.grid), aspect))
+        } else {
+            None
+        };
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
         self.renderer.set_pass(self.pass);
         if self.pass == Pass::Beauty {
@@ -175,6 +186,14 @@ impl SceneSource {
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         self.look.pressure_scale = pressure_scale(&pressure);
         self.look.velocity_scale = 4.0;
+        // The volume upload resets the camera, so the fit comes after it.
+        match fit {
+            Some(fit) => {
+                self.renderer.set_camera_target(fit.target);
+                self.render.zoom = fit.zoom;
+            }
+            None => self.render.zoom = 1.0,
+        }
         let rgba8 = render_to_buffer(
             device,
             queue,

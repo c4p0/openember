@@ -54,6 +54,9 @@ pub struct Manifest {
     pub columns: u32,
     /// Flipbook rows.
     pub rows: u32,
+    /// True when the camera was fitted to the subject.
+    #[serde(default)]
+    pub fit_subject: bool,
     /// Frames the run asked for.
     pub frames: u32,
     /// Files the run wrote.
@@ -81,6 +84,7 @@ impl Manifest {
             pattern: settings.pattern.clone(),
             columns: settings.columns,
             rows: settings.rows,
+            fit_subject: settings.fit_subject,
             frames: settings.frames(),
             file_count: files.len(),
             cancelled,

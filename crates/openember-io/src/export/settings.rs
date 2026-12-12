@@ -100,6 +100,8 @@ pub struct ExportSettings {
     pub columns: u32,
     /// Flipbook rows.
     pub rows: u32,
+    /// Fit the camera to the subject instead of the whole volume.
+    pub fit_subject: bool,
 }
 
 impl Default for ExportSettings {
@@ -119,6 +121,7 @@ impl Default for ExportSettings {
             folder: PathBuf::from("exports"),
             columns: 4,
             rows: 4,
+            fit_subject: false,
         }
     }
 }

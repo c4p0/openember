@@ -67,6 +67,13 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(end) = number("--end")? {
         settings.end = end;
     }
+    if let Some(fit) = value("--fit") {
+        settings.fit_subject = match fit.as_str() {
+            "subject" => true,
+            "none" | "volume" => false,
+            other => return Err(format!("--fit needs subject or none, not {other:?}")),
+        };
+    }
     if let Some(step) = number("--step")? {
         settings.step = step.max(1);
     }

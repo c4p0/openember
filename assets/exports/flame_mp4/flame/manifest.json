@@ -1,0 +1,27 @@
+{
+  "name": "flame",
+  "start": 1,
+  "end": 24,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "isosurface",
+  "quality": "high",
+  "fps": 24,
+  "format": "mp4",
+  "pattern": "{name}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "fit_subject": true,
+  "frames": 24,
+  "file_count": 1,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "flame.mp4",
+      "frame": 1,
+      "bytes": 13894,
+      "checksum": "f3b75d24d849d59d"
+    }
+  ]
+}
