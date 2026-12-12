@@ -2,6 +2,7 @@
 
 mod field;
 mod inject;
+pub mod mesh;
 mod shape;
 
 pub use field::emitter_field;

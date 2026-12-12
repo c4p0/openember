@@ -12,6 +12,7 @@ members = [
     "crates/openember-look",
     "crates/openember-app",
     "crates/openember-library",
+    "crates/openember-mesh",
 ]
 
 [workspace.package]
@@ -24,6 +25,7 @@ authors = ["opencodepers"]
 [workspace.dependencies]
 openember-gpu = { path = "crates/openember-gpu" }
 openember-graph = { path = "crates/openember-graph" }
+openember-mesh = { path = "crates/openember-mesh" }
 openember-ui = { path = "crates/openember-ui" }
 
 bytemuck = { version = "1.25", features = ["derive"] }

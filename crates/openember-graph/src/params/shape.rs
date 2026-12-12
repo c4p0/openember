@@ -31,6 +31,104 @@ impl ShapeKind {
     }
 }
 
+/// What a mesh shape does: emit from its surface, or stand in as a solid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshMode {
+    /// Fire the emitter from points on the mesh surface.
+    #[default]
+    Emit,
+    /// Treat the closed mesh as a solid the smoke cannot enter.
+    Collide,
+}
+
+impl MeshMode {
+    /// Word used in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Emit => "emit",
+            Self::Collide => "collide",
+        }
+    }
+}
+
+/// An OBJ mesh used by a shape, with the placement and injection settings.
+///
+/// The mesh is centred on its own bounds, scaled by `scale` and moved by
+/// `offset`, so the file does not have to sit at the origin.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeshShape {
+    /// Emit from the surface, or act as a solid.
+    pub mode: MeshMode,
+    /// OBJ file, relative to the working folder. Empty means "no mesh".
+    pub path: String,
+    /// Surface points to sample when emitting.
+    pub samples: u32,
+    /// Placement offset in metres.
+    pub offset: [f32; 3],
+    /// Uniform scale of the file.
+    pub scale: f32,
+    /// Fuel of every emitted sample, 0 to 1.
+    pub density: f32,
+    /// Temperature of every emitted sample.
+    pub temperature: f32,
+    /// Seed of the surface sampling; the same seed gives the same points.
+    pub seed: u64,
+}
+
+impl Default for MeshShape {
+    fn default() -> Self {
+        Self {
+            mode: MeshMode::Emit,
+            path: String::new(),
+            samples: 2_000,
+            offset: [0.0; 3],
+            scale: 1.0,
+            density: 0.6,
+            temperature: 0.0,
+            seed: 1,
+        }
+    }
+}
+
+impl MeshShape {
+    /// A mesh that emits from its surface.
+    pub fn emit(path: &str, samples: u32, offset: [f32; 3], scale: f32) -> Self {
+        Self {
+            mode: MeshMode::Emit,
+            path: path.to_string(),
+            samples,
+            offset,
+            scale,
+            ..Self::default()
+        }
+    }
+
+    /// A closed mesh that acts as a solid.
+    pub fn collide(path: &str, offset: [f32; 3], scale: f32) -> Self {
+        Self {
+            mode: MeshMode::Collide,
+            path: path.to_string(),
+            offset,
+            scale,
+            ..Self::default()
+        }
+    }
+
+    /// The same mesh with its injection values.
+    pub fn with_injection(mut self, density: f32, temperature: f32) -> Self {
+        self.density = density.clamp(0.0, 1.0);
+        self.temperature = temperature.max(0.0);
+        self
+    }
+
+    /// True when the shape should read a file.
+    pub fn active(&self) -> bool {
+        !self.path.trim().is_empty()
+    }
+}
+
 /// Geometry, placement and falloff of a source shape.
 ///
 /// Every length is in metres. `position` is measured from the centre of the
@@ -63,6 +161,12 @@ pub struct ShapeParams {
     pub falloff: Falloff,
     /// Regions cut out of the shape.
     pub holes: Vec<Hole>,
+    /// An OBJ mesh for this shape. Empty by default, so every older shape
+    /// keeps its primitive.
+    pub mesh: MeshShape,
+    /// Why the mesh could not be read, when it could not. Not saved.
+    #[serde(skip)]
+    pub mesh_error: Option<String>,
 }
 
 impl Default for ShapeParams {
@@ -80,6 +184,8 @@ impl Default for ShapeParams {
             rotation: [0.0; 3],
             falloff: Falloff::none(),
             holes: Vec::new(),
+            mesh: MeshShape::default(),
+            mesh_error: None,
         }
     }
 }
@@ -170,8 +276,21 @@ impl ShapeParams {
             0 => String::new(),
             count => format!(", {count} hole(s)"),
         };
+        let mesh = if self.mesh.active() {
+            match &self.mesh_error {
+                Some(error) => format!(", {} mesh: {error}", self.mesh.mode.label()),
+                None => format!(
+                    ", {} mesh {} ({} samples)",
+                    self.mesh.mode.label(),
+                    self.mesh.path,
+                    self.mesh.samples
+                ),
+            }
+        } else {
+            String::new()
+        };
         format!(
-            "{body} at {:?}{holes}, falloff {}",
+            "{body} at {:?}{holes}{mesh}, falloff {}",
             self.position,
             self.falloff.mode.label()
         )

@@ -9,6 +9,7 @@ mod library_colliders;
 mod library_fire;
 mod library_forces;
 mod library_iso;
+mod library_mesh;
 mod library_slabs;
 mod library_smoke;
 mod look;
@@ -34,6 +35,7 @@ pub use library_iso::{
     hot_flame_iso_document, smoke_ball_hard_document, thick_flame_floor_document,
     thick_smoke_iso_document,
 };
+pub use library_mesh::{CHALICE, FUNNEL, chalice_smoke_document, funnel_flame_document};
 pub use library_slabs::{floor_mask_document, smoke_block_document};
 pub use library_smoke::{
     chimney_smoke_document, dry_ice_document, dust_devil_document, ghost_wisp_document,
@@ -44,7 +46,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 34] = [
+pub const GRAPH_PRESET_NAMES: [&str; 36] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -79,6 +81,8 @@ pub const GRAPH_PRESET_NAMES: [&str; 34] = [
     "smoke_ball_hard",
     "wind_bent_flame",
     "vortex_spin",
+    "funnel_flame",
+    "chalice_smoke",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -118,6 +122,8 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "thick_smoke_iso" => Some(thick_smoke_iso_document()),
         "wind_bent_flame" => Some(wind_bent_flame_document()),
         "vortex_spin" => Some(vortex_spin_document()),
+        "funnel_flame" => Some(funnel_flame_document()),
+        "chalice_smoke" => Some(chalice_smoke_document()),
         _ => None,
     }?;
     // A shipped preset opens where its effect reads, not on the first frame

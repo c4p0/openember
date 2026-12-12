@@ -36,6 +36,20 @@ pub fn emitter_field(grid: Grid, emitters: &[EmitterSource], time: f32) -> Vec<f
             continue;
         }
         let load = emitter.load();
+        if !emitter.samples.is_empty() {
+            // A mesh shape fires from its surface points: every cell that
+            // holds a sample gets the shape's own density.
+            let load = (load * emitter.sample_density).clamp(0.0, MAX_FUEL);
+            if load <= 0.0 {
+                continue;
+            }
+            let cells = crate::sample::mesh::sample_cells(grid, &emitter.samples);
+            for index in cells {
+                let value = field[index as usize] + load;
+                field[index as usize] = value.min(MAX_FUEL);
+            }
+            continue;
+        }
         if load <= 0.0 {
             continue;
         }

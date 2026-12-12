@@ -19,5 +19,5 @@ pub use force::{ForceKind, ForceParams};
 pub use hole::{Hole, HoleKind};
 pub use mask_node::{MaskChannel, VolumeMaskParams};
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
-pub use shape::{ShapeKind, ShapeParams};
+pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams};
 pub use simulation::SimulationParams;

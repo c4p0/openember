@@ -68,6 +68,11 @@ fn fill_mesh(
         None => Path::new(relative).to_path_buf(),
     };
     let triangles = load_obj(&path)?;
+    if collider.inside {
+        fill_inside(grid, collider, &triangles, mask);
+        return Ok(());
+    }
+    let triangles = scale_triangles(triangles, collider);
     let reach = 0.5 * grid.cell_size * 3.0_f32.sqrt();
     for triangle in triangles {
         let mut low = [f32::MAX; 3];
@@ -87,6 +92,82 @@ fn fill_mesh(
         }
     }
     Ok(())
+}
+
+/// Marks the inside of a closed mesh: a cell is solid when a ray from its
+/// centre crosses the surface an odd number of times.
+///
+/// The mesh is centred on its own bounds, scaled by `mesh_scale` and moved to
+/// the collider's position, the same placement a mesh shape uses.
+fn fill_inside(
+    grid: Grid,
+    collider: &ColliderParams,
+    triangles: &[[[f32; 3]; 3]],
+    mask: &mut [f32],
+) {
+    let surface = openember_mesh::Surface::new(triangles.to_vec());
+    let (low, high) = surface.bounds();
+    let scale = if collider.mesh_scale.is_finite() && collider.mesh_scale > 0.0 {
+        collider.mesh_scale
+    } else {
+        1.0
+    };
+    let centre = surface.centre();
+    let placed = |point: [f32; 3]| {
+        [
+            (point[0] - centre[0]) * scale + collider.position[0],
+            (point[1] - centre[1]) * scale + collider.position[1],
+            (point[2] - centre[2]) * scale + collider.position[2],
+        ]
+    };
+    // Work in the mesh's own frame: move the cell centre back instead.
+    let unplace = |point: [f32; 3]| {
+        [
+            (point[0] - collider.position[0]) / scale + centre[0],
+            (point[1] - collider.position[1]) / scale + centre[1],
+            (point[2] - collider.position[2]) / scale + centre[2],
+        ]
+    };
+    let _ = placed;
+    let mut world_low = [f32::MAX; 3];
+    let mut world_high = [f32::MIN; 3];
+    let corners = [
+        [low[0], low[1], low[2]],
+        [high[0], low[1], low[2]],
+        [low[0], high[1], low[2]],
+        [high[0], high[1], low[2]],
+        [low[0], low[1], high[2]],
+        [high[0], low[1], high[2]],
+        [low[0], high[1], high[2]],
+        [high[0], high[1], high[2]],
+    ];
+    for corner in corners {
+        let point = placed(corner);
+        for axis in 0..3 {
+            world_low[axis] = world_low[axis].min(point[axis]);
+            world_high[axis] = world_high[axis].max(point[axis]);
+        }
+    }
+    for cell in cells_in(grid, world_low, world_high, 0.0) {
+        let point = centre_of(grid, cell);
+        if surface.contains(unplace(point)) {
+            mask[index(grid, cell)] = 1.0;
+        }
+    }
+}
+
+/// The triangles moved and scaled like a shell mesh collider.
+fn scale_triangles(triangles: Vec<[[f32; 3]; 3]>, collider: &ColliderParams) -> Vec<[[f32; 3]; 3]> {
+    if (collider.mesh_scale - 1.0).abs() < 1.0e-6 {
+        return triangles;
+    }
+    let scale = collider.mesh_scale.max(1.0e-6);
+    triangles
+        .into_iter()
+        .map(|triangle| {
+            triangle.map(|corner| [corner[0] * scale, corner[1] * scale, corner[2] * scale])
+        })
+        .collect()
 }
 
 /// Cells whose centre can be within `reach` of the given bounds.
@@ -116,6 +197,11 @@ fn cells_in(grid: Grid, low: [f32; 3], high: [f32; 3], reach: f32) -> Vec<[u32; 
         }
     }
     out
+}
+
+/// Centre of one cell in metres from the centre of the box.
+fn centre_of(grid: Grid, cell: [u32; 3]) -> [f32; 3] {
+    centre(grid, cell)
 }
 
 fn index(grid: Grid, cell: [u32; 3]) -> usize {

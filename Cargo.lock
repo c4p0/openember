@@ -1841,6 +1841,7 @@ version = "0.1.0"
 dependencies = [
  "openember-core",
  "openember-io",
+ "openember-mesh",
  "openember-ui",
  "serde",
  "serde_json",
@@ -1895,6 +1896,10 @@ dependencies = [
  "openember-io",
  "serde_json",
 ]
+
+[[package]]
+name = "openember-mesh"
+version = "0.1.0"
 
 [[package]]
 name = "openember-render"

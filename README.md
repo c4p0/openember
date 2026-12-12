@@ -77,6 +77,40 @@ install -m 755 openember openember-cli openember-mcp ~/.local/bin/
 On Windows, download `openember-windows-x86_64.zip` and unpack it. The release
 builds are made by the `Release` workflow on a `v*` tag.
 
+## Mesh shapes
+
+The Shape node can read a Wavefront OBJ file, so a source can take the form of
+a model instead of a primitive. The reader is in `crates/openember-mesh` and is
+written for this project; it reads `v` and `f` lines, fans a polygon into
+triangles, and ignores normals, texture coordinates, materials and groups.
+
+On the Shape node, set `mesh.path` to a file and choose a mode:
+
+- `emit` — the emitter fires from points sampled on the mesh surface. The
+  sampling is area weighted and seeded, so the same seed gives the same points.
+- `collide` — the mesh is a solid. A closed mesh has a well-defined inside, so
+  its inside cells are marked solid; the solver needs no new boundary rule.
+
+All the fields are used: `mesh.path`, `mesh.samples` (surface points to take),
+`mesh.offset` (metres), `mesh.scale` (uniform), `mesh.density` (0 to 1, the
+fuel of every sample), `mesh.temperature`, `mesh.mode` and `mesh.seed`. The mesh
+is centred on its own bounds before the offset and scale are applied.
+
+Mesh paths are read relative to the working folder; `Document::compile()` uses
+the working folder, and `Document::compile_with_root(root)` joins a document's
+own folder. A missing or broken file does not fail the document: the shape falls
+back to its primitive and the panel shows one line, `mesh not found: <path>`.
+
+Two sample meshes ship in `assets/meshes` and two presets use them:
+
+| mesh | triangles | preset |
+|---|---|---|
+| `assets/meshes/funnel.obj` | 144 | `funnel_flame`, a flame rising out of a funnel |
+| `assets/meshes/chalice.obj` | 240 | `chalice_smoke`, smoke pouring over the chalice rim |
+
+Both meshes are our own work: `# OpenEmber sample mesh, made by the OpenEmber
+authors, CC0`.
+
 ## Export
 
 Every export runs without a window. In the app, the **Export** button opens the

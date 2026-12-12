@@ -8,7 +8,7 @@
 use openember_core::Grid;
 
 use crate::EmitterSource;
-use crate::sample::shape;
+use crate::sample::{mesh, shape};
 
 /// Per-cell sources over one box of cells, row-major with x fastest.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,7 +49,20 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
             low[axis] = low[axis].min(min[axis]);
             high[axis] = high[axis].max(max[axis]);
         }
+        if !emitter.samples.is_empty() {
+            let (min, max) = mesh::bounds(&emitter.samples);
+            for axis in 0..3 {
+                low[axis] = low[axis].min(min[axis]);
+                high[axis] = high[axis].max(max[axis]);
+            }
+        }
     }
+    // Sample cells are computed once, not per cell: a mesh shape can hold
+    // thousands of points.
+    let sample_cells: Vec<Vec<u32>> = active
+        .iter()
+        .map(|emitter| mesh::sample_cells(grid, &emitter.samples))
+        .collect();
     let cell = grid.cell_size;
     let half = [
         size[0] as f32 * 0.5,
@@ -84,7 +97,7 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
                     x as usize + span[0] as usize * (y as usize + span[1] as usize * z as usize);
                 let cell_index = [min[0] + x, min[1] + y, min[2] + z];
                 if let Some((density, heat, target, weight)) =
-                    cell_source(&active, point, cell_index)
+                    cell_source(&active, &sample_cells, point, cell_index, size)
                 {
                     out.density[index] = density;
                     out.temperature[index] = heat;
@@ -100,24 +113,41 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
 /// Adds up every emitter that covers `point`. `None` when none does.
 fn cell_source(
     emitters: &[&EmitterSource],
+    sample_cells: &[Vec<u32>],
     point: [f32; 3],
     cell: [u32; 3],
+    grid: [u32; 3],
 ) -> Option<(f32, f32, [f32; 3], f32)> {
+    let index = cell[0] + grid[0] * (cell[1] + grid[1] * cell[2]);
     let mut density = 0.0;
     let mut heat = 0.0;
     let mut target = [0.0; 3];
     let mut sum = 0.0;
     let mut weight = 0.0_f32;
-    for emitter in emitters {
+    for (emitter, cells) in emitters.iter().zip(sample_cells) {
         if !emitter.mask.contains(point) {
             continue;
         }
-        let w = shape::weight(&emitter.shape, point);
+        let w = if cells.is_empty() {
+            shape::weight(&emitter.shape, point)
+        } else if cells.binary_search(&index).is_ok() {
+            1.0
+        } else {
+            0.0
+        };
         if w <= 0.0 {
             continue;
         }
-        density += emitter.fuel.max(0.0) * w;
-        heat += emitter.temperature.max(0.0) * w;
+        let (fuel, temperature) = if cells.is_empty() {
+            (emitter.fuel.max(0.0), emitter.temperature.max(0.0))
+        } else {
+            (
+                emitter.fuel.max(0.0) * emitter.sample_density,
+                emitter.sample_temperature.max(0.0),
+            )
+        };
+        density += fuel * w;
+        heat += temperature * w;
         let axis = unit(emitter.velocity);
         for (channel, slot) in target.iter_mut().enumerate() {
             let speed = emitter.velocity_rate * (1.0 + jitter(cell, channel as u32));

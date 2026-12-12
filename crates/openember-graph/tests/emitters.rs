@@ -25,6 +25,9 @@ fn source(shape: ShapeParams) -> EmitterSource {
         velocity: [0.0, 1.0, 0.0],
         velocity_rate: 0.0,
         mask: Mask::default(),
+        samples: Vec::new(),
+        sample_density: 0.0,
+        sample_temperature: 0.0,
     }
 }
 

@@ -68,6 +68,11 @@ pub struct ColliderParams {
     pub side: u32,
     /// OBJ file for a mesh collider, relative to the document.
     pub mesh: Option<String>,
+    /// Mark the inside of a closed mesh solid, instead of a shell near the
+    /// surface. A mesh shape that collides uses this.
+    pub inside: bool,
+    /// Uniform scale applied to a mesh collider's file.
+    pub mesh_scale: f32,
 }
 
 impl Default for ColliderParams {
@@ -86,6 +91,8 @@ impl Default for ColliderParams {
             open: false,
             side: 0,
             mesh: None,
+            inside: false,
+            mesh_scale: 1.0,
         }
     }
 }
@@ -139,6 +146,18 @@ impl ColliderParams {
     /// True when the collider needs an OBJ file.
     pub fn needs_mesh(&self) -> bool {
         self.kind == ColliderKind::Mesh
+    }
+
+    /// A closed mesh whose inside is solid, placed at `position`.
+    pub fn mesh_solid(path: &str, position: [f32; 3], scale: f32) -> Self {
+        Self {
+            kind: ColliderKind::Mesh,
+            position,
+            mesh: Some(path.to_string()),
+            inside: true,
+            mesh_scale: scale,
+            ..Self::default()
+        }
     }
 
     /// One line for the read-only panel.

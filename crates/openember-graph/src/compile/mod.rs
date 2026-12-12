@@ -5,10 +5,12 @@ mod colliders;
 mod forces;
 mod masks;
 
+use std::path::{Path, PathBuf};
+
 use openember_core::SimParams;
 
 use crate::masks::CompiledMask;
-use crate::params::{ColliderParams, Mask, ShapeParams};
+use crate::params::{ColliderParams, Mask, MeshMode, ShapeParams};
 use crate::pin::{Pin, PinKind};
 use crate::{Graph, GraphError, NodeId, NodeKind, PinRef, RenderParams};
 
@@ -33,6 +35,13 @@ pub struct EmitterSource {
     pub velocity_rate: f32,
     /// Region that limits injection.
     pub mask: Mask,
+    /// Surface points of a mesh shape, in metres from the box centre. Empty
+    /// for a primitive shape.
+    pub samples: Vec<[f32; 3]>,
+    /// Fuel of each sample, 0 to 1.
+    pub sample_density: f32,
+    /// Temperature of each sample.
+    pub sample_temperature: f32,
 }
 
 impl EmitterSource {
@@ -81,7 +90,14 @@ pub struct CompiledGraph {
 }
 
 /// Compiles the graph. One Simulation node is required.
+///
+/// Mesh paths are read relative to the working folder.
 pub fn compile(graph: &Graph) -> Result<CompiledGraph, GraphError> {
+    compile_with_root(graph, None)
+}
+
+/// Compiles the graph, reading mesh files relative to `root`.
+pub fn compile_with_root(graph: &Graph, root: Option<&Path>) -> Result<CompiledGraph, GraphError> {
     graph.validate()?;
     let sim_node = graph.simulation().ok_or(GraphError::NoSimulation)?;
     let NodeKind::Simulation(sim) = &sim_node.kind else {
@@ -89,9 +105,10 @@ pub fn compile(graph: &Graph) -> Result<CompiledGraph, GraphError> {
     };
     let sim_id = sim_node.id;
 
-    let emitters = collect_emitters(graph, sim_id);
+    let emitters = collect_emitters(graph, sim_id, root);
     let forces = collect_forces(graph, sim_id);
-    let colliders = collect_colliders(graph, sim_id);
+    let mut colliders = collect_colliders(graph, sim_id);
+    colliders.extend(mesh_solids(graph, root));
     let masks = collect_masks(graph, sim_id);
     let render = render_of(graph, sim_id);
     Ok(CompiledGraph {
@@ -106,7 +123,7 @@ pub fn compile(graph: &Graph) -> Result<CompiledGraph, GraphError> {
 }
 
 /// Every Emitter node linked to the Simulation input, by node id.
-fn collect_emitters(graph: &Graph, sim: NodeId) -> Vec<EmitterSource> {
+fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<EmitterSource> {
     let input = PinRef::new(sim, Pin::input(PinKind::Emitter));
     let mut ids: Vec<NodeId> = graph
         .links_into(input)
@@ -122,9 +139,13 @@ fn collect_emitters(graph: &Graph, sim: NodeId) -> Vec<EmitterSource> {
             let NodeKind::Emitter(params) = &node.kind else {
                 return None;
             };
+            let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.clone());
+            let samples = resolve_samples(&mut shape, root);
+            let sample_density = shape.mesh.density;
+            let sample_temperature = shape.mesh.temperature;
             Some(EmitterSource {
                 name: node.name.clone(),
-                shape: linked_shape(graph, id).unwrap_or_else(|| params.shape.clone()),
+                shape,
                 fuel: params.fuel,
                 temperature: params.temperature,
                 start_time: params.start_time,
@@ -132,6 +153,9 @@ fn collect_emitters(graph: &Graph, sim: NodeId) -> Vec<EmitterSource> {
                 velocity: params.velocity,
                 velocity_rate: params.velocity_rate,
                 mask: params.mask,
+                sample_density,
+                sample_temperature,
+                samples,
             })
         })
         .collect()
@@ -167,4 +191,76 @@ fn render_of(graph: &Graph, sim: NodeId) -> RenderParams {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+/// Resolves a shape's mesh into surface points, or records why it could not.
+///
+/// A missing or broken file leaves the shape's own primitive in place, so the
+/// scene still runs, and puts one plain line in `mesh_error` for the panel.
+fn resolve_samples(shape: &mut ShapeParams, root: Option<&Path>) -> Vec<[f32; 3]> {
+    if !shape.mesh.active() || shape.mesh.mode != MeshMode::Emit {
+        return Vec::new();
+    }
+    let path = mesh_path(&shape.mesh.path, root);
+    match openember_mesh::load_surface(&path) {
+        Ok(surface) => {
+            shape.mesh_error = None;
+            surface.sample_surface(
+                shape.mesh.samples,
+                shape.mesh.seed,
+                shape.mesh.offset,
+                shape.mesh.scale,
+            )
+        }
+        Err(error) => {
+            let reason = if error.reason.starts_with("cannot read the file") {
+                format!("mesh not found: {}", shape.mesh.path)
+            } else {
+                format!("mesh problem: {} ({})", shape.mesh.path, error.reason)
+            };
+            shape.mesh_error = Some(reason);
+            Vec::new()
+        }
+    }
+}
+
+/// A mesh path, joined to `root` when there is one.
+pub(crate) fn mesh_path(relative: &str, root: Option<&Path>) -> PathBuf {
+    match root {
+        Some(root) => root.join(relative),
+        None => Path::new(relative).to_path_buf(),
+    }
+}
+
+/// One solid per Shape node whose mesh is set to collide.
+///
+/// A closed mesh has a well-defined inside, and the solver already treats a
+/// solid cell the same way for every collider, so the inside is marked rather
+/// than adding a new boundary rule.
+fn mesh_solids(graph: &Graph, root: Option<&Path>) -> Vec<ColliderParams> {
+    let mut out = Vec::new();
+    for node in graph.nodes() {
+        let NodeKind::Shape(shape) = &node.kind else {
+            continue;
+        };
+        if !shape.mesh.active() || shape.mesh.mode != MeshMode::Collide {
+            continue;
+        }
+        let path = mesh_path(&shape.mesh.path, root);
+        if openember_mesh::load(&path).is_err() {
+            // The shape keeps its primitive and the panel shows the reason.
+            continue;
+        }
+        let position = [
+            shape.position[0] + shape.mesh.offset[0],
+            shape.position[1] + shape.mesh.offset[1],
+            shape.position[2] + shape.mesh.offset[2],
+        ];
+        out.push(ColliderParams::mesh_solid(
+            &shape.mesh.path,
+            position,
+            shape.mesh.scale,
+        ));
+    }
+    out
 }

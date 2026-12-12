@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::camera::CameraParams;
 use crate::timeline::Timeline;
-use crate::{CompiledGraph, Graph, GraphError, compile};
+use crate::{CompiledGraph, Graph, GraphError, compile, compile_with_root};
 
 /// The document version this build writes.
 pub const DOCUMENT_VERSION: u32 = 2;
@@ -74,6 +74,11 @@ impl Document {
     /// Compiles the graph for the solver.
     pub fn compile(&self) -> Result<CompiledGraph, GraphError> {
         compile(&self.graph)
+    }
+
+    /// Compiles the graph, reading mesh files relative to `root`.
+    pub fn compile_with_root(&self, root: &Path) -> Result<CompiledGraph, GraphError> {
+        compile_with_root(&self.graph, Some(root))
     }
 
     /// Pretty JSON, with a final newline.
