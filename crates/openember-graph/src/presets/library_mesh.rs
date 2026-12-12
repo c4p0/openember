@@ -121,15 +121,15 @@ pub fn chalice_smoke_document() -> Document {
         .expect("the graph has no Simulation node yet");
 
     let mut shape = ShapeParams::sphere(0.12, [0.0, -0.20, 0.0]);
-    shape.mesh = MeshShape::emit(CHALICE, 3_500, [0.0, -0.28, 0.0], 1.3).with_injection(0.85, 0.0);
+    shape.mesh = MeshShape::emit(CHALICE, 4_000, [0.0, -0.26, 0.0], 1.7).with_injection(1.0, 0.0);
     let emitter_node = source(
         &mut graph,
         shape.clone(),
         EmitterParams {
-            fuel: 14.0,
+            fuel: 20.0,
             temperature: 0.05,
-            velocity: [0.0, 0.4, 0.0],
-            velocity_rate: 0.3,
+            velocity: [0.0, 0.5, 0.0],
+            velocity_rate: 0.15,
             shape,
             ..EmitterParams::default()
         },
