@@ -1,0 +1,152 @@
+// Recursive multigrid building blocks. Group 0 carries this level's grid and
+// the next coarser grid; group 1 carries the pressure, right-hand side and
+// destination buffers. Every level uses the same three bindings.
+
+struct Grid {
+    nx: u32,
+    ny: u32,
+    nz: u32,
+    pad: u32,
+};
+
+@group(0) @binding(0) var<uniform> u: Grid;
+@group(0) @binding(1) var<uniform> coarse: Grid;
+
+@group(1) @binding(0) var<storage, read> a: array<f32>;
+@group(1) @binding(1) var<storage, read> b: array<f32>;
+@group(1) @binding(2) var<storage, read_write> c: array<f32>;
+
+fn finite(value: f32) -> bool {
+    return value == value && abs(value) < 3.402823e38;
+}
+
+fn smooth_all(gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    var yp = 0.0;
+    if (gid.y + 1u < u.ny) {
+        yp = a[i + u.nx];
+    }
+    let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
+    let value = (sum - b[i]) / 6.0;
+    c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn jacobi_smooth(@builtin(global_invocation_id) gid: vec3<u32>) {
+    smooth_all(gid);
+}
+
+fn smooth_color(color: u32, gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let start = (color ^ ((gid.y + gid.z) & 1u)) & 1u;
+    if (gid.x & 1u) != start {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    var yp = 0.0;
+    if (gid.y + 1u < u.ny) {
+        yp = a[i + u.nx];
+    }
+    let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
+    let value = (sum - b[i]) / 6.0;
+    c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn smooth_red(@builtin(global_invocation_id) gid: vec3<u32>) {
+    smooth_color(0u, gid);
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn smooth_black(@builtin(global_invocation_id) gid: vec3<u32>) {
+    smooth_color(1u, gid);
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= coarse.nx || gid.y >= coarse.ny || gid.z >= coarse.nz) {
+        return;
+    }
+    let ci = gid.x + coarse.nx * (gid.y + coarse.ny * gid.z);
+    var sum = 0.0;
+    var count = 0.0;
+    for (var dz = 0u; dz < 2u; dz += 1u) {
+        let z = gid.z * 2u + dz;
+        if (z >= u.nz) { continue; }
+        for (var dy = 0u; dy < 2u; dy += 1u) {
+            let y = gid.y * 2u + dy;
+            if (y >= u.ny) { continue; }
+            for (var dx = 0u; dx < 2u; dx += 1u) {
+                let x = gid.x * 2u + dx;
+                if (x >= u.nx) { continue; }
+                let i = x + u.nx * (y + u.ny * z);
+                let xm = select(i, i - 1u, x > 0u);
+                let xp = select(i, i + 1u, x + 1u < u.nx);
+                let ym = select(i, i - u.nx, y > 0u);
+                var yp = 0.0;
+                if (y + 1u < u.ny) {
+                    yp = a[i + u.nx];
+                }
+                let zm = select(i, i - u.nx * u.ny, z > 0u);
+                let zp = select(i, i + u.nx * u.ny, z + 1u < u.nz);
+                let applied = 6.0 * a[i] - (a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp]);
+                sum += b[i] - applied;
+                count += 1.0;
+            }
+        }
+    }
+    let value = sum / count;
+    c[ci] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+}
+
+fn axis(position: u32, size: u32) -> vec3<f32> {
+    let g = f32(position) * 0.5 - 0.25;
+    let low = floor(g);
+    let high = low + 1.0;
+    let t = clamp(g - low, 0.0, 1.0);
+    let last = f32(size - 1u);
+    return vec3<f32>(clamp(low, 0.0, last), clamp(high, 0.0, last), t);
+}
+
+fn sample(x: u32, y: u32, z: u32) -> f32 {
+    return a[x + coarse.nx * (y + coarse.ny * z)];
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let wx = axis(gid.x, coarse.nx);
+    let wy = axis(gid.y, coarse.ny);
+    let wz = axis(gid.z, coarse.nz);
+    let x0 = u32(wx.x);
+    let x1 = u32(wx.y);
+    let y0 = u32(wy.x);
+    let y1 = u32(wy.y);
+    let z0 = u32(wz.x);
+    let z1 = u32(wz.y);
+    let c00 = sample(x0, y0, z0) * (1.0 - wx.z) + sample(x1, y0, z0) * wx.z;
+    let c10 = sample(x0, y1, z0) * (1.0 - wx.z) + sample(x1, y1, z0) * wx.z;
+    let c01 = sample(x0, y0, z1) * (1.0 - wx.z) + sample(x1, y0, z1) * wx.z;
+    let c11 = sample(x0, y1, z1) * (1.0 - wx.z) + sample(x1, y1, z1) * wx.z;
+    let c0 = c00 * (1.0 - wy.z) + c10 * wy.z;
+    let c1 = c01 * (1.0 - wy.z) + c11 * wy.z;
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    c[i] = c[i] + c0 * (1.0 - wz.z) + c1 * wz.z;
+}

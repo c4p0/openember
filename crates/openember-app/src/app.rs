@@ -1,0 +1,252 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use openember_core::{Grid, SimParams};
+use openember_gpu::Gpu;
+use openember_gpu::GpuSolver;
+use openember_graph::{CompiledForce, CompiledMask, Document, EmitterSource, MaskGrid};
+use openember_render::{LookSettings, VolumeRenderer};
+use openember_ui::{RenderKnobs, Resolution, ScenePreset, UiOutput, UiState};
+
+use crate::graph_canvas;
+use crate::graph_scene;
+use crate::library_card::CardAction;
+use crate::library_state::LibraryState;
+use thiserror::Error;
+use winit::window::Window;
+
+pub(crate) const INITIAL_WIDTH: f64 = 1280.0;
+pub(crate) const INITIAL_HEIGHT: f64 = 720.0;
+pub(crate) const MIN_WIDTH: f64 = 900.0;
+pub(crate) const MIN_HEIGHT: f64 = 600.0;
+
+/// A failure that stops the app.
+#[derive(Debug, Error)]
+pub enum AppError {
+    /// The event loop could not start, for example with no display.
+    #[error("cannot create the event loop: {0}")]
+    EventLoop(#[from] winit::error::EventLoopError),
+    /// The window could not be created.
+    #[error("cannot create the window: {0}")]
+    Window(#[from] winit::error::OsError),
+    /// The GPU could not be brought up.
+    #[error(transparent)]
+    Gpu(#[from] openember_gpu::GpuError),
+    /// The volume renderer could not be built or used.
+    #[error(transparent)]
+    Render(#[from] openember_render::RenderError),
+    /// The simulation rejected a step.
+    #[error("simulation step failed: {0}")]
+    Simulation(String),
+    /// The surface reported an unexpected failure.
+    #[error("cannot acquire the next frame: {0}")]
+    Surface(String),
+    /// The node graph of the loaded document failed.
+    #[error("graph: {0}")]
+    Graph(String),
+}
+
+/// Starts the event loop. Returns an error that the caller prints once.
+pub(crate) struct State {
+    /// The window, when the app runs normally. A capture has none.
+    pub(crate) window: Option<Arc<Window>>,
+    /// The window surface, when there is a window.
+    pub(crate) gpu: Option<Gpu>,
+    /// The device and queue every frame draws with.
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    /// Format of the target the frame paints into.
+    pub(crate) format: wgpu::TextureFormat,
+    /// Pixels of the target.
+    pub(crate) size: [u32; 2],
+    /// Adapter name shown in the UI.
+    pub(crate) adapter_name: String,
+    pub(crate) egui_ctx: egui::Context,
+    pub(crate) egui_winit: Option<egui_winit::State>,
+    pub(crate) egui_renderer: egui_wgpu::Renderer,
+    pub(crate) renderer: VolumeRenderer,
+    pub(crate) solver: GpuSolver,
+    pub(crate) grid: Grid,
+    pub(crate) ui: UiState,
+    pub(crate) menu: MenuState,
+    pub(crate) applied_resolution: Resolution,
+    pub(crate) applied_preset: ScenePreset,
+    pub(crate) last_key: Option<RenderKey>,
+    pub(crate) document: Document,
+    /// Emitters of the loaded graph preset. Empty means the classic preset
+    /// path, which injects with the device burner instead.
+    pub(crate) graph_emitters: Vec<EmitterSource>,
+    /// Forces of the loaded graph preset, applied at every substep.
+    pub(crate) graph_forces: Vec<CompiledForce>,
+    /// Volume masks of the loaded graph preset, upstream first.
+    pub(crate) graph_masks: Vec<CompiledMask>,
+    /// Voxelised colliders of the loaded graph preset.
+    pub(crate) graph_colliders: Vec<graph_scene::SolidField>,
+    /// Per-cell masks of the loaded graph preset.
+    pub(crate) graph_mask_grids: Vec<MaskGrid>,
+    /// Product of the force-channel masks.
+    pub(crate) graph_force_scale: f32,
+    /// The UI theme chosen at startup.
+    pub(crate) theme: openember_ui::theme::Theme,
+    /// The node picked in the graph panel.
+    pub(crate) selected_node: Option<openember_graph::NodeId>,
+    /// The editable graph canvas.
+    pub(crate) canvas: graph_canvas::Canvas,
+    /// Which view the central area shows.
+    pub(crate) mode: ViewMode,
+    /// True when the canvas changed the document since the last compile.
+    pub(crate) graph_dirty: bool,
+    /// True while the canvas still has to frame the graph once.
+    pub(crate) canvas_needs_fit: bool,
+    /// Output pass of the viewport.
+    pub(crate) pass: openember_render::Pass,
+    /// The export inspector.
+    pub(crate) export: crate::export_panel::ExportPanel,
+    /// Timeline bar state.
+    pub(crate) timeline_ui: crate::timeline_bar::TimelineUi,
+    /// The preset library window.
+    pub(crate) library: LibraryState,
+}
+
+/// The device a frame paints with, with or without a window.
+pub(crate) struct Parts {
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) size: [u32; 2],
+    pub(crate) adapter_name: String,
+}
+
+/// What a headless capture shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ShotView {
+    /// The 3D viewport with its panels and the timeline.
+    #[default]
+    Viewport,
+    /// The node graph at 100% zoom.
+    Graph,
+    /// The preset library window.
+    Library,
+}
+
+/// What one drawn frame asked the app to do.
+#[derive(Default)]
+pub(crate) struct DrawOut {
+    pub(crate) ui_output: UiOutput,
+    pub(crate) timeline_actions: Vec<crate::timeline_bar::Action>,
+    pub(crate) library_actions: Vec<CardAction>,
+    pub(crate) pass_changed: bool,
+}
+
+/// What the central area shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewMode {
+    /// The 3D volume.
+    #[default]
+    Viewport,
+    /// The editable node graph.
+    Graph,
+}
+
+/// Everything that invalidates the accumulated history.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct RenderKey {
+    yaw: f32,
+    pitch: f32,
+    zoom: f32,
+    focal_length: f32,
+    aperture: f32,
+    sim: SimParams,
+    render: RenderKnobs,
+    look: LookSettings,
+    frame: u64,
+    grid: Grid,
+}
+
+impl RenderKey {
+    pub(crate) fn new(ui: &UiState, grid: Grid) -> Self {
+        Self {
+            yaw: ui.yaw,
+            pitch: ui.pitch,
+            zoom: ui.zoom,
+            focal_length: ui.focal_length,
+            aperture: ui.aperture,
+            sim: ui.sim,
+            render: ui.render,
+            look: ui.look,
+            frame: ui.frame,
+            grid,
+        }
+    }
+}
+
+pub(crate) fn needs_reset(previous: Option<&RenderKey>, current: &RenderKey) -> bool {
+    previous != Some(current)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DialogKind {
+    SaveScene,
+    OpenScene,
+    ExportVdb,
+}
+
+impl DialogKind {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::SaveScene => "Save scene",
+            Self::OpenScene => "Open scene",
+            Self::ExportVdb => "Export VDB",
+        }
+    }
+
+    fn default_path(self) -> &'static str {
+        match self {
+            Self::SaveScene => "scenes/scene.json",
+            Self::OpenScene => "scenes/scene.json",
+            Self::ExportVdb => "exports/plume.vdb",
+        }
+    }
+
+    pub(crate) fn action(self, path: PathBuf) -> MenuAction {
+        match self {
+            Self::SaveScene => MenuAction::SaveScene(path),
+            Self::OpenScene => MenuAction::OpenScene(path),
+            Self::ExportVdb => MenuAction::ExportVdb(path),
+        }
+    }
+}
+
+pub(crate) enum MenuAction {
+    SaveScene(PathBuf),
+    OpenScene(PathBuf),
+    ExportVdb(PathBuf),
+    SavePreset,
+    LoadPreset(&'static str),
+    LoadGraphPreset(&'static str),
+}
+
+pub(crate) struct MenuState {
+    pub(crate) path: String,
+    pub(crate) dialog: Option<DialogKind>,
+    pub(crate) pending: Option<MenuAction>,
+    pub(crate) message: Option<String>,
+}
+
+impl Default for MenuState {
+    fn default() -> Self {
+        Self {
+            path: DialogKind::SaveScene.default_path().to_owned(),
+            dialog: None,
+            pending: None,
+            message: None,
+        }
+    }
+}
+
+impl MenuState {
+    pub(crate) fn open(&mut self, kind: DialogKind) {
+        self.dialog = Some(kind);
+        self.path = kind.default_path().to_owned();
+    }
+}

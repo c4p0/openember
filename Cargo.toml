@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/openember-core",
+    "crates/openember-graph",
+    "crates/openember-gpu",
+    "crates/openember-render",
+    "crates/openember-io",
+    "crates/openember-cli",
+    "crates/openember-mcp",
+    "crates/openember-ui",
+    "crates/openember-look",
+    "crates/openember-app",
+    "crates/openember-library",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+authors = ["opencodepers"]
+
+[workspace.dependencies]
+openember-gpu = { path = "crates/openember-gpu" }
+openember-graph = { path = "crates/openember-graph" }
+openember-ui = { path = "crates/openember-ui" }
+
+bytemuck = { version = "1.25", features = ["derive"] }
+egui = { version = "0.38", features = ["default_fonts"] }
+egui-wgpu = "0.38"
+egui-winit = "0.38"
+glam = "0.30"
+pollster = "1.0"
+thiserror = "2.0"
+wgpu = "30"
+winit = "0.30"
+
+# The CPU solver tests advect 32^3 cells for 200 steps. A wall-time gate of
+# two seconds only makes sense when the solver library is built with
+# optimisations; the plain debug build is several times slower on indexed
+# float loops. Only this package is raised, so the rest of the workspace keeps
+# the normal test profile.
+[profile.test.package.openember-core]
+opt-level = 1
+
+# The live app steps the CPU solver every frame. Keep its debug arithmetic
+# usable without changing the build of every other crate.
+[profile.dev.package.openember-core]
+opt-level = 1
+
+# All lints are warnings so `cargo clippy -- -D warnings` is the single gate.
+[workspace.lints.rust]
+unsafe_code = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

@@ -1,0 +1,1329 @@
+# Progress log
+
+Every agent reads this log first. Add a new entry at the top and leave the old
+entries unchanged.
+
+## 2026-12-11 — Spectrum 2 dark UI restyle
+
+### Done
+
+- New `openember-ui/src/theme.rs` holds every Spectrum 2 dark token as a named
+  constant: the four background layers, two borders, three text colours, the
+  accent, the three semantic colours, the spacing scale, the five type sizes,
+  the two radii, the two control heights and the focus ring width.
+- `openember-ui/src/theme_style.rs` builds the egui style from those tokens:
+  spacing, item spacing, button padding, corner radius, panel and window fill,
+  strokes, text colours, selection, slider and checkbox visuals, scrollbar,
+  tooltip, menu and combo box fills, and the 2 px accent focus ring.
+- `Theme::spectrum_dark()` is the new look and `Theme::legacy()` is the old egui
+  style. `OPENEMBER_THEME=spectrum|legacy` picks one at startup; spectrum is the
+  default. The theme is stored in egui memory so the panel helpers can read it.
+- Inspector rows: subdued 12 px label on the left, control on the right, 8 px
+  gap, 24 px row height. Section headers are 12 px bold uppercase in the subdued
+  colour with a 1 px `#4A4A4A` rule under them. The row order is unchanged.
+- The graph panel draws each node as a card: `#2C2C2C` fill, `#4A4A4A` border,
+  4 px radius, 12 px bold header, subdued summary. A click selects a node, which
+  draws a 2 px accent border and turns its links accent; other links stay
+  `#B3B3B3`.
+- The layout is unchanged: same panel widths, same panel order, same menu bar,
+  same rows, same viewport. No control was removed or renamed.
+
+### Checked on this machine
+
+- Five tests in `crates/openember-ui/tests/theme.rs`: every token equals the
+  value in the brief, the two themes differ in panel fill and text colour, a
+  24 px control has a 4 px radius and 8 by 4 padding with a 2 px accent focus
+  ring, a node card is layer 2 with a subtle border and an accent border when
+  selected, and the theme comes from the environment.
+- Window captures on lavapipe under Xvfb, same preset and same frame (frame 3,
+  paused): `assets/screenshots/ui_legacy.png`, `assets/screenshots/ui_spectrum.png`
+  and `assets/screenshots/ui_spectrum_node.png` with node #1 selected.
+
+### Not done / weak
+
+- The window has no node canvas, only the read-only node list, so the node
+  styling is applied to those cards. Port dots and link curves have no place to
+  draw yet.
+- The theme switch is the environment variable only; there is no menu item.
+- The bundled egui font is kept; no font file was added.
+
+## 2026-12-11 — The new look in the live viewport (O5b)
+
+### Done
+
+- The viewport draws the graded look: blackbody ramp, tone curve with exposure
+  and gamma, bloom, depth of field, up to four point lights and the background.
+- New include `openember-render/src/look.wgsl` holds the look block, the ramp,
+  the light falloff and the background. `raymarch.wgsl` includes it and branches
+  on `look.flags.x`, so the old code path is still there unchanged.
+- The look reaches the shader as a second uniform block, binding 6 of the volume
+  bind group, packed by `LookSettings::pack` (17 `vec4`s). The old camera block
+  is untouched.
+- `RenderSettings` is unchanged, so `openember-cli` and `openember-mcp` build
+  without edits: the look is set with `VolumeRenderer::set_look` and defaults to
+  `LookSettings::legacy()`.
+- Point lights are summed per sample inside the march, with a squared falloff to
+  the radius, so a light deep in a cloud lights the cloud around it.
+- Depth of field is a post blur in `tonemap.wgsl`, driven by the first-hit depth
+  that the march writes into the HDR alpha channel. Focus and blur are uniform
+  values; the ring has 8 taps on low quality and 12 on high.
+- Quality: `LookSettings::quality` (0 low, 1 high) picks 96 primary and 8 shadow
+  steps or 160 and 10. The panel has a **Low quality** box. The window starts on
+  high.
+- The Render node has `grade`: `look` draws the new look, `legacy` draws exactly
+  the old one. The panel has a **Legacy look** box. New preset `look_fire_legacy`
+  is `look_fire` with `grade: "legacy"`, so the same scene shows both.
+- `look_fire` now sets `emission_strength` 0.45 and a light of strength 2.5, so
+  the fire reads in the window.
+
+### Frame time, lavapipe, 1280x720, 64^3 volume
+
+`cargo run --release -p openember-render --example look_bench`:
+
+| path | ms a frame |
+| --- | --- |
+| legacy look | 499.5 |
+| new look, high quality | 517.2 |
+| new look, low quality | 313.8 |
+
+The new look costs 3.5% over the old one at high quality and is 37% cheaper at
+low quality. The 30 ms target is not reachable on lavapipe with either look:
+the old path was already about 500 ms.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0, `cargo clippy --all-targets -- -D warnings`
+  exit 0. `cargo test --workspace` exit 0: 149 passed, 0 failed.
+- Eight new tests in `crates/openember-render/tests/look.rs`: the packed values
+  reach the uniform block, legacy selects the old path, exposure and gamma change
+  the graded value and stay monotonic, a light beyond its radius adds nothing,
+  low quality has fewer steps than high, the ramp names map to three ramps, and
+  bloom leaves a dark frame bit for bit alone.
+- Three tests in `crates/openember-app/src/look_map.rs`: a Render node maps to
+  the look, `grade: "legacy"` turns it off, six lights clamp to four.
+- Window captures under Xvfb on lavapipe: `assets/screenshots/viewport_look.png`
+  and `assets/screenshots/viewport_legacy.png`, same preset and same frame.
+
+### Not done / weak
+
+- The look is still 300 to 500 ms a frame at 1280x720 on lavapipe.
+- The light has no shadowing: a light behind a dense part of the cloud still
+  adds to the front.
+- The depth of field uses the first-hit depth only, so two plumes at the same
+  distance share one blur radius.
+- Capture on a headless box needs `OPENEMBER_PRESET=<name>` to open a preset at
+  startup, because the menu cannot be driven without a window manager.
+
+## 2026-12-11 — Per-cell masks and the render look
+
+### Done
+
+- New additive GPU method `GpuSolver::apply_masks(&[MaskField])`: multiplies
+  density, temperature or one velocity component per cell by a factor in 0..1,
+  chained, up to eight masks per call. Nothing else in the solver changed.
+- Volume masks now act on the solver fields every frame, not only on the
+  injected ones: `masks::mask_fields` builds one factor field per chain and the
+  app applies it before the step. `floor_mask` now keeps the heat at the source
+  and cuts it inside the floor slab.
+- New crate `openember-look`: blackbody ramp with editable control points and
+  the `fire`, `smoke` and `ember` presets, two tone curves with exposure and
+  gamma, bloom, depth of field, up to four point lights with `glow`, a flat or
+  gradient background, and `grade` / `grade_with_world`.
+- The Render node carries the whole look (ramp, tonemap, gamma, bloom, DOF,
+  background, lights) and round-trips through the graph JSON. Twelve graph
+  presets now, with `look_fire` last.
+- `crates/openember-look/examples/stills.rs` renders the three look stills:
+  it runs a preset on the solver, raymarches the volume with the ramp, and
+  grades with the new path.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --workspace` exit 0: 138 passed, 0 failed.
+  `cargo build --release` exit 0.
+- Old preset parity, lavapipe, unchanged: 32^3 1.192e-6 / 2.563e-6 / 1.311e-5;
+  MacCormack 2.384e-7 / 4.768e-7 / 2.125e-5; fuel 4.172e-7 / 2.623e-6 /
+  9.537e-7; 64^3 4.172e-7 / 9.537e-7 / 8.398e-5; 128^3 6.557e-7 / 1.907e-6 /
+  1.729e-5.
+- Mask tests: a mask scales only its channel (density 0.5 leaves temperature
+  and velocity within 1e-6), chained masks multiply (0.5 x 0.5), an inverted
+  mask clears the block to exactly 0, a velocity mask scales one component, an
+  empty list changes nothing bit for bit, a wrong length is an error.
+- Look tests: the fire ramp is dark at 300 K and bright at 2000 K; both tone
+  curves rise and map 0 to 0; bloom leaves black alone and spreads a bright
+  pixel; the focus distance stays sharp; lights clamp at four and fall off; the
+  background is flat or a gradient; a `Look` round-trips through JSON.
+- Render settings tests: defaults, two lights through save and load, five
+  lights clamped to four, an old render JSON keeps the new defaults, `look_fire`
+  compiles with one light, twelve preset names.
+- Three 1280x720 stills, looked at: `look_fire.png`, `look_smoke_light.png`,
+  `look_dof.png`.
+
+### Not done / weak
+
+- The live viewport still uses the frozen `openember-render` look. The new ramp,
+  lights, DOF and tonemaps are in the still path only, because the volume shader
+  lives in that frozen crate.
+- The mask and collider passes each hold eight full-grid buffers (about 64 MB
+  each at 128^3).
+- The stills are raymarched on the CPU at 96^3 and take about 70 s for three
+  frames.
+- No hardware GPU; all images are from lavapipe.
+
+## 2026-12-11 — Colliders and volume masks
+
+### Done
+
+- Collider node kinds: box (with an optional open face), sphere, plane and
+  mesh. A mesh collider loads a small OBJ (vertices and faces only) and is
+  voxelised onto the grid at load. A file over 256 KiB, over 20 000 triangles
+  or with no triangles is refused with `GraphError::Mesh` and a clear sentence.
+- Behaviour: a solid cell loses its velocity, density and temperature. A
+  one-way collider only stops flow that moves along its normal.
+- New additive GPU method `GpuSolver::apply_colliders(&[ColliderField])`, one
+  dispatch per collider, up to eight. Nothing else in the solver changed.
+- Volume Mask node: a Shape input, a Mask input for chaining, one channel
+  (density, temperature or force), a strength multiplier and an invert switch.
+  Density and temperature masks act on the injected fields per cell; a force
+  mask scales the compiled force strength.
+- Three presets: `smoke_wall` (the jet hits a flat plate above it and spreads),
+  `smoke_block` (the jet climbs into a cube and flows around it) and
+  `floor_mask` (a temperature mask cuts the heat off near the floor). Eleven
+  graph presets in the menu now.
+- App: colliders are voxelised when a preset loads, and `apply_colliders` runs
+  before every step.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --workspace` exit 0: 112 passed, 0 failed
+  (94 before, so 18 new). `cargo build --release` exit 0.
+- Old preset parity, lavapipe, unchanged: 32^3 1.192e-6 / 2.563e-6 / 1.311e-5;
+  MacCormack 2.384e-7 / 4.768e-7 / 2.125e-5; fuel 4.172e-7 / 2.623e-6 /
+  9.537e-7; 64^3 4.172e-7 / 9.537e-7 / 8.398e-5; 128^3 6.557e-7 / 1.907e-6 /
+  1.729e-5.
+- Collider tests: a solid cell loses density, temperature and all three
+  velocity components exactly; a one-way slab stops `+x` flow and leaves `-x`
+  flow; an empty list changes nothing bit for bit; a wrong mask length is an
+  error; twenty steps against a slab keep its inside below 1e-6 of density.
+- Mask tests: the factor is the strength inside and 1 outside, inverted the
+  other way; a chained mask multiplies both; a density mask leaves temperature
+  and velocity alone, and a temperature mask leaves density alone.
+- Mesh tests: a small OBJ voxelises to a non-zero count inside its own box and
+  zero outside; an over-size file and an empty file each give `GraphError::Mesh`.
+- Two 1280x720 shots on lavapipe, looked at: `collider_wall.png` (frame 208)
+  and `collider_block.png` (frame 238).
+
+### Not done / weak
+
+- The collider masks are eight copies of the whole grid in `openember-gpu`
+  (about 64 MB at 128^3), because a slot must be bound before the submit.
+- `apply_colliders` runs once per frame, before the step, not inside every
+  substep. Smoke can enter a solid cell for one substep and is cleared on the
+  next frame.
+- `floor_mask` removes the heat at the source, so the jet is cold smoke; there
+  is no per-cell mask on the solver fields, only on the injected ones.
+- No mesh preset ships: the OBJ loader is tested with a generated file only.
+- No hardware GPU; all shots are lavapipe.
+
+## 2026-12-11 — Emitter velocity and temperature on their own channels
+
+### Done
+
+- New additive GPU method `GpuSolver::inject_fields(&FieldSource)`: one box of
+  cells, density, temperature and velocity together. Each field is mixed
+  towards the source value by the per-cell weight, so a steady emitter holds
+  its gas instead of piling it up. An empty box skips every dispatch; a box
+  past the grid is clamped; a wrong slice length is an error.
+- `sample::emitter_fields` samples every active emitter into one box: density
+  from `fuel`, temperature from `temperature`, velocity from `velocity` times
+  `velocity_rate` with a deterministic ±15 percent jitter.
+- The app injects those three fields every frame instead of uploading fuel.
+  Nothing is burned for a graph preset, so heat and density are independent.
+- Two new presets: `dust_jet` (cool, fast, sideways, no fire) and `hot_lowjet`
+  (hot, dense, barely moving). Eight graph presets in the menu now.
+- Old presets keep their numbers: `fuel` is the old fuel times the old
+  temperature, `temperature` is the old heat. box_jet 2.2/2.2, hollow_torus
+  0.6/1.0, two_emitters 2.8/2.8 and 0.15/0.3, plume 0.325/0.50, force presets
+  2.2/2.2.
+- Split the two long files: `force.rs` 224 -> 77 with `force_layout.rs` (186),
+  `force.wgsl` 220 -> 164 with `noise.wgsl` (69). Every file is under 200 lines.
+- `openember-mcp`'s still-render test now accepts the `gpu` renderer name as
+  well as `cpu-projection`, so it passes when a Vulkan device is visible.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --all` exit 0: 94 passed, 0 failed.
+  `cargo build --release` exit 0.
+- Old preset parity, lavapipe, unchanged: 32^3 1.192e-6 / 2.563e-6 / 1.311e-5;
+  MacCormack 2.384e-7 / 4.768e-7 / 2.125e-5; fuel 4.172e-7 / 2.623e-6 /
+  9.537e-7; 64^3 4.172e-7 / 9.537e-7 / 8.398e-5; 128^3 6.557e-7 / 1.907e-6 /
+  1.729e-5.
+- GPU tests: an empty injection gives bit-for-bit the same numbers as
+  `step_device`; density and temperature reach their targets exactly; the mean
+  speed inside a 2 m/s box is 2.0 within 1e-3 and zero outside.
+- Graph tests: fuel alone sets density, temperature alone sets heat (ratio 4.0
+  for 2.0/0.5), velocity is direction times rate, the jitter is bounded and
+  deterministic, an inactive emitter gives an empty box, the box covers the
+  emitter, the two new presets compile, and the old fuel numbers are unchanged.
+- Three 1280x720 shots on lavapipe, all viewed: `emitter_dust_jet.png`
+  (frame 224), `emitter_hot_lowjet.png` (frame 228), and `shape_box_jet.png`
+  re-shot at frame 221.
+
+### Not done / weak
+
+- The fuel field and `sample::emitter_field` are still there and still tested,
+  but the app no longer uses them for graph presets. The classic presets
+  (plume, explosion, candle, chimney) still use the device burner.
+- The source buffer for the injection is sized for the whole grid (about 50 MB
+  at 128^3), because the box size is only known at call time.
+- No hardware GPU; all shots are lavapipe.
+
+## 2026-12-11 — Forces that move the smoke
+
+### Done
+
+- Force nodes do real work in the solver: `noise`, `wind`, `vortex`, `point`
+  and `directional`, each with its own parameters, a position and a rotation.
+  The rotation turns the direction or the axis, like a shape.
+- Per-channel mask: density, temperature and the three velocity components.
+  A force with no channel ticked does nothing. The mask is stored in the
+  document and honoured in the shader.
+- Mask chain: a Force linked into another Force limits it. The compiler ANDs
+  every mask in the chain, so the second force can only touch fewer channels.
+- New GPU path, additive: `GpuSolver::step_with_forces` runs one
+  `apply_force` dispatch per force per substep. `step_device`, `encode_substep`
+  and every old pass are unchanged; `new()` only gained a field. An empty force
+  list gives bit-for-bit the same numbers as `step_device` (a test checks it).
+- Three new graph presets in the Presets menu: `vortex_plume`, `wind_gust`,
+  `noise_burst`. All three start from the box jet, so the force is the only
+  difference between them.
+- The Scene dropdown now shows the loaded document name (`vortex_plume`)
+  instead of the word Plume.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --all` exit 0: 83 passed, 0 failed (65
+  before, so 18 new). `cargo build --release` exit 0.
+- Old preset parity, lavapipe, unchanged from before this piece: 32^3 40 steps
+  density 1.192e-6, temperature 2.563e-6, velocity 1.311e-5; MacCormack 2.384e-7
+  / 4.768e-7 / 2.125e-5; fuel and combustion 4.172e-7 / 2.623e-6 / 9.537e-7;
+  64^3 4.172e-7 / 9.537e-7 / 8.398e-5; 128^3 6.557e-7 / 1.907e-6 / 1.729e-5.
+- Nine GPU tests assert numbers, not just "it ran": wind adds strength times dt
+  on the ticked channel only, the vortex turns the other way on each side of its
+  axis, the point force pulls or pushes, directional adds strength times dt,
+  noise is finite and varies between cells, a density-only mask leaves velocity
+  at zero, a velocity-only mask leaves density and temperature at zero, two
+  forces add, and an empty list matches `step_device`.
+- Nine graph tests: mask bits, a rotation turning the push vector, the mask
+  chain, a mask with no channel, save -> load -> compile, the three presets
+  compiling, the old plume force, and an old file with `frequency`.
+- Three 1280x720 shots on lavapipe, all viewed: `force_vortex_plume.png`
+  (frame 201), `force_wind_gust.png` (frame 238) and `force_noise_burst.png`
+  (frame 197).
+
+### Not done / weak
+
+- Emitter `velocity` and `velocity_rate` still do not reach the solver. The
+  field injection method (density, temperature and velocity together) that this
+  needs was not added in this piece.
+- A force that ticks density or temperature carries that field with a coarse,
+  one-step-old copy of it. The presets tick velocity only.
+- `crates/openember-gpu/src/solver/force.rs` is 224 lines and `force.wgsl` 220,
+  a little over the 200 guide, because the pass holds its eight uniform slots.
+- No hardware GPU; all shots are lavapipe.
+
+## 2026-12-11 — Emitter shapes, falloff and three shape presets
+
+### Done
+
+- Shape nodes have four kinds: box, sphere (with a shell for a hollow ball),
+  cylinder (capped, or an open tube wall) and torus. Each has a position, an
+  Euler rotation in degrees, an optional radial falloff and a list of holes,
+  where a hole is a box, sphere or cylinder cut out of the shape.
+- `sample::emitter_field` turns N compiled emitters into the fuel field the
+  solver reads, with shape, holes, falloff and mask applied. Emitters carry
+  fuel, temperature, velocity, velocity rate, start time and duration.
+- Three graph presets: `box_jet`, `hollow_torus`, `two_emitters`. They are in
+  the Presets menu under a separator and load through the same document and
+  compiler as the plume.
+- The classic path (plume, explosion, candle, chimney) still uses the device
+  burner and renders as before.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --all` exit 0: 65 passed, 0 failed.
+  `cargo build --release` exit 0.
+- 27 of the tests are in `openember-graph`: 26 tests and 1 doctest. The new
+  ones cover a box and a sphere inside and outside, a hollow sphere with an
+  empty core, a torus with an empty middle, falloff zero against no falloff, a
+  hole, a rotation, two emitters writing into one volume, and save -> load ->
+  compile giving an equal emitter list.
+- Three 1280x720 shots on lavapipe under Xvfb, all viewed: `shape_box_jet.png`
+  (frame 229), `shape_hollow_torus.png` (frame 267) and
+  `shape_two_emitters.png` (frame 219).
+- The torus preset uses buoyancy 0. With any lift the ring climbs out of its
+  own hole and reads as a column by frame 200, so the ring is held in place.
+
+### Not done / weak
+
+- Emitter `velocity` and `velocity_rate` are stored and compiled but not
+  applied: the frozen GPU solver exposes no host path to its velocity field.
+- Emitter temperature is folded into the fuel load, because the solver burns
+  fuel into heat and smoke at fixed ratios. Two emitters differ in brightness
+  and density, not in temperature alone.
+- The left panel's Scene dropdown still shows Plume while a graph preset runs;
+  the node graph panel and the menu bar message name the real document.
+- No hardware GPU; all shots are lavapipe.
+
+## 2026-12-11 — Node graph document, links and compiler
+
+### Done
+
+- New crate `openember-graph`: `Document` (version 1, one JSON file, `.oeg`),
+  five node kinds with their own typed parameter sets, typed pins and links,
+  and a compiler to the frozen `SimParams` plus an emitter list. `Grid`,
+  `SimParams`, `Volume`, `Solver` and `Exporter` are unchanged.
+- Rules: one Simulation node, an output pin feeds one input pin, an input pin
+  takes many links, links join pins of the same type, a cycle is refused.
+- Every field has a serde default, so a short or older file loads; a document
+  version above 1 is refused.
+- The plume preset ships as a graph (`presets::plume_document()`). The app
+  loads it at startup and from Presets > plume. The compiled values equal
+  `ScenePreset::Plume.params()` and `presets/plume.json` field for field.
+- The window has a read-only Node graph panel: the document name, the nodes
+  with their values, the four links and the compile line.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` exit 0. `cargo clippy --all-targets -- -D warnings`
+  exit 0, no warnings. `cargo test --all` exit 0: 51 passed, 0 failed, one GPU
+  harness printed its SKIP line (no Vulkan loader in the plain environment).
+  `cargo build --release` finished in 2m09s.
+- 13 of the tests are in `openember-graph`: 12 tests and 1 doctest.
+- The window ran under Xvfb (:99, 1280x720) with lavapipe. Two 1280x720
+  captures, both viewed: `assets/screenshots/app_window.png` (frame 140, node
+  graph panel on the right) and `assets/screenshots/graph_preset.png` (Presets
+  > plume, menu bar shows "compiled graph plume: 5 nodes, 4 links, 1
+  emitter(s)").
+- Xvfb calls `/usr/bin/xkbcomp`, which does not exist here, and reads its
+  keymap data from `/usr/share/X11/xkb`. The packages were extracted into
+  `/tmp/vkroot` and Xvfb ran under `proot` with those two paths bound. That is
+  a local workaround, not a project dependency.
+
+### Not done / weak
+
+- The panel is read-only: there is no way to add, link, move or edit a node yet.
+- Force nodes store their parameters and survive a save, but the solver does
+  not read them, as agreed for this piece.
+- The Render node carries `ambient_light`, and nothing renders it yet.
+- No hardware GPU; the screenshots come from lavapipe.
+
+## 2026-12-11 — 0.1.0 window and release polish
+
+### Done
+
+- Candle flame source heat is 1.8, buoyancy 0.015 and damping 4. It renders as
+  a teardrop about twice as tall as it is wide over the wax body.
+- The real app window ran under Xvfb with lavapipe. `app_window.png` shows the
+  File and Presets menus, the Scene dropdown open on Plume, Explosion in a box,
+  Candle and Chimney, the parameter groups with sliders and Reset buttons, and
+  live smoke in the viewport.
+- The window needed an Xvfb server plus `xkbcomp` and `libxkbcommon-x11`; both
+  were extracted locally because apt cannot install as root here. The text was
+  tofu until `egui` was built with its `default_fonts` feature.
+- The README quickstart commands were run, the app install line was added, and
+  the four presets each have one line.
+- `CHANGELOG.md` now has the 0.1.0 section and the version is 0.1.0 in the
+  workspace.
+- 128³ at six fixed substeps took 868.8 ms per step on llvmpipe (LLVM 20.1.2,
+  256 bits), a software Vulkan device.
+
+### Not done / weak
+
+- No hardware GPU; the 8 ms frame gate is still open.
+- The plume is one broad connected region at 86% of the bright area.
+- The window was run on Xvfb, not on a real desktop with a hardware driver.
+
+## 2026-12-11 — Phase 7e: solids and a standing column
+
+### Done
+
+- The chimney now has a dark stone block with a round hole at the wall. Its
+  source starts at the hole, buoyancy is 2.0, heat is 1.6, and the crosswind is
+  a light drift. It runs 200 steps and forms a tall, narrow column.
+- The candle has a cream wax cylinder, a black wick and a warm point light at
+  the flame base. The volume source starts at the wick top.
+- Solids are analytic shapes in the raymarch shader. They share the depth order
+  with the smoke, cast a soft floor shadow, and are lit by the key light plus
+  the flame light.
+
+### Column measurement
+
+96³, 200 steps, height where density falls to half its peak, width at that
+height measured against half of that layer's peak:
+
+| preset | height | width |
+| --- | ---: | ---: |
+| chimney | 0.82 m | 0.14 m |
+| plume | 0.55 m | 0.23 m |
+
+The chimney is taller and narrower than the plume.
+
+### Stills
+
+All four were rendered at 96³ and viewed. Region counts at the final frame:
+plume 2 regions, largest 86.4%; explosion 12 regions, largest 15.6%; candle 1,
+100%; chimney 1, 100%.
+
+- Plume: billowing smoke, reads as a plume.
+- Explosion: fireball with red burning fragments, reads as an explosion.
+- Candle: wax body, black wick, yellow flame and a soft shadow; reads as a candle.
+- Chimney: stone block with smoke leaving the hole and rising; reads as a chimney.
+
+### Not done / weak
+
+- The plume is one broad connected cloud at 86% of the bright area.
+- The candle flame is tall; a shorter teardrop would read better.
+- The live app window was not viewed; stills use the app source path.
+- All GPU numbers are software Vulkan.
+
+## 2026-12-11 — Phase 7d: honest presets
+
+### Done
+
+- The burner runs every frame in all four presets. Explosion injects a strong
+  burst for frames 0 to 7 at 12 holes, then shrinks its heat and radius.
+- Plume uses a three-hole ring. Candle uses one small hole plus a smoke-only
+  source above the flame. Chimney uses one wide side-wall opening and a slow
+  wind, so it leaves the wall sideways.
+- Wind was validated but never applied. Both solvers now add `wind * dt` in
+  the force pass. This is what makes the chimney leave the wall.
+- The app menu has Plume, Explosion, Candle and Chimney. A test loads each
+  `presets/*.json` and compares every simulation and render field with the
+  menu preset, so the two cannot drift.
+
+### Per-preset proof
+
+96³, 110 device steps, one still each, all viewed:
+
+| preset | holes | regions | largest | still |
+| --- | ---: | ---: | ---: | --- |
+| plume | 3 | 2 | 57.0% | `preset_plume.png` |
+| explosion | 12 | 12 | 15.6% | `preset_explosion.png` |
+| candle | 1 | 1 | 100% | `preset_candle.png` |
+| chimney | 1 | 1 | 100% | `preset_chimney.png` |
+
+Emission threshold is `max(fire_threshold, 0.8)`; smoke presets use density
+above 1.6. Regions have at least 8 cells.
+
+### Verdict
+
+- Plume reads as a billowing plume, not a straight column.
+- Explosion reads as a burst that breaks into burning fragments.
+- Candle reads as a small yellow flame with a thin grey smoke thread.
+- Chimney reads as a wide grey wall plume, but it is a flat sheet rather than
+  a tall column.
+
+### Not done / weak
+
+- Chimney needs more vertical rise to read as a column.
+- Candle has no wick or candle body; only the flame and smoke.
+- Plume and candle each have one connected bright region, so they do not meet
+  the earlier multi-region target; that target was for the fire.
+- The live app window was not viewed; stills use the same source path.
+- All GPU numbers are software Vulkan.
+
+## 2026-12-11 — Phase 7c: multi-hole burner and shape
+
+### Done
+
+- Burner injection now uses 1 to 12 holes on a near-square grid. Each hole has
+  its own noise phase; `burner_holes` and `burner_spacing` (metres) are new
+  fields in `SimParams`, `SceneSim` and the scene files. The CPU and GPU
+  emitters use the same layout.
+- A high-frequency integer hash roughens the fuel temperature and adds a
+  ragged term to buoyancy every two cells on both solvers.
+- A second vorticity confinement pass adds `confinement` on top of
+  `vorticity`. The GPU reuses the curl buffers in a new `confinement` entry
+  point.
+- The app has a Fire group with Burner holes (1 to 12), Hole spacing and
+  Confinement. The Explosion preset defaults to 4 holes, 0.30 m spacing and
+  3.0 confinement; the plume keeps one hole.
+
+### Proof
+
+128³, 110 device steps, emission threshold 2.0 (temperature, density above
+0.05). Connected regions of at least 8 cells:
+
+- fire: 4 regions, largest 38.0% of 1,214 bright cells.
+- fire at threshold 0.9: 4 regions, largest 33.1% of 3,496 cells.
+- plume: no emission above 1.6 (smoke preset). On density above 1.6 it has 1
+  region and 100% of 166 bright cells. The target applies to the fire; the
+  plume is deliberately one source.
+
+The fire still is `assets/screenshots/plume_fire_128.png`: 47.9 s for the
+steps, 48.3 s for 1280 x 720 at 64 samples. It was viewed and shows four
+separate tongues with a ragged smoke cap. Parity at 1e-3 still passes: 32³
+velocity 1.311e-5, 64³ 8.398e-5, 128³ 1.729e-5. No tolerance changed.
+
+### Not done / weak
+
+- The plume preset still has one hole, so it cannot meet the multi-region
+  target; this is intended.
+- The app's Explosion preset still seeds one burst directly and does not run
+  the burner every frame, so the live window was not seen with the four-hole
+  fire.
+- No hardware GPU; all still and parity numbers are software Vulkan.
+
+## 2026-12-11 — Phase 7b: the look
+
+### Done
+
+- Bloom: `bloom.wgsl` extracts above a threshold at half and quarter
+  resolution, blurs each with a nine-tap separable gaussian, and the tone pass
+  adds both. One strength and one threshold are in `RenderSettings`.
+- Tone mapping is Stephen Hill's fitted ACES RRT and ODT, not the old
+  Narkowicz fit. Exposure is now in stops and a white point maps the flame core
+  to white. A 4x4 ordered dither of half an 8-bit step is added before the sRGB
+  write.
+- Self-shadow: a second, coarser march (8 steps, 1.8 times the step length)
+  runs along the key light and its transmittance multiplies the short 24-step
+  march. Ambient smoke light is lower, so one side reads darker.
+- Flame ramp: dark red to orange to yellow to white, driven by temperature
+  above the threshold multiplied by density. Thin hot gas stays orange; only
+  dense hot gas reaches white. The per-step blackbody `pow`/`log` calls are
+  gone.
+- Room: the ground runs from warm near the base to dark at the horizon, a
+  faint warm band glows on the horizon behind the plume, and the dither kills
+  banding in that gradient.
+- The app panel gains Exposure (stops), White point, Bloom and Bloom threshold.
+  Scene JSON keeps its version 1 fields; the new look uses defaults there.
+
+### Proof
+
+720p, 64 samples, lavapipe, same scenes:
+
+| still | before | after | ms/sample before | after |
+| --- | --- | --- | --- | --- |
+| smoke | 36.2 s | 35.2 s | 566.1 | 550.0 |
+| fire | 56.2 s | 56.1 s | 878.8 | 877.1 |
+
+Both stills and `assets/screenshots/plume_fire_before_after.png` were viewed.
+The fire has a white-yellow core, orange edges and a bloom halo. The smoke has
+a warm base, dark horizon and gentler lit/dark sides. The net time is flat:
+the low-resolution blooms are cheap and the cheaper ramp pays for the extra
+shadow march; the VM varies by about 20%.
+
+The accumulation example's high-pass std at 1/16/64 samples is 4.246, 1.127
+and 0.876. The old flat-room numbers were 1.093, 0.333 and 0.287.
+
+### Not done / weak
+
+- The fire is still one smooth ribbon, not several detached tongues; the
+  simulation shape, not the shading, limits it.
+- The smoke's lit and dark sides are visible but subtle; a single key light
+  and a translucent plume leave little contrast.
+- No bloom on the live window was seen; only the offscreen stills were viewed.
+- No hardware GPU; all times are software Vulkan.
+
+## 2026-12-11 — Phase 6c: no copies, deeper V-cycle, threaded CPU
+
+### Done
+
+- `GpuSolver::step_device` keeps density, temperature, velocity and pressure on
+  the device. Two compute passes copy density and temperature into R32Float 3D
+  textures after each step; nothing crosses the bus. `read_volume()` is kept
+  for export, stills and tests. `density_texture()` and
+  `temperature_texture()` expose the live fields, and
+  `VolumeRenderer::set_volume_gpu` binds them without an upload. The app now
+  uses this path; VDB export reads once on demand.
+- The projection is recursive to 4³: 2 pre-smooths, residual restriction,
+  recursion, trilinear prolongation, 2 post-smooths at every level. Jacobi is
+  red-black (two colour dispatches per sweep). At 128³ that is 6 levels.
+- The CPU solver mirrors the same recursion, uses red-black Jacobi, and splits
+  divergence, smoothing, restriction, prolongation and gradient over z slabs
+  with `std::thread::scope`. The bit-identical determinism test still passes.
+- Device-side plume emitter: the app injects with the existing turbulence
+  noise field, so no volume upload is needed. Emitter shader: `emit.wgsl`.
+- VDB byte fixture at pre-6c HEAD and a 32³ exact-byte test
+  (`openember-io/tests/vdb_bytes.rs`). Builds an analytic field, so it guards
+  the encoder, not the solver numerics.
+
+### Proof
+
+Parity, tolerance 1e-3 unchanged: 32³ velocity 3.219e-5; 64³ 2.083e-4; 128³
+2.122e-5. Copy cost at 128³, 4 substeps (median of 5): 904.0 ms with copy,
+796.7 ms device, 40.7 ms readback alone; 107.3 ms removed.
+
+Benchmark 128³ GPU: 327 -> 236 ms (1 substep), 867 -> 825 (4), 1534 -> 1748
+(8). CPU 128³: 1229 -> 900 (4), 2487 -> 1975 (8); 64³ 4 substeps 168 -> 122.
+Stills: `plume_128.png`, 110 device steps in 27.4 s, 720p render 8.4 s.
+
+### Not done / weak
+
+- 8 substeps is slower than 6b: red-black doubles the smoothing dispatches.
+- The app's device path uses `substeps` as a fixed count; the CFL rule runs only
+  on host `step` calls.
+- Export and stills still call `read_volume` once; that copy remains.
+- The 128³ still is small and dim in frame.
+- No hardware GPU; the 8 ms gate at 128³/6 substeps is open.
+- CPU 32³ stays serial and slightly slower than 6b.
+
+## 2026-12-11 — Phase 6b: multigrid, adaptive substeps and 128³
+
+### Done
+
+- Pressure projection is a two-level V-cycle on both paths. Fine: two Jacobi
+  sweeps, residual restriction (8-cell average), coarse Jacobi with
+  `pressure_iterations` as the count, trilinear prolongation added back, one
+  fine Jacobi sweep. Jacobi remains the only smoother and the CPU stays the
+  reference. GPU shader: `solver/multigrid.wgsl`; coarse buffers are half-size.
+- Adaptive substeps: the CFL rule uses `0.5 * cell / max_speed` and caps at
+  `SimParams::substeps` (now a ceiling, default 8). `Solver::last_substeps()`
+  reports the count; the CLI prints it in `step` and `run`, the UI shows it.
+  A new `adaptive_substeps` flag turns the rule off for exact benchmarks.
+- App defaults to 128³ (Final), falls back to 64³ only when
+  `max_texture_dimension_3d < 128`. The app now runs `GpuSolver`, not the CPU
+  solver. A Detail slider scales primary raymarch steps; the volume sampler
+  is already trilinear, so a 128³ field reads through the same filter.
+- Benchmark: `openember-cli benchmark --matrix` runs 32/64/128³ at 1/4/8
+  substeps and prints the count used. CPU rows use `OPENEMBER_CPU=1`.
+- New 64³ parity check; 32³ and 128³ checks still run. Tolerance 1e-3.
+
+### Proof
+
+Parity max differences (density / temperature / velocity): 32³, 40 steps
+2.861e-6 / 8.225e-6 / 3.314e-5; 64³, 16 steps 2.980e-7 / 9.537e-7 /
+2.078e-4; 128³, 2 steps 1.192e-7 / 4.768e-7 / 2.116e-5. MacCormack and fuel
+checks stay under the same tolerance. No tolerance was changed.
+
+Benchmark, GPU 128³: 444.8 -> 327.2 ms at 1 substep, 1209.3 -> 867.4 at 4,
+2059.9 -> 1534.0 at 8. 64³: 71.5 -> 52.3, 229.6 -> 157.3, 382.8 -> 268.5.
+Full table in `docs/PERFORMANCE.md`. Fresh 128³ plume at 64 samples:
+`assets/screenshots/plume_128.png` (110 steps in 44.2 s, 720p render 10.6 s).
+A repeat matrix run on the same shared VM was about 20% slower; both runs are
+recorded in `docs/PERFORMANCE.md`.
+
+### Not done / still weak
+
+- The 8 ms gate is not measured; software 128³ at 6 substeps is about 1.2 s.
+- Only one coarse level; a full recursive V-cycle may converge better.
+- GPU `step` still copies the full volume to the host and back every frame.
+- The 128³ still shows finer wisps but the plume is small in frame and dim.
+- CPU 128³ is slower than GPU at every count and still single-threaded.
+
+## 2026-12-11 — Phase 6a: accumulation, noisy fuel and contact shadows
+
+### Done
+
+- Temporal accumulation in `openember-render`: the raymarch writes HDR, the
+  current frame is blended into an `accum` texture with weight `1/(n+1)` and
+  the result is copied to `history`. The budget is 256 samples
+  (`SAMPLE_BUDGET`). HDR targets are recreated on a size change, which also
+  resets the sample count.
+- The app owns reset: a `RenderKey` snapshot of yaw, pitch, zoom, sim and
+  render params, frame and grid. Any change resets history; a paused frame
+  stays on the key and keeps accumulating. The UI shows `samples / 256` and
+  the window repaints while paused under budget.
+- Paused quality is 320 primary, 24 volume-shadow, 24 ground-shadow steps;
+  playing quality is 160 / 10 / 10. Blue noise is seeded by the sample index,
+  not the simulation frame, so accumulation averages the ray jitter.
+- The ground contact shadow is a separate R16Float prepass with fixed steps
+  and a separable 5-tap box blur (H then V) at radius 2 on pause; the raymarch
+  samples the blurred map. No ground-shadow ray jitter remains.
+- Fuel injection is jittered by a 3-octave value-noise field (`source_noise`,
+  per-preset strength 0.55 plume / 0.9 fire) and the fire skips low-noise
+  cells. Injection temperature and upward velocity are scaled by the local
+  velocity curl. The fire preset raises vorticity to 3.2 and turbulence to
+  4.2 in the UI and `presets/explosion.json`; the stills use 5.0 turbulence.
+- `render_screenshot` takes a sample count; CLI `render still` reports
+  `samples: 64`.
+
+### Proof
+
+Two new stills at 1280 x 720 and 64 samples: `plume_smoke.png` (41.7 s) and
+`plume_fire.png` (67.2 s). Both were viewed. The fire is a leaning ribbon with
+two side tongues instead of one sphere; the smoke column has lumps and a
+detached wisp. The contact shadow is soft with no salt-and-pepper grain.
+`examples/accumulation.rs` renders 1/16/64 samples. High-pass patch std falls
+1.093 -> 0.333 -> 0.287.
+
+What is still wrong: the fire is one connected ribbon, not several detached
+tongues; the smoke is still a lumpy column with little fine curl; the room,
+ground and flame colours are flat; 24 fixed volume-shadow steps leave a noise
+floor that accumulation cannot remove.
+
+### Checks
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings`
+  pass. Tests pass, including `accumulation_resets_on_a_camera_move` and
+  `accumulation_resets_on_a_parameter_change` in `openember-app`.
+
+### Not done
+
+- 6b solver work: no change to advection, pressure or combustion.
+- No hardware GPU; all times are lavapipe.
+
+## 2026-12-11 — Phase 7: the MCP server
+
+### Done
+
+- New crate `crates/openember-mcp`, binary `openember-mcp`. It speaks
+  newline-delimited JSON-RPC 2.0 over stdio and pins protocol revision
+  **2025-06-18**. It handles `initialize`, `tools/list`, `tools/call`,
+  `resources/list`, `resources/read`, `prompts/list`, `prompts/get` and `ping`.
+  Unknown methods get -32601, unknown tools/prompts -32602, unknown resources
+  -32002, bad JSON -32700 and notifications get no reply.
+- The CLI was split into a library (`openember_cli::execute`). MCP tools build
+  table-order tokens from typed JSON arguments and call that function, so both
+  front ends use the same parser and actions. A tool name with a space is one
+  token, never a shell string.
+- Tools are generated from `COMMANDS`: exact name, `summary` as the
+  description, and an input schema from args and flags. Results carry
+  `version`, `ok`, `_meta.exitCode` and `structuredContent`; tool failures set
+  `isError: true` and the normal `error.code`.
+- Resources: `openember://params` (types from `PARAMETERS`, defaults read from
+  `SimParams` and `SceneRender`, current scene values), `openember://scene`,
+  `openember://presets`, `openember://benchmark`.
+- Prompts: `make a plume` and `make an explosion in a box`, with `frames` and
+  `resolution` arguments and real steps.
+- Safety: every path is normalized and checked against the canonical working
+  folder, including symlink escapes; the voxel cap still applies unless
+  `allow-large`; no network and no telemetry.
+- `README.md` and `docs/AI.md` give the pinned version, Claude Code setup, a
+  generic client config and three example prompts.
+
+### Proof
+
+`crates/openember-mcp/tests/stdio.rs` starts the binary as a real stdio client
+with `OPENEMBER_CPU=1` and runs `initialize`, `tools/list`, `new`, `run` with 20
+frames, `set` two fields, `export vdb`, `render still`, `benchmark`, both
+prompts and all four resources. It asserts JSON ids/versions, `isError`, exit
+codes in `_meta`, PNG dimensions, the current scene, and the path and budget
+refusals. A second test compares the MCP `tools/list` names to
+`COMMANDS` and the generated CLI help; it fails on one missing or extra entry.
+Result: 2 passed in 2.2 s. Files: scene 637 B, frames + sheet 46,607 B,
+`plume.vdb` 588,813 B, `still.png` 1,917 B at 320x180, 21 PNGs.
+
+### Checks
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` pass.
+- `cargo test -p openember-mcp` passes; the CLI end-to-end test still passes.
+
+### Not done
+
+- No HTTP transport, auth or multi-client handling; stdio only.
+- No hardware GPU was tested (lavapipe only).
+- Tools keep the table names with spaces. A client that rejects names outside
+  `[A-Za-z0-9_-]` needs a client-side alias; the server does not rename them,
+  so the CLI and MCP lists stay identical.
+
+## 2026-12-11 — Phase 6: the headless CLI and Agent API
+
+### Done
+
+- `openember-core::COMMANDS` is the single command table. Every entry has a
+  name, an LLM-facing summary, positional args with type/required/variadic/
+  default/help, and flags with type/default/help. `PARAMETERS` is the matching
+  table for the 20 scene fields. `help_text()` renders the table; the CLI parses
+  and prints help from it, with no second copy.
+- New binary `openember-cli` in `crates/openember-cli`. Verbs: `doctor`, `new`,
+  `run`, `step`, `set`, `export vdb`, `export flipbook`, `render still`,
+  `params`, `preset list`, `preset apply`, `benchmark`.
+- Every command accepts `--json` and puts `version: 1` in the object. Success
+  exits 0. Failure exits 1 with a JSON error object on stdout and a code
+  (`usage`, `io`, `scene`, `version`, `budget`, `unknown_preset`, `sim`,
+  `export`, `gpu`). No prompt or interactive wait exists.
+- Backend: a headless GPU adapter is used when present. With no adapter the CPU
+  solver runs at 32³ or less and the text and JSON output say so. `OPENEMBER_CPU=1`
+  forces that path for CI. `render still` falls back to a front-view CPU image
+  when no GPU renderer exists.
+- Voxel limit 2,097,152 (128³); `--allow-large` bypasses it. Presets are embedded
+  so `preset apply` works from any directory. Scenes stay version 1.
+- `docs/AI.md` gives setup, the table shape, the JSON/exit contract and the MCP
+  mapping.
+
+### Proof
+
+`crates/openember-cli/tests/e2e.rs` runs the whole cold-start job with no
+window, forcing `OPENEMBER_CPU=1` so it is headless on Linux, macOS and Windows:
+`doctor`, `new`, 120 frames, `set` two fields, VDB export, 1920x1080 still,
+flipbook 1-12, preset list/apply, params, step, benchmark, and three expected
+errors. It checks exit codes, `version`, file presence, PNG dimensions, the
+edited scene values and sizes. It passes in 10.1 s.
+
+CPU fallback run output:
+
+```
+run: 120 frames, 32^3, 4819 ms, 225354 PNG bytes, sheet 27751 bytes
+vdb: 593167 bytes, grids density+temperature, 120 frames
+still: 1920x1080, 43589 bytes, renderer cpu-projection, 1354 ms
+export flipbook 1-12: 12 frames, 16933 PNG bytes, sheet 16513 bytes
+scene 637 B; 120 frames + sheet 253105 B; candle.json 632 B
+```
+
+GPU (lavapipe) run on the same machine: 120 frames in 6068 ms, VDB 593167 B,
+still 1920x1080 381090 B in 3286 ms. The still was viewed and shows the smoke
+column; the 120-frame sheet shows the plume rising and breaking up.
+`benchmark --res 128 --json` ran on lavapipe: 10 steps in 4063 ms, 406.3
+ms/step, 2.46 steps/s.
+
+### Checks
+
+- `cargo fmt --all --check` and `cargo clippy --all-targets -- -D warnings` pass.
+- `cargo test -p openember-cli --test e2e` passes; core table tests pass.
+
+### Not done
+
+- No MCP server is in this repo; `docs/AI.md` defines the mapping only.
+- The GPU was lavapipe (software Vulkan); no hardware GPU was tested.
+
+## 2026-12-10 — Phase 5: VDB, PNG flipbook and scene files
+
+### Done
+
+- `openember-io` writes OpenVDB version 224 with two 32-bit float grids,
+  `density` and `temperature`, grid type `Tree_float_5_4_3`. The tree is one
+  32^3 node, one 16^3 node and 8^3 leaves; only leaves that differ from the
+  background are stored. A uniform-background volume stores no leaves, only the
+  background value.
+- Grid metadata: `name`, `class = "fog volume"`, `file_compression`,
+  `is_saved_as_half_float`, `file_bbox_min`, `file_bbox_max`, `world_bbox_min`
+  and `world_bbox_max`. The transform is an `AffineMap` with a diagonal scale
+  of `cell_size`, so index (0,0,0) is the centre of the app's cell (0,0,0).
+- An independent parser in `tests/vdb.rs` reads the header, metadata,
+  transform, node masks, compression bytes, active values, min/max and one
+  sampled voxel, and requires the file to end exactly after the last grid. A
+  second test reads the file with `OpenVDB-rs`, an independent OpenVDB
+  implementation.
+- PNG flipbook from density: an orthographic front view (x across, y up, max
+  through z), white smoke, alpha from density. Numbered frames, a 4x4 sheet,
+  and a `--range` example that runs a real 32^3 plume.
+- Scene JSON version 1 with all 15 `SimParams` fields, the render settings and
+  the preset name. Missing files, wrong versions and invalid JSON give clear
+  errors. Unknown fields are ignored. The app has File and Presets menus with a
+  path dialog for save, open and VDB export.
+- Presets `plume`, `explosion`, `candle`, `chimney` ship in `presets/` and are
+  listed in the Presets menu.
+- Details and limits: `docs/FORMATS.md`.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` — exit 0.
+- `cargo clippy --all-targets -- -D warnings` — exit 0.
+- `cargo test -p openember-io` — 12 tests pass across VDB, OpenVDB-rs, PNG and
+  scene suites.
+- `OpenVDB-rs` reads a synthetic 32^3 file: `density` and `temperature`, 24,576
+  active voxels each, class `FogVolume`.
+- Real 32^3 plume run: 12 PNG frames, each about 1.4 KB; `sheet.png` 16,507
+  bytes with 12 tiles; `plume.vdb` 571,397 bytes. `OpenVDB-rs` reads that real
+  file as `density` and `temperature` with 30,208 active voxels each.
+- Scene round trip keeps every field; saved scene 633 bytes. Presets are 585 to
+  594 bytes.
+
+### Not verified
+
+- **Blender and Houdini were not opened.** The format passes an independent
+  reader and the in-repo structural parser, but a person must open a file in
+  each program before claiming compatibility.
+- The app menu, path dialog and menu layout were not seen. The headless test
+  checks that a top menu bar leaves the viewport below it, not the painted menu.
+
+### For the CLI agent
+
+- `openember_io::write_vdb(path, &grid, &volume)` and
+  `write_vdb_with_background(path, &grid, &volume, background)`.
+- `openember_io::density_front(&grid, &volume, width, height)` plus
+  `write_rgba_png` and `write_sheet_png`; see the `flipbook` example for
+  `--range start..end` and `--out`.
+- `openember_io::load_scene(path)`, `save_scene(path, &scene)`,
+  `Scene::new(preset, &sim, render)`, `load_preset(name)`.
+
+## 2026-12-10 — Phase 4: app shell and parameter panel
+
+### Done
+
+- `openember-ui` now owns a real `UiState`: `SimParams`, `RenderKnobs`,
+  resolution, scene preset, playing, frame, elapsed and the camera view.
+  `show` returns the viewport and a one-shot step request. Every control writes
+  the live value; no control is disabled or fake.
+- The panel groups every `SimParams` field: Simulation (dt, substeps, grid),
+  Forces (buoyancy, gravity, wind, vorticity), Turbulence (strength, seed),
+  Combustion and cooling (ignition, cooling, ambient, density loss, velocity
+  damping), Advection (MacCormack), Projection (Jacobi iterations) and Render
+  (exposure, smoke sigma, emission, fire threshold). Each group has a Reset
+  button that restores that group only.
+- Transport has Play/Pause, Step, a frame counter and elapsed simulated time.
+  Space toggles play, the right arrow steps and R resets the camera. The
+  viewport supports drag to orbit and wheel to zoom; the camera pitch is
+  clamped.
+- Resolution presets are Draft 32^3 (32,768 cells), Preview 64^3 (262,144) and
+  Final 128^3 (2,097,152), with the cell count shown. The cell size changes so
+  the box stays 2.16 m on each axis.
+- The scene menu has Plume and Explosion in a box. Each sets real `SimParams`
+  and render values. Plume uses two substeps so a buoyancy drag moves the
+  density inside one solver step. Explosion seeds a hot, dense sphere with a
+  radial velocity at the box centre.
+- `openember-app` runs the CPU solver behind the panel. A preset change
+  rebuilds the volume and reseeds; a resolution change rebuilds the grid and
+  keeps the edited parameters. One solver step runs per frame while playing,
+  and a single step runs while paused. The renderer calls `set_volume` and then
+  `render` with the viewport in physical pixels, then egui draws on top.
+  `VolumeRenderer::set_orbit` was added for the camera; it is the only renderer
+  API change.
+- Window title is `OpenEmber`; the minimum window is 900 x 600. The last
+  window size is not saved: this needed a config path and file format, so it
+  was left out rather than half-built.
+- The dev profile optimises only `openember-core`, so the live CPU step is
+  usable in a debug app without changing solver code.
+
+### Checked on this machine
+
+- `cargo fmt --all --check` — exit 0.
+- `cargo clippy --all-targets -- -D warnings` — exit 0.
+- `cargo test -p openember-ui` — 2 passed. A headless egui run at 1280x720
+  builds the panel against a default `SimParams` and asserts a widget for every
+  one of the 15 fields; it also asserts a positive viewport that does not
+  overlap the 300-point panel.
+- The buoyancy test runs two identical 32^3 simulations for 10 steps, then
+  steps one at buoyancy 1 and one at buoyancy 8 with two substeps. The maximum
+  density difference after one step is 7.99e-3. The solver applies forces after
+  advection, so one substep changes velocity and the second moves density;
+  this is why the app's plume preset uses two substeps.
+- `cargo build -p openember-app` — exit 0. `openember` with no display prints
+  one line (`cannot create the event loop: ... neither WAYLAND_DISPLAY ...`)
+  and exits 1, as before.
+
+### Not seen
+
+- The window, the panel, drag, the keys and the rendered plume were not seen.
+  This machine has no display and no hardware GPU.
+- The window at 1280x720 is checked only by the headless panel test: widget
+  construction and viewport geometry. Overlap of actual painted text is not
+  visible to the test.
+- Window size persistence is not implemented.
+
+### For the IO agent
+
+- `UiState` holds the live `SimParams`, `RenderKnobs`, preset, resolution,
+  frame and elapsed time. The app owns it, so the IO layer can read these
+  values without a UI dependency.
+- `openember_render::render_screenshot` still writes one PNG from a `Volume`.
+  The app has the current volume, grid and render settings.
+- Scene presets and their parameter values live in `openember_ui`. A saved
+  scene should store the `SimParams` values and the preset name, not just the
+  name.
+
+## 2026-12-10 — Phase 3: volume renderer and plume stills
+
+### Done
+
+- `openember-render` has a `VolumeRenderer`. `set_volume` uploads the snapshot
+  density and temperature into two `r32float` 3D textures with x-major layout
+  and trilinear filtering; the volume bounds are closed around the cell
+  centres. `render` draws a full-screen triangle into an `Rgba16Float` target,
+  then a second full-screen pass applies Narkowicz's ACES fit and writes to the
+  sRGB target. A viewport argument lets the app draw only in the 3D panel.
+- The raymarch uses 160 primary samples with a per-pixel blue-noise jitter from
+  a 32x32 best-candidate texture. Each sample takes one shadow raymarch toward
+  the key light with 10 steps and a soft transmittance. Scattering is grey
+  ambient plus the key light; emission is Tanner Helland blackbody colour,
+  Kelvin = 900 + 1200 * clamp((T - threshold) / 4, 0, 1), multiplied by
+  `FIRE_GAIN = 4`, exposure, `fire^2` and density alpha. Smoke stays grey; fire
+  becomes yellow-orange, not orange fog.
+- The ground plane is drawn in the same shader with a simple key-light and
+  ambient model. A 10-step shadow raymarch from the plane point gives a soft
+  contact shadow; it is cheap because it runs only for pixels that hit the
+  plane.
+- `render_screenshot` renders one frame offscreen at any size, reads it back and
+  writes a PNG with high compression. It uses `openember_gpu::headless()`.
+- `openember-app` now owns a `CpuSolver` on a 48^3 grid and a
+  `VolumeRenderer`. It prewarms 90 steps, injects a smoke source every frame,
+  steps once, uploads the volume and draws it in the existing 3D viewport.
+  There are no new UI controls. The old flat ground scene is removed.
+- `openember-gpu::headless()` and `Gpu::new` request `FLOAT32_FILTERABLE` when
+  the adapter supports it, so `r32float` textures filter on lavapipe and on
+  hardware. No solver or frozen core type changed.
+
+### Checked on this machine
+
+Hardware as in Phase 2; no hardware GPU. Lavapipe 25.2.8 is the software
+Vulkan device.
+
+- `cargo fmt --all --check` — exit 0.
+- `cargo clippy --all-targets -- -D warnings` — exit 0.
+- `cargo test --all-targets` — exit 0. The GPU test prints its SKIP line
+  without the Vulkan environment; with it, the Phase 2 parity tests pass.
+- `cargo build -p openember-render --example stills` — exit 0.
+- Two 1280x720 stills produced headless on lavapipe:
+  `assets/screenshots/plume_smoke.png` (282 KB) and
+  `assets/screenshots/plume_fire.png` (182 KB), both under 400 KB.
+- Final render times: smoke 1658 ms, fire 1217 ms, including readback and PNG
+  encode. Across runs 0.9 to 1.9 s. These are software numbers.
+- The smoke still shows a tall grey plume that bends and breaks up, with a
+  contact shadow on the ground. The fire still shows a tapered yellow-orange
+  flame with a grey smoke cap. Both were viewed after the last render.
+- The app window was not seen: this machine has no display. The app compiles
+  and `cargo check -p openember-app` is green, but its first frame is untested.
+
+### Known limits
+
+- The blue-noise jitter leaves visible grain in the stills at 160 samples.
+  A temporal accumulation pass would reduce it; none is implemented.
+- The fire is a single, fairly smooth flame. The CPU simulation at 48^3 does not
+  have enough resolution for fine flame tongues, and the emission is integrated
+  through a smooth temperature field.
+- The plume source is a small cylinder at the bottom centre. The stills use a
+  short burst and a zero-gravity setup to keep the plume inside the volume.
+- The ground shadow is a single light-space raymarch with 10 steps, so its edge
+  is soft but grainy.
+- The 8 ms hardware gate is open. See `docs/PERFORMANCE.md`; nothing on this
+  machine measures it.
+
+### For the UI agent
+
+- `VolumeRenderer::new(device, queue, target_format)` needs the
+  `FLOAT32_FILTERABLE` feature; the app's `Gpu::new` requests it.
+- Call `set_volume` after each solver step, then `render` with the physical
+  viewport of the 3D area. `render` tone maps the whole target, so draw egui
+  after it.
+- `RenderSettings` has `exposure`, `smoke_sigma`, `emission`, `fire_threshold`
+  and `zoom`, all plain `f32`, ready for sliders.
+- The renderer borrows the device per call; it does not own it.
+
+## 2026-12-10 — Phase 2: GPU solver in WGSL
+
+### Done
+
+- `GpuSolver` in `openember-gpu` implements the frozen `Solver` trait, so the
+  same QA test can drive the CPU and the GPU. `headless()` picks a
+  high-performance adapter, retries with a fallback adapter, and returns
+  `GpuError::NoAdapter` with a clear message when none exists.
+- Buffers are structure of arrays. Velocity uses three separate `f32` buffers;
+  density, temperature, fuel, pressure, divergence, curl (three components plus
+  magnitude), grid velocity and turbulence each have their own buffers.
+  Velocity, scalars and fuel use ping-pong pairs; every other pass is in place.
+- All 15 passes are WGSL compute entry points in `src/solver/passes.wgsl`, one
+  dispatch per pass, workgroup size 8x8x2. The order matches the CPU contract:
+  advect velocity, density, temperature and fuel, boundaries, buoyancy and
+  gravity, curl and vorticity, turbulence, boundaries, divergence, Jacobi
+  pressure with the same iteration count and clamps, gradient subtraction,
+  boundaries, open-top outflow, combustion, cooling and dissipation,
+  boundaries, then sanitise after the last substep.
+- MacCormack is behind `SimParams::mac_cormack` and off by default. The
+  turbulence field is built on the host with the CPU formulas and uploaded when
+  the seed changes, so both solvers use the same field.
+- Fuel stays on the device. `GpuSolver::upload_fuel` writes it; the solver
+  advects, burns, cools and vents it. `read_volume` copies density,
+  temperature and velocity back through a `MAP_READ` staging buffer and one
+  device poll; it does not spin. `density_buffer` and `temperature_buffer`
+  expose the current parity buffers for rendering.
+- The GPU test target uses a custom harness. When no adapter exists it prints
+  `SKIP: no GPU adapter: ...` and exits 0, so the output cannot be mistaken for
+  a pass.
+
+### Checked on this machine
+
+Hardware: Intel Xeon Platinum 8488C, 4 vCPUs, 7 GB RAM, Linux, Rust 1.100.1.
+This machine has no hardware GPU and no Vulkan loader installed. The test GPU
+is lavapipe 25.2.8, the Mesa software Vulkan device (`llvmpipe`, LLVM 20.1.2,
+256 bits), which reports device type `Cpu`.
+
+Lavapipe was installed without root by extracting the Ubuntu 24.04 packages
+`libvulkan1`, `mesa-vulkan-drivers` and their libraries into `/tmp/vkroot`, then
+running with `VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json`
+and `LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu`.
+
+- `cargo fmt --all --check` — exit 0.
+- `cargo clippy --all-targets -- -D warnings` — exit 0, no warnings.
+- `cargo test --all-targets` — exit 0. Without the Vulkan environment the GPU
+  target prints the SKIP line; with it, every parity run below passes.
+- Parity at 32^3, 40 steps, turbulence and vorticity on: max absolute
+  difference density 4.8e-7, temperature 1.3e-6, velocity 1.2e-5, against a
+  stated tolerance of 1e-3 per field.
+- MacCormack parity at 32^3, 12 steps: 1.8e-7, 4.8e-7, 2.9e-5.
+- Fuel and combustion parity at 32^3, 16 steps, vorticity off so the test
+  isolates combustion: 2.4e-7, 2.9e-6, 1.4e-6.
+- Parity at 128^3, 2 steps, turbulence and vorticity on: 1.5e-7, 4.2e-7,
+  9.1e-6.
+- One frame at 128^3 with 4 substeps, device-only via `step_retained` (no
+  upload or readback): 979 ms on lavapipe, about 245 ms per substep. This is a
+  software-device number and not a hardware measurement. The 8 ms hardware
+  gate cannot be checked on this machine. Software runs varied from 916 ms to
+  1037 ms.
+
+### Known limits
+
+- Vorticity confinement normalises a near-zero magnitude gradient, so a small
+  float difference can turn into a visible velocity difference at a few cells.
+  With vorticity on, a 16-step combustion run reached 1.7e-3; the combustion
+  test turns vorticity off to test the fuel path alone. The main vorticity run
+  stays at 1.2e-5 after 40 steps.
+- The performance number excludes the upload of the volume and the readback. A
+  real frame should keep the state on the device and use `step_retained`.
+- Fuel can be uploaded but not read back yet. Density and temperature buffers
+  are exposed; the solver still owns its device, so render integration should
+  share the device rather than ask the solver for it.
+
+### For the render agent
+
+- Density and temperature are `array<f32>` storage buffers, structure of
+  arrays, one value per cell, in x-major order: `x + nx * (y + ny * z)`.
+- Cell `(x, y, z)` is at simulation position `(x, y, z) * cell_size` in metres,
+  with the domain spanning `0 .. (nx - 1) * cell_size`. Treat integer lattice
+  points as cell centres.
+- For a still, call `GpuSolver::read_volume()` and upload the returned
+  `Volume` fields as a 3D `r32float` texture. Bind `density_buffer()` and
+  `temperature_buffer()` directly as read-only storage buffers for raymarching.
+
+## 2026-12-10 — Phase 1: CPU truth solver
+
+### Done
+
+- `CpuSolver` in `openember-core` implements the frozen `Solver` trait. It is
+  single-threaded, safe Rust and the reference for every GPU result.
+- Semi-Lagrangian advection of velocity, density, temperature and the internal
+  fuel field. The optional MacCormack correction is controlled by
+  `SimParams::mac_cormack` and is off by default.
+- Forces: buoyancy from temperature, gravity, vorticity confinement and a
+  seeded, divergence-free turbulence field. The turbulence seed comes from
+  `SimParams::turbulence_seed`; the field depends only on the seed and grid.
+- Pressure projection with `SimParams::pressure_iterations` Jacobi sweeps, a
+  divergence clamp at 1e4 grid units and a pressure clamp at 1e6.
+- Combustion keeps fuel inside the solver; `Volume` is unchanged. An emitter
+  writes fuel with `CpuSolver::fuel_mut` and raises the temperature of the same
+  cells above the ignition temperature. Fuel burns at 3.0 per second and adds
+  4.0 heat and 0.5 density per unit burned. Temperature cools towards ambient
+  at `SimParams::cooling`.
+- Boundaries: free-slip solid walls on x and z and the bottom, open top with an
+  outflow sink and no inflow.
+- Input validation returns `SimError` for zero grid axes, bad cell size,
+  mismatched field lengths, non-finite parameters, zero dt, zero substeps and
+  zero pressure iterations. Non-finite volume values are replaced by zero.
+- No allocation happens in `Solver::step`; all buffers are built in
+  `CpuSolver::new`.
+- Two fields were appended to the end of `SimParams`, as its own rule allows:
+  `mac_cormack: bool` (default `false`) and `turbulence_seed: u32` (default
+  `0x9E37_79B9`). No existing field, order, trait or signature changed.
+
+### Checked on this machine
+
+Hardware: Intel Xeon Platinum 8488C, 2 vCPUs, 3 GB RAM, Linux, Rust 1.100.1.
+
+- `cargo fmt --check` — exit 0.
+- `cargo clippy --all-targets -- -D warnings` — exit 0, no warnings.
+- `cargo test --all-targets` — exit 0. The CPU solver suite has 8 passing
+  tests and the interface suite has 4.
+- `cargo build --release` — exit 0.
+- Determinism: 200 steps twice in one process, every density, temperature,
+  velocity and fuel bit is identical.
+- Plume: 200 steps at 32x32x32, five runs took 0.661, 0.691, 0.720, 0.754 and
+  0.775 s; median 0.72 s. The test asserts the 2 s gate.
+- The whole CPU solver suite runs in about 2 s.
+- 10,000 steps with two substeps, vorticity, turbulence and combustion stay
+  finite. The settling test shows diffusion and bounded density.
+- The mass test shows an exact total in still air, an exact emitter gain and a
+  loss only when flow crosses the open top.
+- The test profile lifts only `openember-core` to `opt-level = 1` (root
+  `Cargo.toml`). A plain debug build of the same plume test takes about 3.3 s,
+  so the timing gate is measured on the solver, not on debug overhead.
+
+### Known limits
+
+- Semi-Lagrangian advection is not strictly mass conservative. Under a smooth
+  lateral flow the total density moved by up to about 0.7% over 150 steps,
+  with either sign depending on the pressure iteration count. The dedicated
+  mass test checks the still-air, emitter and open-top cases instead.
+- The turbulence field is steady in time for a given seed. Re-seeding rebuilds
+  it without allocating.
+- Fuel is solver state, not part of `Volume`. A GPU solver needs its own fuel
+  buffer and the same emitter contract.
+
+### Contract for the GPU solver
+
+Step order for one substep (`dt_sub = dt / substeps`, `k = dt_sub /
+cell_size`, all fields x-major):
+
+1. Advect velocity, density, temperature and fuel with one backtrace per cell.
+   Optionally apply MacCormack with the eight-cell limiter.
+2. Apply velocity boundaries: zero normal velocity on solid walls.
+3. Add forces: `v.y += buoyancy * (T - ambient) * dt_sub`, then gravity, then
+   `curl` and vorticity confinement, then turbulence times `strength * dt_sub`.
+4. Apply velocity boundaries.
+5. Project: divergence in grid units, Jacobi sweeps, subtract the gradient.
+   Walls use a zero normal gradient, the top uses pressure zero.
+6. Apply velocity boundaries.
+7. Remove top outflow: `field *= 1 - clamp(v.y * k, 0, 1)` for the top layer.
+8. Burn fuel when `T >= ignition_temperature`; add heat and smoke.
+9. Cool towards ambient, dissipate density and damp velocity with the same
+   linear per-second factors.
+10. Apply velocity boundaries.
+
+After all substeps replace non-finite values by zero. Units: velocity m/s,
+length m, time s, density and temperature simulation units. Buoyancy is m/s²
+per temperature unit above ambient. Fuel burn is 3/s, heat release 4, smoke
+yield 0.5. Divergence clamp is 1e4 and pressure clamp 1e6 in grid units.
+
+Accepted agreement with the CPU: at most 1e-3 absolute difference in each
+field after one step for values of order one, and at most 1% relative L2 after
+200 steps. Exact bit equality is not expected across shaders.
+
+### Next
+
+- GPU agent: implement the same substep order and units in wgpu compute, with
+  the same clamps, boundary rules and fuel constants.
+- Render agent: read the volume and draw it; the CPU solver is the comparison
+  target.
+
+## 2026-12-10 — Phase 0: foundation
+
+### Done
+
+- Cargo workspace with six crates: `openember-core`, `openember-gpu`,
+  `openember-render`, `openember-io`, `openember-ui` and `openember-app`.
+  Edition 2024, `rust-version = "1.95"`, workspace lints at warn.
+- Frozen core interfaces in `openember-core`: `Grid`, `SimParams`, `Volume`,
+  `Solver`, `Exporter`, `SimError` and `IoError`. `SimParams` has a stable
+  field order and a finite `Default`. `Solver` and `Exporter` stay object-safe.
+- `openember-gpu` picks an adapter for the window, requests a device with
+  default limits and returns the device, queue, surface config and adapter
+  info. No compute pass exists yet.
+- `openember-app` opens a window with a text-only egui side panel. The 3D
+  viewport clears to a sky colour and draws a flat ground plane at y = 0.
+  A failure prints one `openember: ...` line and exits with code 1.
+- `openember-render` and `openember-io` are empty compiling crates with doc
+  comments that say what they will hold.
+- CI for push and pull request on Ubuntu, Windows and macOS.
+- Top-level README, MIT licence, contribution rules, changelog, security
+  policy and third-party licence list.
+
+### Checked on this machine
+
+This machine runs Linux with Rust 1.100.1. It has no display, no X11, no
+Wayland and no Vulkan loader, so no window and no GPU frame could be seen.
+
+- `cargo fmt --check` — exit 0, no output.
+- `cargo clippy --all-targets -- -D warnings` — exit 0, no warnings.
+- `cargo test --all-targets` — exit 0. The four `openember-core` interface
+  tests pass; the other crates have no tests.
+- `cargo build --release` — exit 0, all six crates build.
+- `env -u DISPLAY -u WAYLAND_DISPLAY ./target/release/openember` — printed one
+  line, `openember: cannot create the event loop: os error ...: neither
+  WAYLAND_DISPLAY nor WAYLAND_SOCKET nor DISPLAY is set.`, and exited with
+  code 1. No panic, no stack trace.
+- The window, the egui panel, the sky clear and the ground plane were not seen.
+  They are untested until a run on a machine with a display and a GPU.
+
+### Next
+
+- Core agent: add the CPU solver in `openember-core` behind the frozen `Solver`
+  trait. Do not change `Grid`, `SimParams`, `Volume`, `Solver` or `Exporter`
+  without a phase instruction. `Volume` vectors must stay x-major and equal to
+  `Grid::cell_count()`. Return `SimError` for bad input; do not panic.
+- Later phases: the GPU solver in `openember-gpu`, the volume renderer in
+  `openember-render`, exporters in `openember-io` and the real knobs in
+  `openember-ui`.

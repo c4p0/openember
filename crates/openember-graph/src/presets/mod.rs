@@ -1,0 +1,134 @@
+//! The shipped presets, expressed as graphs.
+
+mod catalogue;
+mod colliders;
+mod emitters;
+mod forces;
+mod library;
+mod library_colliders;
+mod library_fire;
+mod library_iso;
+mod library_slabs;
+mod library_smoke;
+mod look;
+mod plume;
+mod shapes;
+
+use crate::pin::{Pin, PinKind};
+use crate::{Document, Graph, NodeId, PinRef};
+
+pub use catalogue::{CATALOGUE, PresetMeta, catalogue, find_meta};
+pub use colliders::smoke_wall_document;
+pub use emitters::{dust_jet_document, hot_lowjet_document};
+pub use forces::{noise_burst_document, vortex_plume_document, wind_gust_document};
+pub use library_colliders::{
+    plume_around_box_document, smoke_floor_plane_document, wind_past_sphere_document,
+};
+pub use library_fire::{
+    campfire_ring_document, candle_document, explosion_box_document, fire_tornado_document,
+    jet_engine_document, muzzle_flash_document,
+};
+pub use library_iso::{smoke_ball_hard_document, thick_flame_floor_document};
+pub use library_slabs::{floor_mask_document, smoke_block_document};
+pub use library_smoke::{
+    chimney_smoke_document, dry_ice_document, dust_devil_document, ghost_wisp_document,
+    steam_vent_document, waterfall_mist_document,
+};
+pub use look::{LOOK_PRESET_NAMES, look_fire_document, look_fire_legacy_document, look_preset};
+pub use plume::{plume_document, plume_graph, plume_sim};
+pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
+
+/// The graph presets, in menu order.
+pub const GRAPH_PRESET_NAMES: [&str; 30] = [
+    "box_jet",
+    "hollow_torus",
+    "two_emitters",
+    "vortex_plume",
+    "wind_gust",
+    "noise_burst",
+    "dust_jet",
+    "hot_lowjet",
+    "smoke_wall",
+    "smoke_block",
+    "floor_mask",
+    "look_fire",
+    "look_fire_legacy",
+    "candle",
+    "campfire_ring",
+    "steam_vent",
+    "dust_devil",
+    "waterfall_mist",
+    "dry_ice",
+    "jet_engine",
+    "chimney_smoke",
+    "explosion_box",
+    "muzzle_flash",
+    "ghost_wisp",
+    "fire_tornado",
+    "smoke_floor_plane",
+    "plume_around_box",
+    "wind_past_sphere",
+    "thick_flame_floor",
+    "smoke_ball_hard",
+];
+
+/// The document for one graph preset name, or `None` when the name is unknown.
+pub fn graph_preset(name: &str) -> Option<Document> {
+    let mut document = match name {
+        "box_jet" => Some(box_jet_document()),
+        "hollow_torus" => Some(hollow_torus_document()),
+        "two_emitters" => Some(two_emitters_document()),
+        "vortex_plume" => Some(vortex_plume_document()),
+        "wind_gust" => Some(wind_gust_document()),
+        "noise_burst" => Some(noise_burst_document()),
+        "dust_jet" => Some(dust_jet_document()),
+        "hot_lowjet" => Some(hot_lowjet_document()),
+        "smoke_wall" => Some(smoke_wall_document()),
+        "smoke_block" => Some(smoke_block_document()),
+        "floor_mask" => Some(floor_mask_document()),
+        "look_fire" => Some(look_fire_document()),
+        "look_fire_legacy" => Some(look_fire_legacy_document()),
+        "smoke_floor_plane" => Some(smoke_floor_plane_document()),
+        "plume_around_box" => Some(plume_around_box_document()),
+        "wind_past_sphere" => Some(wind_past_sphere_document()),
+        "thick_flame_floor" => Some(thick_flame_floor_document()),
+        "smoke_ball_hard" => Some(smoke_ball_hard_document()),
+        "candle" => Some(candle_document()),
+        "campfire_ring" => Some(campfire_ring_document()),
+        "steam_vent" => Some(steam_vent_document()),
+        "dust_devil" => Some(dust_devil_document()),
+        "waterfall_mist" => Some(waterfall_mist_document()),
+        "dry_ice" => Some(dry_ice_document()),
+        "jet_engine" => Some(jet_engine_document()),
+        "chimney_smoke" => Some(chimney_smoke_document()),
+        "explosion_box" => Some(explosion_box_document()),
+        "muzzle_flash" => Some(muzzle_flash_document()),
+        "ghost_wisp" => Some(ghost_wisp_document()),
+        "fire_tornado" => Some(fire_tornado_document()),
+        _ => None,
+    }?;
+    // A shipped preset opens where its effect reads, not on the first frame
+    // where the emitter is still a bare shape.
+    if document.timeline.start == 0 && document.timeline.end == 119 {
+        document.timeline.start = 45;
+        document.timeline.end = 165;
+    }
+    Some(document)
+}
+
+/// Sets the playback range of a preset, so it opens where the effect reads.
+pub(crate) fn ranged(mut document: Document, start: u32, end: u32) -> Document {
+    document.timeline.start = start;
+    document.timeline.end = end;
+    document
+}
+
+/// Links an output pin of `from` to the input pin of the same type on `to`.
+pub(crate) fn link(graph: &mut Graph, from: NodeId, kind: PinKind, to: NodeId) {
+    graph
+        .add_link(
+            PinRef::new(from, Pin::output(kind)),
+            PinRef::new(to, Pin::input(kind)),
+        )
+        .expect("the preset links are valid");
+}

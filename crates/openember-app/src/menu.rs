@@ -1,0 +1,83 @@
+//! The app menu bar and the path dialog for file actions.
+
+use egui::Ui;
+use openember_graph::presets::GRAPH_PRESET_NAMES;
+use openember_io::PRESET_NAMES;
+
+use crate::app::{DialogKind, MenuState};
+
+pub(crate) fn menu_bar(ui: &mut Ui, menu: &mut MenuState, library_open: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.menu_button("File", |ui| {
+            if ui.button("Save scene…").clicked() {
+                menu.open(DialogKind::SaveScene);
+                ui.close();
+            }
+            if ui.button("Open scene…").clicked() {
+                menu.open(DialogKind::OpenScene);
+                ui.close();
+            }
+            if ui.button("Save as preset…").clicked() {
+                menu.pending = Some(crate::app::MenuAction::SavePreset);
+                ui.close();
+            }
+            if ui.button("Export VDB…").clicked() {
+                menu.open(DialogKind::ExportVdb);
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Quit").clicked() {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button("Presets", |ui| {
+            for name in PRESET_NAMES {
+                if ui.button(name).clicked() {
+                    menu.pending = Some(crate::app::MenuAction::LoadPreset(name));
+                    ui.close();
+                }
+            }
+            ui.separator();
+            for name in GRAPH_PRESET_NAMES {
+                if ui.button(name).clicked() {
+                    menu.pending = Some(crate::app::MenuAction::LoadGraphPreset(name));
+                    ui.close();
+                }
+            }
+        });
+        if ui.button("Library").clicked() {
+            *library_open = true;
+        }
+        if let Some(message) = &menu.message {
+            ui.separator();
+            ui.label(message);
+        }
+    });
+}
+
+pub(crate) fn menu_dialog(context: &egui::Context, menu: &mut MenuState) {
+    let Some(kind) = menu.dialog else {
+        return;
+    };
+    let mut open = true;
+    let mut confirm = false;
+    let mut cancel = false;
+    egui::Window::new(kind.title())
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.label("Path");
+            ui.text_edit_singleline(&mut menu.path);
+            ui.horizontal(|ui| {
+                confirm = ui.button("OK").clicked();
+                cancel = ui.button("Cancel").clicked();
+            });
+        });
+    if confirm && !menu.path.trim().is_empty() {
+        menu.pending = Some(kind.action(menu.path.trim().into()));
+        menu.dialog = None;
+    } else if cancel || !open {
+        menu.dialog = None;
+    }
+}

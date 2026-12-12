@@ -1,0 +1,19 @@
+[package]
+name = "openember-ui"
+description = "egui interface for OpenEmber"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+egui.workspace = true
+openember-core = { path = "../openember-core" }
+openember-render = { path = "../openember-render" }
+
+[dev-dependencies]
+openember-io = { path = "../openember-io" }

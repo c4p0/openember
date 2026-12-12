@@ -1,0 +1,32 @@
+{
+  "name": "plume_4x4_150",
+  "start": 150,
+  "end": 165,
+  "step": 1,
+  "width": 512,
+  "height": 288,
+  "pass": "beauty",
+  "quality": "low",
+  "fps": 60,
+  "format": "flipbook",
+  "pattern": "{name}_{frame:04}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 16,
+  "file_count": 2,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume_4x4_150_0150.png",
+      "frame": 150,
+      "bytes": 4190891,
+      "checksum": "c83ed6d406f2286f"
+    },
+    {
+      "path": "plume_4x4_150_0150.json",
+      "frame": 150,
+      "bytes": 148,
+      "checksum": "7c244ffcd1d1c7f1"
+    }
+  ]
+}

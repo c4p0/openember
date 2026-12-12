@@ -1,0 +1,199 @@
+//! A read-only panel that lists the document's nodes and links.
+//!
+//! This is the first look at the graph in the window. The editable view comes
+//! in a later piece; here the panel only shows what the document holds.
+
+use egui::{RichText, Sense, Stroke, Ui};
+use openember_graph::{Document, NodeId};
+use openember_ui::theme::{self, Theme};
+
+/// Width of the panel in logical points.
+const WIDTH: f32 = 260.0;
+
+/// Draws the node list, the link list and the compile result.
+pub(crate) fn graph_panel(
+    ui: &mut Ui,
+    document: &mut Document,
+    theme: Theme,
+    selected: &mut Option<NodeId>,
+    state: &mut openember_ui::UiState,
+) {
+    egui::Panel::right("openember_graph")
+        .exact_size(WIDTH)
+        .resizable(false)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("openember_graph_list")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    ui.heading("Node graph");
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · version {} · {} nodes · {} links",
+                            document.name,
+                            document.version,
+                            document.graph.nodes().len(),
+                            document.graph.links().len()
+                        ))
+                        .small(),
+                    );
+                    ui.separator();
+                    inspector(ui, document, *selected);
+                    crate::keyed_params::panel(
+                        ui,
+                        &mut document.timeline,
+                        state.frame as u32,
+                        &mut state.sim,
+                        &mut state.render,
+                    );
+                    crate::keyed_params::collider_panel(
+                        ui,
+                        &mut document.timeline,
+                        state.frame as u32,
+                        &mut document.graph,
+                    );
+                    ui.separator();
+                    nodes(ui, document, theme, selected);
+                    ui.separator();
+                    links(ui, document, theme, *selected);
+                    ui.separator();
+                    compile_line(ui, document);
+                    ui.add_space(6.0);
+                });
+        });
+}
+
+/// The selected node: its name, its type and its summary.
+fn inspector(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
+    let Some(id) = selected else {
+        return;
+    };
+    let Some(node) = document.graph.node(id) else {
+        return;
+    };
+    let kind = node.kind.label();
+    let summary = node.kind.summary();
+    let mut name = node.name.clone();
+    ui.label(
+        RichText::new(format!("Inspector · {id}"))
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::TEXT_SUBDUED),
+    );
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Name").color(theme::TEXT_SUBDUED));
+        ui.add_space(theme::SPACE_8);
+        if ui.text_edit_singleline(&mut name).changed() {
+            document.graph.set_name(id, &name);
+        }
+    });
+    ui.label(RichText::new(kind).color(theme::TEXT_SUBDUED));
+    ui.label(
+        RichText::new(summary)
+            .size(theme::FONT_SMALL)
+            .color(theme::TEXT),
+    );
+    ui.separator();
+}
+
+fn nodes(ui: &mut Ui, document: &Document, theme: Theme, selected: &mut Option<NodeId>) {
+    for node in document.graph.nodes() {
+        let is_selected = *selected == Some(node.id);
+        if theme.is_spectrum() {
+            let (fill, stroke) = theme::node_colors(is_selected);
+            let response = egui::Frame::new()
+                .fill(fill)
+                .stroke(stroke)
+                .corner_radius(theme::RADIUS_CONTROL)
+                .inner_margin(theme::SPACE_8)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("{}  {}", node.id, node.name))
+                            .size(theme::FONT_LABEL)
+                            .strong()
+                            .color(theme::TEXT),
+                    );
+                    ui.label(
+                        RichText::new(format!("      {}", node.kind.summary()))
+                            .size(theme::FONT_SMALL)
+                            .color(theme::TEXT_SUBDUED),
+                    );
+                })
+                .response;
+            if response.interact(Sense::click()).clicked() {
+                *selected = Some(node.id);
+            }
+            ui.add_space(theme::SPACE_4);
+        } else {
+            ui.label(RichText::new(format!("{}  {}", node.id, node.name)).strong());
+            ui.label(RichText::new(format!("      {}", node.kind.summary())).small());
+        }
+    }
+}
+
+fn links(ui: &mut Ui, document: &Document, theme: Theme, selected: Option<NodeId>) {
+    if theme.is_spectrum() {
+        ui.label(
+            RichText::new("Links")
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::TEXT_SUBDUED),
+        );
+    } else {
+        ui.label(RichText::new("Links").strong());
+    }
+    for link in document.graph.links() {
+        let from = node_name(document, link.from.node);
+        let to = node_name(document, link.to.node);
+        let text = format!("{from} · {} -> {to}", link.from.pin.kind.label());
+        if theme.is_spectrum() {
+            let active = selected.is_some_and(|id| id == link.from.node || id == link.to.node);
+            ui.label(
+                RichText::new(text)
+                    .size(theme::FONT_SMALL)
+                    .color(theme::link_color(active)),
+            );
+        } else {
+            ui.label(RichText::new(text).small());
+        }
+    }
+}
+
+fn compile_line(ui: &mut Ui, document: &Document) {
+    match document.compile() {
+        Ok(compiled) => {
+            ui.label(
+                RichText::new(format!(
+                    "compiles to {}³, {} emitter(s), exposure {:.1}",
+                    compiled.resolution,
+                    compiled.emitters.len(),
+                    compiled.render.exposure
+                ))
+                .small(),
+            );
+        }
+        Err(error) => {
+            ui.label(RichText::new(format!("does not compile: {error}")).small());
+        }
+    }
+}
+
+fn node_name(document: &Document, id: NodeId) -> String {
+    document
+        .graph
+        .node(id)
+        .map_or_else(|| id.to_string(), |node| node.name.clone())
+}
+
+/// A 1 px rule, used under a panel title in the Spectrum theme.
+#[allow(dead_code)]
+fn rule(ui: &mut Ui) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), Sense::hover());
+    ui.painter().hline(
+        rect.x_range(),
+        rect.center().y,
+        Stroke::new(1.0, theme::BORDER_SUBTLE),
+    );
+}

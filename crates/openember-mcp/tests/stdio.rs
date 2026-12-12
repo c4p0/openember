@@ -1,0 +1,342 @@
+//! A real stdio MCP client: initialize, list, call tools, read resources and
+//! prompts. The server runs on the CPU fallback so this works in headless CI.
+
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+
+use serde_json::{Value, json};
+
+struct Client {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<std::process::ChildStdout>,
+    next: u64,
+}
+
+impl Client {
+    fn start(root: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_openember-mcp"))
+            .current_dir(root)
+            .env("OPENEMBER_CPU", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn openember-mcp");
+        let stdin = child.stdin.take().expect("stdin");
+        let stdout = BufReader::new(child.stdout.take().expect("stdout"));
+        Self {
+            child,
+            stdin,
+            stdout,
+            next: 1,
+        }
+    }
+
+    fn send(&mut self, message: &Value) -> Value {
+        writeln!(self.stdin, "{message}").expect("write request");
+        self.stdin.flush().expect("flush");
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).expect("read response");
+        assert!(!line.is_empty(), "server closed stdout");
+        let response: Value = serde_json::from_str(&line).expect("JSON response");
+        println!("<- {}", serde_json::to_string(&response).unwrap());
+        response
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next;
+        self.next += 1;
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        println!("-> {}", serde_json::to_string(&request).unwrap());
+        let response = self.send(&request);
+        assert_eq!(response["jsonrpc"], "2.0");
+        assert_eq!(response["id"], id);
+        response
+    }
+
+    fn tool(&mut self, name: &str, arguments: Value) -> Value {
+        let response = self.request("tools/call", json!({"name": name, "arguments": arguments}));
+        assert!(
+            response.get("error").is_none(),
+            "protocol error: {response}"
+        );
+        response["result"].clone()
+    }
+
+    fn ok_tool(&mut self, name: &str, arguments: Value) -> Value {
+        let result = self.tool(name, arguments);
+        assert_eq!(result["isError"], false, "{name} failed: {result}");
+        assert_eq!(result["_meta"]["exitCode"], 0, "{name}: {result}");
+        let value = result["structuredContent"].clone();
+        assert_eq!(value["version"], 1, "{name} version: {value}");
+        assert_eq!(value["ok"], true, "{name} ok: {value}");
+        value
+    }
+
+    fn close(mut self) -> i32 {
+        drop(self.stdin);
+        let status = self.child.wait().expect("server exit");
+        let mut stderr = String::new();
+        if let Some(mut pipe) = self.child.stderr.take() {
+            use std::io::Read;
+            let _ = pipe.read_to_string(&mut stderr);
+        }
+        if !stderr.is_empty() {
+            println!("server stderr: {stderr}");
+        }
+        status.code().unwrap_or(-1)
+    }
+}
+
+#[test]
+fn the_mcp_tools_are_exactly_the_cli_verbs() {
+    let root = temp_root("list");
+    let mut client = Client::start(&root);
+    let response = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+
+    let tools = client.request("tools/list", json!({}));
+    let mcp: Vec<String> = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .map(|tool| tool["name"].as_str().expect("name").to_owned())
+        .collect();
+    let cli: Vec<String> = openember_core::COMMANDS
+        .iter()
+        .map(|command| command.name.to_owned())
+        .collect();
+    assert_eq!(cli, mcp, "the CLI verbs and MCP tools differ");
+    assert_eq!(mcp.len(), 12);
+
+    let help = openember_core::help_text();
+    let help_verbs: Vec<String> = help
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("      "))
+        .filter_map(|line| line.trim().split(' ').next())
+        .map(str::to_owned)
+        .collect();
+    let cli_words: Vec<String> = cli
+        .iter()
+        .map(|name| name.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(help_verbs, cli_words, "CLI help and table differ");
+
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        assert!(
+            tool["description"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty())
+        );
+        assert_eq!(tool["inputSchema"]["type"], "object");
+    }
+
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_client_can_make_run_tune_export_and_render() {
+    let root = temp_root("job");
+    let mut client = Client::start(&root);
+
+    let init = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(init["result"]["serverInfo"]["name"], "openember-mcp");
+    client
+        .stdin
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        .unwrap();
+    client.stdin.flush().unwrap();
+
+    let created = client.ok_tool("new", json!({"scene": "scene.json"}));
+    assert_eq!(created["preset"], "plume");
+    assert!(root.join("scene.json").is_file());
+
+    let ran = client.ok_tool(
+        "run",
+        json!({"scene": "scene.json", "frames": 20, "out": "frames", "res": 32}),
+    );
+    assert_eq!(ran["frames"], 20);
+    assert_eq!(ran["fallback"], true);
+    assert!(
+        ran["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("CPU"))
+    );
+    assert!(root.join("frames/frame_0001.png").is_file());
+    assert!(root.join("frames/frame_0020.png").is_file());
+    assert!(root.join("frames/sheet.png").is_file());
+
+    let tuned = client.ok_tool(
+        "set",
+        json!({"scene": "scene.json", "assignments": ["buoyancy=2.4", "vorticity=0.8"]}),
+    );
+    assert_eq!(tuned["set"], json!(["buoyancy", "vorticity"]));
+    let scene: Value =
+        serde_json::from_slice(&std::fs::read(root.join("scene.json")).unwrap()).unwrap();
+    assert!((scene["sim"]["buoyancy"].as_f64().unwrap() - 2.4).abs() < 1e-5);
+    assert!((scene["sim"]["vorticity"].as_f64().unwrap() - 0.8).abs() < 1e-5);
+
+    let vdb = client.ok_tool(
+        "export vdb",
+        json!({"scene": "scene.json", "out": "plume.vdb", "frames": 20}),
+    );
+    assert_eq!(vdb["grids"], json!(["density", "temperature"]));
+    assert!(root.join("plume.vdb").metadata().unwrap().len() > 10_000);
+
+    let still = client.ok_tool(
+        "render still",
+        json!({"scene": "scene.json", "frame": 10, "out": "still.png", "size": "320x180"}),
+    );
+    assert_eq!(still["width"], 320);
+    assert_eq!(still["height"], 180);
+    // The still uses the GPU renderer when a device is visible, and the CPU
+    // projection when it is not. Both are correct.
+    assert!(
+        matches!(still["renderer"].as_str(), Some("cpu-projection" | "gpu")),
+        "renderer {}",
+        still["renderer"]
+    );
+    let data = std::fs::read(root.join("still.png")).unwrap();
+    assert_eq!(&data[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(data[16..20].try_into().unwrap()), 320);
+
+    let bench = client.ok_tool("benchmark", json!({"res": 32, "steps": 2}));
+    assert!(bench["ms_per_step"].as_f64().unwrap() > 0.0);
+
+    let resources = client.request("resources/list", json!({}));
+    let uris: Vec<&str> = resources["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|resource| resource["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        uris,
+        [
+            "openember://params",
+            "openember://scene",
+            "openember://presets",
+            "openember://benchmark"
+        ]
+    );
+
+    let params = client.request("resources/read", json!({"uri": "openember://params"}));
+    let text = params["result"]["contents"][0]["text"].as_str().unwrap();
+    let schema: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(schema["count"], 23);
+    assert_eq!(schema["defaults"]["buoyancy"], 1.0);
+    assert_eq!(schema["defaults"]["burner_holes"], 1);
+
+    let current = client.request("resources/read", json!({"uri": "openember://scene"}));
+    let current: Value =
+        serde_json::from_str(current["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert!((current["sim"]["buoyancy"].as_f64().unwrap() - 2.4).abs() < 1e-5);
+    assert_eq!(current["version"], 1);
+
+    let presets = client.request("resources/read", json!({"uri": "openember://presets"}));
+    let presets: Value =
+        serde_json::from_str(presets["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(presets["count"], 4);
+
+    let last = client.request("resources/read", json!({"uri": "openember://benchmark"}));
+    let last: Value =
+        serde_json::from_str(last["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(last["ms_per_step"].as_f64().unwrap() > 0.0);
+
+    let prompts = client.request("prompts/list", json!({}));
+    let names: Vec<&str> = prompts["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|prompt| prompt["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["make a plume", "make an explosion in a box"]);
+
+    for name in names {
+        let prompt = client.request(
+            "prompts/get",
+            json!({"name": name, "arguments": {"frames": "12"}}),
+        );
+        let message = prompt["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap();
+        assert!(message.contains("preset apply"));
+        assert!(message.contains("frames 12"));
+    }
+
+    let unknown = client.request("tools/call", json!({"name": "not-a-tool", "arguments": {}}));
+    assert_eq!(unknown["error"]["code"], -32602);
+    let unknown = client.request("nope/nope", json!({}));
+    assert_eq!(unknown["error"]["code"], -32601);
+    let unknown = client.request("resources/read", json!({"uri": "openember://nope"}));
+    assert_eq!(unknown["error"]["code"], -32002);
+    let unknown = client.request("prompts/get", json!({"name": "nope"}));
+    assert_eq!(unknown["error"]["code"], -32602);
+
+    let escape = client.tool("new", json!({"scene": "../escape.json"}));
+    assert_eq!(escape["isError"], true);
+    assert_eq!(escape["structuredContent"]["error"]["code"], "forbidden");
+    assert!(!root.parent().unwrap().join("escape.json").exists());
+
+    let budget = client.tool("benchmark", json!({"res": 256}));
+    assert_eq!(budget["isError"], true);
+    assert_eq!(budget["structuredContent"]["error"]["code"], "budget");
+
+    let frames = std::fs::read_dir(root.join("frames"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "png"))
+        .count();
+    assert_eq!(frames, 21, "20 frames and one sheet");
+    println!(
+        "files: scene {} B, frames {} B, vdb {} B, still {} B, {} PNGs",
+        std::fs::metadata(root.join("scene.json")).unwrap().len(),
+        dir_bytes(&root.join("frames")),
+        std::fs::metadata(root.join("plume.vdb")).unwrap().len(),
+        std::fs::metadata(root.join("still.png")).unwrap().len(),
+        frames
+    );
+
+    assert_eq!(client.close(), 0);
+    println!("artifacts: {}", root.display());
+}
+
+fn temp_root(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!(
+        "openember-mcp-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    root
+}
+
+fn dir_bytes(path: &Path) -> u64 {
+    std::fs::read_dir(path)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.metadata().map(|meta| meta.len()).unwrap_or(0))
+        .sum()
+}

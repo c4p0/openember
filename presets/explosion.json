@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "preset": "explosion",
+  "sim": {
+    "dt": 0.016666668,
+    "substeps": 2,
+    "buoyancy": 0.4,
+    "vorticity": 3.5,
+    "cooling": 0.2,
+    "ambient_temperature": 0.0,
+    "density_dissipation": 0.0,
+    "gravity": [0.0, 0.0, 0.0],
+    "wind": [0.0, 0.0, 0.0],
+    "ignition_temperature": 1.0,
+    "turbulence": 5.0,
+    "velocity_damping": 0.9,
+    "pressure_iterations": 24,
+    "mac_cormack": false,
+    "turbulence_seed": 2654435769,
+    "burner_holes": 12,
+    "burner_spacing": 0.12,
+    "confinement": 3.5
+  },
+  "render": {
+    "exposure": 1.8,
+    "smoke_sigma": 5.0,
+    "emission": 1.0,
+    "fire_threshold": 0.8,
+    "zoom": 1.0
+  }
+}

@@ -1,0 +1,9 @@
+# OpenEmber documentation
+
+- [PROGRESS.md](PROGRESS.md): the phase log, with checks and known gaps.
+- [PERFORMANCE.md](PERFORMANCE.md): benchmark method, tables and parity.
+- [FORMATS.md](FORMATS.md): OpenVDB, PNG flipbook and scene JSON.
+- [AI.md](AI.md): CLI command table, JSON contract and MCP setup.
+- [ARCHITECTURE.md](ARCHITECTURE.md): crate map and data flow.
+
+Start with the top-level [README](../README.md) for install and controls.

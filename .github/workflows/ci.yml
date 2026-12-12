@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  OPENEMBER_CPU: "1"
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # wgpu needs the Vulkan loader and a software driver, winit needs the
+      # X11, Wayland and xkbcommon development files. The runners have no GPU,
+      # so a test that needs an adapter must skip cleanly when none is found.
+      - name: Install Linux GPU system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all-targets
+      - name: Headless CLI end-to-end
+        run: cargo test -p openember-cli --test e2e
+      - run: cargo build --release

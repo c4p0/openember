@@ -1,0 +1,552 @@
+use std::time::{Duration, Instant};
+
+use openember_core::{CpuSolver, Grid, SimError, SimParams, Solver, Volume};
+
+fn make_grid(n: u32, cell_size: f32) -> Grid {
+    Grid {
+        size: [n, n, n],
+        cell_size,
+    }
+}
+
+fn make_volume(grid: &Grid) -> Volume {
+    let cells = grid.cell_count();
+    Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    }
+}
+
+fn index(grid: &Grid, x: usize, y: usize, z: usize) -> usize {
+    let nx = grid.size[0] as usize;
+    let ny = grid.size[1] as usize;
+    x + nx * (y + ny * z)
+}
+
+fn total(values: &[f32]) -> f64 {
+    values.iter().map(|&value| value as f64).sum()
+}
+
+fn centre_of_mass_y(volume: &Volume, grid: &Grid) -> f32 {
+    let nx = grid.size[0] as usize;
+    let ny = grid.size[1] as usize;
+    let nz = grid.size[2] as usize;
+    let mut mass = 0.0f64;
+    let mut moment = 0.0f64;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let density = volume.density[index(grid, x, y, z)] as f64;
+                mass += density;
+                moment += density * y as f64;
+            }
+        }
+    }
+    if mass > 0.0 {
+        (moment / mass) as f32
+    } else {
+        0.0
+    }
+}
+
+fn all_finite(volume: &Volume) -> bool {
+    volume.density.iter().all(|value| value.is_finite())
+        && volume.temperature.iter().all(|value| value.is_finite())
+        && volume
+            .velocity
+            .iter()
+            .flatten()
+            .all(|value| value.is_finite())
+}
+
+fn seed_block(
+    volume: &mut Volume,
+    grid: &Grid,
+    x: std::ops::Range<usize>,
+    y: std::ops::Range<usize>,
+    z: std::ops::Range<usize>,
+    density: f32,
+    heat: f32,
+) {
+    for zz in z {
+        for yy in y.clone() {
+            for xx in x.clone() {
+                let i = index(grid, xx, yy, zz);
+                volume.density[i] = density;
+                volume.temperature[i] = heat;
+            }
+        }
+    }
+}
+
+fn settling_velocity(grid: &Grid) -> Vec<[f32; 3]> {
+    let nx = grid.size[0] as usize;
+    let ny = grid.size[1] as usize;
+    let nz = grid.size[2] as usize;
+    let mut velocity = vec![[0.0; 3]; grid.cell_count()];
+    for z in 0..nz {
+        for y in 0..ny {
+            let shear = 0.05 * (std::f32::consts::PI * y as f32 / (ny - 1) as f32).sin();
+            for x in 0..nx {
+                velocity[index(grid, x, y, z)][0] = shear;
+            }
+        }
+    }
+    velocity
+}
+
+fn deterministic_run() -> (Volume, Vec<f32>) {
+    let grid = make_grid(20, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 6..12, 0..2, 6..12, 1.0, 2.0);
+    for value in solver.fuel_mut() {
+        *value = 0.5;
+    }
+
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        substeps: 2,
+        buoyancy: 0.5,
+        vorticity: 0.5,
+        cooling: 0.5,
+        gravity: [0.0, -1.0, 0.0],
+        ignition_temperature: 0.5,
+        turbulence: 0.5,
+        turbulence_seed: 1234,
+        mac_cormack: true,
+        pressure_iterations: 2,
+        ..Default::default()
+    };
+
+    for _ in 0..200 {
+        solver
+            .step(&mut volume, &params)
+            .expect("deterministic run succeeds");
+    }
+    (volume, solver.fuel().to_vec())
+}
+
+#[test]
+fn deterministic_200_steps() {
+    let (first_volume, first_fuel) = deterministic_run();
+    let (second_volume, second_fuel) = deterministic_run();
+
+    for (left, right) in first_volume.density.iter().zip(&second_volume.density) {
+        assert_eq!(left.to_bits(), right.to_bits(), "density bits differ");
+    }
+    for (left, right) in first_volume
+        .temperature
+        .iter()
+        .zip(&second_volume.temperature)
+    {
+        assert_eq!(left.to_bits(), right.to_bits(), "temperature bits differ");
+    }
+    for (left, right) in first_volume.velocity.iter().zip(&second_volume.velocity) {
+        for component in 0..3 {
+            assert_eq!(
+                left[component].to_bits(),
+                right[component].to_bits(),
+                "velocity bits differ"
+            );
+        }
+    }
+    for (left, right) in first_fuel.iter().zip(&second_fuel) {
+        assert_eq!(left.to_bits(), right.to_bits(), "fuel bits differ");
+    }
+}
+
+#[test]
+fn plume_rises_and_stays_finite() {
+    let grid = make_grid(32, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 14..18, 0..2, 14..18, 1.0, 2.0);
+    let start = centre_of_mass_y(&volume, &grid);
+
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        buoyancy: 0.2,
+        vorticity: 0.0,
+        cooling: 0.05,
+        gravity: [0.0, 0.0, 0.0],
+        turbulence: 0.0,
+        pressure_iterations: 2,
+        ..Default::default()
+    };
+
+    let started = Instant::now();
+    for step in 0..200 {
+        if step < 20 {
+            seed_block(&mut volume, &grid, 14..18, 0..2, 14..18, 1.0, 2.0);
+        }
+        solver
+            .step(&mut volume, &params)
+            .expect("plume step succeeds");
+    }
+    let elapsed = started.elapsed();
+    println!("plume: 200 steps at 32x32x32 took {elapsed:?}");
+
+    let end = centre_of_mass_y(&volume, &grid);
+    // No wall-clock gate: this test is about the physics, and a loaded CI
+    // machine is not a failure. Keep only a very wide bound so a hang still
+    // shows up, and let `--release` cover the speed question.
+    assert!(
+        elapsed < Duration::from_secs(60),
+        "plume test took {elapsed:?}, the wide bound is 60 s"
+    );
+    assert!(
+        end > start + 1.0,
+        "centre of mass did not rise: {start} -> {end}"
+    );
+    assert!(all_finite(&volume), "plume produced a non-finite value");
+    assert!(
+        volume.density.iter().any(|&value| value > 0.0),
+        "plume lost all density"
+    );
+}
+
+#[test]
+fn no_nan_in_ten_thousand_steps() {
+    let grid = make_grid(6, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 1..5, 0..2, 1..5, 1.0, 3.0);
+    solver.fuel_mut().fill(1.0);
+
+    let params = SimParams {
+        dt: 1.0 / 120.0,
+        substeps: 2,
+        buoyancy: 4.0,
+        vorticity: 1.0,
+        cooling: 0.5,
+        gravity: [0.0, -2.0, 0.0],
+        ignition_temperature: 0.5,
+        turbulence: 1.0,
+        turbulence_seed: 99,
+        density_dissipation: 0.05,
+        velocity_damping: 0.01,
+        pressure_iterations: 3,
+        ..Default::default()
+    };
+
+    for step in 0..10_000 {
+        if step % 500 == 0 {
+            seed_block(&mut volume, &grid, 1..5, 0..2, 1..5, 1.0, 3.0);
+            solver.fuel_mut().fill(1.0);
+        }
+        solver
+            .step(&mut volume, &params)
+            .expect("long run step succeeds");
+        assert!(all_finite(&volume), "non-finite value at step {step}");
+        assert!(solver.fuel().iter().all(|value| value.is_finite()));
+    }
+}
+
+#[test]
+fn settling_density_diffuses_and_stays_bounded() {
+    let grid = make_grid(16, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    volume.velocity = settling_velocity(&grid);
+
+    let centre = 7.5f32;
+    for z in 0..16 {
+        for y in 0..16 {
+            for x in 0..16 {
+                let dx = x as f32 - centre;
+                let dy = y as f32 - centre;
+                let dz = z as f32 - centre;
+                let radius = dx * dx + dy * dy + dz * dz;
+                if radius < 9.0 {
+                    let falloff = 1.0 - radius / 9.0;
+                    volume.density[index(&grid, x, y, z)] = falloff * falloff;
+                }
+            }
+        }
+    }
+
+    let peak_before = volume.density.iter().copied().fold(0.0f32, f32::max);
+    let total_before = total(&volume.density);
+
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        buoyancy: 0.0,
+        vorticity: 0.0,
+        cooling: 1.0,
+        gravity: [0.0, 0.0, 0.0],
+        density_dissipation: 0.0,
+        turbulence: 0.0,
+        pressure_iterations: 20,
+        ..Default::default()
+    };
+
+    for _ in 0..150 {
+        solver
+            .step(&mut volume, &params)
+            .expect("settling step succeeds");
+    }
+
+    let peak_after = volume.density.iter().copied().fold(0.0f32, f32::max);
+    let total_after = total(&volume.density);
+
+    assert!(all_finite(&volume), "settling produced a non-finite value");
+    assert!(
+        peak_after <= peak_before + 1.0e-6,
+        "density grew: {peak_before} -> {peak_after}"
+    );
+    assert!(
+        peak_after < peak_before,
+        "density did not diffuse: {peak_before} -> {peak_after}"
+    );
+    assert!(
+        volume.density.iter().all(|&value| value >= -1.0e-6),
+        "density became negative"
+    );
+    // Semi-Lagrangian advection is not strictly conservative, so this test
+    // only requires the total to stay near its starting value. The mass test
+    // below checks the exact still-air, emitter and open-top bookkeeping.
+    assert!(
+        (total_after - total_before).abs() < total_before.abs() * 2.0e-2,
+        "total density drifted: {total_before} -> {total_after}"
+    );
+}
+
+#[test]
+fn mass_changes_only_through_emitter_and_open_top() {
+    let grid = make_grid(16, 0.1);
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        buoyancy: 0.0,
+        vorticity: 0.0,
+        cooling: 0.0,
+        gravity: [0.0, 0.0, 0.0],
+        turbulence: 0.0,
+        pressure_iterations: 2,
+        ..Default::default()
+    };
+
+    // No emitter and no flow: the total is unchanged.
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 6..10, 4..8, 6..10, 1.0, 0.0);
+    let before = total(&volume.density);
+    for _ in 0..50 {
+        solver.step(&mut volume, &params).expect("step succeeds");
+    }
+    let after = total(&volume.density);
+    assert!(
+        (after - before).abs() < 1.0e-5,
+        "still air changed the mass: {before} -> {after}"
+    );
+
+    // The emitter adds exactly the density that it writes.
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 4..8, 0..2, 4..8, 1.0, 0.0);
+    let injected = total(&volume.density);
+    solver.step(&mut volume, &params).expect("step succeeds");
+    let after = total(&volume.density);
+    assert!(
+        (after - injected).abs() < 1.0e-5,
+        "emitter mass was not kept: {injected} -> {after}"
+    );
+
+    // Upward flow leaves only through the open top.
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 4..12, 4..12, 4..12, 1.0, 0.0);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 0.5;
+    }
+    let before = total(&volume.density);
+    for _ in 0..100 {
+        solver.step(&mut volume, &params).expect("step succeeds");
+    }
+    let after = total(&volume.density);
+    assert!(
+        after < before,
+        "open top did not remove mass: {before} -> {after}"
+    );
+    assert!(after > 0.0, "all mass left the domain");
+    assert!(all_finite(&volume), "outflow produced a non-finite value");
+}
+
+#[test]
+fn fuel_burns_into_heat_and_smoke() {
+    let grid = make_grid(8, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 2..6, 0..2, 2..6, 0.0, 2.0);
+    solver.fuel_mut().fill(1.0);
+
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        buoyancy: 0.0,
+        vorticity: 0.0,
+        cooling: 0.0,
+        gravity: [0.0, 0.0, 0.0],
+        turbulence: 0.0,
+        pressure_iterations: 2,
+        ..Default::default()
+    };
+
+    let fuel_before = total(solver.fuel());
+    for _ in 0..30 {
+        solver.step(&mut volume, &params).expect("step succeeds");
+    }
+    let fuel_after = total(solver.fuel());
+    let smoke = total(&volume.density);
+    let heat = total(&volume.temperature);
+
+    assert!(fuel_after < fuel_before, "fuel did not burn");
+    assert!(smoke > 0.0, "combustion made no smoke");
+    assert!(heat > 0.0, "combustion made no heat");
+    assert!(
+        all_finite(&volume),
+        "combustion produced a non-finite value"
+    );
+}
+
+#[test]
+fn cold_fuel_does_not_ignite() {
+    let grid = make_grid(8, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    volume.temperature.fill(0.0);
+    solver.fuel_mut().fill(1.0);
+
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        buoyancy: 0.0,
+        vorticity: 0.0,
+        cooling: 0.0,
+        gravity: [0.0, 0.0, 0.0],
+        turbulence: 0.0,
+        pressure_iterations: 2,
+        ..Default::default()
+    };
+
+    for _ in 0..10 {
+        solver.step(&mut volume, &params).expect("step succeeds");
+    }
+    assert_eq!(total(solver.fuel()), 512.0);
+    assert_eq!(total(&volume.density), 0.0);
+}
+
+#[test]
+fn bad_inputs_return_errors() {
+    assert_eq!(
+        CpuSolver::new(Grid {
+            size: [0, 4, 4],
+            cell_size: 0.1,
+        })
+        .err(),
+        Some(SimError::EmptyGrid { size: [0, 4, 4] })
+    );
+    assert_eq!(
+        CpuSolver::new(Grid {
+            size: [4, 4, 4],
+            cell_size: 0.0,
+        })
+        .err(),
+        Some(SimError::InvalidParameter {
+            field: "grid.cell_size"
+        })
+    );
+
+    let grid = make_grid(4, 0.1);
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    let good = SimParams::default();
+
+    let mut wrong = volume.clone();
+    wrong.density.pop();
+    assert_eq!(
+        solver.step(&mut wrong, &good).err(),
+        Some(SimError::DimensionMismatch {
+            expected: 64,
+            found: 63,
+        })
+    );
+
+    let mut no_time = good;
+    no_time.dt = 0.0;
+    assert_eq!(
+        solver.step(&mut volume, &no_time).err(),
+        Some(SimError::InvalidParameter { field: "dt" })
+    );
+
+    let mut no_substeps = good;
+    no_substeps.substeps = 0;
+    assert_eq!(
+        solver.step(&mut volume, &no_substeps).err(),
+        Some(SimError::InvalidParameter { field: "substeps" })
+    );
+
+    let mut no_pressure = good;
+    no_pressure.pressure_iterations = 0;
+    assert_eq!(
+        solver.step(&mut volume, &no_pressure).err(),
+        Some(SimError::InvalidParameter {
+            field: "pressure_iterations"
+        })
+    );
+
+    let mut bad_float = good;
+    bad_float.buoyancy = f32::NAN;
+    assert_eq!(
+        solver.step(&mut volume, &bad_float).err(),
+        Some(SimError::InvalidParameter { field: "buoyancy" })
+    );
+
+    let mut bad_rate = good;
+    bad_rate.cooling = -1.0;
+    assert_eq!(
+        solver.step(&mut volume, &bad_rate).err(),
+        Some(SimError::InvalidParameter { field: "cooling" })
+    );
+
+    volume.density[0] = f32::NAN;
+    volume.temperature[1] = f32::INFINITY;
+    volume.velocity[2] = [f32::NAN, 0.0, 0.0];
+    solver
+        .step(&mut volume, &good)
+        .expect("non-finite volume values are replaced by zero");
+    assert!(all_finite(&volume));
+}
+
+#[test]
+fn cfl_picks_more_substeps_and_stops_at_the_ceiling() {
+    let grid = make_grid(16, 0.05);
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let params = SimParams {
+        substeps: 8,
+        adaptive_substeps: true,
+        ..SimParams::default()
+    };
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &params).unwrap();
+    let chosen = solver.last_substeps();
+    assert!(
+        chosen > 1,
+        "a fast volume needs more than one substep: {chosen}"
+    );
+    assert!(chosen <= 8, "the ceiling is respected: {chosen}");
+
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let fixed = SimParams {
+        adaptive_substeps: false,
+        ..params
+    };
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &fixed).unwrap();
+    assert_eq!(solver.last_substeps(), 8);
+}

@@ -1,0 +1,199 @@
+//! A headless picture of the app: one egui frame drawn with wgpu into an
+//! offscreen texture and saved as a PNG. No window and no display server are
+//! used. The frame goes through `State::draw_ui`, the same code the window
+//! runs, so the file shows what a user would see.
+
+use std::path::{Path, PathBuf};
+
+use crate::app::{Parts, ShotView, State};
+
+/// Width of a library thumbnail, in pixels.
+const THUMB_WIDTH: u32 = 320;
+
+/// What the command line asked for.
+pub struct Options {
+    /// Where the PNG goes.
+    pub path: PathBuf,
+    /// Pixels of the frame.
+    pub size: [u32; 2],
+    /// Which view to show.
+    pub view: ShotView,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            path: PathBuf::from("ui_shot.png"),
+            size: [1600, 1000],
+            view: ShotView::Viewport,
+        }
+    }
+}
+
+/// Reads `--ui-shot <path> [--size <w>x<h>] [--view viewport|graph|library]`.
+/// None when the arguments do not ask for a shot.
+pub fn parse(args: &[String]) -> Option<Options> {
+    let mut options = Options::default();
+    let mut asked = false;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--ui-shot" => {
+                options.path = PathBuf::from(args.get(index + 1)?);
+                asked = true;
+                index += 2;
+            }
+            "--size" => {
+                options.size = parse_size(args.get(index + 1)?)?;
+                index += 2;
+            }
+            "--view" => {
+                options.view = match args.get(index + 1)?.as_str() {
+                    "viewport" => ShotView::Viewport,
+                    "graph" => ShotView::Graph,
+                    "library" => ShotView::Library,
+                    other => {
+                        eprintln!(
+                            "openember: unknown view {other}, use viewport, graph or library"
+                        );
+                        return None;
+                    }
+                };
+                index += 2;
+            }
+            _ => index += 1,
+        }
+    }
+    asked.then_some(options)
+}
+
+/// `1600x1000` to `[1600, 1000]`.
+fn parse_size(text: &str) -> Option<[u32; 2]> {
+    let (width, height) = text.split_once(['x', 'X'])?;
+    let width: u32 = width.trim().parse().ok()?;
+    let height: u32 = height.trim().parse().ok()?;
+    (width > 0 && height > 0).then_some([width, height])
+}
+
+/// Draws one frame and writes it to `options.path`.
+pub fn run(options: &Options) -> Result<(), String> {
+    let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
+    let parts = Parts {
+        device: gpu.device,
+        queue: gpu.queue,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        size: options.size,
+        adapter_name: gpu.adapter_info.name,
+    };
+    let mut state = State::new_headless(parts, options.view).map_err(|error| error.to_string())?;
+    if options.view == ShotView::Library {
+        warm(&state)?;
+    }
+    let rgba = state
+        .capture(options.size[0], options.size[1])
+        .map_err(|error| error.to_string())?;
+    write_png(&options.path, &rgba, options.size[0], options.size[1])
+}
+
+/// Renders the thumbnails that are not in the cache yet, so the grid is full.
+fn warm(state: &State) -> Result<(), String> {
+    let mut pending: Vec<(String, openember_graph::Document)> = Vec::new();
+    for preset in &state.library.library.presets {
+        let Ok(document) = state.library.document(&preset.id) else {
+            continue;
+        };
+        let key = openember_library::thumbnail_key(&document);
+        if !openember_library::thumbnail_path(&key).exists() {
+            pending.push((key, document));
+        }
+    }
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let started = std::time::Instant::now();
+    let count = pending.len();
+    openember_library::render_thumbnails(&pending, THUMB_WIDTH, |key, rgba| {
+        let path = openember_library::thumbnail_path(key);
+        if let Err(error) = write_png(&path, &rgba, THUMB_WIDTH, THUMB_WIDTH * 9 / 16) {
+            eprintln!("openember: cannot write {}: {error}", path.display());
+        }
+    })?;
+    eprintln!(
+        "openember: warmed {count} thumbnails in {:.2}s",
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
+}
+
+/// Writes RGBA8 pixels as a PNG.
+pub(crate) fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> Result<(), String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let file = std::fs::File::create(path).map_err(|error| error.to_string())?;
+    let writer = std::io::BufWriter::new(file);
+    let mut encoder = png::Encoder::new(writer, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().map_err(|error| error.to_string())?;
+    writer
+        .write_image_data(rgba)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_argument_is_read() {
+        assert_eq!(parse_size("1600x1000"), Some([1600, 1000]));
+        assert_eq!(parse_size("400X300"), Some([400, 300]));
+        assert_eq!(parse_size("wide"), None);
+        assert_eq!(parse_size("0x10"), None);
+    }
+
+    #[test]
+    fn the_shot_flags_are_read() {
+        let args: Vec<String> = [
+            "--ui-shot",
+            "/tmp/shot.png",
+            "--size",
+            "640x480",
+            "--view",
+            "graph",
+        ]
+        .iter()
+        .map(|value| value.to_string())
+        .collect();
+        let options = parse(&args).expect("a shot");
+        assert_eq!(options.path, PathBuf::from("/tmp/shot.png"));
+        assert_eq!(options.size, [640, 480]);
+        assert_eq!(options.view, ShotView::Graph);
+        assert!(parse(&[]).is_none());
+    }
+
+    #[test]
+    fn the_capture_writes_a_png_of_the_requested_size() {
+        if openember_gpu::headless().is_err() {
+            return;
+        }
+        let path =
+            std::env::temp_dir().join(format!("openember-ui-shot-{}.png", std::process::id()));
+        let options = Options {
+            path: path.clone(),
+            size: [400, 300],
+            view: ShotView::Viewport,
+        };
+        run(&options).expect("a shot");
+        let bytes = std::fs::read(&path).expect("the png");
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        assert_eq!((width, height), (400, 300));
+        let _ = std::fs::remove_file(&path);
+    }
+}

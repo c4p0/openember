@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "preset": "plume",
+  "sim": {
+    "dt": 0.016666668,
+    "substeps": 2,
+    "buoyancy": 1.6,
+    "vorticity": 1.5,
+    "cooling": 0.7,
+    "ambient_temperature": 0.0,
+    "density_dissipation": 0.0,
+    "gravity": [0.0, 0.0, 0.0],
+    "wind": [0.0, 0.0, 0.0],
+    "ignition_temperature": 1.0,
+    "turbulence": 2.5,
+    "velocity_damping": 0.0,
+    "pressure_iterations": 16,
+    "mac_cormack": false,
+    "turbulence_seed": 2654435769,
+    "burner_holes": 3,
+    "burner_spacing": 0.18,
+    "confinement": 1.5
+  },
+  "render": {
+    "exposure": 2.4,
+    "smoke_sigma": 7.5,
+    "emission": 0.0,
+    "fire_threshold": 2.0,
+    "zoom": 1.0
+  }
+}

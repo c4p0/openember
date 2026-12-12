@@ -1,0 +1,93 @@
+//! Frames, the source that renders them, and the run report.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use openember_core::{Grid, Volume};
+use thiserror::Error;
+
+use crate::ExportError;
+
+/// A failure of one export run.
+#[derive(Debug, Error)]
+pub enum ExportFailure {
+    /// A file could not be written or read.
+    #[error(transparent)]
+    Io(#[from] ExportError),
+    /// The settings do not form a valid run.
+    #[error("export settings are not valid: {0}")]
+    Settings(String),
+    /// The frame source could not produce a frame.
+    #[error("the frame source failed: {0}")]
+    Frames(String),
+    /// A step could not be written.
+    #[error("cannot write {path}: {source}")]
+    Write {
+        /// Destination file.
+        path: PathBuf,
+        /// Operating system error.
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// One rendered frame.
+#[derive(Clone, Debug, Default)]
+pub struct Frame {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// Display-referred RGBA, 8 bits per channel.
+    pub rgba8: Vec<u8>,
+    /// Linear RGBA floats, used by the EXR writer.
+    pub rgba32: Option<Vec<f32>>,
+    /// Density, temperature and velocity, used by the VDB writer.
+    pub volume: Option<Volume>,
+    /// Grid of [`Frame::volume`].
+    pub grid: Option<Grid>,
+}
+
+/// Something that can render frame `index`.
+pub trait FrameSource {
+    /// Renders one frame by its frame number.
+    fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure>;
+}
+
+/// How far a run has come.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Progress {
+    /// Frames this run writes.
+    pub total: u32,
+    /// Frames written so far.
+    pub done: u32,
+    /// Frame number of the frame just written.
+    pub current: u32,
+    /// Time since the run started.
+    pub elapsed: Duration,
+    /// Guess at the time left, once one frame is written.
+    pub remaining: Option<Duration>,
+}
+
+/// What a finished run wrote.
+#[derive(Clone, Debug, Default)]
+pub struct Outcome {
+    /// Folder that holds the files.
+    pub folder: PathBuf,
+    /// Every file written, in order.
+    pub files: Vec<PathBuf>,
+    /// The manifest.
+    pub manifest: PathBuf,
+    /// True when the caller stopped the run early.
+    pub cancelled: bool,
+}
+
+impl Progress {
+    /// Share of the run that is done, 0 to 1.
+    pub fn fraction(&self) -> f32 {
+        if self.total == 0 {
+            return 0.0;
+        }
+        (self.done as f32 / self.total as f32).clamp(0.0, 1.0)
+    }
+}

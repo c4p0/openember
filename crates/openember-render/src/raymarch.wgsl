@@ -1,0 +1,622 @@
+//! Full-screen volume raymarch with single scattering and blackbody emission.
+
+struct Camera {
+    inverse_view_projection: mat4x4<f32>,
+    camera_position: vec4<f32>,
+    grid_size: vec4<f32>,
+    bounds_min: vec4<f32>,
+    bounds_max: vec4<f32>,
+    light_direction: vec4<f32>,
+    // exposure, smoke sigma, emission multiplier, fire threshold
+    settings: vec4<f32>,
+    // frame, ambient, key, unused
+    misc: vec4<f32>,
+    // primary steps, short shadow steps, ground steps, long shadow steps
+    quality: vec4<f32>,
+    // white point, bloom strength, bloom threshold, unused
+    look: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> camera: Camera;
+@group(0) @binding(1) var density_volume: texture_3d<f32>;
+@group(0) @binding(2) var temperature_volume: texture_3d<f32>;
+@group(0) @binding(3) var volume_sampler: sampler;
+@group(0) @binding(4) var blue_noise: texture_2d<f32>;
+@group(0) @binding(5) var shadow_map: texture_2d<f32>;
+@group(0) @binding(6) var<uniform> look: Look;
+@group(0) @binding(7) var velocity_volume: texture_3d<f32>;
+@group(0) @binding(8) var pressure_volume: texture_3d<f32>;
+
+const NEAR_PLANE: f32 = 0.02;
+const FIRE_GAIN: f32 = 6.0;
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
+    var corners = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+    let corner = corners[index];
+    var output: VertexOutput;
+    output.position = vec4<f32>(corner, 0.0, 1.0);
+    output.uv = vec2<f32>(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+    return output;
+}
+
+fn intersect_aabb(
+    origin: vec3<f32>,
+    direction: vec3<f32>,
+    bounds_min: vec3<f32>,
+    bounds_max: vec3<f32>,
+) -> vec2<f32> {
+    let inverse = 1.0 / direction;
+    let first = (bounds_min - origin) * inverse;
+    let second = (bounds_max - origin) * inverse;
+    let small = min(first, second);
+    let large = max(first, second);
+    return vec2<f32>(
+        max(max(small.x, small.y), small.z),
+        min(min(large.x, large.y), large.z),
+    );
+}
+
+fn volume_uvw(position: vec3<f32>) -> vec3<f32> {
+    return (position - camera.bounds_min.xyz)
+        / (camera.bounds_max.xyz - camera.bounds_min.xyz);
+}
+
+fn sample_density(position: vec3<f32>) -> f32 {
+    return textureSampleLevel(
+        density_volume,
+        volume_sampler,
+        volume_uvw(position),
+        0.0,
+    ).r;
+}
+
+fn sample_temperature(position: vec3<f32>) -> f32 {
+    return textureSampleLevel(
+        temperature_volume,
+        volume_sampler,
+        volume_uvw(position),
+        0.0,
+    ).r;
+}
+
+// Nearest cell of an auxiliary texture, loaded without a sampler.
+fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
+    let dimensions = vec3<f32>(size);
+    let uvw = clamp(volume_uvw(position), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<i32>(clamp(uvw * dimensions, vec3<f32>(0.0), dimensions - vec3<f32>(1.0)));
+}
+
+fn sample_velocity(position: vec3<f32>) -> vec3<f32> {
+    let cell = aux_cell(position, textureDimensions(velocity_volume));
+    return textureLoad(velocity_volume, cell, 0).rgb;
+}
+
+fn sample_pressure(position: vec3<f32>) -> f32 {
+    let cell = aux_cell(position, textureDimensions(pressure_volume));
+    return textureLoad(pressure_volume, cell, 0).r;
+}
+
+fn blue_noise_at(position: vec2<f32>) -> f32 {
+    let dimensions = textureDimensions(blue_noise);
+    let offset = u32(camera.misc.w) * 37u;
+    let pixel = (vec2<u32>(position) + vec2<u32>(offset)) % dimensions;
+    return textureLoad(blue_noise, vec2<i32>(pixel), 0).r;
+}
+
+fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
+    let light = normalize(camera.light_direction.xyz);
+    let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
+    let short_steps = i32(camera.quality.y);
+    let short_length = extent / f32(short_steps);
+    var short_point = position + light * short_length * (0.2 + 0.6 * jitter);
+    var short_optical = 0.0;
+    for (var i = 0; i < short_steps; i = i + 1) {
+        if (any(short_point < camera.bounds_min.xyz)
+            || any(short_point > camera.bounds_max.xyz))
+        {
+            break;
+        }
+        short_optical = short_optical + sample_density(short_point);
+        short_point = short_point + light * short_length;
+    }
+
+    // A second, coarser march reaches farther into the plume. It gives a
+    // broad lit side and a dark side instead of one thin contact shadow.
+    let long_steps = i32(camera.quality.w);
+    let long_length = extent / f32(long_steps) * 1.8;
+    var long_point = position + light * long_length * (0.5 + 0.5 * jitter);
+    var long_optical = 0.0;
+    for (var i = 0; i < long_steps; i = i + 1) {
+        if (any(long_point < camera.bounds_min.xyz)
+            || any(long_point > camera.bounds_max.xyz))
+        {
+            break;
+        }
+        long_optical = long_optical + sample_density(long_point);
+        long_point = long_point + light * long_length;
+    }
+
+    let near = exp(-short_optical * short_length * camera.settings.y * 1.6);
+    let far = exp(-long_optical * long_length * camera.settings.y * 1.2);
+    return near * far;
+}
+
+fn cylinder_hit(
+    origin: vec3<f32>,
+    direction: vec3<f32>,
+    center: vec2<f32>,
+    radius: f32,
+    y0: f32,
+    y1: f32,
+) -> f32 {
+    let ox = origin.x - center.x;
+    let oz = origin.z - center.y;
+    let a = direction.x * direction.x + direction.z * direction.z;
+    let b = 2.0 * (ox * direction.x + oz * direction.z);
+    let c = ox * ox + oz * oz - radius * radius;
+    let disc = b * b - 4.0 * a * c;
+    var best = 1.0e9;
+    if (a > 1.0e-8 && disc >= 0.0) {
+        let root = sqrt(disc);
+        for (var sign = -1.0; sign <= 1.0; sign = sign + 2.0) {
+            let t = (-b + sign * root) / (2.0 * a);
+            let y = origin.y + direction.y * t;
+            if (t > 0.001 && y >= y0 && y <= y1) {
+                best = min(best, t);
+            }
+        }
+    }
+    if (abs(direction.y) > 1.0e-6) {
+        for (var cap = 0; cap < 2; cap = cap + 1) {
+            let y = select(y0, y1, cap == 1);
+            let t = (y - origin.y) / direction.y;
+            let x = origin.x + direction.x * t - center.x;
+            let z = origin.z + direction.z * t - center.y;
+            if (t > 0.001 && x * x + z * z <= radius * radius) {
+                best = min(best, t);
+            }
+        }
+    }
+    return best;
+}
+
+fn box_hit(origin: vec3<f32>, direction: vec3<f32>, low: vec3<f32>, high: vec3<f32>) -> f32 {
+    let inverse = 1.0 / direction;
+    let first = (low - origin) * inverse;
+    let second = (high - origin) * inverse;
+    let small = min(first, second);
+    let large = max(first, second);
+    let near = max(max(small.x, small.y), small.z);
+    let far = min(min(large.x, large.y), large.z);
+    if (near > far || far < 0.001) {
+        return 1.0e9;
+    }
+    return max(near, 0.001);
+}
+
+fn solid_hit(origin: vec3<f32>, direction: vec3<f32>) -> f32 {
+    let kind = u32(camera.look.w + 0.5);
+    let floor = camera.bounds_min.y;
+    let center = vec2<f32>(
+        (camera.bounds_min.x + camera.bounds_max.x) * 0.5,
+        (camera.bounds_min.z + camera.bounds_max.z) * 0.5,
+    );
+    if (kind == 1u) {
+        let wax = cylinder_hit(origin, direction, center, 0.10, floor, floor + 0.38);
+        let wick = cylinder_hit(origin, direction, center, 0.012, floor + 0.38, floor + 0.43);
+        return min(wax, wick);
+    }
+    if (kind == 2u) {
+        let low = vec3<f32>(camera.bounds_min.x, floor, center.y - 0.45);
+        let high = vec3<f32>(camera.bounds_min.x + 0.35, floor + 0.55, center.y + 0.45);
+        let t = box_hit(origin, direction, low, high);
+        if (t > 1.0e8) {
+            return t;
+        }
+        let point = origin + direction * t;
+        let hole_y = point.y - (floor + 0.35);
+        let hole_z = point.z - center.y;
+        if (hole_y * hole_y + hole_z * hole_z < 0.12 * 0.12) {
+            return 1.0e9;
+        }
+        return t;
+    }
+    return 1.0e9;
+}
+
+fn solid_normal(point: vec3<f32>) -> vec3<f32> {
+    let kind = u32(camera.look.w + 0.5);
+    let floor = camera.bounds_min.y;
+    let center = vec2<f32>(
+        (camera.bounds_min.x + camera.bounds_max.x) * 0.5,
+        (camera.bounds_min.z + camera.bounds_max.z) * 0.5,
+    );
+    if (kind == 1u) {
+        if (point.y > floor + 0.379) {
+            return vec3<f32>(0.0, 1.0, 0.0);
+        }
+        let radial = normalize(vec3<f32>(point.x - center.x, 0.0, point.z - center.y));
+        return radial;
+    }
+    let low = vec3<f32>(camera.bounds_min.x, floor, center.y - 0.45);
+    let high = vec3<f32>(camera.bounds_min.x + 0.35, floor + 0.55, center.y + 0.45);
+    let distances = abs(point - clamp(point, low, high));
+    if (distances.x >= distances.y && distances.x >= distances.z) {
+        return vec3<f32>(select(-1.0, 1.0, point.x > camera.bounds_min.x + 0.17), 0.0, 0.0);
+    }
+    if (distances.y >= distances.z) {
+        return vec3<f32>(0.0, select(-1.0, 1.0, point.y > floor + 0.275), 0.0);
+    }
+    return vec3<f32>(0.0, 0.0, select(-1.0, 1.0, point.z > center.y));
+}
+
+fn solid_color(point: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    let kind = u32(camera.look.w + 0.5);
+    let floor = camera.bounds_min.y;
+    let center = vec2<f32>(
+        (camera.bounds_min.x + camera.bounds_max.x) * 0.5,
+        (camera.bounds_min.z + camera.bounds_max.z) * 0.5,
+    );
+    let light = normalize(camera.light_direction.xyz);
+    let key = max(dot(normal, light), 0.0);
+    if (kind == 1u) {
+        let wick = point.y > floor + 0.379;
+        let base = select(vec3<f32>(0.92, 0.82, 0.62), vec3<f32>(0.015, 0.012, 0.010), wick);
+        let flame = vec3<f32>(center.x, floor + 0.43, center.y);
+        let to_flame = flame - point;
+        let distance = length(to_flame);
+        let warm = vec3<f32>(1.0, 0.42, 0.12) * 2.4 / (1.0 + 7.0 * distance * distance);
+        let facing = max(dot(normal, normalize(to_flame)), 0.0);
+        return base * (0.10 + 0.55 * key) + base * warm * facing;
+    }
+    let stone = vec3<f32>(0.16, 0.15, 0.14);
+    let hole = vec3<f32>(center.x, floor + 0.18, center.y);
+    let to_hole = hole - point;
+    let warm = vec3<f32>(1.0, 0.35, 0.10) * 0.35 / (1.0 + 5.0 * dot(to_hole, to_hole));
+    return stone * (0.12 + 0.50 * key) + stone * warm;
+}
+
+fn solid_shadow(point: vec3<f32>) -> f32 {
+    let kind = u32(camera.look.w + 0.5);
+    if (kind == 0u) {
+        return 1.0;
+    }
+    let floor = camera.bounds_min.y;
+    let center = vec2<f32>(
+        (camera.bounds_min.x + camera.bounds_max.x) * 0.5,
+        (camera.bounds_min.z + camera.bounds_max.z) * 0.5,
+    );
+    let light = normalize(camera.light_direction.xyz);
+    if (kind == 1u) {
+        let shift = -light.xz / max(light.y, 0.2) * 0.22;
+        let distance = length((point.xz - center - shift) / vec2<f32>(0.22, 0.22));
+        return mix(0.45, 1.0, smoothstep(0.55, 1.35, distance));
+    }
+    let shift = -light.xz / max(light.y, 0.2) * 0.35;
+    let local = point.xz - vec2<f32>(camera.bounds_min.x + 0.17, center.y) - shift;
+    let distance = max(abs(local.x) / 0.30, abs(local.y) / 0.55);
+    return mix(0.40, 1.0, smoothstep(0.65, 1.30, distance));
+}
+
+fn flame_color(temperature: f32, density: f32) -> vec3<f32> {
+    let threshold = camera.settings.w;
+    let heat = clamp((temperature - threshold) / 4.0, 0.0, 1.0);
+    let thick = clamp(density / 1.8, 0.0, 1.0);
+    // Thin hot gas keeps a lower core value, so it stays orange instead of white.
+    let core = heat * (0.30 + 0.70 * thick);
+    let dark = vec3<f32>(0.14, 0.008, 0.001);
+    let orange = vec3<f32>(0.90, 0.16, 0.010);
+    let yellow = vec3<f32>(1.00, 0.55, 0.080);
+    let white = vec3<f32>(1.00, 0.92, 0.750);
+    var color = mix(dark, orange, smoothstep(0.0, 0.34, core));
+    color = mix(color, yellow, smoothstep(0.34, 0.64, core));
+    color = mix(color, white, smoothstep(0.64, 0.94, core));
+    return color;
+}
+
+const ISO_BISECT: i32 = 5;
+
+// Outward normal of the density surface, from central differences.
+fn iso_normal(point: vec3<f32>) -> vec3<f32> {
+    let extent = camera.bounds_max.xyz - camera.bounds_min.xyz;
+    let eps = max(max(extent.x, extent.y) * 0.008, 0.003);
+    let dx = sample_density(point + vec3<f32>(eps, 0.0, 0.0))
+        - sample_density(point - vec3<f32>(eps, 0.0, 0.0));
+    let dy = sample_density(point + vec3<f32>(0.0, eps, 0.0))
+        - sample_density(point - vec3<f32>(0.0, eps, 0.0));
+    let dz = sample_density(point + vec3<f32>(0.0, 0.0, eps))
+        - sample_density(point - vec3<f32>(0.0, 0.0, eps));
+    let gradient = vec3<f32>(dx, dy, dz);
+    if (length(gradient) < 1.0e-7) {
+        return normalize(-camera.light_direction.xyz);
+    }
+    return -normalize(gradient);
+}
+
+// Distance to the first density crossing, bisected to sub-cell accuracy.
+fn iso_surface(origin: vec3<f32>, direction: vec3<f32>, start: f32, end: f32) -> f32 {
+    let threshold = pass_iso_threshold();
+    let steps = max(i32(camera.quality.x), 8);
+    let step_length = (end - start) / f32(steps);
+    if (sample_density(origin + direction * start) >= threshold) {
+        return start;
+    }
+    var previous = start;
+    for (var i = 0; i < steps; i = i + 1) {
+        let next = start + f32(i + 1) * step_length;
+        if (sample_density(origin + direction * next) >= threshold) {
+            var low = previous;
+            var high = next;
+            for (var k = 0; k < ISO_BISECT; k = k + 1) {
+                let mid = (low + high) * 0.5;
+                if (sample_density(origin + direction * mid) < threshold) {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            return (low + high) * 0.5;
+        }
+        previous = next;
+    }
+    return -1.0;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    var ndc = vec2<f32>(input.uv.x * 2.0 - 1.0, 1.0 - input.uv.y * 2.0);
+    let world = camera.inverse_view_projection * vec4<f32>(ndc, 1.0, 1.0);
+    let origin = camera.camera_position.xyz;
+    let direction = normalize(world.xyz / world.w - origin);
+    let bounds_min = camera.bounds_min.xyz;
+    let bounds_max = camera.bounds_max.xyz;
+    let light = normalize(camera.light_direction.xyz);
+    let jitter = blue_noise_at(input.position.xy);
+    let mode = pass_id();
+
+    // Matte and depth are cut-outs, so they get no sky and no ground.
+    var sky = vec3<f32>(0.0);
+    if (mode < 5u || mode == 8u) {
+        sky = mix(
+            vec3<f32>(0.025, 0.035, 0.055),
+            vec3<f32>(0.09, 0.12, 0.17),
+            clamp(direction.y * 0.5 + 0.5, 0.0, 1.0),
+        );
+        let center = (bounds_min + bounds_max) * 0.5;
+        let flat_direction = normalize(vec3<f32>(direction.x, 0.0, direction.z));
+        let to_plume = normalize(vec3<f32>(center.x - origin.x, 0.0, center.z - origin.z));
+        let facing = pow(max(dot(flat_direction, to_plume), 0.0), 6.0);
+        let horizon = exp(-abs(direction.y - 0.02) * 20.0) * facing;
+        sky = sky + vec3<f32>(0.45, 0.18, 0.07) * horizon * 0.16;
+        if (look_on()) {
+            sky = look_background(direction);
+        }
+    }
+
+    var ground_color = sky;
+    if ((mode < 5u || mode == 8u) && abs(direction.y) > 1.0e-4) {
+        let plane_t = (bounds_min.y - origin.y) / direction.y;
+        if (plane_t > NEAR_PLANE) {
+            let plane_point = origin + direction * plane_t;
+            if (plane_point.x >= bounds_min.x - 8.0
+                && plane_point.x <= bounds_max.x + 8.0
+                && plane_point.z >= bounds_min.z - 8.0
+                && plane_point.z <= bounds_max.z + 8.0)
+            {
+                let shadow = textureSampleLevel(shadow_map, volume_sampler, input.uv, 0.0).r;
+                let diffuse = max(dot(vec3<f32>(0.0, 1.0, 0.0), light), 0.0);
+                let extent = length(bounds_max - bounds_min);
+                let far = clamp(plane_t / (extent * 2.2), 0.0, 1.0);
+                let base = mix(
+                    vec3<f32>(0.235, 0.140, 0.085),
+                    vec3<f32>(0.050, 0.055, 0.065),
+                    smoothstep(0.0, 1.0, far),
+                );
+                let ambient = vec3<f32>(0.10, 0.11, 0.13);
+                let contact = (0.65 + 0.35 * shadow) * solid_shadow(plane_point);
+                ground_color = base * (ambient + vec3<f32>(1.0) * diffuse * contact);
+                ground_color = ground_color + base * vec3<f32>(0.18, 0.10, 0.05) * (1.0 - far);
+            }
+        }
+    }
+
+    let hit = intersect_aabb(origin, direction, bounds_min, bounds_max);
+    let start = max(hit.x, NEAR_PLANE);
+    let end = hit.y;
+
+    // The isosurface pass finds the shell on the same ray and shades it from
+    // the density gradient. Off the shell the frame is transparent.
+    if (mode == 7u) {
+        let surface = iso_surface(origin, direction, start, end);
+        if (surface < 0.0) {
+            return vec4<f32>(look_background(direction) * camera.settings.x, 1.0);
+        }
+        let point = origin + direction * surface;
+        let normal = iso_normal(point);
+        let shadow = shadow_transmittance(point, jitter);
+        let lambert = max(dot(normal, light), 0.0);
+        let phase = 0.6 + 0.4 * max(dot(direction, light), 0.0);
+        let base = vec3<f32>(0.72, 0.74, 0.78);
+        var color = base * (camera.misc.y + camera.misc.z * shadow * lambert * phase);
+        if (look_on()) {
+            color = color + base * look_light_at(point) * (0.35 + 0.65 * lambert);
+        }
+        // The hot gas sits just inside the shell, so look a little way in.
+        let inside = point - normal * 0.06;
+        let temperature = max(sample_temperature(point), sample_temperature(inside));
+        let heat = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);
+        if (temperature > camera.settings.w * 0.55) {
+            color = color
+                + look_ramp(300.0 + temperature * 620.0)
+                    * (FIRE_GAIN * camera.settings.z * 0.22 * heat);
+        }
+        return vec4<f32>(color * camera.settings.x, 1.0);
+    }
+    let solid_t = solid_hit(origin, direction);
+    let march_end = min(end, solid_t);
+    var transmittance = 1.0;
+    var scattered = vec3<f32>(0.0);
+    // Distance to the first dense sample, for the depth of field look.
+    var hit_depth = 1.0;
+    // Data passes read the same march: coverage, then one value per pass.
+    var optical = 0.0;
+    var first_depth = 1.0e9;
+    var data_density = 0.0;
+    var data_temperature = 0.0;
+    var data_velocity = vec3<f32>(0.0);
+    var data_speed = 0.0;
+    var data_pressure = 0.0;
+
+    if (march_end > start) {
+        let primary_steps = i32(camera.quality.x);
+        let step_length = (march_end - start) / f32(primary_steps);
+        var t = start + jitter * step_length;
+        for (var i = 0; i < primary_steps; i = i + 1) {
+            if (t > march_end) {
+                break;
+            }
+            let point = origin + direction * t;
+            let density = sample_density(point);
+            if (density > 0.002) {
+                let temperature = sample_temperature(point);
+                let segment = exp(-density * camera.settings.y * step_length);
+                let alpha = 1.0 - segment;
+                let shadow = shadow_transmittance(point, jitter);
+                let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
+                if (mode != 0u) {
+                    let weight = transmittance * alpha;
+                    optical = optical + weight;
+                    if (first_depth > 1.0e8) {
+                        first_depth = t;
+                    }
+                    if (mode == 1u) {
+                        data_density = data_density + weight * density;
+                    } else if (mode == 2u) {
+                        data_temperature = data_temperature + weight * temperature;
+                    } else if (mode == 3u) {
+                        let flow = sample_velocity(point);
+                        data_velocity = data_velocity + weight * flow;
+                        data_speed = data_speed + weight * length(flow);
+                    } else if (mode == 4u) {
+                        data_pressure = data_pressure + weight * sample_pressure(point);
+                    }
+                }
+                if (mode == 8u) {
+                    // Shaded: the look with a stronger diffuse term.
+                    let gain = pass_shade_gain();
+                    var lit = vec3<f32>(camera.misc.y + camera.misc.z * 0.9 * shadow);
+                    if (look_on()) {
+                        lit = lit + look_light_at(point);
+                    }
+                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase * gain;
+                    var emission = vec3<f32>(0.0);
+                    if (look_on()) {
+                        emission = look_ramp(300.0 + temperature * 620.0)
+                            * (FIRE_GAIN * camera.settings.z * 0.35);
+                    }
+                    scattered = scattered + transmittance * alpha * (smoke + emission);
+                    hit_depth = min(hit_depth, t);
+                } else if (look_on()) {
+                    // The ramp colours the gas and the point lights add their
+                    // falloff at this sample, so a light inside a cloud lights
+                    // the cloud around it and not the front face.
+                    let ramp = look_ramp(300.0 + temperature * 620.0);
+                    let lit = camera.misc.y + look_light_at(point)
+                        + camera.misc.z * 0.9 * shadow;
+                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase;
+                    scattered = scattered
+                        + transmittance * alpha * (smoke + ramp * (FIRE_GAIN * camera.settings.z));
+                    hit_depth = min(hit_depth, t);
+                } else {
+                    let lit = camera.misc.y + camera.misc.z * 0.9 * shadow;
+                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase;
+                    scattered = scattered + transmittance * alpha * smoke;
+
+                    let fire = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);
+                    if (temperature > camera.settings.w * 0.55) {
+                        let ramp = flame_color(temperature, density);
+                        scattered = scattered
+                            + transmittance
+                                * alpha
+                                * ramp
+                                * (FIRE_GAIN * camera.settings.z * (0.18 + 0.82 * fire));
+                    }
+                }
+
+                transmittance = transmittance * segment;
+                if (transmittance < 0.008) {
+                    break;
+                }
+            }
+            t = t + step_length;
+        }
+    }
+
+    if ((mode == 0u || mode == 8u) && solid_t > start && solid_t < end) {
+        let point = origin + direction * solid_t;
+        scattered = scattered + transmittance * solid_color(point, solid_normal(point));
+        transmittance = 0.0;
+    }
+
+    let coverage = clamp(optical, 0.0, 1.0);
+    var color = ground_color * transmittance + scattered;
+    color = color * camera.settings.x;
+    if (mode == 1u) {
+        // Smoke density as plain grey, no ramp and no lighting.
+        color = vec3<f32>(clamp(data_density, 0.0, 1.0));
+    } else if (mode == 2u) {
+        // Temperature straight through the fire ramp, no lighting.
+        color = look_ramp(300.0 + clamp(data_temperature / 4.0, 0.0, 1.0) * 620.0);
+    } else if (mode == 3u) {
+        let weight = max(optical, 1.0e-4);
+        let speed = data_speed / weight;
+        let scale = pass_velocity_scale();
+        if (scale > 0.0) {
+            // Direction as colour, brightness from the speed.
+            let flow = data_velocity / weight;
+            let strength = clamp(speed / scale, 0.0, 1.0);
+            color = (vec3<f32>(0.5) + 0.5 * normalize(flow + vec3<f32>(1.0e-6))) * strength;
+        } else {
+            // Speed through the ramp, |scale| is the reference speed.
+            let reference = max(-scale, 0.5);
+            color = look_ramp(300.0 + clamp(speed / reference, 0.0, 1.0) * 620.0);
+        }
+    } else if (mode == 4u) {
+        let weight = max(optical, 1.0e-4);
+        let pressure = data_pressure / weight;
+        let value = clamp(abs(pressure) / pass_pressure_scale(), 0.0, 1.0);
+        let tint = 1.0 - smoothstep(0.0, 0.35, value);
+        let warm = vec3<f32>(0.95, 0.32, 0.18);
+        let cool = vec3<f32>(0.22, 0.45, 0.95);
+        let side = select(cool, warm, pressure >= 0.0);
+        color = mix(vec3<f32>(value), side, 0.55 * tint);
+    } else if (mode == 5u) {
+        color = vec3<f32>(1.0);
+    } else if (mode == 6u) {
+        let span = max(march_end - start, 1.0e-4);
+        let depth = clamp((first_depth - start) / span, 0.0, 1.0);
+        color = vec3<f32>(1.0 - depth) * select(0.0, 1.0, first_depth < 1.0e8);
+    }
+    if (mode >= 1u && mode <= 4u) {
+        // Data passes sit on the look background and stay opaque; only matte
+        // and depth keep a transparent background.
+        color = mix(look_background(direction), color, coverage);
+    }
+    var alpha = coverage;
+    if (mode == 0u || mode == 8u) {
+        alpha = hit_depth;
+    } else if (mode <= 4u) {
+        alpha = 1.0;
+    }
+    return vec4<f32>(color, alpha);
+}

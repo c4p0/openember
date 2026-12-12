@@ -1,0 +1,284 @@
+//! Painting one frame: the 3D viewport first, then the egui shapes over it.
+
+use openember_graph::{NodeId, NodeKind};
+use openember_render::{RenderSettings, SAMPLE_BUDGET};
+use openember_ui::{ScenePreset, UiOutput};
+
+use crate::app::{AppError, RenderKey, State, ViewMode, needs_reset};
+
+impl State {
+    pub(crate) fn paint(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        ui_output: &UiOutput,
+        paint_jobs: &[egui::ClippedPrimitive],
+    ) -> Result<(Vec<wgpu::CommandBuffer>, bool), AppError> {
+        let pixels_per_point = self.egui_ctx.pixels_per_point();
+        let screen = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [self.size[0], self.size[1]],
+            pixels_per_point,
+        };
+        let width = self.size[0] as f32;
+        let height = self.size[1] as f32;
+        let viewport = egui::Rect::from_min_max(
+            egui::pos2(
+                ui_output.viewport.min.x * pixels_per_point,
+                ui_output.viewport.min.y * pixels_per_point,
+            ),
+            egui::pos2(
+                ui_output.viewport.max.x * pixels_per_point,
+                ui_output.viewport.max.y * pixels_per_point,
+            ),
+        )
+        .intersect(egui::Rect::from_min_max(
+            egui::pos2(0.0, 0.0),
+            egui::pos2(width, height),
+        ));
+        let draw_scene =
+            self.mode == ViewMode::Viewport && viewport.width() >= 1.0 && viewport.height() >= 1.0;
+
+        let points = egui::Rect::from_min_max(
+            egui::pos2(
+                viewport.min.x / pixels_per_point,
+                viewport.min.y / pixels_per_point,
+            ),
+            egui::pos2(
+                viewport.max.x / pixels_per_point,
+                viewport.max.y / pixels_per_point,
+            ),
+        );
+        if draw_scene {
+            self.drag_colliders(points);
+        }
+        let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
+        if draw_scene {
+            let colliders = crate::collider_gizmo::shapes(&self.document.graph);
+            jobs.extend(crate::collider_gizmo::jobs(
+                &self.egui_ctx,
+                &colliders,
+                self.grid,
+                self.ui.yaw,
+                self.ui.pitch,
+                self.ui.zoom,
+                points,
+            ));
+        }
+
+        let mut accumulated = self.renderer.samples();
+        if draw_scene {
+            self.renderer.set_orbit(self.ui.yaw, self.ui.pitch);
+            self.renderer.set_pass(self.pass);
+            self.ui.look.pass = self.pass.id();
+            if self.pass == openember_render::Pass::Beauty {
+                self.renderer.set_volume_gpu(
+                    &self.device,
+                    self.grid,
+                    self.solver.density_texture(),
+                    self.solver.temperature_texture(),
+                )?;
+            } else {
+                // A data pass needs the velocity and the divergence, which the
+                // device textures do not carry: read the fields back once.
+                let volume = self
+                    .solver
+                    .read_volume()
+                    .map_err(|error| AppError::Simulation(error.to_string()))?;
+                self.renderer
+                    .set_volume(&self.device, &self.queue, self.grid, &volume)?;
+                let pressure = openember_render::divergence(&volume, self.grid);
+                let scale = openember_render::pressure_scale(&pressure);
+                self.renderer.set_aux(
+                    &self.device,
+                    &self.queue,
+                    self.grid,
+                    &volume.velocity,
+                    &pressure,
+                )?;
+                self.ui.look.velocity_scale = 4.0;
+                self.ui.look.pressure_scale = scale;
+            }
+            let key = RenderKey::new(&self.ui, self.grid);
+            let reset = needs_reset(self.last_key.as_ref(), &key);
+            let paused = !self.ui.playing;
+            let settings = RenderSettings {
+                exposure: self.ui.render.exposure,
+                white_point: self.ui.render.white_point,
+                bloom: self.ui.render.bloom,
+                bloom_threshold: self.ui.render.bloom_threshold,
+                smoke_sigma: self.ui.render.smoke_sigma,
+                emission: self.ui.render.emission,
+                fire_threshold: self.ui.render.fire_threshold,
+                zoom: self.ui.zoom,
+                detail: self.ui.render.detail,
+                solid: match self.ui.preset {
+                    ScenePreset::Candle => 1,
+                    ScenePreset::Chimney => 2,
+                    _ => 0,
+                },
+            };
+            let distance = crate::camera::distance(self.grid, self.ui.zoom);
+            let mut look = self.ui.look;
+            let (focus, strength) =
+                crate::camera::dof(distance, self.ui.focal_length, self.ui.aperture);
+            look.dof_focus = focus;
+            look.dof_strength = strength;
+            self.document.camera = crate::camera::saved_camera(
+                self.ui.yaw,
+                self.ui.pitch,
+                self.ui.zoom,
+                self.ui.focal_length,
+                self.ui.aperture,
+                false,
+                self.grid,
+            );
+            self.renderer.set_look(look);
+            accumulated = self.renderer.render(
+                &self.device,
+                &self.queue,
+                encoder,
+                view,
+                Some([
+                    viewport.min.x,
+                    viewport.min.y,
+                    viewport.width(),
+                    viewport.height(),
+                ]),
+                [self.size[0], self.size[1]],
+                viewport.width() / viewport.height(),
+                (self.ui.frame & u64::from(u32::MAX)) as u32,
+                &settings,
+                reset,
+                paused,
+            );
+            self.ui.samples = accumulated;
+            self.last_key = Some(key);
+        } else {
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("empty frame"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+
+        let user_command_buffers =
+            self.egui_renderer
+                .update_buffers(&self.device, &self.queue, encoder, &jobs, &screen);
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("egui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            self.egui_renderer
+                .render(&mut pass.forget_lifetime(), &jobs, &screen);
+        }
+
+        Ok((
+            user_command_buffers,
+            draw_scene && accumulated < SAMPLE_BUDGET,
+        ))
+    }
+}
+
+impl State {
+    /// Drags a collider on the ground plane at its own height.
+    pub(crate) fn drag_colliders(&mut self, rect: egui::Rect) {
+        let ctx = self.egui_ctx.clone();
+        let slot = egui::Id::unique("collider_drag");
+        let (pointer, pressed, down, released, delta) = ctx.input(|input| {
+            (
+                input.pointer.interact_pos(),
+                input.pointer.primary_pressed(),
+                input.pointer.primary_down(),
+                input.pointer.primary_released(),
+                input.pointer.delta(),
+            )
+        });
+        let colliders = crate::collider_gizmo::shapes(&self.document.graph);
+        if pressed
+            && let Some(at) = pointer
+            && rect.contains(at)
+            && let Some(node) = crate::collider_gizmo::grab(
+                &colliders,
+                self.grid,
+                self.ui.yaw,
+                self.ui.pitch,
+                self.ui.zoom,
+                rect,
+                at,
+            )
+        {
+            ctx.data_mut(|data| data.insert_temp(slot, node.0));
+        }
+        if released {
+            ctx.data_mut(|data| data.remove_temp::<u64>(slot));
+            return;
+        }
+        if !down || delta == egui::Vec2::ZERO {
+            return;
+        }
+        let Some(grabbed) = ctx.data(|data| data.get_temp::<u64>(slot)) else {
+            return;
+        };
+        let Some(at) = pointer else { return };
+        let Some((_, params)) = colliders.iter().find(|(node, _)| node.0 == grabbed) else {
+            return;
+        };
+        let (eye, view) = crate::collider_gizmo::frame_camera(
+            self.grid,
+            self.ui.yaw,
+            self.ui.pitch,
+            self.ui.zoom,
+        );
+        let Some(world) = crate::collider_gizmo::drag_delta(
+            crate::collider_gizmo::Camera { eye, view },
+            rect,
+            at - delta,
+            at,
+            params.position[1],
+        ) else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(NodeId(grabbed))
+            && let NodeKind::Collider(collider) = &mut node.kind
+        {
+            collider.position[0] += world.x;
+            collider.position[2] += world.y;
+        }
+        self.refresh_colliders();
+    }
+
+    /// Voxelises the document's colliders again after an edit or a keyed value.
+    pub(crate) fn refresh_colliders(&mut self) {
+        let Ok(compiled) = openember_graph::compile(&self.document.graph) else {
+            return;
+        };
+        if let Ok(fields) = crate::graph_scene::load_colliders(self.grid, &compiled.colliders, None)
+        {
+            self.graph_colliders = fields;
+        }
+    }
+}

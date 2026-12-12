@@ -1,0 +1,68 @@
+{
+  "name": "plume_8_150",
+  "start": 150,
+  "end": 157,
+  "step": 1,
+  "width": 512,
+  "height": 288,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "png",
+  "pattern": "{name}_{frame:04}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 8,
+  "file_count": 8,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume_8_150_0150.png",
+      "frame": 150,
+      "bytes": 262866,
+      "checksum": "cd7461a164041f85"
+    },
+    {
+      "path": "plume_8_150_0151.png",
+      "frame": 151,
+      "bytes": 262862,
+      "checksum": "9f61195dfcaebc58"
+    },
+    {
+      "path": "plume_8_150_0152.png",
+      "frame": 152,
+      "bytes": 262870,
+      "checksum": "8a0d1297f8e48e63"
+    },
+    {
+      "path": "plume_8_150_0153.png",
+      "frame": 153,
+      "bytes": 262864,
+      "checksum": "67555c0e89673863"
+    },
+    {
+      "path": "plume_8_150_0154.png",
+      "frame": 154,
+      "bytes": 262860,
+      "checksum": "dc1c03393b7e8e29"
+    },
+    {
+      "path": "plume_8_150_0155.png",
+      "frame": 155,
+      "bytes": 262855,
+      "checksum": "4ec0b58ba5ad9410"
+    },
+    {
+      "path": "plume_8_150_0156.png",
+      "frame": 156,
+      "bytes": 262859,
+      "checksum": "aeab91859f87aa48"
+    },
+    {
+      "path": "plume_8_150_0157.png",
+      "frame": 157,
+      "bytes": 262855,
+      "checksum": "ed1965b8990e73c5"
+    }
+  ]
+}

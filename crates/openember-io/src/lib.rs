@@ -1,0 +1,103 @@
+//! Volume import and export for OpenEmber.
+//!
+//! This crate writes OpenVDB files (density and temperature), top-down PNG
+//! flipbooks and versioned scene JSON. It reads and writes local files only and
+//! never uses the network.
+
+pub mod export;
+mod png_export;
+mod scene;
+mod vdb;
+
+use std::path::PathBuf;
+
+use thiserror::Error;
+
+pub use export::{
+    ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
+};
+pub use png_export::{density_front, write_density_png, write_rgba_png, write_sheet_png};
+pub use scene::{
+    PRESET_NAMES, SCENE_VERSION, Scene, SceneRender, SceneSim, load_preset, load_scene,
+    parse_scene, preset_path, save_scene,
+};
+pub use vdb::{VdbExporter, encode_vdb, write_vdb, write_vdb_with_background};
+
+/// A failure while writing or reading a file.
+#[derive(Debug, Error)]
+pub enum ExportError {
+    /// The file could not be written.
+    #[error("cannot write {path}: {source}")]
+    Write {
+        /// Destination path.
+        path: PathBuf,
+        /// Operating system error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The file could not be read.
+    #[error("cannot read {path}: {source}")]
+    Read {
+        /// Source path.
+        path: PathBuf,
+        /// Operating system error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The JSON did not match a scene.
+    #[error("invalid scene JSON: {source}")]
+    Json {
+        /// Parser error with line and column.
+        #[source]
+        source: serde_json::Error,
+    },
+    /// The file uses a scene version this build does not read.
+    #[error("scene version {found} is not supported; this build reads version 1")]
+    SceneVersion {
+        /// Version found in the file.
+        found: u32,
+    },
+    /// A field does not match the grid.
+    #[error("volume does not match grid: expected {expected} cells, found {found}")]
+    DimensionMismatch {
+        /// Cells required by the grid.
+        expected: usize,
+        /// Cells in the field.
+        found: usize,
+    },
+    /// The grid has a zero-sized axis.
+    #[error("grid size has a zero axis: {size:?}")]
+    EmptyGrid {
+        /// Grid size.
+        size: [u32; 3],
+    },
+    /// The grid is larger than this writer supports.
+    #[error("grid {size:?} is too large for this writer; the maximum is 128^3")]
+    GridTooLarge {
+        /// Grid size.
+        size: [u32; 3],
+    },
+    /// The preset name is not shipped.
+    #[error("unknown preset \"{name}\"; expected one of plume, explosion, candle, chimney")]
+    UnknownPreset {
+        /// Name that was requested.
+        name: String,
+    },
+    /// PNG encoding failed.
+    #[error("PNG encoding failed: {0}")]
+    Png(#[from] png::EncodingError),
+    /// An image buffer has the wrong length.
+    #[error("image buffer has {found} bytes; expected {expected}")]
+    ImageSize {
+        /// Required length.
+        expected: usize,
+        /// Provided length.
+        found: usize,
+    },
+    /// A sheet would need more than 16 tiles.
+    #[error("sheet has {found} tiles; a 4x4 sheet holds 16")]
+    SheetTooManyTiles {
+        /// Number of tiles provided.
+        found: usize,
+    },
+}

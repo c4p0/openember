@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "preset": "chimney",
+  "sim": {
+    "dt": 0.016666668,
+    "substeps": 2,
+    "buoyancy": 2.0,
+    "vorticity": 1.5,
+    "cooling": 0.1,
+    "ambient_temperature": 0.0,
+    "density_dissipation": 0.0,
+    "gravity": [0.0, 0.0, 0.0],
+    "wind": [0.15, 0.0, -0.1],
+    "ignition_temperature": 1.0,
+    "turbulence": 1.0,
+    "velocity_damping": 0.1,
+    "pressure_iterations": 18,
+    "mac_cormack": false,
+    "turbulence_seed": 12345,
+    "burner_holes": 1,
+    "burner_spacing": 0.5,
+    "confinement": 1.2
+  },
+  "render": {
+    "exposure": 2.0,
+    "smoke_sigma": 5.5,
+    "emission": 0.0,
+    "fire_threshold": 2.0,
+    "zoom": 1.0
+  }
+}

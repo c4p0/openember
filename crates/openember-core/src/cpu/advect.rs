@@ -1,0 +1,237 @@
+//! Semi-Lagrangian advection with an optional MacCormack correction.
+//!
+//! Velocity, density, temperature and fuel share one backtrace per cell, so the
+//! grid coordinates and interpolation weights are computed once per cell.
+
+use super::Dims;
+
+/// Advects all fields by one substep.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn advect(
+    d: &Dims,
+    velocity: &[[f32; 3]],
+    density: &[f32],
+    temperature: &[f32],
+    fuel: &[f32],
+    fuel_active: bool,
+    out_velocity: &mut [[f32; 3]],
+    out_density: &mut [f32],
+    out_temperature: &mut [f32],
+    out_fuel: &mut [f32],
+    k: f32,
+    mac_cormack: bool,
+) {
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            for x in 0..d.nx {
+                let i = d.index(x, y, z);
+                let v = velocity[i];
+                let back = [
+                    x as f32 - v[0] * k,
+                    y as f32 - v[1] * k,
+                    z as f32 - v[2] * k,
+                ];
+
+                if mac_cormack {
+                    let (first, low, high) = sample_vector_limited(velocity, d, back);
+                    let rewind = [
+                        back[0] + first[0] * k,
+                        back[1] + first[1] * k,
+                        back[2] + first[2] * k,
+                    ];
+                    let second = sample_vector(velocity, d, rewind);
+                    out_velocity[i] = [
+                        (first[0] + 0.5 * (v[0] - second[0])).clamp(low[0], high[0]),
+                        (first[1] + 0.5 * (v[1] - second[1])).clamp(low[1], high[1]),
+                        (first[2] + 0.5 * (v[2] - second[2])).clamp(low[2], high[2]),
+                    ];
+
+                    let (rho, low, high) = sample_scalar_limited(density, d, back);
+                    let rho_second = sample_scalar(density, d, rewind);
+                    out_density[i] = (rho + 0.5 * (density[i] - rho_second)).clamp(low, high);
+
+                    let (heat, low, high) = sample_scalar_limited(temperature, d, back);
+                    let heat_second = sample_scalar(temperature, d, rewind);
+                    out_temperature[i] =
+                        (heat + 0.5 * (temperature[i] - heat_second)).clamp(low, high);
+
+                    if fuel_active {
+                        let (mass, low, high) = sample_scalar_limited(fuel, d, back);
+                        let mass_second = sample_scalar(fuel, d, rewind);
+                        out_fuel[i] = (mass + 0.5 * (fuel[i] - mass_second)).clamp(low, high);
+                    }
+                } else {
+                    let (base, upper, t) = cell_coordinates(back, d);
+                    let index = d.index(base[0], base[1], base[2]);
+                    let ox = upper[0] - base[0];
+                    let oy = (upper[1] - base[1]) * d.sy;
+                    let oz = (upper[2] - base[2]) * d.sz;
+
+                    out_velocity[i] = interpolate_vector(velocity, index, ox, oy, oz, t);
+                    out_density[i] = interpolate(density, index, ox, oy, oz, t);
+                    out_temperature[i] = interpolate(temperature, index, ox, oy, oz, t);
+                    if fuel_active {
+                        out_fuel[i] = interpolate(fuel, index, ox, oy, oz, t);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[inline(always)]
+fn finite_clamp(value: f32, maximum: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(0.0, maximum)
+    } else {
+        0.0
+    }
+}
+
+#[inline(always)]
+fn cell_coordinates(p: [f32; 3], d: &Dims) -> ([usize; 3], [usize; 3], [f32; 3]) {
+    let x = finite_clamp(p[0], (d.nx - 1) as f32);
+    let y = finite_clamp(p[1], (d.ny - 1) as f32);
+    let z = finite_clamp(p[2], (d.nz - 1) as f32);
+
+    let ix = x as usize;
+    let iy = y as usize;
+    let iz = z as usize;
+    (
+        [ix, iy, iz],
+        [
+            (ix + 1).min(d.nx - 1),
+            (iy + 1).min(d.ny - 1),
+            (iz + 1).min(d.nz - 1),
+        ],
+        [x - ix as f32, y - iy as f32, z - iz as f32],
+    )
+}
+
+#[inline(always)]
+fn interpolate(field: &[f32], b: usize, ox: usize, oy: usize, oz: usize, t: [f32; 3]) -> f32 {
+    let c00 = field[b] + (field[b + ox] - field[b]) * t[0];
+    let c10 = field[b + oy] + (field[b + oy + ox] - field[b + oy]) * t[0];
+    let c01 = field[b + oz] + (field[b + oz + ox] - field[b + oz]) * t[0];
+    let c11 = field[b + oz + oy] + (field[b + oz + oy + ox] - field[b + oz + oy]) * t[0];
+    let c0 = c00 + (c10 - c00) * t[1];
+    let c1 = c01 + (c11 - c01) * t[1];
+    c0 + (c1 - c0) * t[2]
+}
+
+#[inline(always)]
+fn interpolate_vector(
+    field: &[[f32; 3]],
+    b: usize,
+    ox: usize,
+    oy: usize,
+    oz: usize,
+    t: [f32; 3],
+) -> [f32; 3] {
+    let mut result = [0.0f32; 3];
+    for (component, value) in result.iter_mut().enumerate() {
+        let c00 = field[b][component] + (field[b + ox][component] - field[b][component]) * t[0];
+        let c10 = field[b + oy][component]
+            + (field[b + oy + ox][component] - field[b + oy][component]) * t[0];
+        let c01 = field[b + oz][component]
+            + (field[b + oz + ox][component] - field[b + oz][component]) * t[0];
+        let c11 = field[b + oz + oy][component]
+            + (field[b + oz + oy + ox][component] - field[b + oz + oy][component]) * t[0];
+        let c0 = c00 + (c10 - c00) * t[1];
+        let c1 = c01 + (c11 - c01) * t[1];
+        *value = c0 + (c1 - c0) * t[2];
+    }
+    result
+}
+
+#[inline(always)]
+fn sample_scalar(field: &[f32], d: &Dims, p: [f32; 3]) -> f32 {
+    let (base, upper, t) = cell_coordinates(p, d);
+    let b = d.index(base[0], base[1], base[2]);
+    let ox = upper[0] - base[0];
+    let oy = (upper[1] - base[1]) * d.sy;
+    let oz = (upper[2] - base[2]) * d.sz;
+    interpolate(field, b, ox, oy, oz, t)
+}
+
+#[inline(always)]
+fn sample_scalar_limited(field: &[f32], d: &Dims, p: [f32; 3]) -> (f32, f32, f32) {
+    let (base, upper, t) = cell_coordinates(p, d);
+    let b = d.index(base[0], base[1], base[2]);
+    let ox = upper[0] - base[0];
+    let oy = (upper[1] - base[1]) * d.sy;
+    let oz = (upper[2] - base[2]) * d.sz;
+
+    let v000 = field[b];
+    let v100 = field[b + ox];
+    let v010 = field[b + oy];
+    let v110 = field[b + oy + ox];
+    let v001 = field[b + oz];
+    let v101 = field[b + oz + ox];
+    let v011 = field[b + oz + oy];
+    let v111 = field[b + oz + oy + ox];
+
+    let low = v000
+        .min(v100)
+        .min(v010)
+        .min(v110)
+        .min(v001)
+        .min(v101)
+        .min(v011)
+        .min(v111);
+    let high = v000
+        .max(v100)
+        .max(v010)
+        .max(v110)
+        .max(v001)
+        .max(v101)
+        .max(v011)
+        .max(v111);
+
+    (interpolate(field, b, ox, oy, oz, t), low, high)
+}
+
+#[inline(always)]
+fn sample_vector(field: &[[f32; 3]], d: &Dims, p: [f32; 3]) -> [f32; 3] {
+    let (base, upper, t) = cell_coordinates(p, d);
+    let b = d.index(base[0], base[1], base[2]);
+    let ox = upper[0] - base[0];
+    let oy = (upper[1] - base[1]) * d.sy;
+    let oz = (upper[2] - base[2]) * d.sz;
+    interpolate_vector(field, b, ox, oy, oz, t)
+}
+
+#[inline(always)]
+fn sample_vector_limited(
+    field: &[[f32; 3]],
+    d: &Dims,
+    p: [f32; 3],
+) -> ([f32; 3], [f32; 3], [f32; 3]) {
+    let (base, upper, t) = cell_coordinates(p, d);
+    let b = d.index(base[0], base[1], base[2]);
+    let ox = upper[0] - base[0];
+    let oy = (upper[1] - base[1]) * d.sy;
+    let oz = (upper[2] - base[2]) * d.sz;
+
+    let mut low = [0.0f32; 3];
+    let mut high = [0.0f32; 3];
+    for component in 0..3 {
+        low[component] = field[b][component]
+            .min(field[b + ox][component])
+            .min(field[b + oy][component])
+            .min(field[b + oy + ox][component])
+            .min(field[b + oz][component])
+            .min(field[b + oz + ox][component])
+            .min(field[b + oz + oy][component])
+            .min(field[b + oz + oy + ox][component]);
+        high[component] = field[b][component]
+            .max(field[b + ox][component])
+            .max(field[b + oy][component])
+            .max(field[b + oy + ox][component])
+            .max(field[b + oz][component])
+            .max(field[b + oz + ox][component])
+            .max(field[b + oz + oy][component])
+            .max(field[b + oz + oy + ox][component]);
+    }
+    (interpolate_vector(field, b, ox, oy, oz, t), low, high)
+}

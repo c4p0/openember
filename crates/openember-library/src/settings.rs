@@ -1,0 +1,108 @@
+//! The small settings file: favourites, use counts and recent files.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// One recently opened scene.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentFile {
+    /// Path on disk.
+    pub path: PathBuf,
+    /// Title shown in the list.
+    pub title: String,
+}
+
+/// What the app remembers between runs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Ids of the presets with a star.
+    pub favourites: Vec<String>,
+    /// How many times each preset was opened.
+    pub uses: BTreeMap<String, u32>,
+    /// The last opened scenes, newest first.
+    pub recent: Vec<RecentFile>,
+}
+
+/// How many recent files are kept.
+pub const RECENT_LIMIT: usize = 8;
+
+/// The app data folder: `$XDG_DATA_HOME/openember` or `~/.local/share/openember`.
+pub fn data_folder() -> PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_DATA_HOME") {
+        return PathBuf::from(dir).join("openember");
+    }
+    let home = std::env::var_os("HOME").unwrap_or_default();
+    PathBuf::from(home).join(".local/share/openember")
+}
+
+/// The folder user presets are saved into.
+pub fn presets_folder() -> PathBuf {
+    data_folder().join("presets")
+}
+
+/// The settings file.
+pub fn settings_path() -> PathBuf {
+    data_folder().join("settings.json")
+}
+
+impl Settings {
+    /// Reads the settings file, or gives the defaults when it is missing or
+    /// unreadable. A broken file never stops the app.
+    pub fn load(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    /// Writes the settings file, making its folder first.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
+        fs::write(path, text).map_err(|error| error.to_string())
+    }
+
+    /// Adds or removes a star.
+    pub fn toggle_favourite(&mut self, id: &str) {
+        if let Some(index) = self.favourites.iter().position(|entry| entry == id) {
+            self.favourites.remove(index);
+        } else {
+            self.favourites.push(id.to_string());
+        }
+    }
+
+    /// True when the preset has a star.
+    pub fn is_favourite(&self, id: &str) -> bool {
+        self.favourites.iter().any(|entry| entry == id)
+    }
+
+    /// Counts one more open of a preset.
+    pub fn bump_use(&mut self, id: &str) {
+        *self.uses.entry(id.to_string()).or_insert(0) += 1;
+    }
+
+    /// How many times a preset was opened.
+    pub fn uses_of(&self, id: &str) -> u32 {
+        self.uses.get(id).copied().unwrap_or(0)
+    }
+
+    /// Puts a file at the top of the recent list, without repeats, and keeps
+    /// the last [`RECENT_LIMIT`].
+    pub fn touch_recent(&mut self, path: &Path, title: &str) {
+        self.recent.retain(|entry| entry.path != path);
+        self.recent.insert(
+            0,
+            RecentFile {
+                path: path.to_path_buf(),
+                title: title.to_string(),
+            },
+        );
+        self.recent.truncate(RECENT_LIMIT);
+    }
+}

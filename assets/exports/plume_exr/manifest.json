@@ -1,0 +1,26 @@
+{
+  "name": "plume_exr",
+  "start": 40,
+  "end": 40,
+  "step": 1,
+  "width": 160,
+  "height": 90,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "exr",
+  "pattern": "plume_{frame:04}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 1,
+  "file_count": 1,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume_0040.exr",
+      "frame": 40,
+      "bytes": 231811,
+      "checksum": "8a0113a22d1b4d1c"
+    }
+  ]
+}

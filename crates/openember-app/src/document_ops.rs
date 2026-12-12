@@ -1,0 +1,195 @@
+//! Loading, saving and applying documents from the menu and the library.
+
+use openember_graph::presets::graph_preset;
+use openember_graph::{Document, force_scale, mask_fields};
+use openember_io::{Scene, SceneRender, load_preset, load_scene, save_scene, write_vdb};
+use openember_render::LookSettings;
+use openember_ui::{RenderKnobs, ScenePreset};
+
+use crate::app::{MenuAction, State};
+use crate::graph_scene;
+use crate::helpers::{apply_compiled, preset_name, resolution_for};
+
+impl State {
+    pub(crate) fn handle_menu(&mut self, action: MenuAction) -> Result<String, String> {
+        match action {
+            MenuAction::SaveScene(path) => {
+                let scene = Scene::new(
+                    preset_name(self.ui.preset),
+                    &self.ui.sim,
+                    SceneRender {
+                        exposure: self.ui.render.exposure,
+                        smoke_sigma: self.ui.render.smoke_sigma,
+                        emission: self.ui.render.emission,
+                        fire_threshold: self.ui.render.fire_threshold,
+                        zoom: self.ui.zoom,
+                    },
+                );
+                save_scene(&path, &scene).map_err(|error| error.to_string())?;
+                Ok(format!("saved {}", path.display()))
+            }
+            MenuAction::OpenScene(path) => {
+                let scene = load_scene(&path).map_err(|error| error.to_string())?;
+                self.apply_scene(scene)?;
+                Ok(format!("opened {}", path.display()))
+            }
+            MenuAction::ExportVdb(path) => {
+                let volume = self
+                    .solver
+                    .read_volume()
+                    .map_err(|error| error.to_string())?;
+                write_vdb(&path, &self.grid, &volume).map_err(|error| error.to_string())?;
+                let size = std::fs::metadata(&path)
+                    .map(|meta| meta.len())
+                    .unwrap_or_default();
+                Ok(format!("{} bytes -> {}", size, path.display()))
+            }
+            MenuAction::SavePreset => {
+                self.library.save.open_for(&self.document.name);
+                Ok("save as preset".to_string())
+            }
+            // The plume preset ships as a graph, so it is compiled, not read
+            // from the scene file. Both paths give the same numbers.
+            MenuAction::LoadPreset("plume") => self.apply_graph(),
+            MenuAction::LoadGraphPreset(name) => self.apply_graph_preset(name),
+            MenuAction::LoadPreset(name) => {
+                let scene = load_preset(name).map_err(|error| error.to_string())?;
+                self.apply_scene(scene)?;
+                Ok(format!("loaded preset {name}"))
+            }
+        }
+    }
+
+    /// Loads the document's graph into the live panel and the solver grid.
+    pub(crate) fn apply_graph(&mut self) -> Result<String, String> {
+        self.graph_emitters.clear();
+        self.graph_forces.clear();
+        self.graph_masks.clear();
+        self.graph_colliders.clear();
+        apply_compiled(&self.document, &mut self.ui).map_err(|error| error.to_string())?;
+        self.ui.preset = ScenePreset::Plume;
+        self.ui.scene_label = Some(self.document.name.clone());
+        let compiled = self.document.compile().map_err(|error| error.to_string())?;
+        self.ui.look = crate::look_map::look_from(&compiled.render);
+        self.graph_masks = compiled.masks.clone();
+        self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
+        self.graph_force_scale = force_scale(&compiled.masks);
+        self.graph_colliders =
+            graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
+                .map_err(|error| error.to_string())?;
+        self.resize_grid().map_err(|error| error.to_string())?;
+        let compiled = self.document.compile().map_err(|error| error.to_string())?;
+        Ok(format!(
+            "compiled graph {}: {} nodes, {} links, {} emitter(s)",
+            self.document.name,
+            self.document.graph.nodes().len(),
+            self.document.graph.links().len(),
+            compiled.emitters.len()
+        ))
+    }
+
+    /// Loads one of the shape presets, which run their emitters from the graph.
+    pub(crate) fn apply_graph_preset(&mut self, name: &str) -> Result<String, String> {
+        let document = graph_preset(name).ok_or_else(|| format!("unknown graph preset {name}"))?;
+        self.open_document(document)
+    }
+
+    /// Loads a whole document: compiled values, masks, colliders and a fresh grid.
+    pub(crate) fn open_document(&mut self, document: Document) -> Result<String, String> {
+        let compiled = document.compile().map_err(|error| error.to_string())?;
+        let base = ScenePreset::Plume.render();
+        self.ui.sim = compiled.params;
+        self.ui.render = RenderKnobs {
+            exposure: compiled.render.exposure,
+            emission: compiled.render.emission_strength,
+            fire_threshold: compiled.render.blackbody_ramp_position,
+            ..base
+        };
+        if let Some(resolution) = resolution_for(compiled.resolution) {
+            self.ui.resolution = resolution;
+        }
+        self.ui.preset = ScenePreset::Plume;
+        let camera = document.camera;
+        self.ui.zoom = camera.zoom;
+        self.ui.yaw = camera.yaw;
+        self.ui.pitch = camera.pitch;
+        self.ui.focal_length = camera.focal_length;
+        self.ui.aperture = camera.aperture;
+        self.ui.look = crate::look_map::look_from(&compiled.render);
+        self.graph_masks = compiled.masks.clone();
+        self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
+        self.graph_force_scale = force_scale(&compiled.masks);
+        self.graph_colliders =
+            graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
+                .map_err(|error| error.to_string())?;
+        self.document = document;
+        self.graph_emitters = compiled.emitters;
+        self.graph_forces = compiled.forces;
+        self.ui.scene_label = Some(self.document.name.clone());
+        self.resize_grid().map_err(|error| error.to_string())?;
+        Ok(format!(
+            "loaded {}: {} emitter(s), {} force(s)",
+            self.document.name,
+            self.graph_emitters.len(),
+            self.graph_forces.len()
+        ))
+    }
+
+    /// Opens a library preset by id and marks it as the open one.
+    pub(crate) fn open_library_preset(&mut self, id: &str) -> Result<String, String> {
+        let document = self.library.document(id)?;
+        self.open_document(document)?;
+        self.library.mark_open(id);
+        Ok(format!("opened {}", self.document.name))
+    }
+
+    /// Opens a renamed copy of a library preset.
+    pub(crate) fn duplicate_library_preset(&mut self, id: &str) -> Result<String, String> {
+        let mut document = self.library.document(id)?;
+        let title = self.library.library.duplicate_title(&document.name);
+        document.name = title.clone();
+        self.open_document(document)?;
+        Ok(format!("opened copy {title}"))
+    }
+
+    /// Opens a scene file from the recents.
+    pub(crate) fn open_scene_path(&mut self, path: &std::path::Path) -> Result<String, String> {
+        let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+        let document = Document::parse_json(&text).map_err(|error| error.to_string())?;
+        self.open_document(document)?;
+        Ok(format!("opened {}", path.display()))
+    }
+
+    pub(crate) fn apply_scene(&mut self, scene: Scene) -> Result<(), String> {
+        self.graph_emitters.clear();
+        self.graph_forces.clear();
+        self.graph_masks.clear();
+        self.graph_mask_grids.clear();
+        self.graph_colliders.clear();
+        self.ui.scene_label = None;
+        self.ui.look = LookSettings::legacy();
+        self.ui.sim = scene.sim.to_params();
+        self.ui.render = RenderKnobs {
+            exposure: scene.render.exposure,
+            white_point: 6.0,
+            bloom: 0.12,
+            bloom_threshold: 1.0,
+            smoke_sigma: scene.render.smoke_sigma,
+            emission: scene.render.emission,
+            fire_threshold: scene.render.fire_threshold,
+            detail: 1.0,
+        };
+        self.ui.zoom = scene.render.zoom;
+        self.ui.yaw = 0.0;
+        self.ui.pitch = 0.0;
+        self.ui.preset = match scene.preset.as_str() {
+            "explosion" => ScenePreset::Explosion,
+            "candle" => ScenePreset::Candle,
+            "chimney" => ScenePreset::Chimney,
+            _ => ScenePreset::Plume,
+        };
+        self.resize_grid().map_err(|error| error.to_string())?;
+        self.applied_preset = self.ui.preset;
+        Ok(())
+    }
+}

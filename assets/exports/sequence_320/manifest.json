@@ -1,0 +1,56 @@
+{
+  "name": "sequence_320",
+  "start": 40,
+  "end": 45,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "png",
+  "pattern": "plume_{frame:04}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 6,
+  "file_count": 6,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume_0040.png",
+      "frame": 40,
+      "bytes": 102231,
+      "checksum": "916a04d98291678d"
+    },
+    {
+      "path": "plume_0041.png",
+      "frame": 41,
+      "bytes": 102233,
+      "checksum": "f1c17c5f549d78e3"
+    },
+    {
+      "path": "plume_0042.png",
+      "frame": 42,
+      "bytes": 102221,
+      "checksum": "88f9ca137d1c5405"
+    },
+    {
+      "path": "plume_0043.png",
+      "frame": 43,
+      "bytes": 102220,
+      "checksum": "8ea2c9d69439b121"
+    },
+    {
+      "path": "plume_0044.png",
+      "frame": 44,
+      "bytes": 102214,
+      "checksum": "a64c941b879e0d36"
+    },
+    {
+      "path": "plume_0045.png",
+      "frame": 45,
+      "bytes": 102211,
+      "checksum": "27aadba33321e4aa"
+    }
+  ]
+}

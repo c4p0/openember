@@ -1,0 +1,230 @@
+//! Paints the canvas: dot grid, links, cards, ports and the drag overlays.
+
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use openember_graph::{Graph, NodeId};
+use openember_ui::theme;
+
+use crate::graph_canvas::layout::{self, Card, PORT_R, View};
+use crate::graph_canvas::{links, shade};
+
+/// What the pointer is doing, for the drawing of the drag overlays.
+#[derive(Clone, Copy, Debug)]
+pub enum Overlay {
+    /// A link drag from one port to the cursor.
+    Link {
+        /// Where the drag started, in screen space.
+        from: Pos2,
+        /// Where the cursor is, in screen space.
+        to: Pos2,
+        /// Type the drag carries.
+        kind: openember_graph::PinKind,
+        /// True when the port under the cursor accepts the link.
+        valid: bool,
+    },
+    /// A selection box.
+    Box(Rect),
+}
+
+/// Card fill: Basis neutral-1000.
+const CARD_FILL: Color32 = openember_ui::theme::LAYER_2;
+/// Card title bar: Basis neutral-900, one step above the body.
+const CARD_HEADER: Color32 = openember_ui::theme::ELEVATED;
+/// Card border: Basis neutral-900.
+const CARD_BORDER: Color32 = openember_ui::theme::BORDER_SUBTLE;
+
+/// The selection and drag marks one frame draws.
+pub struct Marks<'a> {
+    /// Selected nodes.
+    pub selection: &'a [NodeId],
+    /// Selected link.
+    pub selected_link: Option<openember_graph::Link>,
+    /// Link under the pointer.
+    pub hovered_link: Option<openember_graph::Link>,
+    /// The drag overlay, if there is one.
+    pub overlay: Option<Overlay>,
+}
+
+/// Draws one frame of the canvas.
+pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) {
+    let Marks {
+        selection,
+        selected_link,
+        hovered_link,
+        overlay,
+    } = marks;
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, theme::PASTEBOARD);
+    shade::grid(&painter, rect, view);
+    for link in graph.links() {
+        let Some((from, to)) = links::ends(graph, *link, view, rect) else {
+            continue;
+        };
+        let active = Some(*link) == selected_link
+            || Some(*link) == hovered_link
+            || selection
+                .iter()
+                .any(|id| *id == link.from.node || *id == link.to.node);
+        let blockers = links::blockers(graph, *link, view, rect);
+        shade::route(&painter, from, to, &blockers, links::stroke(active, false));
+    }
+    if let Some(Overlay::Link {
+        from,
+        to,
+        kind,
+        valid,
+    }) = overlay
+    {
+        let color = if valid {
+            layout::port_color(kind)
+        } else {
+            theme::NEGATIVE
+        };
+        shade::curve(&painter, from, to, Stroke::new(3.0, color));
+    }
+    for node in graph.nodes() {
+        card(&painter, view, rect, node, selection.contains(&node.id));
+    }
+    match overlay {
+        Some(Overlay::Link {
+            to, kind, valid, ..
+        }) => {
+            let ring = if valid {
+                layout::port_color(kind)
+            } else {
+                theme::NEGATIVE
+            };
+            painter.circle_stroke(to, 6.0, Stroke::new(2.0, ring));
+        }
+        Some(Overlay::Box(box_rect)) => {
+            painter.rect_filled(box_rect, 0.0, theme::ACCENT.gamma_multiply(0.12));
+            painter.rect_stroke(
+                box_rect,
+                0.0,
+                Stroke::new(1.0, theme::ACCENT),
+                StrokeKind::Inside,
+            );
+        }
+        None => {}
+    }
+}
+
+/// One node card with its ports and summary.
+pub fn card(
+    painter: &Painter,
+    view: View,
+    rect: Rect,
+    node: &openember_graph::Node,
+    selected: bool,
+) {
+    let card = layout::card(node);
+    let screen = map(view, rect, &card);
+    let painter = &painter.with_clip_rect(screen.rect);
+    let border = if selected {
+        Stroke::new(2.0, theme::ACCENT)
+    } else {
+        Stroke::new(1.0, CARD_BORDER)
+    };
+    let (dy, _, alpha) = theme::SHADOW_1;
+    let shadow = Rect::from_min_max(
+        screen.rect.min + vec2(0.0, dy),
+        screen.rect.max + vec2(0.0, dy),
+    );
+    painter.rect_filled(
+        shadow,
+        corner(),
+        theme::SHADOW_INK.gamma_multiply(alpha as f32 / 255.0),
+    );
+    painter.rect_filled(screen.rect, corner(), CARD_FILL);
+    painter.rect_stroke(screen.rect, corner(), border, StrokeKind::Inside);
+    painter.rect_filled(screen.header, corner(), CARD_HEADER);
+    painter.hline(
+        screen.header.x_range(),
+        screen.header.max.y,
+        Stroke::new(1.0, CARD_BORDER),
+    );
+    painter.text(
+        screen.header.left_center() + vec2(theme::SPACE_8, 0.0),
+        Align2::LEFT_CENTER,
+        card_title(node),
+        FontId::proportional(theme::FONT_LABEL),
+        theme::TEXT,
+    );
+    let summary = painter.layout(
+        node.kind.summary().to_string(),
+        FontId::proportional(theme::FONT_SMALL),
+        theme::TEXT_SUBDUED,
+        screen.body.width(),
+    );
+    painter.galley(screen.body.left_top(), summary, theme::TEXT_SUBDUED);
+    for (kind, at) in &screen.inputs {
+        port(painter, *at, *kind);
+        painter.text(
+            *at + vec2(12.0, 0.0),
+            Align2::LEFT_CENTER,
+            kind.label(),
+            FontId::proportional(theme::FONT_SMALL),
+            theme::TEXT,
+        );
+    }
+    for (kind, at) in &screen.outputs {
+        port(painter, *at, *kind);
+        painter.text(
+            *at + vec2(-12.0, 0.0),
+            Align2::RIGHT_CENTER,
+            kind.label(),
+            FontId::proportional(theme::FONT_SMALL),
+            theme::TEXT,
+        );
+    }
+    let _ = &card;
+}
+
+fn card_title(node: &openember_graph::Node) -> String {
+    format!("{} · {}", node.name, node.kind.label())
+}
+
+/// A port dot in its channel colour.
+pub fn port(painter: &Painter, at: Pos2, kind: openember_graph::PinKind) {
+    painter.circle_filled(at, PORT_R, layout::port_color(kind));
+    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::PASTEBOARD));
+}
+
+/// Maps a card from graph space to screen space.
+fn map(view: View, rect: Rect, card: &Card) -> Card {
+    let one = |p: Pos2| view.screen(rect, p);
+    let map_rect = |r: Rect| Rect::from_min_max(one(r.min), one(r.max));
+    Card {
+        rect: map_rect(card.rect),
+        header: map_rect(card.header),
+        body: map_rect(card.body),
+        inputs: card
+            .inputs
+            .iter()
+            .map(|(kind, at)| (*kind, one(*at)))
+            .collect(),
+        outputs: card
+            .outputs
+            .iter()
+            .map(|(kind, at)| (*kind, one(*at)))
+            .collect(),
+    }
+}
+
+fn corner() -> egui::CornerRadius {
+    egui::CornerRadius::same(theme::RADIUS_PANEL)
+}
+
+/// The status line at the bottom of the canvas.
+pub fn status(painter: &Painter, rect: Rect, text: &str) {
+    if text.trim().is_empty() {
+        return;
+    }
+    let at = pos2(rect.min.x + 12.0, rect.max.y - 12.0);
+    painter.text(
+        at,
+        Align2::LEFT_BOTTOM,
+        text,
+        FontId::proportional(12.0),
+        theme::TEXT_SUBDUED,
+    );
+}

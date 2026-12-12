@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+Cargo.lock text eol=lf
+*.md text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.wgsl text eol=lf
+*.yml text eol=lf
+
+*.png binary
+*.jpg binary

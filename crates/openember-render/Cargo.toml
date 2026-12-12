@@ -1,0 +1,23 @@
+[package]
+name = "openember-render"
+description = "Volume rendering for OpenEmber"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+glam.workspace = true
+openember-core = { path = "../openember-core" }
+png = "0.18"
+thiserror.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+openember-gpu = { path = "../openember-gpu" }
+openember-ui = { path = "../openember-ui" }

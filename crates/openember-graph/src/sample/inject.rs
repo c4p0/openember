@@ -1,0 +1,172 @@
+//! Per-cell sources for the solver's field injection.
+//!
+//! An emitter writes three things: density from its `fuel`, its own
+//! `temperature`, and a velocity target from `velocity` times
+//! `velocity_rate`. The samples cover the box that holds every active emitter,
+//! so the app uploads one small block instead of the whole grid.
+
+use openember_core::Grid;
+
+use crate::EmitterSource;
+use crate::sample::shape;
+
+/// Per-cell sources over one box of cells, row-major with x fastest.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EmitterFields {
+    /// First cell of the box, in cells.
+    pub min: [u32; 3],
+    /// Size of the box, in cells.
+    pub size: [u32; 3],
+    /// Density target per cell.
+    pub density: Vec<f32>,
+    /// Temperature target per cell.
+    pub temperature: Vec<f32>,
+    /// Velocity target per cell, in metres per second.
+    pub velocity: Vec<[f32; 3]>,
+    /// How strongly the velocity target applies, 0 to 1.
+    pub weight: Vec<f32>,
+}
+
+/// Samples every active emitter into one box.
+///
+/// `time` is seconds since the run start. With no active emitter the box has a
+/// zero size and every vector is empty.
+pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> EmitterFields {
+    let active: Vec<&EmitterSource> = emitters
+        .iter()
+        .filter(|emitter| emitter.is_active(time))
+        .collect();
+    let size = grid.size;
+    if active.is_empty() || size.contains(&0) {
+        return EmitterFields::default();
+    }
+
+    let mut low = [f32::MAX; 3];
+    let mut high = [f32::MIN; 3];
+    for emitter in &active {
+        let (min, max) = shape::bounds(&emitter.shape);
+        for axis in 0..3 {
+            low[axis] = low[axis].min(min[axis]);
+            high[axis] = high[axis].max(max[axis]);
+        }
+    }
+    let cell = grid.cell_size;
+    let half = [
+        size[0] as f32 * 0.5,
+        size[1] as f32 * 0.5,
+        size[2] as f32 * 0.5,
+    ];
+    let mut min = [0u32; 3];
+    let mut span = [0u32; 3];
+    for axis in 0..3 {
+        let (start, end) = cell_span(cell, half[axis], size[axis], low[axis], high[axis]);
+        min[axis] = start;
+        span[axis] = end + 1 - start;
+    }
+    let cells = span[0] as usize * span[1] as usize * span[2] as usize;
+    let mut out = EmitterFields {
+        min,
+        size: span,
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+        weight: vec![0.0; cells],
+    };
+
+    for z in 0..span[2] {
+        let pz = (min[2] + z) as f32 - half[2];
+        for y in 0..span[1] {
+            let py = (min[1] + y) as f32 - half[1];
+            for x in 0..span[0] {
+                let px = (min[0] + x) as f32 - half[0];
+                let point = [px * cell, py * cell, pz * cell];
+                let index =
+                    x as usize + span[0] as usize * (y as usize + span[1] as usize * z as usize);
+                let cell_index = [min[0] + x, min[1] + y, min[2] + z];
+                if let Some((density, heat, target, weight)) =
+                    cell_source(&active, point, cell_index)
+                {
+                    out.density[index] = density;
+                    out.temperature[index] = heat;
+                    out.velocity[index] = target;
+                    out.weight[index] = weight;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Adds up every emitter that covers `point`. `None` when none does.
+fn cell_source(
+    emitters: &[&EmitterSource],
+    point: [f32; 3],
+    cell: [u32; 3],
+) -> Option<(f32, f32, [f32; 3], f32)> {
+    let mut density = 0.0;
+    let mut heat = 0.0;
+    let mut target = [0.0; 3];
+    let mut sum = 0.0;
+    let mut weight = 0.0_f32;
+    for emitter in emitters {
+        if !emitter.mask.contains(point) {
+            continue;
+        }
+        let w = shape::weight(&emitter.shape, point);
+        if w <= 0.0 {
+            continue;
+        }
+        density += emitter.fuel.max(0.0) * w;
+        heat += emitter.temperature.max(0.0) * w;
+        let axis = unit(emitter.velocity);
+        for (channel, slot) in target.iter_mut().enumerate() {
+            let speed = emitter.velocity_rate * (1.0 + jitter(cell, channel as u32));
+            *slot += axis[channel] * speed * w;
+        }
+        sum += w;
+        weight = weight.max(w);
+    }
+    if sum <= 0.0 {
+        return None;
+    }
+    for slot in &mut target {
+        *slot /= sum;
+    }
+    Some((density / sum, heat / sum, target, weight))
+}
+
+/// Unit vector in the direction of `v`, or zero when `v` has no length.
+fn unit(v: [f32; 3]) -> [f32; 3] {
+    let length = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if !length.is_finite() || length <= 0.0 {
+        return [0.0; 3];
+    }
+    [v[0] / length, v[1] / length, v[2] / length]
+}
+
+/// About ±15 percent, the same for the same cell and channel every time.
+fn jitter(cell: [u32; 3], channel: u32) -> f32 {
+    let mut h = cell[0]
+        .wrapping_mul(0x9E37_79B1)
+        .wrapping_add(cell[1].wrapping_mul(0x85EB_CA77))
+        .wrapping_add(cell[2].wrapping_mul(0xC2B2_AE3D))
+        .wrapping_add(channel.wrapping_mul(0x27D4_EB2F));
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    let unit = (h & 0xFFFF) as f32 / 65_535.0;
+    (unit * 2.0 - 1.0) * 0.15
+}
+
+/// Inclusive first and last cell that cover `min..max` metres, inside the grid.
+fn cell_span(cell: f32, half: f32, count: u32, min: f32, max: f32) -> (u32, u32) {
+    let last = count.saturating_sub(1);
+    if !(cell.is_finite() && cell > 0.0) || count == 0 {
+        return (0, 0);
+    }
+    let low = (min / cell + half).floor() as i64;
+    let high = (max / cell + half).ceil() as i64;
+    let low = low.clamp(0, last as i64) as u32;
+    let high = high.clamp(0, last as i64) as u32;
+    (low.min(high), high)
+}

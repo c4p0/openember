@@ -1,0 +1,296 @@
+# OpenEmber
+
+OpenEmber is a free, open-source tool for real-time smoke, fire and explosions
+in a box, for artists and technical directors who want to change a knob and see
+the fire move now.
+
+![The OpenEmber window with the panel, preset list and live smoke](assets/screenshots/app_window.png)
+
+![A smoke plume rising from a source on the ground](assets/screenshots/plume_smoke.png)
+
+![A yellow-orange fire plume with a grey smoke cap](assets/screenshots/plume_fire.png)
+
+![A 128-cubed smoke plume rendered at 1280 by 720](assets/screenshots/plume_128.png)
+
+## Quick start
+
+Install Rust 1.95 or newer from [rustup.rs](https://rustup.rs), then:
+
+```sh
+git clone https://github.com/opencodepers/openember
+cd openember
+cargo run --release -p openember-app
+```
+
+Or install the app binary:
+
+```sh
+cargo install --path crates/openember-app
+openember
+```
+
+The app opens a window with a parameter panel and a 3D viewport. It needs a
+display and a Vulkan, Metal or DirectX 12 adapter.
+
+On a headless machine, use the CLI instead. It needs no window and no GPU:
+
+```sh
+cargo run --release -p openember-cli -- doctor --json
+cargo run --release -p openember-cli -- new scene.json --json
+cargo run --release -p openember-cli -- run scene.json --frames 120 --out frames --json
+```
+
+`run` writes `frames/frame_0001.png` to `frame_0120.png` and a 4x4 `sheet.png`.
+The scene is at 32³ by default; pass `--res 64` or `--res 128` to raise it.
+
+## Presets
+
+- **Plume**: three small smoke holes in a ring, for a billowing smoke plume.
+- **Explosion**: a strong eight-frame burst that shrinks and breaks into burning fragments.
+- **Candle**: a cream wax body, a black wick and a small yellow flame with a smoke thread.
+- **Chimney**: a dark stone block with a hole and a tall grey column leaving the wall.
+
+### Install from a release
+
+Prebuilt binaries for Linux x86-64, macOS arm64 and Windows x86-64 are on the
+[releases page](https://github.com/opencodepers/openember/releases). The
+archives hold `openember` (the app), `openember-cli` and `openember-mcp`.
+
+Linux:
+
+```sh
+curl -LO https://github.com/opencodepers/openember/releases/latest/download/openember-linux-x86_64.tar.gz
+tar -xzf openember-linux-x86_64.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 openember openember-cli openember-mcp ~/.local/bin/
+```
+
+macOS on Apple silicon:
+
+```sh
+curl -LO https://github.com/opencodepers/openember/releases/latest/download/openember-macos-arm64.tar.gz
+tar -xzf openember-macos-arm64.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 openember openember-cli openember-mcp ~/.local/bin/
+```
+
+On Windows, download `openember-windows-x86_64.zip` and unpack it. The release
+builds are made by the `Release` workflow on a `v*` tag.
+
+## Export
+
+Every export runs without a window. In the app, the **Export** button opens the
+same settings as a dialog. A script has two ways in: flags, or environment
+variables. Flags win when both are given, the variables fill in the rest, and
+the defaults come last. Both end in the same exporter, so the files and the
+manifest are identical. The `openember-cli export flipbook` command calls that
+same exporter too.
+
+### From the command line
+
+```sh
+# A 4x3 flipbook of frames 1 to 24 at 512x288, as one atlas and one sidecar.
+./target/release/openember --export flipbook --out assets/exports/plume_flip.png \
+  --columns 4 --rows 3 --start 1 --end 24 --size 512x288
+
+# A PNG sequence with a chosen name pattern.
+./target/release/openember --export sequence --out assets/exports/plume_seq \
+  --start 1 --end 24 --size 512x288 --pattern "{name}_{frame:04}.png"
+
+# One linear float EXR per frame, and one VDB per frame at a 64 grid.
+./target/release/openember --export exr --out assets/exports/plume_exr \
+  --start 40 --end 40 --size 160x90
+./target/release/openember --export vdb --out assets/exports/plume_vdb \
+  --start 40 --end 40 --resolution 64
+```
+
+`--out` is the folder the files land in. For a flipbook it names the run, and
+the atlas takes that name inside it: `--out flip.png` writes `flip/flip.png`,
+`flip/flip.json` and `flip/manifest.json`. Other flags: `--step`, `--fps`,
+`--pass`, `--quality`, `--resolution` (solver grid for VDB) and `--pattern`.
+
+### From environment variables
+
+Set `OPENEMBER_EXPORT_RUN` to a format and pick the rest with variables:
+
+```sh
+# A PNG sequence: 6 frames at 320x180, named plume_0040.png to plume_0045.png.
+OPENEMBER_EXPORT_RUN=png \
+  OPENEMBER_EXPORT_NAME=sequence_320 \
+  OPENEMBER_EXPORT_START=40 OPENEMBER_EXPORT_END=45 \
+  OPENEMBER_EXPORT_WIDTH=320 OPENEMBER_EXPORT_HEIGHT=180 \
+  OPENEMBER_EXPORT_QUALITY=low \
+  OPENEMBER_EXPORT_PATTERN='plume_{frame:04}' \
+  ./target/release/openember
+
+# A 2x3 flipbook of the same 6 frames: one atlas and one sidecar.
+OPENEMBER_EXPORT_RUN=flipbook \
+  OPENEMBER_EXPORT_NAME=flipbook_2x3 \
+  OPENEMBER_EXPORT_START=40 OPENEMBER_EXPORT_END=45 \
+  OPENEMBER_EXPORT_COLUMNS=2 OPENEMBER_EXPORT_ROWS=3 \
+  OPENEMBER_EXPORT_WIDTH=320 OPENEMBER_EXPORT_HEIGHT=180 \
+  OPENEMBER_EXPORT_PATTERN='flipbook_{frame:04}' \
+  ./target/release/openember
+
+# One linear float EXR frame, and one small VDB frame.
+OPENEMBER_EXPORT_RUN=exr OPENEMBER_EXPORT_NAME=plume_exr \
+  OPENEMBER_EXPORT_START=40 OPENEMBER_EXPORT_END=40 \
+  OPENEMBER_EXPORT_WIDTH=160 OPENEMBER_EXPORT_HEIGHT=90 \
+  OPENEMBER_EXPORT_PATTERN='plume_{frame:04}' ./target/release/openember
+
+OPENEMBER_EXPORT_RUN=vdb OPENEMBER_EXPORT_NAME=plume_vdb \
+  OPENEMBER_EXPORT_START=40 OPENEMBER_EXPORT_END=40 \
+  OPENEMBER_EXPORT_RESOLUTION=32 \
+  OPENEMBER_EXPORT_PATTERN='plume_{frame:04}' ./target/release/openember
+```
+
+A run writes `OPENEMBER_EXPORT_FOLDER/<name>/` (`assets/exports` by default) and
+ends with `manifest.json`. It steps the solver from frame 0, so a run that
+starts at frame 150 simulates 150 frames first.
+
+Other variables: `OPENEMBER_EXPORT_STEP`, `OPENEMBER_EXPORT_PASS`,
+`OPENEMBER_EXPORT_RESOLUTION` (grid size of the exported scene) and
+`OPENEMBER_EXPORT_FOLDER`.
+
+**Formats**
+
+| `OPENEMBER_EXPORT_RUN` | Files | Notes |
+| --- | --- | --- |
+| `sequence` / `png` | one PNG per frame | 8-bit sRGB with alpha, tone-mapped |
+| `exr` | one EXR per frame | 32-bit float, no tone map; linearised from the sRGB frame, so it is not raw HDR |
+| `vdb` | one VDB per frame | OpenVDB, `density` and `temperature` as 32-bit float grids, uncompressed at the scene resolution |
+| `flipbook` | one PNG atlas + one JSON sidecar + manifest | cells `columns x rows`, frames left to right, top to bottom |
+
+**Names**: `{name}`, `{frame}`, `{frame:04}` (zero padded) and `{ext}`. A
+pattern without a frame token writes the same file again for each frame. The
+frame number is the scene frame, not the loop index.
+
+**Manifest** (`manifest.json`): name, start, end, step, width, height, pass,
+quality, fps, format, pattern, columns, rows, frames, file count, the cancel
+flag, and one entry per file with its relative path, frame, byte size and an
+FNV-1a 64 checksum as 16 hex characters. The manifest does not list itself.
+
+**Flipbook sidecar**: `flake_0150.json` next to the atlas holds `frame_width`,
+`frame_height`, `count`, `columns`, `rows`, `atlas`, `start`, `end`, `step` and
+`pass`. Cells the frames do not fill stay transparent.
+
+Examples in this repo: `assets/exports/sequence_320/`,
+`assets/exports/flipbook_2x3/`, `assets/exports/plume_exr/` and
+`assets/exports/plume_vdb/`.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| Space | Play or pause |
+| Right arrow | Step one frame while paused |
+| R | Reset the camera |
+| Drag in the viewport | Orbit the camera |
+| Mouse wheel in the viewport | Zoom |
+| Left panel | Every simulation and render parameter; each group has Reset |
+| File menu | Save scene, open scene, export VDB |
+| Presets menu | Plume, Explosion, Candle, Chimney |
+
+The app chooses the substep count each frame from the maximum speed (CFL). The
+panel shows the count it used. Turn off **Adaptive (CFL)** to hold a fixed
+count; **Substep ceiling** caps the automatic count at 1 to 8.
+
+## AI
+
+`openember-cli` is made for agents: every command prints one JSON object with
+`--json`, exits 0 on success and 1 on failure, and never asks a question. The
+command table, JSON contract and examples are in [docs/AI.md](docs/AI.md).
+
+`openember-mcp` exposes the same commands as MCP tools over stdio, plus
+resources and prompts. Install it on your PATH:
+
+```sh
+cargo install --path crates/openember-mcp
+```
+
+Claude Code:
+
+```sh
+claude mcp add openember -e OPENEMBER_CPU=1 -- openember-mcp
+```
+
+Generic MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "openember": {
+      "type": "stdio",
+      "command": "openember-mcp",
+      "args": [],
+      "env": { "OPENEMBER_CPU": "1" }
+    }
+  }
+}
+```
+
+Start the client in the folder where files may be written; that folder is the
+server's security boundary. The server speaks MCP revision 2025-06-18. It makes
+no network calls and collects no data. `OPENEMBER_CPU=1` is optional.
+
+## File formats
+
+- **OpenVDB**: `density` and `temperature` as 32-bit float grids, grid type
+  `Tree_float_5_4_3`, no compression. Grids up to 128³. See
+  [docs/FORMATS.md](docs/FORMATS.md).
+- **PNG sequence and flipbook**: the exporter writes one PNG per frame, or one
+  atlas of the columns and rows you pick, plus a JSON sidecar and a manifest.
+  See [Export](#export). The older CLI commands `run` and `export flipbook`
+  still write a density sheet from an orthographic front view.
+- **Scene JSON**: version 1, with all simulation fields, the render look and
+  the preset name. Four presets ship: `plume`, `explosion`, `candle`,
+  `chimney`.
+
+## Performance
+
+Times are milliseconds per full step on **lavapipe**, a software Vulkan device.
+No hardware GPU was measured on this project. The 8 ms hardware frame gate is
+therefore **open**; do not read these numbers as hardware results. Full table
+and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+| Resolution | 1 substep | 4 substeps | 8 substeps |
+| --- | --- | --- | --- |
+| GPU 128³ | 217.6 | 793.1 | 1583.4 |
+| GPU 128³, 6 substeps | 868.8 | — | — |
+| CPU 128³ | 248.3 | 900.5 | 1974.6 |
+| GPU 64³ | 34.7 | 118.2 | 247.3 |
+| CPU 64³ | 32.9 | 122.1 | 294.7 |
+
+Run it yourself:
+
+```sh
+cargo run --release -p openember-cli -- benchmark --matrix
+OPENEMBER_CPU=1 cargo run --release -p openember-cli -- benchmark --matrix
+```
+
+With no adapter at all, the matrix uses the 32³ CPU fallback for every row.
+With `OPENEMBER_CPU=1` it runs the CPU solver at all three sizes.
+
+## What it does not do yet
+
+- No one has opened an exported VDB in Blender or Houdini. The format passes an
+  independent reader, not those programs.
+- No hardware GPU was measured. All GPU numbers come from software Vulkan.
+- The MCP server is local stdio only: no HTTP transport, auth or multi-client
+  support.
+- No VDB or image import, no meshes, no multiple lights, no render farm.
+- The exporter writes one 128³ field per file, with no animation or velocity
+  grids.
+- The macOS build is arm64 only. Windows and macOS binaries are built by CI but
+  were not run on this machine.
+
+## Documentation
+
+- [docs/README.md](docs/README.md) is the index.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the crate map and data flow.
+- [docs/PROGRESS.md](docs/PROGRESS.md) is the phase log with proofs and gaps.
+- [CONTRIBUTING.md](CONTRIBUTING.md) gives the checks for a change.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 The OpenEmber authors.

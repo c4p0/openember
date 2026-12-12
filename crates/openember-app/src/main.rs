@@ -1,0 +1,88 @@
+mod app;
+mod camera;
+mod camera_bar;
+mod capture;
+mod collider_gizmo;
+mod curve_editor;
+mod document_ops;
+mod export_cli;
+mod export_fields;
+mod export_panel;
+mod export_run;
+mod export_source;
+mod export_util;
+mod frame;
+mod graph_canvas;
+mod graph_panel;
+mod graph_scene;
+mod helpers;
+mod keyed_params;
+mod library_card;
+mod library_handoff;
+mod library_state;
+mod library_thumbs;
+mod library_view;
+mod look_map;
+mod menu;
+mod paint;
+mod panels;
+mod preset_source;
+mod save_preset;
+mod scene;
+mod startup;
+mod stepping;
+mod timeline_bar;
+mod timeline_panel;
+mod timeline_seek;
+mod ui_shot;
+mod viewport_bar;
+mod window;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(options) = ui_shot::parse(&args) {
+        return match ui_shot::run(&options) {
+            Ok(()) => {
+                println!("wrote {}", options.path.display());
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("openember: ui shot failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if let Some(request) = export_cli::parse(&args) {
+        return match request.and_then(|request| request.run()) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("openember: export failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if let Ok(kind) = std::env::var("OPENEMBER_EXPORT_RUN") {
+        return match export_run::run_headless_export(&kind) {
+            Ok(message) => {
+                println!("{message}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("openember: export failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    match window::run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("openember: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

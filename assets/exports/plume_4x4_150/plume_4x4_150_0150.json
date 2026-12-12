@@ -1,0 +1,9 @@
+{
+  "frame_width": 512,
+  "frame_height": 288,
+  "count": 16,
+  "columns": 4,
+  "rows": 4,
+  "atlas": "plume_4x4_150_0150.png",
+  "pass": "beauty"
+}

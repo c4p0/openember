@@ -1,0 +1,213 @@
+//! Renders a graph document frame by frame on a device, for the exporter.
+//!
+//! This is the same simulation the viewport runs: the document is compiled, the
+//! emitters are injected, the masks and colliders are applied and the forces
+//! run at every substep. The window is not needed, so a test or a script can
+//! export a sequence.
+
+use crate::export_util::{linear_rgba, pass_for, resolution_grid, samples_for};
+use openember_core::{Grid, SimParams, Volume};
+use openember_gpu::{GpuSolver, HeadlessGpu};
+use openember_graph::{
+    CompiledForce, Document, EmitterSource, MaskGrid, Timeline, force_scale, mask_fields,
+};
+use openember_io::export::{ExportFailure, ExportSettings, Frame, FrameSource};
+use openember_render::{
+    LookSettings, Pass, RenderSettings, VolumeRenderer, divergence, pressure_scale,
+    render_to_buffer,
+};
+
+use crate::graph_scene::{self, GraphScene, SolidField};
+
+/// How many frames the viewport runs before it shows a scene.
+const SEED_FRAMES: u64 = graph_scene::SEED_FRAMES;
+
+/// A document that solves and renders on its own device.
+pub struct SceneSource {
+    gpu: HeadlessGpu,
+    solver: GpuSolver,
+    renderer: VolumeRenderer,
+    grid: Grid,
+    sim: SimParams,
+    emitters: Vec<EmitterSource>,
+    forces: Vec<CompiledForce>,
+    mask_grids: Vec<MaskGrid>,
+    force_scale: f32,
+    colliders: Vec<SolidField>,
+    look: LookSettings,
+    render: RenderSettings,
+    /// The viewport knobs the keys write into.
+    render_knobs: openember_ui::RenderKnobs,
+    pass: Pass,
+    samples: u32,
+    width: u32,
+    height: u32,
+    /// Frames the solver has run, counted from the seeded state.
+    frame: u32,
+    /// Keys of the scene, evaluated at every exported frame.
+    timeline: Timeline,
+}
+
+impl SceneSource {
+    /// Brings up a headless device and a solver for `document`.
+    pub fn new(document: &Document, settings: &ExportSettings) -> Result<Self, String> {
+        let compiled = document.compile().map_err(|error| error.to_string())?;
+        let grid = resolution_grid(compiled.resolution);
+        let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
+        let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
+            .map_err(|error| error.to_string())?;
+        let renderer =
+            VolumeRenderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8UnormSrgb)
+                .map_err(|error| error.to_string())?;
+        let mut look = crate::look_map::look_from(&compiled.render);
+        let pass = pass_for(&settings.pass);
+        look.pass = pass.id();
+        look.quality = 1;
+        let render = RenderSettings {
+            exposure: compiled.render.exposure,
+            white_point: 8.0,
+            bloom: compiled.render.bloom_strength,
+            bloom_threshold: compiled.render.bloom_threshold,
+            smoke_sigma: 5.0,
+            emission: compiled.render.emission_strength,
+            fire_threshold: compiled.render.blackbody_ramp_position,
+            zoom: 1.0,
+            detail: 1.0,
+            solid: 0,
+        };
+        let colliders = graph_scene::load_colliders(grid, &compiled.colliders, None)?;
+        let samples = samples_for(&settings.quality);
+        Ok(Self {
+            gpu,
+            solver,
+            renderer,
+            grid,
+            sim: compiled.params,
+            emitters: compiled.emitters,
+            forces: compiled.forces,
+            mask_grids: mask_fields(grid, &compiled.masks),
+            force_scale: force_scale(&compiled.masks),
+            colliders,
+            look,
+            render,
+            render_knobs: openember_ui::RenderKnobs {
+                exposure: compiled.render.exposure,
+                white_point: 8.0,
+                bloom: compiled.render.bloom_strength,
+                bloom_threshold: compiled.render.bloom_threshold,
+                smoke_sigma: 5.0,
+                emission: compiled.render.emission_strength,
+                fire_threshold: compiled.render.blackbody_ramp_position,
+                detail: 1.0,
+            },
+            pass,
+            samples,
+            width: settings.width.max(1),
+            height: settings.height.max(1),
+            frame: 0,
+            timeline: document.timeline.clone(),
+        })
+    }
+
+    /// Runs the frames up to `index`, including the seed the viewport uses.
+    fn advance(&mut self, index: u32) -> Result<(), ExportFailure> {
+        let grid = self.grid;
+        let sim = self.sim;
+        if self.frame == 0 && index > 0 {
+            let scene = GraphScene {
+                emitters: &self.emitters,
+                forces: &self.forces,
+                masks: &self.mask_grids,
+                force_scale: self.force_scale,
+                colliders: &self.colliders,
+            };
+            graph_scene::seed(&mut self.solver, grid, &scene, &sim, SEED_FRAMES)
+                .map_err(ExportFailure::Frames)?;
+            self.frame = SEED_FRAMES as u32;
+        }
+        while self.frame <= index {
+            let time = self.frame as f32 * self.sim.dt;
+            let scene = GraphScene {
+                emitters: &self.emitters,
+                forces: &self.forces,
+                masks: &self.mask_grids,
+                force_scale: self.force_scale,
+                colliders: &self.colliders,
+            };
+            graph_scene::step(&mut self.solver, grid, &scene, &sim, time)
+                .map_err(ExportFailure::Frames)?;
+            self.frame += 1;
+        }
+        Ok(())
+    }
+
+    /// Reads the fields back, sets the pass and renders one frame.
+    fn render(&mut self) -> Result<Frame, ExportFailure> {
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        let volume: Volume = self
+            .solver
+            .read_volume()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.renderer.set_look(self.look);
+        self.renderer.set_pass(self.pass);
+        if self.pass == Pass::Beauty {
+            self.renderer
+                .set_volume_gpu(
+                    device,
+                    self.grid,
+                    self.solver.density_texture(),
+                    self.solver.temperature_texture(),
+                )
+                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        } else {
+            self.renderer
+                .set_volume(device, queue, self.grid, &volume)
+                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        }
+        let pressure = divergence(&volume, self.grid);
+        self.renderer
+            .set_aux(device, queue, self.grid, &volume.velocity, &pressure)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.look.pressure_scale = pressure_scale(&pressure);
+        self.look.velocity_scale = 4.0;
+        let rgba8 = render_to_buffer(
+            device,
+            queue,
+            &mut self.renderer,
+            self.width,
+            self.height,
+            &self.render,
+            self.samples,
+        )
+        .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        Ok(Frame {
+            width: self.width,
+            height: self.height,
+            rgba32: Some(linear_rgba(&rgba8)),
+            rgba8,
+            volume: Some(volume),
+            grid: Some(self.grid),
+        })
+    }
+}
+
+impl FrameSource for SceneSource {
+    fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure> {
+        // A keyed parameter is evaluated at the frame being exported.
+        crate::keyed_params::apply(
+            &self.timeline,
+            index,
+            &mut self.sim,
+            &mut self.render_knobs,
+            &mut self.look,
+        );
+        crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        self.advance(index)?;
+        self.render()
+    }
+}
+
+#[cfg(test)]
+#[path = "export_source_tests.rs"]
+mod tests;

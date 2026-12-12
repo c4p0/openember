@@ -1,0 +1,351 @@
+//! Backend choice, seeding and simulation shared by the commands.
+
+use openember_core::{CpuSolver, Grid, MAX_VOXELS, SimParams, Solver, Volume};
+use openember_gpu::{GpuSolver, HeadlessGpu};
+use openember_io::Scene;
+
+use crate::CliError;
+
+/// The CPU cap used when no GPU adapter is found.
+pub const CPU_FALLBACK_RES: u32 = 32;
+
+/// Which solver runs the steps, and why.
+pub struct Backend {
+    /// `gpu` or `cpu`.
+    pub name: &'static str,
+    /// Adapter name, or `CPU reference solver`.
+    pub device: String,
+    /// True when the CPU was used because no GPU adapter was found.
+    pub fallback: bool,
+    /// Extra sentence for text and JSON output.
+    pub note: Option<String>,
+    gpu: Option<HeadlessGpu>,
+}
+
+/// A solver behind one interface.
+pub enum Engine {
+    /// The WGSL solver on a headless device.
+    Gpu(Box<GpuSolver>),
+    /// The reference CPU solver.
+    Cpu(Box<CpuSolver>),
+}
+
+impl Engine {
+    /// Substeps the solver chose on the last step.
+    pub fn last_substeps(&self) -> u32 {
+        match self {
+            Self::Gpu(solver) => solver.last_substeps(),
+            Self::Cpu(solver) => solver.last_substeps(),
+        }
+    }
+
+    /// Advances the volume while it stays on the device, when possible.
+    pub fn step_device(&mut self, params: &SimParams) -> Result<(), CliError> {
+        match self {
+            Self::Gpu(solver) => solver
+                .step_device(params)
+                .map_err(|error| CliError::new("sim", error.to_string())),
+            Self::Cpu(_) => Err(CliError::new("sim", "no device-only CPU path")),
+        }
+    }
+
+    /// Advances the volume.
+    pub fn step(&mut self, volume: &mut Volume, params: &SimParams) -> Result<(), CliError> {
+        match self {
+            Self::Gpu(solver) => solver
+                .step(volume, params)
+                .map_err(|error| CliError::new("sim", error.to_string())),
+            Self::Cpu(solver) => solver
+                .step(volume, params)
+                .map_err(|error| CliError::new("sim", error.to_string())),
+        }
+    }
+}
+
+/// Checks the voxel budget, picks a backend and caps the resolution on a CPU
+/// fallback. `OPENEMBER_CPU=1` forces the fallback path for CI.
+pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliError> {
+    if requested == 0 {
+        return Err(CliError::usage("--res must be at least 1"));
+    }
+    let voxels = u64::from(requested).pow(3);
+    if voxels > MAX_VOXELS && !allow_large {
+        return Err(CliError::new(
+            "budget",
+            format!(
+                "{requested}^3 needs {voxels} voxels, above the {MAX_VOXELS} limit; pass --allow-large to accept it"
+            ),
+        ));
+    }
+
+    let forced = std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
+    if forced {
+        let res = requested.min(CPU_FALLBACK_RES);
+        let note = if res < requested {
+            format!("OPENEMBER_CPU=1: CPU solver at {res}^3 instead of {requested}^3")
+        } else {
+            format!("OPENEMBER_CPU=1: CPU solver at {res}^3")
+        };
+        return Ok((
+            Backend {
+                name: "cpu",
+                device: "CPU reference solver".to_owned(),
+                fallback: true,
+                note: Some(note),
+                gpu: None,
+            },
+            res,
+        ));
+    }
+
+    match openember_gpu::headless() {
+        Ok(gpu) => {
+            let info = &gpu.adapter_info;
+            let device = format!(
+                "{} | {:?} | {:?}",
+                info.name, info.backend, info.device_type
+            );
+            Ok((
+                Backend {
+                    name: "gpu",
+                    device,
+                    fallback: false,
+                    note: None,
+                    gpu: Some(gpu),
+                },
+                requested,
+            ))
+        }
+        Err(error) => {
+            let res = requested.min(CPU_FALLBACK_RES);
+            let note = format!(
+                "no GPU adapter ({error}); CPU solver at {res}^3{}",
+                if res < requested {
+                    format!(" instead of {requested}^3")
+                } else {
+                    String::new()
+                }
+            );
+            Ok((
+                Backend {
+                    name: "cpu",
+                    device: "CPU reference solver".to_owned(),
+                    fallback: true,
+                    note: Some(note),
+                    gpu: None,
+                },
+                res,
+            ))
+        }
+    }
+}
+
+/// A CPU backend at the requested size, used by the benchmark matrix.
+pub fn cpu_backend(res: u32) -> (Backend, u32) {
+    (
+        Backend {
+            name: "cpu",
+            device: "CPU reference solver".to_owned(),
+            fallback: false,
+            note: None,
+            gpu: None,
+        },
+        res,
+    )
+}
+
+/// Builds the chosen solver. A GPU that fails to build falls back to the CPU.
+pub fn engine(backend: &mut Backend, grid: Grid) -> Result<Engine, CliError> {
+    if let Some(gpu) = backend.gpu.take() {
+        match GpuSolver::new(gpu.device, gpu.queue, grid) {
+            Ok(solver) => return Ok(Engine::Gpu(Box::new(solver))),
+            Err(error) => {
+                backend.name = "cpu";
+                backend.device = "CPU reference solver".to_owned();
+                backend.fallback = true;
+                backend.note = Some(format!("GPU solver failed ({error}); CPU solver used"));
+            }
+        }
+    }
+    let solver = CpuSolver::new(grid).map_err(|error| CliError::new("sim", error.to_string()))?;
+    Ok(Engine::Cpu(Box::new(solver)))
+}
+
+/// A grid with the same world size at every resolution.
+pub fn grid(res: u32) -> Grid {
+    Grid {
+        size: [res; 3],
+        cell_size: 2.16 / res as f32,
+    }
+}
+
+/// A volume with all fields zeroed.
+pub fn empty(grid: Grid) -> Volume {
+    Volume {
+        density: vec![0.0; grid.cell_count()],
+        temperature: vec![0.0; grid.cell_count()],
+        velocity: vec![[0.0; 3]; grid.cell_count()],
+    }
+}
+
+/// Runs `warmup` steps, then `steps` steps. `each` sees every output step with
+/// its 1-based frame number. Plume-like presets inject at the source every step.
+pub fn simulate<F>(
+    scene: &Scene,
+    grid: Grid,
+    solver: &mut Engine,
+    warmup: u32,
+    steps: u32,
+    mut each: F,
+) -> Result<(), CliError>
+where
+    F: FnMut(u32, &Volume) -> Result<(), CliError>,
+{
+    let params = scene.sim.to_params();
+    let mut volume = empty(grid);
+    let explosion = scene.preset == "explosion";
+    if explosion {
+        seed_explosion(&mut volume, grid);
+    }
+    for _ in 0..warmup {
+        if !explosion {
+            inject_plume(&mut volume, grid, &params);
+        }
+        solver.step(&mut volume, &params)?;
+    }
+    for index in 0..steps {
+        if !explosion {
+            inject_plume(&mut volume, grid, &params);
+        }
+        solver.step(&mut volume, &params)?;
+        each(index + 1, &volume)?;
+    }
+    Ok(())
+}
+
+/// A small smoke source at the bottom centre, in x-major order.
+pub fn inject_plume(volume: &mut Volume, grid: Grid, sim: &SimParams) {
+    let [nx, ny, nz] = grid.size;
+    let center_x = nx as f32 * 0.5;
+    let center_z = nz as f32 * 0.5;
+    let holes = sim.burner_holes.clamp(1, 12);
+    let cols = (holes as f32).sqrt().ceil() as u32;
+    let rows = holes.div_ceil(cols);
+    let spacing = sim.burner_spacing / grid.cell_size;
+    let radius = (0.055 / grid.cell_size).max(1.2);
+    let radius_squared = radius * radius;
+    for z in 0..nz {
+        for x in 0..nx {
+            let mut falloff = 0.0;
+            for h in 0..holes {
+                let (col, row) = if holes == 3 {
+                    let angle = h as f32 * std::f32::consts::TAU / 3.0;
+                    (angle.cos() * 0.5, angle.sin() * 0.5)
+                } else {
+                    (
+                        (h % cols) as f32 - (cols - 1) as f32 * 0.5,
+                        (h / cols) as f32 - (rows - 1) as f32 * 0.5,
+                    )
+                };
+                let dx = x as f32 - (center_x + col * spacing);
+                let dz = z as f32 - (center_z + row * spacing);
+                let distance = dx * dx + dz * dz;
+                if distance < radius_squared {
+                    falloff = 1.0 - distance / radius_squared;
+                    break;
+                }
+            }
+            if falloff <= 0.0 {
+                continue;
+            }
+            for y in 0..3 {
+                let i = (x + nx * (y + ny * z)) as usize;
+                volume.density[i] = (volume.density[i] + 0.7 * falloff).min(2.8);
+                volume.temperature[i] = volume.temperature[i].max(0.9 * (0.25 + 0.75 * falloff));
+                volume.velocity[i][1] += 0.3 * falloff;
+            }
+        }
+    }
+}
+
+/// A hot, dense sphere at the centre with a radial velocity.
+pub fn seed_explosion(volume: &mut Volume, grid: Grid) {
+    let [nx, ny, nz] = grid.size;
+    let center = [nx as f32 * 0.5, ny as f32 * 0.5, nz as f32 * 0.5];
+    let radius = (0.35 / grid.cell_size).max(2.0);
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let d = [
+                    x as f32 - center[0],
+                    y as f32 - center[1],
+                    z as f32 - center[2],
+                ];
+                let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                if distance >= radius {
+                    continue;
+                }
+                let i = (x + nx * (y + ny * z)) as usize;
+                volume.density[i] = 2.5;
+                volume.temperature[i] = 6.0;
+                let speed = 3.0 * (1.0 - distance / radius);
+                if distance > 0.0 {
+                    volume.velocity[i] = [
+                        d[0] / distance * speed,
+                        d[1] / distance * speed,
+                        d[2] / distance * speed,
+                    ];
+                }
+            }
+        }
+    }
+}
+
+/// A compact summary of a volume.
+pub fn summary(volume: &Volume) -> Summary {
+    let mut max = 0.0f32;
+    let mut min = f32::INFINITY;
+    let mut sum = 0.0f64;
+    let mut nonzero = 0usize;
+    let mut peak_temperature = 0.0f32;
+    for (index, &density) in volume.density.iter().enumerate() {
+        max = max.max(density);
+        min = min.min(density);
+        sum += f64::from(density);
+        if density > 0.0 {
+            nonzero += 1;
+        }
+        peak_temperature = peak_temperature.max(volume.temperature[index]);
+    }
+    if volume.density.is_empty() {
+        min = 0.0;
+    }
+    Summary {
+        cells: volume.density.len(),
+        nonzero,
+        density_max: max,
+        density_min: min,
+        density_mean: if volume.density.is_empty() {
+            0.0
+        } else {
+            (sum / volume.density.len() as f64) as f32
+        },
+        temperature_max: peak_temperature,
+    }
+}
+
+/// Numbers from [`summary`].
+pub struct Summary {
+    /// Cell count.
+    pub cells: usize,
+    /// Cells with density above zero.
+    pub nonzero: usize,
+    /// Largest density.
+    pub density_max: f32,
+    /// Smallest density.
+    pub density_min: f32,
+    /// Mean density.
+    pub density_mean: f32,
+    /// Largest temperature.
+    pub temperature_max: f32,
+}

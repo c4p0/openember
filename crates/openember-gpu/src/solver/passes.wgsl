@@ -1,0 +1,762 @@
+//! Compute passes for the GPU solver.
+//!
+//! Bindings in group 1 are shared between entry points. Each pipeline layout
+//! includes only the bindings its entry point uses, so every pass stays within
+//! the default limit of eight storage buffers per stage.
+
+struct Uniforms {
+    nx: u32,
+    ny: u32,
+    nz: u32,
+    mac: u32,
+    cell_size: f32,
+    dt: f32,
+    k: f32,
+    buoyancy: f32,
+    vorticity: f32,
+    cooling: f32,
+    ambient: f32,
+    density_dissipation: f32,
+    velocity_damping: f32,
+    ignition: f32,
+    turbulence: f32,
+    pad0: f32,
+    gravity: vec3<f32>,
+    pad1: f32,
+    burner_holes: u32,
+    burner_spacing: f32,
+    emit_phase: u32,
+    confinement: f32,
+    seed: u32,
+    origin_x: f32,
+    origin_y: f32,
+    origin_z: f32,
+    origin_axis: f32,
+    emit_radius: f32,
+    pad2: f32,
+    pad3: f32,
+    pad4: f32,
+    pad5: f32,
+    pad6: f32,
+    pad7: f32,
+    pad8: f32,
+    wind_x: f32,
+    wind_y: f32,
+    wind_z: f32,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+// Advection sources and destinations.
+@group(1) @binding(0) var<storage, read> vx_src: array<f32>;
+@group(1) @binding(1) var<storage, read> vy_src: array<f32>;
+@group(1) @binding(2) var<storage, read> vz_src: array<f32>;
+@group(1) @binding(3) var<storage, read_write> vx_dst: array<f32>;
+@group(1) @binding(4) var<storage, read_write> vy_dst: array<f32>;
+@group(1) @binding(5) var<storage, read_write> vz_dst: array<f32>;
+@group(1) @binding(6) var<storage, read> rho_src: array<f32>;
+@group(1) @binding(7) var<storage, read_write> rho_dst: array<f32>;
+@group(1) @binding(8) var<storage, read> temp_src: array<f32>;
+@group(1) @binding(9) var<storage, read_write> temp_dst: array<f32>;
+@group(1) @binding(10) var<storage, read> fuel_src: array<f32>;
+@group(1) @binding(11) var<storage, read_write> fuel_dst: array<f32>;
+
+// In-place state.
+@group(1) @binding(12) var<storage, read_write> vx: array<f32>;
+@group(1) @binding(13) var<storage, read_write> vy: array<f32>;
+@group(1) @binding(14) var<storage, read_write> vz: array<f32>;
+@group(1) @binding(15) var<storage, read_write> rho: array<f32>;
+@group(1) @binding(16) var<storage, read_write> temp: array<f32>;
+@group(1) @binding(17) var<storage, read_write> fuel: array<f32>;
+@group(1) @binding(18) var<storage, read> temp_ro: array<f32>;
+
+// Curl and vorticity.
+@group(1) @binding(19) var<storage, read_write> curl_x: array<f32>;
+@group(1) @binding(20) var<storage, read_write> curl_y: array<f32>;
+@group(1) @binding(21) var<storage, read_write> curl_z: array<f32>;
+@group(1) @binding(22) var<storage, read_write> curl_mag: array<f32>;
+
+// Turbulence and pressure work buffers.
+@group(1) @binding(23) var<storage, read> noise_x: array<f32>;
+@group(1) @binding(24) var<storage, read> noise_y: array<f32>;
+@group(1) @binding(25) var<storage, read> noise_z: array<f32>;
+@group(1) @binding(26) var<storage, read_write> gvx: array<f32>;
+@group(1) @binding(27) var<storage, read_write> gvy: array<f32>;
+@group(1) @binding(28) var<storage, read_write> gvz: array<f32>;
+@group(1) @binding(29) var<storage, read_write> divergence: array<f32>;
+@group(1) @binding(30) var<storage, read> pressure_src: array<f32>;
+@group(1) @binding(31) var<storage, read_write> pressure_dst: array<f32>;
+@group(1) @binding(32) var<storage, read> pressure_final: array<f32>;
+@group(1) @binding(33) var<storage, read> vy_ro: array<f32>;
+
+struct Cell {
+    base: vec3<u32>,
+    upper: vec3<u32>,
+    t: vec3<f32>,
+};
+
+struct Bounded {
+    value: f32,
+    low: f32,
+    high: f32,
+};
+
+struct BoundedVec {
+    value: vec3<f32>,
+    low: vec3<f32>,
+    high: vec3<f32>,
+};
+
+fn is_finite_value(value: f32) -> bool {
+    // NaN is not equal to itself; infinity times zero is NaN.
+    return value == value && (value * 0.0) == 0.0;
+}
+
+fn finite_clamp(value: f32, maximum: f32) -> f32 {
+    if (!is_finite_value(value)) {
+        return 0.0;
+    }
+    return clamp(value, 0.0, maximum);
+}
+
+fn cell_coordinates(p: vec3<f32>) -> Cell {
+    let maximum = vec3<f32>(f32(u.nx - 1u), f32(u.ny - 1u), f32(u.nz - 1u));
+    let x = finite_clamp(p.x, maximum.x);
+    let y = finite_clamp(p.y, maximum.y);
+    let z = finite_clamp(p.z, maximum.z);
+    let ix = u32(x);
+    let iy = u32(y);
+    let iz = u32(z);
+    return Cell(
+        vec3<u32>(ix, iy, iz),
+        vec3<u32>(
+            min(ix + 1u, u.nx - 1u),
+            min(iy + 1u, u.ny - 1u),
+            min(iz + 1u, u.nz - 1u),
+        ),
+        vec3<f32>(x - f32(ix), y - f32(iy), z - f32(iz)),
+    );
+}
+
+fn base_index(c: Cell) -> u32 {
+    return c.base.x + u.nx * (c.base.y + u.ny * c.base.z);
+}
+
+fn offset_x(c: Cell) -> u32 {
+    return c.upper.x - c.base.x;
+}
+
+fn offset_y(c: Cell) -> u32 {
+    return (c.upper.y - c.base.y) * u.nx;
+}
+
+fn offset_z(c: Cell) -> u32 {
+    return (c.upper.z - c.base.z) * (u.nx * u.ny);
+}
+
+fn min8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
+    return min(min(min(a, b), min(c, d)), min(min(e, f), min(g, h)));
+}
+
+fn max8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
+    return max(max(max(a, b), max(c, d)), max(max(e, f), max(g, h)));
+}
+
+fn interp_rho(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = rho_src[b] + (rho_src[b + x] - rho_src[b]) * t.x;
+    let c10 = rho_src[b + y] + (rho_src[b + y + x] - rho_src[b + y]) * t.x;
+    let c01 = rho_src[b + z] + (rho_src[b + z + x] - rho_src[b + z]) * t.x;
+    let c11 =
+        rho_src[b + z + y] + (rho_src[b + z + y + x] - rho_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_temp(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = temp_src[b] + (temp_src[b + x] - temp_src[b]) * t.x;
+    let c10 = temp_src[b + y] + (temp_src[b + y + x] - temp_src[b + y]) * t.x;
+    let c01 = temp_src[b + z] + (temp_src[b + z + x] - temp_src[b + z]) * t.x;
+    let c11 =
+        temp_src[b + z + y] + (temp_src[b + z + y + x] - temp_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_fuel(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = fuel_src[b] + (fuel_src[b + x] - fuel_src[b]) * t.x;
+    let c10 = fuel_src[b + y] + (fuel_src[b + y + x] - fuel_src[b + y]) * t.x;
+    let c01 = fuel_src[b + z] + (fuel_src[b + z + x] - fuel_src[b + z]) * t.x;
+    let c11 =
+        fuel_src[b + z + y] + (fuel_src[b + z + y + x] - fuel_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_vx(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = vx_src[b] + (vx_src[b + x] - vx_src[b]) * t.x;
+    let c10 = vx_src[b + y] + (vx_src[b + y + x] - vx_src[b + y]) * t.x;
+    let c01 = vx_src[b + z] + (vx_src[b + z + x] - vx_src[b + z]) * t.x;
+    let c11 = vx_src[b + z + y] + (vx_src[b + z + y + x] - vx_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_vy(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = vy_src[b] + (vy_src[b + x] - vy_src[b]) * t.x;
+    let c10 = vy_src[b + y] + (vy_src[b + y + x] - vy_src[b + y]) * t.x;
+    let c01 = vy_src[b + z] + (vy_src[b + z + x] - vy_src[b + z]) * t.x;
+    let c11 = vy_src[b + z + y] + (vy_src[b + z + y + x] - vy_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_vz(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = vz_src[b] + (vz_src[b + x] - vz_src[b]) * t.x;
+    let c10 = vz_src[b + y] + (vz_src[b + y + x] - vz_src[b + y]) * t.x;
+    let c01 = vz_src[b + z] + (vz_src[b + z + x] - vz_src[b + z]) * t.x;
+    let c11 = vz_src[b + z + y] + (vz_src[b + z + y + x] - vz_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn sample_rho(p: vec3<f32>) -> f32 {
+    let c = cell_coordinates(p);
+    return interp_rho(base_index(c), offset_x(c), offset_y(c), offset_z(c), c.t);
+}
+
+fn sample_temp(p: vec3<f32>) -> f32 {
+    let c = cell_coordinates(p);
+    return interp_temp(base_index(c), offset_x(c), offset_y(c), offset_z(c), c.t);
+}
+
+fn sample_fuel(p: vec3<f32>) -> f32 {
+    let c = cell_coordinates(p);
+    return interp_fuel(base_index(c), offset_x(c), offset_y(c), offset_z(c), c.t);
+}
+
+fn sample_velocity(p: vec3<f32>) -> vec3<f32> {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    return vec3<f32>(
+        interp_vx(b, x, y, z, c.t),
+        interp_vy(b, x, y, z, c.t),
+        interp_vz(b, x, y, z, c.t),
+    );
+}
+
+fn sample_rho_limited(p: vec3<f32>) -> Bounded {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    let v000 = rho_src[b];
+    let v100 = rho_src[b + x];
+    let v010 = rho_src[b + y];
+    let v110 = rho_src[b + y + x];
+    let v001 = rho_src[b + z];
+    let v101 = rho_src[b + z + x];
+    let v011 = rho_src[b + z + y];
+    let v111 = rho_src[b + z + y + x];
+    return Bounded(
+        interp_rho(b, x, y, z, c.t),
+        min8(v000, v100, v010, v110, v001, v101, v011, v111),
+        max8(v000, v100, v010, v110, v001, v101, v011, v111),
+    );
+}
+
+fn sample_temp_limited(p: vec3<f32>) -> Bounded {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    let v000 = temp_src[b];
+    let v100 = temp_src[b + x];
+    let v010 = temp_src[b + y];
+    let v110 = temp_src[b + y + x];
+    let v001 = temp_src[b + z];
+    let v101 = temp_src[b + z + x];
+    let v011 = temp_src[b + z + y];
+    let v111 = temp_src[b + z + y + x];
+    return Bounded(
+        interp_temp(b, x, y, z, c.t),
+        min8(v000, v100, v010, v110, v001, v101, v011, v111),
+        max8(v000, v100, v010, v110, v001, v101, v011, v111),
+    );
+}
+
+fn sample_fuel_limited(p: vec3<f32>) -> Bounded {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    let v000 = fuel_src[b];
+    let v100 = fuel_src[b + x];
+    let v010 = fuel_src[b + y];
+    let v110 = fuel_src[b + y + x];
+    let v001 = fuel_src[b + z];
+    let v101 = fuel_src[b + z + x];
+    let v011 = fuel_src[b + z + y];
+    let v111 = fuel_src[b + z + y + x];
+    return Bounded(
+        interp_fuel(b, x, y, z, c.t),
+        min8(v000, v100, v010, v110, v001, v101, v011, v111),
+        max8(v000, v100, v010, v110, v001, v101, v011, v111),
+    );
+}
+
+fn sample_velocity_limited(p: vec3<f32>) -> BoundedVec {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+
+    let x000 = vx_src[b];
+    let x100 = vx_src[b + x];
+    let x010 = vx_src[b + y];
+    let x110 = vx_src[b + y + x];
+    let x001 = vx_src[b + z];
+    let x101 = vx_src[b + z + x];
+    let x011 = vx_src[b + z + y];
+    let x111 = vx_src[b + z + y + x];
+
+    let y000 = vy_src[b];
+    let y100 = vy_src[b + x];
+    let y010 = vy_src[b + y];
+    let y110 = vy_src[b + y + x];
+    let y001 = vy_src[b + z];
+    let y101 = vy_src[b + z + x];
+    let y011 = vy_src[b + z + y];
+    let y111 = vy_src[b + z + y + x];
+
+    let z000 = vz_src[b];
+    let z100 = vz_src[b + x];
+    let z010 = vz_src[b + y];
+    let z110 = vz_src[b + y + x];
+    let z001 = vz_src[b + z];
+    let z101 = vz_src[b + z + x];
+    let z011 = vz_src[b + z + y];
+    let z111 = vz_src[b + z + y + x];
+
+    return BoundedVec(
+        vec3<f32>(
+            interp_vx(b, x, y, z, c.t),
+            interp_vy(b, x, y, z, c.t),
+            interp_vz(b, x, y, z, c.t),
+        ),
+        vec3<f32>(
+            min8(x000, x100, x010, x110, x001, x101, x011, x111),
+            min8(y000, y100, y010, y110, y001, y101, y011, y111),
+            min8(z000, z100, z010, z110, z001, z101, z011, z111),
+        ),
+        vec3<f32>(
+            max8(x000, x100, x010, x110, x001, x101, x011, x111),
+            max8(y000, y100, y010, y110, y001, y101, y011, y111),
+            max8(z000, z100, z010, z110, z001, z101, z011, z111),
+        ),
+    );
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    var result = vec3<f32>(0.0);
+    if (u.mac != 0u) {
+        let first = sample_velocity_limited(back);
+        let second = sample_velocity(back + first.value * u.k);
+        result = clamp(
+            first.value + 0.5 * (v - second),
+            first.low,
+            first.high,
+        );
+    } else {
+        result = sample_velocity(back);
+    }
+    vx_dst[i] = result.x;
+    vy_dst[i] = result.y;
+    vz_dst[i] = result.z;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    if (u.mac != 0u) {
+        let first = sample_rho_limited(back);
+        let rewind = back + sample_velocity_limited(back).value * u.k;
+        let second = sample_rho(rewind);
+        rho_dst[i] = clamp(first.value + 0.5 * (rho_src[i] - second), first.low, first.high);
+
+        let heat = sample_temp_limited(back);
+        let heat_second = sample_temp(rewind);
+        temp_dst[i] =
+            clamp(heat.value + 0.5 * (temp_src[i] - heat_second), heat.low, heat.high);
+    } else {
+        rho_dst[i] = sample_rho(back);
+        temp_dst[i] = sample_temp(back);
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    if (u.mac != 0u) {
+        let first = sample_fuel_limited(back);
+        let rewind = back + sample_velocity_limited(back).value * u.k;
+        let second = sample_fuel(rewind);
+        fuel_dst[i] = clamp(first.value + 0.5 * (fuel_src[i] - second), first.low, first.high);
+    } else {
+        fuel_dst[i] = sample_fuel(back);
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    var x = vx[i];
+    var y = vy[i];
+    var z = vz[i];
+    if (gid.x == 0u || gid.x + 1u == u.nx) {
+        x = 0.0;
+    }
+    if (gid.y == 0u) {
+        y = 0.0;
+    }
+    if (gid.y + 1u == u.ny && y < 0.0) {
+        y = 0.0;
+    }
+    if (gid.z == 0u || gid.z + 1u == u.nz) {
+        z = 0.0;
+    }
+    vx[i] = x;
+    vy[i] = y;
+    vz[i] = z;
+}
+
+fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
+    var h = (x * 0x8da6b343u) ^ (y * 0xd8163841u) ^ (z * 0xcb1ab31fu) ^ (seed * 0x165667b1u);
+    h = h ^ (h >> 15u);
+    h = h * 0x2c1b3c6du;
+    h = h ^ (h >> 12u);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn forces(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let heat = max(temp_ro[i] - u.ambient, 0.0);
+    let ragged = hash01(gid.x / 2u, gid.y / 2u, gid.z / 2u, u.seed);
+    let lift = u.buoyancy * (temp_ro[i] - u.ambient) * u.dt
+        + u.buoyancy * 0.18 * (ragged - 0.5) * min(heat, 4.0) * u.dt;
+    let gravity = (u.gravity + vec3<f32>(u.wind_x, u.wind_y, u.wind_z)) * u.dt;
+    vx[i] = vx[i] + gravity.x;
+    vy[i] = vy[i] + (gravity.y + lift);
+    vz[i] = vz[i] + gravity.z;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn curl(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let scale = 1.0 / u.cell_size;
+
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(scale, 0.5 * scale, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let yd = select(scale, 0.5 * scale, gid.y > 0u && gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(scale, 0.5 * scale, gid.z > 0u && gid.z + 1u < u.nz);
+
+    let dudy = (vx[yp] - vx[ym]) * yd;
+    let dudz = (vx[zp] - vx[zm]) * zd;
+    let dvdx = (vy[xp] - vy[xm]) * xd;
+    let dvdz = (vy[zp] - vy[zm]) * zd;
+    let dwdx = (vz[xp] - vz[xm]) * xd;
+    let dwdy = (vz[yp] - vz[ym]) * yd;
+
+    let omega = vec3<f32>(dwdy - dvdz, dudz - dwdx, dvdx - dudy);
+    curl_x[i] = omega.x;
+    curl_y[i] = omega.y;
+    curl_z[i] = omega.z;
+    curl_mag[i] = sqrt(omega.x * omega.x + omega.y * omega.y + omega.z * omega.z);
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn vorticity(@builtin(global_invocation_id) gid: vec3<u32>) {
+    confinement_force(gid, u.vorticity);
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn confinement(@builtin(global_invocation_id) gid: vec3<u32>) {
+    confinement_force(gid, u.confinement);
+}
+
+fn confinement_force(gid: vec3<u32>, strength: f32) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let scale = 1.0 / u.cell_size;
+    let gain = strength * u.cell_size * u.dt;
+
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let yd = select(1.0, 0.5, gid.y > 0u && gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    let gradient = vec3<f32>(
+        (curl_mag[xp] - curl_mag[xm]) * xd * scale,
+        (curl_mag[yp] - curl_mag[ym]) * yd * scale,
+        (curl_mag[zp] - curl_mag[zm]) * zd * scale,
+    );
+    let length = sqrt(gradient.x * gradient.x + gradient.y * gradient.y + gradient.z * gradient.z);
+    if (length < 1.0e-6 || !is_finite_value(length)) {
+        return;
+    }
+    let normal = gradient / length;
+    let omega = vec3<f32>(curl_x[i], curl_y[i], curl_z[i]);
+    let correction = cross(normal, omega) * gain;
+    vx[i] = vx[i] + correction.x;
+    vy[i] = vy[i] + correction.y;
+    vz[i] = vz[i] + correction.z;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn turbulence(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let gain = u.turbulence * u.dt;
+    vx[i] = vx[i] + noise_x[i] * gain;
+    vy[i] = vy[i] + noise_y[i] * gain;
+    vz[i] = vz[i] + noise_z[i] * gain;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn divergence_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let scaled = vec3<f32>(vx[i], vy[i], vz[i]) * u.k;
+    if (!is_finite_value(scaled.x) || !is_finite_value(scaled.y)
+        || !is_finite_value(scaled.z)) {
+        gvx[i] = 0.0;
+        gvy[i] = 0.0;
+        gvz[i] = 0.0;
+    } else {
+        gvx[i] = scaled.x;
+        gvy[i] = scaled.y;
+        gvz[i] = scaled.z;
+    }
+
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let yd = select(1.0, 0.5, gid.y > 0u && gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    let value = ((vx[xp] - vx[xm]) * xd
+        + (vy[yp] - vy[ym]) * yd
+        + (vz[zp] - vz[zm]) * zd) * u.k;
+    if (!is_finite_value(value)) {
+        divergence[i] = 0.0;
+    } else {
+        divergence[i] = clamp(value, -1.0e4, 1.0e4);
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn jacobi(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+
+    var yp = 0.0;
+    if (gid.y + 1u < u.ny) {
+        yp = pressure_src[i + u.nx];
+    }
+
+    let sum = pressure_src[xm] + pressure_src[xp] + pressure_src[ym] + yp
+        + pressure_src[zm] + pressure_src[zp];
+    let value = (sum - divergence[i]) / 6.0;
+    if (!is_finite_value(value)) {
+        pressure_dst[i] = 0.0;
+    } else {
+        pressure_dst[i] = clamp(value, -1.0e6, 1.0e6);
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    var yp = 0.0;
+    var yd = 1.0;
+    if (gid.y + 1u < u.ny) {
+        yp = pressure_final[i + u.nx];
+        yd = select(1.0, 0.5, gid.y > 0u);
+    }
+
+    let gradient = vec3<f32>(
+        (pressure_final[xp] - pressure_final[xm]) * xd,
+        (yp - pressure_final[ym]) * yd,
+        (pressure_final[zp] - pressure_final[zm]) * zd,
+    );
+    let inverse = 1.0 / u.k;
+    let corrected = (vec3<f32>(gvx[i], gvy[i], gvz[i]) - gradient) * inverse;
+    if (!is_finite_value(corrected.x) || !is_finite_value(corrected.y)
+        || !is_finite_value(corrected.z)) {
+        vx[i] = 0.0;
+        vy[i] = 0.0;
+        vz[i] = 0.0;
+    } else {
+        vx[i] = corrected.x;
+        vy[i] = corrected.y;
+        vz[i] = corrected.z;
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn outflow(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    if (gid.y + 1u != u.ny) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let out = clamp(vy_ro[i] * u.k, 0.0, 1.0);
+    if (out > 0.0) {
+        let keep = 1.0 - out;
+        rho[i] = rho[i] * keep;
+        temp[i] = temp[i] * keep;
+        fuel[i] = fuel[i] * keep;
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn combustion(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let burn = min(3.0 * u.dt, 1.0);
+    if (fuel[i] > 0.0 && temp[i] >= u.ignition) {
+        let burned = fuel[i] * burn;
+        fuel[i] = fuel[i] - burned;
+        temp[i] = temp[i] + burned * 4.0;
+        rho[i] = rho[i] + burned * 0.5;
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn relax(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let cooling = clamp(1.0 - u.cooling * u.dt, 0.0, 1.0);
+    let dissipation = clamp(1.0 - u.density_dissipation * u.dt, 0.0, 1.0);
+    let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
+    if (cooling < 1.0) {
+        temp[i] = u.ambient + (temp[i] - u.ambient) * cooling;
+    }
+    if (dissipation < 1.0) {
+        rho[i] = rho[i] * dissipation;
+    }
+    if (damping < 1.0) {
+        vx[i] = vx[i] * damping;
+        vy[i] = vy[i] * damping;
+        vz[i] = vz[i] * damping;
+    }
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn sanitize(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    if (!is_finite_value(rho[i])) {
+        rho[i] = 0.0;
+    }
+    if (!is_finite_value(temp[i])) {
+        temp[i] = 0.0;
+    }
+    if (!is_finite_value(vx[i])) {
+        vx[i] = 0.0;
+    }
+    if (!is_finite_value(vy[i])) {
+        vy[i] = 0.0;
+    }
+    if (!is_finite_value(vz[i])) {
+        vz[i] = 0.0;
+    }
+    if (!is_finite_value(fuel[i])) {
+        fuel[i] = 0.0;
+    }
+}

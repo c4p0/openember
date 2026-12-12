@@ -1,0 +1,223 @@
+//! Building the state: the window, the device and the first scene.
+
+use std::sync::Arc;
+
+use openember_gpu::Gpu;
+use openember_gpu::GpuSolver;
+use openember_graph::presets::plume_document;
+use openember_render::VolumeRenderer;
+use openember_ui::{Resolution, UiState};
+
+use crate::app::{
+    AppError, INITIAL_HEIGHT, INITIAL_WIDTH, MIN_HEIGHT, MIN_WIDTH, MenuState, Parts, ShotView,
+    State, ViewMode,
+};
+use crate::graph_canvas;
+use crate::helpers::apply_compiled;
+use crate::library_state::LibraryState;
+use crate::preset_source;
+use winit::dpi::LogicalSize;
+use winit::event_loop::ActiveEventLoop;
+use winit::window::Window;
+
+impl State {
+    /// Builds the state with no window, for a headless capture.
+    pub(crate) fn new_headless(parts: Parts, view: ShotView) -> Result<Self, AppError> {
+        let mut app = Self::assemble(parts)?;
+        match view {
+            ShotView::Viewport => {}
+            ShotView::Graph => {
+                app.mode = ViewMode::Graph;
+                if let Err(error) = app.open_library_preset("vortex_plume") {
+                    app.menu.message = Some(error);
+                }
+                app.canvas_needs_fit = true;
+            }
+            ShotView::Library => app.library.open = true,
+        }
+        Ok(app)
+    }
+
+    pub(crate) fn new(event_loop: &ActiveEventLoop) -> Result<Self, AppError> {
+        let window = Arc::new(
+            event_loop.create_window(
+                Window::default_attributes()
+                    .with_title("OpenEmber")
+                    .with_inner_size(LogicalSize::new(INITIAL_WIDTH, INITIAL_HEIGHT))
+                    .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT)),
+            )?,
+        );
+        let gpu = Gpu::new(Arc::clone(&window))?;
+        let parts = Parts {
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            format: gpu.config.format,
+            size: [gpu.config.width, gpu.config.height],
+            adapter_name: gpu.adapter_info.name.clone(),
+        };
+        let mut app = Self::assemble(parts)?;
+        app.egui_winit = Some(egui_winit::State::new(
+            app.egui_ctx.clone(),
+            egui::ViewportId::ROOT,
+            &window,
+            Some(window.scale_factor() as f32),
+            None,
+            None,
+        ));
+        app.window = Some(window);
+        app.gpu = Some(gpu);
+        Ok(app)
+    }
+
+    /// Builds everything a frame needs except the window, the surface and the
+    /// egui input state, so a headless capture runs the same code as the window.
+    pub(crate) fn assemble(parts: Parts) -> Result<Self, AppError> {
+        let mut ui = UiState::default();
+        if parts.device.limits().max_texture_dimension_3d < 128 {
+            ui.resolution = Resolution::Preview;
+        }
+        ui.sim = ui.preset.params();
+        ui.render = ui.preset.render();
+        let document = plume_document();
+        apply_compiled(&document, &mut ui)?;
+        let grid = ui.resolution.grid();
+        let mut solver = GpuSolver::new(parts.device.clone(), parts.queue.clone(), grid)
+            .map_err(|err| AppError::Simulation(err.to_string()))?;
+        let steps = preset_source::seed(&mut solver, grid, ui.preset, &ui.sim, ui.resolution)?;
+        ui.frame = steps;
+        ui.elapsed = steps as f64 * ui.sim.dt as f64;
+        let renderer = VolumeRenderer::new(&parts.device, &parts.queue, parts.format)?;
+        let egui_ctx = egui::Context::default();
+        let theme = openember_ui::theme::Theme::from_env();
+        theme.set_current(&egui_ctx);
+        egui_ctx.set_theme(egui::ThemePreference::Dark);
+        egui_ctx.set_style_of(egui::Theme::Dark, theme.style());
+        egui_ctx.set_style_of(egui::Theme::Light, theme.style());
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &parts.device,
+            parts.format,
+            egui_wgpu::RendererOptions::default(),
+        );
+        let mut app = Self {
+            last_key: None,
+            window: None,
+            gpu: None,
+            device: parts.device,
+            queue: parts.queue,
+            format: parts.format,
+            size: parts.size,
+            adapter_name: parts.adapter_name,
+            egui_ctx,
+            egui_winit: None,
+            egui_renderer,
+            renderer,
+            solver,
+            grid,
+            applied_resolution: ui.resolution,
+            applied_preset: ui.preset,
+            ui,
+            menu: MenuState::default(),
+            document,
+            graph_emitters: Vec::new(),
+            graph_forces: Vec::new(),
+            graph_masks: Vec::new(),
+            graph_colliders: Vec::new(),
+            graph_mask_grids: Vec::new(),
+            graph_force_scale: 1.0,
+            theme,
+            selected_node: None,
+            canvas: graph_canvas::Canvas::default(),
+            mode: ViewMode::Viewport,
+            graph_dirty: false,
+            canvas_needs_fit: false,
+            pass: openember_render::Pass::Beauty,
+            export: crate::export_panel::ExportPanel::default(),
+            timeline_ui: crate::timeline_bar::TimelineUi::default(),
+            library: LibraryState::default(),
+        };
+        if let Ok(steps) = std::env::var("OPENEMBER_STEPS")
+            && let Ok(count) = steps.parse::<u64>()
+        {
+            for _ in 0..count {
+                // `step_once` already counts the frame and the time.
+                if app.step_once().is_err() {
+                    break;
+                }
+            }
+        }
+        if let Some(pass) = crate::viewport_bar::from_env() {
+            app.pass = pass;
+            app.document.graph.set_render_pass(pass.name());
+            app.ui.look.pass = pass.id();
+        }
+        if std::env::var("OPENEMBER_EXPORT").is_ok() {
+            app.export.open = true;
+        }
+        if graph_canvas::debug::apply(&mut app.canvas, &mut app.document) {
+            app.mode = ViewMode::Graph;
+            app.canvas_needs_fit = true;
+        }
+        // A headless capture can open a graph preset straight away.
+        if let Ok(name) = std::env::var("OPENEMBER_PRESET")
+            && let Err(error) = app.apply_graph_preset(&name)
+        {
+            eprintln!("openember: cannot load {name}: {error}");
+        }
+        // A capture can show keys, a scrub and the curve editor.
+        if std::env::var("OPENEMBER_TIMELINE_KEYS").is_ok() {
+            let timeline = &mut app.document.timeline;
+            timeline.start = 0;
+            timeline.end = 119;
+            timeline.set_key("sim.buoyancy", 0, 0.4);
+            timeline.set_key("sim.buoyancy", 60, 3.2);
+            timeline.set_interpolation("sim.buoyancy", 0, openember_graph::Interpolation::Smooth);
+            timeline.set_key("render.exposure", 20, 0.6);
+            timeline.set_key("render.exposure", 90, 2.4);
+            timeline.set_interpolation("render.exposure", 20, openember_graph::Interpolation::Step);
+            app.ui.frame = 45;
+            app.ui.playing = false;
+        }
+        if std::env::var("OPENEMBER_TIMELINE_SCRUB").is_ok() {
+            app.timeline_ui.scrubbing = Some(87);
+        }
+        if std::env::var("OPENEMBER_CURVE").is_ok() {
+            app.timeline_ui.curve_open = true;
+        }
+        // A capture can pick a view, a lens and the preview orbit.
+        if let Ok(name) = std::env::var("OPENEMBER_VIEW") {
+            let button = match name.to_ascii_lowercase().as_str() {
+                "front" => Some(crate::camera::ViewButton::Front),
+                "back" => Some(crate::camera::ViewButton::Back),
+                "left" => Some(crate::camera::ViewButton::Left),
+                "right" => Some(crate::camera::ViewButton::Right),
+                "top" => Some(crate::camera::ViewButton::Top),
+                "perspective" => Some(crate::camera::ViewButton::Perspective),
+                "frame" => Some(crate::camera::ViewButton::FrameVolume),
+                _ => None,
+            };
+            if let Some(button) = button {
+                let (yaw, pitch, zoom) =
+                    crate::camera::view(button, app.ui.resolution.grid(), 16.0 / 9.0);
+                app.ui.yaw = yaw;
+                app.ui.pitch = pitch;
+                app.ui.zoom = zoom;
+            }
+        }
+        if let Ok(focal) = std::env::var("OPENEMBER_FOCAL")
+            && let Ok(focal) = focal.parse::<f32>()
+        {
+            app.ui.focal_length = focal;
+        }
+        if let Ok(frames) = std::env::var("OPENEMBER_ORBIT")
+            && let Ok(frames) = frames.parse::<u64>()
+        {
+            app.ui.auto_orbit = true;
+            app.ui.yaw = crate::camera::orbit_yaw(frames);
+        }
+        // A capture can hold the seeded frame still.
+        if std::env::var("OPENEMBER_PAUSED").is_ok() {
+            app.ui.playing = false;
+        }
+        Ok(app)
+    }
+}

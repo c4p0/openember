@@ -1,0 +1,32 @@
+{
+  "name": "flipbook_2x3",
+  "start": 40,
+  "end": 45,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "beauty",
+  "quality": "low",
+  "fps": 60,
+  "format": "flipbook",
+  "pattern": "flipbook_{frame:04}",
+  "columns": 2,
+  "rows": 3,
+  "frames": 6,
+  "file_count": 2,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "flipbook_0040.png",
+      "frame": 40,
+      "bytes": 616116,
+      "checksum": "9c0a682f0e0384dc"
+    },
+    {
+      "path": "flipbook_0040.json",
+      "frame": 40,
+      "bytes": 183,
+      "checksum": "492f533396d1f38b"
+    }
+  ]
+}

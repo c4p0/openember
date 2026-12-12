@@ -1,0 +1,92 @@
+//! The run loop: one frame in, one file out, then the manifest.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use super::flipbook;
+use super::frames::{ExportFailure, FrameSource, Outcome, Progress};
+use super::manifest::{self, Manifest, ManifestFile};
+use super::naming;
+use super::settings::{ExportSettings, Format};
+use super::writer;
+
+/// Runs one export. `cancel` is checked before every frame.
+pub fn export(
+    settings: &ExportSettings,
+    source: &mut dyn FrameSource,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Outcome, ExportFailure> {
+    settings.validate()?;
+    let folder = settings.run_folder();
+    std::fs::create_dir_all(&folder).map_err(|source| ExportFailure::Write {
+        path: folder.clone(),
+        source,
+    })?;
+    let numbers = settings.frame_numbers();
+    let total = numbers.len() as u32;
+    let extension = writer::extension(settings.format);
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut tiles: Vec<Vec<u8>> = Vec::new();
+    let mut cancelled = false;
+    let started = Instant::now();
+
+    for (done, frame_number) in numbers.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            break;
+        }
+        let frame = source.frame(*frame_number)?;
+        if settings.format == Format::Flipbook {
+            tiles.push(frame.rgba8);
+        } else {
+            let name =
+                naming::file_name(&settings.pattern, &settings.name, *frame_number, extension);
+            let path = folder.join(name);
+            writer::write_frame(settings, &frame, &path)?;
+            files.push(path);
+        }
+        let done = done as u32 + 1;
+        let elapsed = started.elapsed();
+        progress(Progress {
+            total,
+            done,
+            current: *frame_number,
+            elapsed,
+            remaining: remaining(elapsed, done, total),
+        });
+    }
+
+    if settings.format == Format::Flipbook && !cancelled {
+        let (atlas, sidecar) = flipbook::write(settings, &numbers, &tiles, &folder)?;
+        files.push(atlas);
+        files.push(sidecar);
+    }
+
+    let mut written: Vec<ManifestFile> = Vec::new();
+    for path in &files {
+        written.push(manifest::describe(path, &numbers, settings)?);
+    }
+    let manifest_path = folder.join("manifest.json");
+    let manifest = Manifest::new(settings, &written, cancelled);
+    manifest::write(&manifest_path, &manifest)?;
+
+    Ok(Outcome {
+        folder,
+        files,
+        manifest: manifest_path,
+        cancelled,
+    })
+}
+
+/// Time left, from the mean cost of the frames written so far.
+fn remaining(elapsed: Duration, done: u32, total: u32) -> Option<Duration> {
+    if done >= total {
+        return Some(Duration::ZERO);
+    }
+    if done == 0 || elapsed.is_zero() {
+        return None;
+    }
+    Some(elapsed.mul_f32((total - done) as f32 / done as f32))
+}

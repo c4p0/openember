@@ -1,0 +1,25 @@
+//! The preset library: what the app browses, searches and opens.
+//!
+//! A library is the shipped catalogue plus every `.oeg` file in the user's
+//! preset folder. Favourites, use counts and recent files live in a small
+//! settings file, and a thumbnail per scene is cached under a hash of the
+//! scene, so a changed scene gets a new picture.
+
+pub mod library;
+pub mod look;
+pub mod meta;
+pub mod save;
+pub mod scene;
+pub mod search;
+pub mod settings;
+pub mod sheet;
+pub mod text;
+pub mod thumb;
+pub mod thumb_batch;
+
+pub use library::Library;
+pub use meta::{Filter, Kind, PresetInfo, Sort};
+pub use save::{duplicate_title, save_preset, slug};
+pub use settings::{RecentFile, Settings, presets_folder, settings_path};
+pub use thumb::{render_thumbnail, thumbnail_key, thumbnail_path};
+pub use thumb_batch::{ThumbnailRenderer, render_thumbnails};

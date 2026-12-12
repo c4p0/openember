@@ -1,0 +1,7 @@
+/target/
+/build/
+/screenshots/
+/*.png
+/*.jpg
+*.log
+.DS_Store

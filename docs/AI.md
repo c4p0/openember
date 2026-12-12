@@ -1,0 +1,164 @@
+# Using OpenEmber from an agent
+
+`openember-cli` makes smoke, tunes it and exports it with no window, no mouse
+and no GPU requirement. It works over SSH. Every command prints JSON when you
+pass `--json`, and never asks a question.
+
+## Setup
+
+```sh
+cargo build --release -p openember-cli
+./target/release/openember-cli doctor --json
+```
+
+To install it on the PATH:
+
+```sh
+cargo install --path crates/openember-cli
+```
+
+No display is needed. If no GPU adapter is found, the CLI says so and uses the
+CPU solver at 32³ or less. Set `OPENEMBER_CPU=1` to choose the CPU path on a
+machine that also has a GPU; this is also how CI exercises the fallback.
+
+## The command table
+
+The one source is `openember_core::COMMANDS`, a `&[CommandSpec]`:
+
+```rust
+CommandSpec {
+    name: "export vdb",
+    summary: "Simulate a scene and write density and temperature to one OpenVDB file.",
+    args: &[ArgSpec { name, kind, required, variadic, default, help }],
+    flags: &[FlagSpec { name: "--out", kind: Some(ArgKind::Path), default: Some("plume.vdb"), help }],
+}
+```
+
+- `name`: the exact command, with spaces for subcommands (`export vdb`).
+- `summary`: one line written for a language model.
+- `args`: positional values in order, with `ArgKind` (`Path`, `Text`, `UInt`,
+  `Size`, `Range`, `Name`), whether each is required, whether it repeats, its
+  default and a help line.
+- `flags`: every `--flag`, its value type (`None` means a boolean switch), its
+  default and a help line.
+- `PARAMETERS`: the 23 scene fields that `params` lists and `set` accepts, each
+  with name, type (`f32`, `u32`, `bool`, `[f32; 3]`, `render f32`), default and
+  help.
+
+`openember_core::help_text()` renders the whole table as text. The CLI parser
+and `--help` use this table; they do not keep a second copy. `MAX_VOXELS` is
+2,097,152 (128³).
+
+## Output contract
+
+Success, exit 0:
+
+```json
+{"version":1,"command":"run","ok":true,"frames":120,"res":32,
+ "backend":"cpu","fallback":true,
+ "note":"no GPU adapter ...; CPU solver at 32^3","frame_bytes":225354}
+```
+
+Failure, exit 1, on **stdout** in JSON mode:
+
+```json
+{"version":1,"command":"export vdb","ok":false,
+ "error":{"code":"io","message":"cannot read missing.json: No such file or directory"}}
+```
+
+Codes: `usage`, `io`, `scene`, `version`, `budget`, `unknown_preset`, `sim`,
+`export`, `gpu`. In text mode an error goes to stderr. The process never
+prompts and never waits for input.
+
+A voxel count above `MAX_VOXELS` fails with code `budget` unless `--allow-large`
+is passed. A CPU fallback caps the requested resolution at 32³ and says so in
+`note` and in the text line. `render still` uses the GPU raymarcher when an
+adapter is available; otherwise it writes a front-view CPU image and sets
+`renderer` to `cpu-projection` with a `render_note`.
+
+## The cold-start job
+
+```sh
+openember-cli new scene.json --json
+openember-cli set scene.json buoyancy=2.4 vorticity=0.8 --json
+openember-cli run scene.json --frames 120 --out frames/ --json
+openember-cli export vdb scene.json --out plume.vdb --frames 120 --json
+openember-cli export flipbook scene.json --range 1-120 --out flip/ --json
+openember-cli render still scene.json --frame 60 --out still.png --size 1920x1080 --json
+openember-cli params --json
+openember-cli preset list --json
+openember-cli preset apply candle --out candle.json --json
+openember-cli benchmark --res 32 --json
+openember-cli doctor --json
+```
+
+- `new` writes a version 1 scene with the chosen preset's real values.
+- `run` writes `frame_0001.png` … and a 4x4 `sheet.png`; frames have alpha
+  from density and use the front view (x across, y up, max through z).
+- `set` edits the scene file in place and saves it. Keys are the names from
+  `params`; vectors use `x,y,z`, for example `gravity=0,-9.81,0`.
+- `export vdb` writes float `density` and `temperature` grids.
+- `export flipbook` uses an inclusive range.
+- The scene file stores parameters and look, not resolution; pass `--res` per
+  command. The default is 32.
+
+Presets are embedded in the binary, so `preset apply` works outside the repo
+checkout. Scene files are version 1; a wrong version fails with code `version`.
+
+## MCP server
+
+`openember-mcp` speaks the Model Context Protocol revision **2025-06-18** over
+stdio, with newline-delimited JSON-RPC 2.0. Build it with
+`cargo build --release -p openember-mcp`.
+
+Claude Code:
+
+```sh
+claude mcp add openember -e OPENEMBER_CPU=1 -- /ABS/PATH/target/release/openember-mcp
+```
+
+Generic client config:
+
+```json
+{
+  "mcpServers": {
+    "openember": {
+      "type": "stdio",
+      "command": "/ABS/PATH/target/release/openember-mcp",
+      "args": [],
+      "env": { "OPENEMBER_CPU": "1" }
+    }
+  }
+}
+```
+
+Start the server in the folder where files may be written. The working folder
+is also the security boundary: any path that resolves outside it is refused.
+The server supports `initialize`, `tools/list`, `tools/call`,
+`resources/list`, `resources/read`, `prompts/list` and `prompts/get`.
+
+- Tools: one per `COMMANDS` entry, with the same names (including spaces), the
+  `summary` as the description, and the input schema built from the typed args
+  and flags. A call is converted to table-order tokens and run through
+  `openember_cli::execute`, the same parser and actions as the CLI. Results
+  carry `version`, `ok`, `_meta.exitCode` and `structuredContent`; a failed
+  tool has `isError: true` and the usual `error.code`.
+- Resources: `openember://params` (schema from `PARAMETERS`, defaults from
+  `SimParams` and `SceneRender`, current values), `openember://scene` (current
+  scene), `openember://presets` and `openember://benchmark` (last numbers).
+- Prompts: `make a plume` and `make an explosion in a box`, with optional
+  `frames` and `resolution` arguments.
+- Safety: no path outside the working folder, the 128³ voxel cap unless
+  `allow-large`, no network and no telemetry.
+
+Example prompts:
+
+1. "Use the make a plume prompt with frames 120 at resolution 32. Then set
+   buoyancy=2.4 and vorticity=0.8, export a VDB and render a 1920x1080 still."
+2. "Use the make an explosion in a box prompt at resolution 48, run 60 frames,
+   and render frame 30 at 1280x720."
+3. "Read openember://params, set gravity=0,-9.81,0 and cooling=0.4, then run a
+   benchmark at 32 and show me the last benchmark resource."
+
+A tool error is not a protocol error: read `structuredContent.error.code`.
+Do not retry `budget`, `usage` or `forbidden` without changing the call.

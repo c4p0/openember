@@ -1,0 +1,265 @@
+//! Nodes, links and the rules that keep the graph valid.
+
+use std::collections::HashSet;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Direction, GraphError, Node, NodeId, NodeKind, Pin, PinRef};
+
+/// A link from an output pin to an input pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Link {
+    /// Output pin the link starts at.
+    pub from: PinRef,
+    /// Input pin the link ends at.
+    pub to: PinRef,
+}
+
+/// A document's nodes and links.
+///
+/// Nodes are kept in insertion order. Links keep their order too, so a saved
+/// file reads the same as the graph did.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Graph {
+    nodes: Vec<Node>,
+    links: Vec<Link>,
+    next_id: u64,
+}
+
+impl Default for Graph {
+    fn default() -> Self {
+        Self {
+            nodes: Vec::new(),
+            links: Vec::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl Graph {
+    /// The nodes, in insertion order.
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    /// The links, in insertion order.
+    pub fn links(&self) -> &[Link] {
+        &self.links
+    }
+
+    /// One node by id.
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.id == id)
+    }
+
+    /// One node by id, for editing a parameter.
+    pub fn node_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+        self.nodes.iter_mut().find(|node| node.id == id)
+    }
+
+    /// The Simulation node, when the graph has one.
+    pub fn simulation(&self) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.kind.is_simulation())
+    }
+
+    /// Adds a node. A second Simulation node is refused.
+    pub fn add_node(&mut self, kind: NodeKind) -> Result<NodeId, GraphError> {
+        if kind.is_simulation() && self.simulation().is_some() {
+            return Err(GraphError::DuplicateSimulation);
+        }
+        let id = NodeId(self.next_id.max(1));
+        self.next_id = id.0 + 1;
+        self.nodes.push(Node::new(id, kind));
+        Ok(id)
+    }
+
+    /// Removes a node and every link that touches it. True when it was there.
+    pub fn remove_node(&mut self, id: NodeId) -> bool {
+        let before = self.nodes.len();
+        self.nodes.retain(|node| node.id != id);
+        self.links
+            .retain(|link| link.from.node != id && link.to.node != id);
+        self.nodes.len() != before
+    }
+
+    /// Places one node on the canvas. True when the node was there.
+    pub fn set_position(&mut self, id: NodeId, position: [f32; 2]) -> bool {
+        match self.node_mut(id) {
+            Some(node) => {
+                node.position = Some(position);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Renames one node. True when the node was there.
+    pub fn set_name(&mut self, id: NodeId, name: &str) -> bool {
+        match self.node_mut(id) {
+            Some(node) => {
+                node.name = name.to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Removes one link. True when it was there.
+    pub fn remove_link(&mut self, link: Link) -> bool {
+        let before = self.links.len();
+        self.links.retain(|other| *other != link);
+        self.links.len() != before
+    }
+
+    /// Links that end at `pin`.
+    pub fn links_into(&self, pin: PinRef) -> Vec<Link> {
+        self.links
+            .iter()
+            .copied()
+            .filter(|link| link.to == pin)
+            .collect()
+    }
+
+    /// Links that start at `pin`.
+    pub fn links_out_of(&self, pin: PinRef) -> Vec<Link> {
+        self.links
+            .iter()
+            .copied()
+            .filter(|link| link.from == pin)
+            .collect()
+    }
+
+    /// Adds a link after every rule passes.
+    pub fn add_link(&mut self, from: PinRef, to: PinRef) -> Result<(), GraphError> {
+        self.check_pins(from, to)?;
+        if self.links.iter().any(|link| link.from == from) {
+            return Err(GraphError::OutputInUse(from));
+        }
+        if self.reaches(to.node, from.node) {
+            return Err(GraphError::Cycle {
+                from: from.node,
+                to: to.node,
+            });
+        }
+        self.links.push(Link { from, to });
+        Ok(())
+    }
+
+    /// Checks every rule over the whole graph. Used after a load.
+    pub fn validate(&self) -> Result<(), GraphError> {
+        let simulations = self.nodes.iter().filter(|n| n.kind.is_simulation()).count();
+        if simulations > 1 {
+            return Err(GraphError::DuplicateSimulation);
+        }
+        for link in &self.links {
+            self.check_pins(link.from, link.to)?;
+            let reuse = self
+                .links
+                .iter()
+                .filter(|other| other.from == link.from)
+                .count();
+            if reuse > 1 {
+                return Err(GraphError::OutputInUse(link.from));
+            }
+            if self.reaches(link.to.node, link.from.node) {
+                return Err(GraphError::Cycle {
+                    from: link.from.node,
+                    to: link.to.node,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps the id counter ahead of every loaded node and names any node that
+    /// a short file left unnamed.
+    pub(crate) fn reindex(&mut self) {
+        let highest = self.nodes.iter().map(|node| node.id.0).max().unwrap_or(0);
+        self.next_id = self.next_id.max(highest + 1).max(1);
+        for node in &mut self.nodes {
+            if node.name.trim().is_empty() {
+                node.name = node.kind.label().to_string();
+            }
+        }
+        // Older files carry no positions, so they get the automatic layout.
+        crate::layout::auto_layout(self);
+    }
+
+    fn check_pins(&self, from: PinRef, to: PinRef) -> Result<(), GraphError> {
+        if from.pin.direction != Direction::Output {
+            return Err(GraphError::NotOutput(from));
+        }
+        if to.pin.direction != Direction::Input {
+            return Err(GraphError::NotInput(to));
+        }
+        let source = self
+            .node(from.node)
+            .ok_or(GraphError::UnknownNode(from.node))?;
+        let target = self.node(to.node).ok_or(GraphError::UnknownNode(to.node))?;
+        if !source.kind.outputs().contains(&from.pin.kind) {
+            return Err(GraphError::MissingPin {
+                node: from.node,
+                pin: from.pin,
+            });
+        }
+        if !target.kind.inputs().contains(&to.pin.kind) {
+            return Err(GraphError::MissingPin {
+                node: to.node,
+                pin: to.pin,
+            });
+        }
+        if from.pin.kind != to.pin.kind {
+            return Err(GraphError::TypeMismatch {
+                from: from.pin,
+                to: to.pin,
+            });
+        }
+        if from.node == to.node {
+            return Err(GraphError::SelfLink(from.node));
+        }
+        Ok(())
+    }
+
+    /// True when `goal` is downstream of `start`.
+    fn reaches(&self, start: NodeId, goal: NodeId) -> bool {
+        let mut seen = HashSet::new();
+        let mut stack = vec![start];
+        while let Some(node) = stack.pop() {
+            if node == goal {
+                return true;
+            }
+            if !seen.insert(node) {
+                continue;
+            }
+            stack.extend(
+                self.links
+                    .iter()
+                    .filter(|link| link.from.node == node)
+                    .map(|link| link.to.node),
+            );
+        }
+        false
+    }
+
+    /// True when adding `from -> to` would close a loop.
+    pub fn would_cycle(&self, from: NodeId, to: NodeId) -> bool {
+        self.reaches(to, from)
+    }
+
+    /// Sets the output pass of the first Render node. False when there is none.
+    pub fn set_render_pass(&mut self, pass: &str) -> bool {
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Render(params) = &mut node.kind {
+                params.pass = pass.to_string();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The pin used to feed an emitter into the Simulation node.
+    pub fn sim_emitter_input(sim: NodeId) -> PinRef {
+        PinRef::new(sim, Pin::input(crate::PinKind::Emitter))
+    }
+}

@@ -1,0 +1,97 @@
+//! The `--export` flags: the same exporter, driven from the command line.
+//!
+//! Flags win over the `OPENEMBER_EXPORT_*` variables, and the variables win
+//! over the defaults, so a script can set the common parts once and override
+//! one thing per run.
+
+use crate::export_run::Request;
+
+/// Reads `--export <kind> [flags]`. None when the arguments do not ask for an
+/// export; Some(Err(_)) when they ask for one that cannot be built.
+pub fn parse(args: &[String]) -> Option<Result<Request, String>> {
+    let kind = args
+        .iter()
+        .position(|arg| arg == "--export")
+        .and_then(|index| args.get(index + 1))?;
+    let mut request = match Request::from_env(kind) {
+        Ok(request) => request,
+        Err(error) => return Some(Err(error)),
+    };
+    match apply_flags(&mut request, args) {
+        Ok(()) => Some(Ok(request)),
+        Err(error) => Some(Err(error)),
+    }
+}
+
+/// Applies every flag on top of a request.
+pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), String> {
+    let value = |name: &str| {
+        args.iter()
+            .position(|arg| arg == name)
+            .and_then(|index| args.get(index + 1))
+            .cloned()
+    };
+    let number = |name: &str| -> Result<Option<u32>, String> {
+        match value(name) {
+            Some(text) => text
+                .parse::<u32>()
+                .map(Some)
+                .map_err(|_| format!("{name} needs a whole number, not {text:?}")),
+            None => Ok(None),
+        }
+    };
+    if let Some(out) = value("--out") {
+        request.aim_at(&out);
+    }
+    let settings = &mut request.settings;
+    if let Some(columns) = number("--columns")? {
+        settings.columns = columns.max(1);
+    }
+    if let Some(rows) = number("--rows")? {
+        settings.rows = rows.max(1);
+    }
+    if let Some(start) = number("--start")? {
+        settings.start = start;
+    }
+    if let Some(end) = number("--end")? {
+        settings.end = end;
+    }
+    if let Some(step) = number("--step")? {
+        settings.step = step.max(1);
+    }
+    if let Some(fps) = number("--fps")? {
+        settings.fps = fps.max(1);
+    }
+    if let Some(resolution) = number("--resolution")? {
+        request.resolution = Some(resolution.max(2));
+    }
+    if let Some(size) = value("--size") {
+        let (width, height) = size
+            .split_once(['x', 'X'])
+            .ok_or_else(|| format!("--size needs WxH, not {size:?}"))?;
+        settings.width = width
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| format!("--size width is not a number: {size:?}"))?
+            .max(1);
+        settings.height = height
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| format!("--size height is not a number: {size:?}"))?
+            .max(1);
+    }
+    for (name, field) in [
+        ("--pattern", &mut settings.pattern),
+        ("--pass", &mut settings.pass),
+        ("--quality", &mut settings.quality),
+    ] {
+        if let Some(text) = value(name) {
+            *field = text;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "export_cli_tests.rs"]
+mod tests;

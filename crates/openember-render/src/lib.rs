@@ -1,0 +1,1982 @@
+//! Volume renderer for OpenEmber.
+//!
+//! The renderer uploads a [`Volume`] snapshot into two `r32float` 3D textures,
+//! raymarches them with short and long shadow marches, blooms the fire, and
+//! tone maps the result through an ACES fit. A snapshot can be rendered offscreen
+//! to a PNG, so stills work on a machine without a window.
+
+mod aux;
+mod blue_noise;
+mod buffer;
+mod look;
+mod look_math;
+mod noise;
+mod pass;
+mod pressure;
+
+pub use buffer::render_to_buffer;
+pub use look::{
+    LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp, fire_ramp,
+    primary_steps, ramp_by_name, smoke_ramp,
+};
+pub use noise::source_noise;
+pub use pass::Pass;
+pub use pressure::{divergence, pressure_scale};
+
+/// Samples a paused still accumulates before it stops.
+pub const SAMPLE_BUDGET: u32 = 256;
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
+use openember_core::{Grid, Volume};
+use thiserror::Error;
+
+/// Format of the intermediate HDR target.
+pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+const BLUE_NOISE_SIZE: u32 = 32;
+const FIELD_OF_VIEW_DEGREES: f32 = 42.0;
+const NEAR_PLANE: f32 = 0.02;
+const FAR_PLANE: f32 = 100.0;
+
+/// A failure while building or using the renderer.
+#[derive(Debug, Error)]
+pub enum RenderError {
+    /// The device was created without filtering for `r32float` textures.
+    #[error("the device needs the FLOAT32_FILTERABLE feature for the volume textures")]
+    MissingFilterable,
+    /// A volume field does not match the grid.
+    #[error("volume does not match grid: expected {expected} cells, found {found}")]
+    DimensionMismatch { expected: usize, found: usize },
+    /// A file could not be written.
+    #[error("cannot write {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    /// PNG encoding failed.
+    #[error("PNG encoding failed: {0}")]
+    Png(#[from] png::EncodingError),
+    /// The readback buffer could not be mapped.
+    #[error("screenshot readback failed: {0}")]
+    Readback(String),
+}
+
+/// Knobs for the look of one frame.
+#[derive(Debug, Clone, Copy)]
+pub struct RenderSettings {
+    /// Exposure in stops, applied before the tone curve.
+    pub exposure: f32,
+    /// Input value that maps to white after the tone curve.
+    pub white_point: f32,
+    /// How much bloom is added back before tone mapping.
+    pub bloom: f32,
+    /// Luminance above which a pixel feeds the bloom.
+    pub bloom_threshold: f32,
+    /// Extinction per unit of density per metre.
+    pub smoke_sigma: f32,
+    /// Multiplier on the blackbody emission (0 turns fire off).
+    pub emission: f32,
+    /// Temperature at which emission starts.
+    pub fire_threshold: f32,
+    /// Camera distance multiplier (1.0 is the default framing).
+    pub zoom: f32,
+    /// Multiplier on the primary raymarch steps. The volume itself is sampled
+    /// with a trilinear filter, so this only controls how finely it is walked.
+    pub detail: f32,
+    /// Analytic solid in the scene: 0 none, 1 candle, 2 chimney block.
+    pub solid: u32,
+}
+
+impl Default for RenderSettings {
+    fn default() -> Self {
+        Self {
+            exposure: 0.0,
+            white_point: 8.0,
+            bloom: 0.10,
+            bloom_threshold: 1.0,
+            smoke_sigma: 5.0,
+            emission: 0.0,
+            fire_threshold: 1.2,
+            zoom: 1.0,
+            detail: 1.0,
+            solid: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct CameraUniform {
+    inverse_view_projection: [[f32; 4]; 4],
+    camera_position: [f32; 4],
+    grid_size: [f32; 4],
+    bounds_min: [f32; 4],
+    bounds_max: [f32; 4],
+    light_direction: [f32; 4],
+    settings: [f32; 4],
+    misc: [f32; 4],
+    quality: [f32; 4],
+    look: [f32; 4],
+}
+
+struct HdrTarget {
+    _current: wgpu::Texture,
+    current_view: wgpu::TextureView,
+    _accum: wgpu::Texture,
+    accum_view: wgpu::TextureView,
+    _history: wgpu::Texture,
+    _history_view: wgpu::TextureView,
+    _shadow_raw: wgpu::Texture,
+    shadow_raw_view: wgpu::TextureView,
+    _shadow_temp: wgpu::Texture,
+    shadow_temp_view: wgpu::TextureView,
+    _shadow_final: wgpu::Texture,
+    shadow_final_view: wgpu::TextureView,
+    _half_a: wgpu::Texture,
+    half_a_view: wgpu::TextureView,
+    _half_b: wgpu::Texture,
+    half_b_view: wgpu::TextureView,
+    _quarter_a: wgpu::Texture,
+    quarter_a_view: wgpu::TextureView,
+    _quarter_b: wgpu::Texture,
+    quarter_b_view: wgpu::TextureView,
+    tonemap_bind_group: wgpu::BindGroup,
+    extract_half_bind_group: wgpu::BindGroup,
+    extract_quarter_bind_group: wgpu::BindGroup,
+    bloom_half_h_bind_group: wgpu::BindGroup,
+    bloom_half_v_bind_group: wgpu::BindGroup,
+    bloom_quarter_h_bind_group: wgpu::BindGroup,
+    bloom_quarter_v_bind_group: wgpu::BindGroup,
+    accumulate_bind_group: wgpu::BindGroup,
+    shadow_bind_group: wgpu::BindGroup,
+    blur_h_bind_group: wgpu::BindGroup,
+    blur_v_bind_group: wgpu::BindGroup,
+    size: [u32; 2],
+}
+
+/// Draws a volume into any sRGB target.
+pub struct VolumeRenderer {
+    volume_pipeline: wgpu::RenderPipeline,
+    tonemap_pipeline: wgpu::RenderPipeline,
+    tonemap_layout: wgpu::BindGroupLayout,
+    bloom_extract_pipeline: wgpu::RenderPipeline,
+    bloom_blur_pipeline: wgpu::RenderPipeline,
+    tonemap_params: wgpu::Buffer,
+    look_buffer: wgpu::Buffer,
+    bloom_params: wgpu::Buffer,
+    bloom_axis: [wgpu::Buffer; 4],
+    shadow_pipeline: wgpu::RenderPipeline,
+    shadow_layout: wgpu::BindGroupLayout,
+    blur_pipeline: wgpu::RenderPipeline,
+    blur_layout: wgpu::BindGroupLayout,
+    accumulate_pipeline: wgpu::RenderPipeline,
+    accumulate_layout: wgpu::BindGroupLayout,
+    accumulate_params: wgpu::Buffer,
+    blur_x: wgpu::Buffer,
+    blur_y: wgpu::Buffer,
+    uniform: wgpu::Buffer,
+    volume_layout: wgpu::BindGroupLayout,
+    aux: aux::AuxFields,
+    volume_bind_group_dirty: bool,
+    sampler: wgpu::Sampler,
+    blue_noise_view: wgpu::TextureView,
+    _blue_noise_texture: wgpu::Texture,
+    _dummy_shadow: wgpu::Texture,
+    shadow_view: wgpu::TextureView,
+    volume_bind_group: wgpu::BindGroup,
+    density: wgpu::Texture,
+    temperature: wgpu::Texture,
+    external_volume: Option<(wgpu::Texture, wgpu::Texture)>,
+    grid: Grid,
+    camera_position: Vec3,
+    camera_target: Vec3,
+    orbit_yaw: f32,
+    orbit_pitch: f32,
+    hdr: Option<HdrTarget>,
+    samples: u32,
+    look: LookSettings,
+}
+
+impl VolumeRenderer {
+    /// Builds the pipelines for an sRGB `target_format`.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_format: wgpu::TextureFormat,
+    ) -> Result<Self, RenderError> {
+        if !device
+            .features()
+            .contains(wgpu::Features::FLOAT32_FILTERABLE)
+        {
+            return Err(RenderError::MissingFilterable);
+        }
+
+        let volume_source = format!(
+            "{}\n{}",
+            include_str!("look.wgsl"),
+            include_str!("raymarch.wgsl")
+        );
+        let volume_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("volume raymarch shader"),
+            source: wgpu::ShaderSource::Wgsl(volume_source.into()),
+        });
+        let tonemap_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("volume tonemap shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("tonemap.wgsl").into()),
+        });
+        let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ground shadow shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
+        });
+        let accumulate_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("accumulate shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("accumulate.wgsl").into()),
+        });
+        let bloom_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("bloom shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("bloom.wgsl").into()),
+        });
+
+        let volume_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("volume bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // Auxiliary fields for the data passes: velocity and pressure.
+                // They are loaded with `textureLoad`, so no filtering.
+                aux_entry(7),
+                aux_entry(8),
+            ],
+        });
+        let volume_pipeline = make_pipeline(
+            device,
+            &volume_shader,
+            &volume_layout,
+            HDR_FORMAT,
+            "volume pipeline",
+        );
+
+        let tonemap_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tonemap bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(4),
+            ],
+        });
+        let tonemap_pipeline = make_pipeline(
+            device,
+            &tonemap_shader,
+            &tonemap_layout,
+            target_format,
+            "tonemap pipeline",
+        );
+
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow bind group layout"),
+            entries: &[
+                uniform_entry(0),
+                texture_entry(1, wgpu::TextureViewDimension::D3, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let shadow_pipeline = make_pipeline_with(
+            device,
+            &shadow_shader,
+            &shadow_layout,
+            wgpu::TextureFormat::R16Float,
+            "fs_shadow",
+            "shadow pipeline",
+        );
+        let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow blur layout"),
+            entries: &[
+                uniform_entry(0),
+                texture_entry(1, wgpu::TextureViewDimension::D2, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let blur_pipeline = make_pipeline_with(
+            device,
+            &shadow_shader,
+            &blur_layout,
+            wgpu::TextureFormat::R16Float,
+            "fs_blur",
+            "shadow blur pipeline",
+        );
+        let accumulate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("accumulate layout"),
+            entries: &[
+                texture_entry(0, wgpu::TextureViewDimension::D2, true),
+                texture_entry(1, wgpu::TextureViewDimension::D2, true),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(3),
+            ],
+        });
+        let accumulate_pipeline = make_pipeline(
+            device,
+            &accumulate_shader,
+            &accumulate_layout,
+            HDR_FORMAT,
+            "accumulate pipeline",
+        );
+        let bloom_extract_pipeline = make_pipeline_with(
+            device,
+            &bloom_shader,
+            &blur_layout,
+            HDR_FORMAT,
+            "fs_extract",
+            "bloom extract pipeline",
+        );
+        let bloom_blur_pipeline = make_pipeline_with(
+            device,
+            &bloom_shader,
+            &blur_layout,
+            HDR_FORMAT,
+            "fs_blur",
+            "bloom blur pipeline",
+        );
+
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("volume camera"),
+            size: std::mem::size_of::<CameraUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("volume sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            lod_min_clamp: 0.0,
+            lod_max_clamp: 0.0,
+            compare: None,
+            anisotropy_clamp: 1,
+            border_color: None,
+        });
+
+        let accumulate_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("accumulate params"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let blur_x = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blur x"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let blur_y = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blur y"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let look_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("look params"),
+            size: (look::LOOK_FLOATS * 4) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tonemap_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("tonemap params"),
+            size: 48,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bloom_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bloom params"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bloom_axis = std::array::from_fn(|index| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(
+                    [
+                        "bloom half x",
+                        "bloom half y",
+                        "bloom quarter x",
+                        "bloom quarter y",
+                    ][index],
+                ),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        });
+
+        let noise = blue_noise::generate(BLUE_NOISE_SIZE as usize);
+        let blue_noise_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("blue noise"),
+            size: wgpu::Extent3d {
+                width: BLUE_NOISE_SIZE,
+                height: BLUE_NOISE_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &blue_noise_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &noise,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(BLUE_NOISE_SIZE),
+                rows_per_image: Some(BLUE_NOISE_SIZE),
+            },
+            wgpu::Extent3d {
+                width: BLUE_NOISE_SIZE,
+                height: BLUE_NOISE_SIZE,
+                depth_or_array_layers: 1,
+            },
+        );
+        let blue_noise_view =
+            blue_noise_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let dummy = [1, 1, 1];
+        let density = field_texture(device, "density", dummy);
+        let temperature = field_texture(device, "temperature", dummy);
+        let dummy_shadow = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dummy shadow"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = dummy_shadow.create_view(&wgpu::TextureViewDescriptor::default());
+        let aux = aux::AuxFields::new(device);
+        let volume_bind_group = make_volume_bind_group(
+            device,
+            &volume_layout,
+            &uniform,
+            &density,
+            &temperature,
+            &sampler,
+            (&blue_noise_view, &shadow_view),
+            &look_buffer,
+            (&aux.velocity_view, &aux.pressure_view),
+        );
+
+        Ok(Self {
+            volume_pipeline,
+            tonemap_pipeline,
+            tonemap_layout,
+            bloom_extract_pipeline,
+            bloom_blur_pipeline,
+            tonemap_params,
+            look_buffer,
+            bloom_params,
+            bloom_axis,
+            shadow_pipeline,
+            shadow_layout,
+            blur_pipeline,
+            blur_layout,
+            accumulate_pipeline,
+            accumulate_layout,
+            accumulate_params,
+            blur_x,
+            blur_y,
+            uniform,
+            volume_layout,
+            aux,
+            volume_bind_group_dirty: false,
+            sampler,
+            blue_noise_view,
+            _blue_noise_texture: blue_noise_texture,
+            _dummy_shadow: dummy_shadow,
+            shadow_view,
+            volume_bind_group,
+            density,
+            temperature,
+            external_volume: None,
+            grid: Grid {
+                size: [1, 1, 1],
+                cell_size: 1.0,
+            },
+            camera_position: Vec3::new(3.0, 2.0, 4.0),
+            camera_target: Vec3::new(0.5, 0.5, 0.5),
+            orbit_yaw: 0.0,
+            orbit_pitch: 0.0,
+            hdr: None,
+            samples: 0,
+            look: LookSettings::legacy(),
+        })
+    }
+
+    /// Sets the graded look of the next frames. `LookSettings::legacy()` draws
+    /// the old look, exactly as before.
+    pub fn set_look(&mut self, look: LookSettings) {
+        self.look = look;
+    }
+
+    /// The look the next frame will draw.
+    pub fn look(&self) -> LookSettings {
+        self.look
+    }
+
+    /// Picks the render pass of the next frames. Beauty draws the old look.
+    pub fn set_pass(&mut self, pass: Pass) {
+        self.look.pass = pass.id();
+    }
+
+    /// The pass the next frame will draw.
+    pub fn pass(&self) -> Pass {
+        Pass::ALL
+            .into_iter()
+            .find(|pass| pass.id() == self.look.pass)
+            .unwrap_or(Pass::Beauty)
+    }
+
+    /// Uploads the velocity and pressure fields the data passes read. Both
+    /// slices must hold one value per grid cell, in x-major order.
+    pub fn set_aux(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Grid,
+        velocity: &[[f32; 3]],
+        pressure: &[f32],
+    ) -> Result<(), RenderError> {
+        self.aux.upload(device, queue, grid, velocity, pressure)?;
+        self.volume_bind_group_dirty = true;
+        Ok(())
+    }
+
+    /// Drops the auxiliary fields; the data passes then read zero.
+    pub fn clear_aux(&mut self) {
+        self.aux.clear();
+        self.volume_bind_group_dirty = true;
+    }
+
+    /// Rebuilds the volume bind group from the fields it now points at.
+    fn refresh_bind_group(&mut self, device: &wgpu::Device) {
+        let overlays = (&self.blue_noise_view, &self.shadow_view);
+        let aux = (&self.aux.velocity_view, &self.aux.pressure_view);
+        self.volume_bind_group = match &self.external_volume {
+            Some((density, temperature)) => {
+                let density_view = density.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D3),
+                    ..Default::default()
+                });
+                let temperature_view = temperature.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D3),
+                    ..Default::default()
+                });
+                make_volume_bind_group_views(
+                    device,
+                    &self.volume_layout,
+                    &self.uniform,
+                    &density_view,
+                    &temperature_view,
+                    &self.sampler,
+                    overlays,
+                    &self.look_buffer,
+                    aux,
+                )
+            }
+            None => make_volume_bind_group(
+                device,
+                &self.volume_layout,
+                &self.uniform,
+                &self.density,
+                &self.temperature,
+                &self.sampler,
+                overlays,
+                &self.look_buffer,
+                aux,
+            ),
+        };
+        self.volume_bind_group_dirty = false;
+    }
+
+    /// Turns the camera around the volume. The app passes the user's view;
+    /// zero yaw and pitch is the default framing.
+    pub fn set_orbit(&mut self, yaw: f32, pitch: f32) {
+        self.orbit_yaw = yaw;
+        self.orbit_pitch = pitch.clamp(-1.2, 1.2);
+    }
+
+    /// Uploads one volume snapshot. The textures are reused when the grid is
+    /// unchanged, so a live view can call this every frame.
+    pub fn set_volume(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Grid,
+        volume: &Volume,
+    ) -> Result<(), RenderError> {
+        let cells = grid.cell_count();
+        for found in [
+            volume.density.len(),
+            volume.temperature.len(),
+            volume.velocity.len(),
+        ] {
+            if found != cells {
+                return Err(RenderError::DimensionMismatch {
+                    expected: cells,
+                    found,
+                });
+            }
+        }
+        self.external_volume = None;
+        if grid.size != self.grid.size {
+            self.density = field_texture(device, "density", grid.size);
+            self.temperature = field_texture(device, "temperature", grid.size);
+            self.volume_bind_group = make_volume_bind_group(
+                device,
+                &self.volume_layout,
+                &self.uniform,
+                &self.density,
+                &self.temperature,
+                &self.sampler,
+                (&self.blue_noise_view, &self.shadow_view),
+                &self.look_buffer,
+                (&self.aux.velocity_view, &self.aux.pressure_view),
+            );
+        }
+        upload_field(queue, &self.density, &volume.density, grid.size);
+        upload_field(queue, &self.temperature, &volume.temperature, grid.size);
+        self.grid = grid;
+        self.frame_camera(grid);
+        Ok(())
+    }
+
+    /// Binds live 3D fields that already live on the device. The renderer
+    /// uploads nothing; the caller keeps the textures alive.
+    pub fn set_volume_gpu(
+        &mut self,
+        device: &wgpu::Device,
+        grid: Grid,
+        density: &wgpu::Texture,
+        temperature: &wgpu::Texture,
+    ) -> Result<(), RenderError> {
+        let density_view = density.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D3),
+            ..Default::default()
+        });
+        let temperature_view = temperature.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D3),
+            ..Default::default()
+        });
+        self.volume_bind_group = make_volume_bind_group_views(
+            device,
+            &self.volume_layout,
+            &self.uniform,
+            &density_view,
+            &temperature_view,
+            &self.sampler,
+            (&self.blue_noise_view, &self.shadow_view),
+            &self.look_buffer,
+            (&self.aux.velocity_view, &self.aux.pressure_view),
+        );
+        self.external_volume = Some((density.clone(), temperature.clone()));
+        self.grid = grid;
+        self.frame_camera(grid);
+        Ok(())
+    }
+
+    fn frame_camera(&mut self, grid: Grid) {
+        let cell = grid.cell_size;
+        let [nx, ny, nz] = grid.size;
+        let bounds_min = Vec3::splat(-0.5 * cell);
+        let bounds_max = Vec3::new(
+            (nx as f32 - 0.5) * cell,
+            (ny as f32 - 0.5) * cell,
+            (nz as f32 - 0.5) * cell,
+        );
+        let extent = (bounds_max - bounds_min).max_element();
+        let center = (bounds_min + bounds_max) * 0.5;
+        self.camera_target = center;
+        self.camera_position = center + Vec3::new(0.85, 0.55, 1.05) * extent;
+        self.camera_position.y = self.camera_position.y.max(bounds_min.y + 0.2 * extent);
+    }
+
+    /// Renders one frame into `target`. `viewport` is in physical pixels; when
+    /// it is `None` the whole target is used. `reset` clears the history, and
+    /// `paused` raises the step counts and keeps accumulating. Returns the
+    /// number of accumulated samples.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        viewport: Option<[f32; 4]>,
+        size: [u32; 2],
+        aspect: f32,
+        frame: u32,
+        settings: &RenderSettings,
+        reset: bool,
+        paused: bool,
+    ) -> u32 {
+        if size[0] == 0 || size[1] == 0 {
+            return self.samples;
+        }
+        if viewport.is_some_and(|viewport| viewport[2] < 1.0 || viewport[3] < 1.0) {
+            return self.samples;
+        }
+        if self.volume_bind_group_dirty {
+            self.refresh_bind_group(device);
+        }
+        self.ensure_hdr(device, queue, size);
+        if reset {
+            self.samples = 0;
+        }
+        let seed = self.samples;
+        self.write_uniform(queue, aspect, frame, settings, paused, seed);
+        let sample = self.samples.min(SAMPLE_BUDGET - 1) as f32;
+        let params = [sample, 0.0, 0.0, 0.0];
+        queue.write_buffer(&self.accumulate_params, 0, bytemuck::bytes_of(&params));
+        let look = &self.look;
+        let data_pass = look.pass != 0;
+        let bloom_strength = if data_pass {
+            0.0
+        } else if look.enabled {
+            look.bloom
+        } else {
+            settings.bloom
+        };
+        let tonemap = [
+            settings.exposure,
+            settings.white_point.max(0.1),
+            bloom_strength.max(0.0),
+            f32::from(u8::from(look.enabled && look.tonemap == 1)),
+            look.gamma.max(0.1),
+            look.dof_focus.max(0.0),
+            if look.enabled && !data_pass {
+                look.dof_strength.max(0.0)
+            } else {
+                0.0
+            },
+            look.quality as f32,
+            look.pass as f32,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        queue.write_buffer(&self.tonemap_params, 0, bytemuck::bytes_of(&tonemap));
+        let threshold = if look.enabled {
+            look.bloom_threshold
+        } else {
+            settings.bloom_threshold
+        };
+        let bloom = [threshold.max(0.0), 0.0, 0.0, 0.0];
+        queue.write_buffer(&self.bloom_params, 0, bytemuck::bytes_of(&bloom));
+
+        let Some(hdr) = self.hdr.as_ref() else {
+            return self.samples;
+        };
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ground shadow"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.shadow_raw_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &hdr.shadow_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        for (label, target, bind_group) in [
+            (
+                "shadow blur x",
+                &hdr.shadow_temp_view,
+                &hdr.blur_h_bind_group,
+            ),
+            (
+                "shadow blur y",
+                &hdr.shadow_final_view,
+                &hdr.blur_v_bind_group,
+            ),
+        ] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.blur_pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("volume raymarch"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.current_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+            }
+            pass.set_pipeline(&self.volume_pipeline);
+            pass.set_bind_group(0, &self.volume_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("accumulate"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.accum_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.accumulate_pipeline);
+            pass.set_bind_group(0, &hdr.accumulate_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bloom extract half"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.half_a_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.bloom_extract_pipeline);
+            pass.set_bind_group(0, &hdr.extract_half_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bloom extract quarter"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.quarter_a_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.bloom_extract_pipeline);
+            pass.set_bind_group(0, &hdr.extract_quarter_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        for (label, target, bind_group) in [
+            (
+                "bloom half x",
+                &hdr.half_b_view,
+                &hdr.bloom_half_h_bind_group,
+            ),
+            (
+                "bloom half y",
+                &hdr.half_a_view,
+                &hdr.bloom_half_v_bind_group,
+            ),
+            (
+                "bloom quarter x",
+                &hdr.quarter_b_view,
+                &hdr.bloom_quarter_h_bind_group,
+            ),
+            (
+                "bloom quarter y",
+                &hdr.quarter_a_view,
+                &hdr.bloom_quarter_v_bind_group,
+            ),
+        ] {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(label),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.bloom_blur_pipeline);
+            pass.set_bind_group(0, bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("volume tonemap"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.tonemap_pipeline);
+            pass.set_bind_group(0, &hdr.tonemap_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        encoder.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &hdr._accum,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &hdr._history,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+
+        self.samples = (self.samples + 1).min(SAMPLE_BUDGET);
+        self.samples
+    }
+
+    /// Samples in the current history.
+    pub fn samples(&self) -> u32 {
+        self.samples
+    }
+
+    fn ensure_hdr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) {
+        if self.hdr.as_ref().is_some_and(|target| target.size == size) {
+            return;
+        }
+        let current = hdr_texture(device, size, "volume current");
+        let accum = hdr_texture(device, size, "volume accum");
+        let history = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("volume history"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let current_view = current.create_view(&wgpu::TextureViewDescriptor::default());
+        let accum_view = accum.create_view(&wgpu::TextureViewDescriptor::default());
+        let history_view = history.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_raw = r16_texture(device, size, "shadow raw");
+        let shadow_temp = r16_texture(device, size, "shadow temp");
+        let shadow_final = r16_texture(device, size, "shadow final");
+        let shadow_raw_view = shadow_raw.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_temp_view = shadow_temp.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_final_view = shadow_final.create_view(&wgpu::TextureViewDescriptor::default());
+        let half_size = [size[0].div_ceil(2).max(1), size[1].div_ceil(2).max(1)];
+        let quarter_size = [size[0].div_ceil(4).max(1), size[1].div_ceil(4).max(1)];
+        let half_a = hdr_texture(device, half_size, "bloom half a");
+        let half_b = hdr_texture(device, half_size, "bloom half b");
+        let quarter_a = hdr_texture(device, quarter_size, "bloom quarter a");
+        let quarter_b = hdr_texture(device, quarter_size, "bloom quarter b");
+        let half_a_view = half_a.create_view(&wgpu::TextureViewDescriptor::default());
+        let half_b_view = half_b.create_view(&wgpu::TextureViewDescriptor::default());
+        let quarter_a_view = quarter_a.create_view(&wgpu::TextureViewDescriptor::default());
+        let quarter_b_view = quarter_b.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let tonemap_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("HDR bind group"),
+            layout: &self.tonemap_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&accum_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&half_a_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&quarter_a_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: self.tonemap_params.as_entire_binding(),
+                },
+            ],
+        });
+        let extract_half_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_params,
+            &accum_view,
+            &self.sampler,
+        );
+        let extract_quarter_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_params,
+            &accum_view,
+            &self.sampler,
+        );
+        let bloom_half_h_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_axis[0],
+            &half_a_view,
+            &self.sampler,
+        );
+        let bloom_half_v_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_axis[1],
+            &half_b_view,
+            &self.sampler,
+        );
+        let bloom_quarter_h_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_axis[2],
+            &quarter_a_view,
+            &self.sampler,
+        );
+        let bloom_quarter_v_bind_group = bloom_bind_group(
+            device,
+            &self.blur_layout,
+            &self.bloom_axis[3],
+            &quarter_b_view,
+            &self.sampler,
+        );
+        let accumulate_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("accumulate bind group"),
+            layout: &self.accumulate_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&history_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&current_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.accumulate_params.as_entire_binding(),
+                },
+            ],
+        });
+        let density_view = self.density.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D3),
+            ..Default::default()
+        });
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow bind group"),
+            layout: &self.shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&density_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        let blur_h_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow blur x"),
+            layout: &self.blur_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.blur_x.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_raw_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        let blur_v_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow blur y"),
+            layout: &self.blur_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.blur_y.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_temp_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+
+        let axis_x = [1.0 / size[0] as f32, 0.0, 0.0, 0.0];
+        let axis_y = [0.0, 1.0 / size[1] as f32, 0.0, 0.0];
+        queue.write_buffer(&self.blur_x, 0, bytemuck::bytes_of(&axis_x));
+        queue.write_buffer(&self.blur_y, 0, bytemuck::bytes_of(&axis_y));
+        let bloom_axes = [
+            [1.0 / half_size[0] as f32, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / half_size[1] as f32, 0.0, 0.0],
+            [1.0 / quarter_size[0] as f32, 0.0, 0.0, 0.0],
+            [0.0, 1.0 / quarter_size[1] as f32, 0.0, 0.0],
+        ];
+        for (buffer, axis) in self.bloom_axis.iter().zip(bloom_axes) {
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&axis));
+        }
+
+        self.shadow_view = shadow_final_view.clone();
+        let (density, temperature) = match &self.external_volume {
+            Some((density, temperature)) => (density, temperature),
+            None => (&self.density, &self.temperature),
+        };
+        self.volume_bind_group = make_volume_bind_group(
+            device,
+            &self.volume_layout,
+            &self.uniform,
+            density,
+            temperature,
+            &self.sampler,
+            (&self.blue_noise_view, &self.shadow_view),
+            &self.look_buffer,
+            (&self.aux.velocity_view, &self.aux.pressure_view),
+        );
+        self.samples = 0;
+        self.hdr = Some(HdrTarget {
+            _current: current,
+            current_view,
+            _accum: accum,
+            accum_view,
+            _history: history,
+            _history_view: history_view,
+            _shadow_raw: shadow_raw,
+            shadow_raw_view,
+            _shadow_temp: shadow_temp,
+            shadow_temp_view,
+            _shadow_final: shadow_final,
+            shadow_final_view,
+            _half_a: half_a,
+            half_a_view,
+            _half_b: half_b,
+            half_b_view,
+            _quarter_a: quarter_a,
+            quarter_a_view,
+            _quarter_b: quarter_b,
+            quarter_b_view,
+            tonemap_bind_group,
+            extract_half_bind_group,
+            extract_quarter_bind_group,
+            bloom_half_h_bind_group,
+            bloom_half_v_bind_group,
+            bloom_quarter_h_bind_group,
+            bloom_quarter_v_bind_group,
+            accumulate_bind_group,
+            shadow_bind_group,
+            blur_h_bind_group,
+            blur_v_bind_group,
+            size,
+        });
+    }
+
+    fn write_uniform(
+        &self,
+        queue: &wgpu::Queue,
+        aspect: f32,
+        frame: u32,
+        settings: &RenderSettings,
+        paused: bool,
+        seed: u32,
+    ) {
+        let aspect = if aspect > 0.0 { aspect } else { 1.0 };
+        let offset = (self.camera_position - self.camera_target) * settings.zoom.clamp(0.1, 10.0);
+        let rotation =
+            Mat4::from_rotation_y(self.orbit_yaw) * Mat4::from_rotation_x(self.orbit_pitch);
+        let eye = self.camera_target + rotation.transform_vector3(offset);
+        let view = Mat4::look_at_rh(eye, self.camera_target, Vec3::Y);
+        let projection = Mat4::perspective_rh(
+            FIELD_OF_VIEW_DEGREES.to_radians(),
+            aspect,
+            NEAR_PLANE,
+            FAR_PLANE,
+        );
+        let [nx, ny, nz] = self.grid.size;
+        let cell = self.grid.cell_size;
+        let bounds_min = Vec3::splat(-0.5 * cell);
+        let bounds_max = Vec3::new(
+            (nx as f32 - 0.5) * cell,
+            (ny as f32 - 0.5) * cell,
+            (nz as f32 - 0.5) * cell,
+        );
+        let light = Vec3::new(-0.45, 1.0, 0.35).normalize();
+        let uniform = CameraUniform {
+            inverse_view_projection: (projection * view).inverse().to_cols_array_2d(),
+            camera_position: [eye.x, eye.y, eye.z, 1.0],
+            grid_size: [nx as f32, ny as f32, nz as f32, cell],
+            bounds_min: [bounds_min.x, bounds_min.y, bounds_min.z, 0.0],
+            bounds_max: [bounds_max.x, bounds_max.y, bounds_max.z, 0.0],
+            light_direction: [light.x, light.y, light.z, 0.0],
+            settings: [
+                // The new look applies exposure in the tone pass instead.
+                if self.look.enabled {
+                    1.0
+                } else {
+                    settings.exposure
+                },
+                settings.smoke_sigma,
+                settings.emission,
+                settings.fire_threshold,
+            ],
+            misc: [frame as f32, 0.14, 1.05, seed as f32],
+            quality: look::primary_steps(&self.look, settings.detail, paused),
+            look: [
+                settings.white_point.max(0.1),
+                settings.bloom.max(0.0),
+                settings.bloom_threshold.max(0.0),
+                settings.solid as f32,
+            ],
+        };
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        queue.write_buffer(&self.look_buffer, 0, bytemuck::bytes_of(&self.look.pack()));
+    }
+}
+
+/// Renders one still from a host volume. Same renderer path as the live app.
+#[allow(clippy::too_many_arguments)]
+pub fn render_screenshot(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    grid: Grid,
+    volume: &Volume,
+    width: u32,
+    height: u32,
+    settings: &RenderSettings,
+    samples: u32,
+    path: &Path,
+) -> Result<(), RenderError> {
+    render_screenshot_with(
+        device,
+        queue,
+        width,
+        height,
+        settings,
+        samples,
+        path,
+        |renderer| renderer.set_volume(device, queue, grid, volume),
+    )
+}
+
+/// Renders one still from device-side fields, through the same
+/// `set_volume_gpu` and `render` calls as the app's live view.
+#[allow(clippy::too_many_arguments)]
+pub fn render_screenshot_gpu(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    grid: Grid,
+    density: &wgpu::Texture,
+    temperature: &wgpu::Texture,
+    width: u32,
+    height: u32,
+    settings: &RenderSettings,
+    samples: u32,
+    path: &Path,
+) -> Result<(), RenderError> {
+    render_screenshot_with(
+        device,
+        queue,
+        width,
+        height,
+        settings,
+        samples,
+        path,
+        |renderer| renderer.set_volume_gpu(device, grid, density, temperature),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_screenshot_with<F>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    settings: &RenderSettings,
+    samples: u32,
+    path: &Path,
+    setup: F,
+) -> Result<(), RenderError>
+where
+    F: FnOnce(&mut VolumeRenderer) -> Result<(), RenderError>,
+{
+    let mut renderer = VolumeRenderer::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb)?;
+    setup(&mut renderer)?;
+
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("screenshot target"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let bytes_per_row = (width * 4).div_ceil(256) * 256;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("screenshot readback"),
+        size: bytes_per_row as u64 * height as u64,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+
+    for index in 0..samples.max(1) {
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("screenshot sample"),
+        });
+        renderer.render(
+            device,
+            queue,
+            &mut encoder,
+            &target_view,
+            None,
+            [width, height],
+            width as f32 / height as f32,
+            1,
+            settings,
+            index == 0,
+            true,
+        );
+        queue.submit(Some(encoder.finish()));
+    }
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("screenshot copy"),
+    });
+    encoder.copy_texture_to_buffer(
+        wgpu::TexelCopyTextureInfo {
+            texture: &target,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::TexelCopyBufferInfo {
+            buffer: &readback,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(bytes_per_row),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+    let index = queue.submit(Some(encoder.finish()));
+
+    let slice = readback.slice(..);
+    let (sender, receiver) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |result| {
+        let _ = sender.send(result);
+    });
+    device
+        .poll(wgpu::PollType::Wait {
+            submission_index: Some(index),
+            timeout: None,
+        })
+        .map_err(|error| RenderError::Readback(error.to_string()))?;
+    receiver
+        .recv()
+        .map_err(|error| RenderError::Readback(error.to_string()))?
+        .map_err(|error| RenderError::Readback(format!("{error:?}")))?;
+
+    let view = slice
+        .get_mapped_range()
+        .map_err(|error| RenderError::Readback(error.to_string()))?;
+    let mut rgb = Vec::with_capacity((width * height) as usize * 3);
+    for row in view.chunks_exact(bytes_per_row as usize) {
+        for pixel in row[..(width * 4) as usize].as_chunks::<4>().0 {
+            rgb.extend_from_slice(&pixel[..3]);
+        }
+    }
+    drop(view);
+    readback.unmap();
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| RenderError::Io {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    let file = std::fs::File::create(path).map_err(|source| RenderError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let writer = std::io::BufWriter::new(file);
+    let mut png = png::Encoder::new(writer, width, height);
+    png.set_color(png::ColorType::Rgb);
+    png.set_depth(png::BitDepth::Eight);
+    png.set_compression(png::Compression::High);
+    let mut writer = png.write_header()?;
+    writer.write_image_data(&rgb)?;
+    Ok(())
+}
+
+fn make_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    make_pipeline_with(device, shader, layout, format, "fs_main", label)
+}
+
+fn make_pipeline_with(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+    fragment_entry: &str,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fragment_entry),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+fn bloom_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    params: &wgpu::Buffer,
+    texture: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("bloom bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(texture),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+// A 3D field read with `textureLoad`, so it does not need filtering.
+fn aux_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D3,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn uniform_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn texture_entry(
+    binding: u32,
+    dimension: wgpu::TextureViewDimension,
+    filterable: bool,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable },
+            view_dimension: dimension,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn hdr_texture(device: &wgpu::Device, size: [u32; 2], label: &str) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: HDR_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+fn r16_texture(device: &wgpu::Device, size: [u32; 2], label: &str) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R16Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    })
+}
+
+fn field_texture(device: &wgpu::Device, label: &str, size: [u32; 3]) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: size[0],
+            height: size[1],
+            depth_or_array_layers: size[2],
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::R32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+fn upload_field(queue: &wgpu::Queue, texture: &wgpu::Texture, data: &[f32], size: [u32; 3]) {
+    let [nx, ny, nz] = size;
+    let row_bytes = nx as usize * 4;
+    let padded = row_bytes.div_ceil(256) * 256;
+    let mut bytes = vec![0u8; padded * ny as usize * nz as usize];
+    for z in 0..nz as usize {
+        for y in 0..ny as usize {
+            let source = (z * ny as usize + y) * nx as usize;
+            let target = (z * ny as usize + y) * padded;
+            for x in 0..nx as usize {
+                bytes[target + x * 4..target + x * 4 + 4]
+                    .copy_from_slice(&data[source + x].to_le_bytes());
+            }
+        }
+    }
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        &bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(padded as u32),
+            rows_per_image: Some(ny),
+        },
+        wgpu::Extent3d {
+            width: nx,
+            height: ny,
+            depth_or_array_layers: nz,
+        },
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_volume_bind_group_views(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    density: &wgpu::TextureView,
+    temperature: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    overlays: (&wgpu::TextureView, &wgpu::TextureView),
+    look: &wgpu::Buffer,
+    aux: (&wgpu::TextureView, &wgpu::TextureView),
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("GPU volume bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(density),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(temperature),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(overlays.0),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(overlays.1),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: look.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(aux.0),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(aux.1),
+            },
+        ],
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_volume_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniform: &wgpu::Buffer,
+    density: &wgpu::Texture,
+    temperature: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+    // (blue noise, blurred ground shadow)
+    overlays: (&wgpu::TextureView, &wgpu::TextureView),
+    look: &wgpu::Buffer,
+    aux: (&wgpu::TextureView, &wgpu::TextureView),
+) -> wgpu::BindGroup {
+    let density_view = density.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D3),
+        ..Default::default()
+    });
+    let temperature_view = temperature.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D3),
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("volume bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&density_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&temperature_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(overlays.0),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(overlays.1),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: look.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(aux.0),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(aux.1),
+            },
+        ],
+    })
+}

@@ -1,0 +1,523 @@
+//! CPU reference solver for OpenEmber.
+//!
+//! This solver is the truth model for the GPU solver. It is single-threaded,
+//! deterministic and uses only safe Rust. All buffers are allocated when the
+//! solver is built; [`Solver::step`] does not allocate.
+//!
+//! # Fuel and fire
+//!
+//! `Volume` has no fuel field. The solver keeps its own fuel vector. An emitter
+//! writes fuel into [`CpuSolver::fuel_mut`] and raises the temperature of the
+//! same cells above [`SimParams::ignition_temperature`]. Fuel above the
+//! ignition temperature burns at 3.0 per second. Burning releases 4.0
+//! temperature units and adds 0.5 density units per unit of fuel. The
+//! temperature then cools towards [`SimParams::ambient_temperature`] at
+//! [`SimParams::cooling`] per second.
+//!
+//! # Step order
+//!
+//! One substep runs: advect velocity, advect density, temperature and fuel,
+//! add forces (buoyancy, gravity, vorticity, turbulence), project the velocity,
+//! remove open-top outflow, combust, cool and damp, then apply boundaries.
+//! Solid walls are the x and z faces and the bottom. The top is open.
+//!
+//! Velocity is in metres per second, temperature and density are unitless
+//! simulation units, and every length uses [`Grid::cell_size`] in metres.
+
+mod advect;
+mod forces;
+mod noise;
+mod pressure;
+mod solids;
+
+use crate::{ColliderSolid, Grid, SimError, SimParams, Solver, Volume};
+use pressure::PressureLevel;
+
+/// Fraction of the remaining fuel that burns per second.
+const FUEL_BURN_RATE: f32 = 3.0;
+/// Temperature units released per unit of burned fuel.
+const HEAT_RELEASE: f32 = 4.0;
+/// Density units added per unit of burned fuel.
+const SMOKE_YIELD: f32 = 0.5;
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Dims {
+    pub nx: usize,
+    pub ny: usize,
+    pub nz: usize,
+    pub sy: usize,
+    pub sz: usize,
+}
+
+impl Dims {
+    fn from_size(size: [u32; 3]) -> Self {
+        let nx = size[0] as usize;
+        let ny = size[1] as usize;
+        let nz = size[2] as usize;
+        Self {
+            nx,
+            ny,
+            nz,
+            sy: nx,
+            sz: nx * ny,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn index(&self, x: usize, y: usize, z: usize) -> usize {
+        x + self.sy * y + self.sz * z
+    }
+
+    pub(crate) fn cells(&self) -> usize {
+        self.nx * self.ny * self.nz
+    }
+
+    /// Half-resolution grid used by the coarse pressure solve.
+    pub(crate) fn coarse(&self) -> Self {
+        let nx = self.nx.div_ceil(2).max(1);
+        let ny = self.ny.div_ceil(2).max(1);
+        let nz = self.nz.div_ceil(2).max(1);
+        Self {
+            nx,
+            ny,
+            nz,
+            sy: nx,
+            sz: nx * ny,
+        }
+    }
+}
+
+/// Reusable work space. Every vector has one entry per grid cell.
+struct Scratch {
+    velocity: Vec<[f32; 3]>,
+    density: Vec<f32>,
+    temperature: Vec<f32>,
+    fuel: Vec<f32>,
+    grid_velocity: Vec<[f32; 3]>,
+    curl: Vec<[f32; 3]>,
+    curl_magnitude: Vec<f32>,
+    divergence: Vec<f32>,
+    pressure_levels: Vec<PressureLevel>,
+    potential: Vec<[f32; 3]>,
+}
+
+/// The CPU Eulerian solver.
+///
+/// Build one solver per grid and call [`Solver::step`] for each frame. The
+/// solver owns the fuel field and a seeded, divergence-free turbulence force.
+pub struct CpuSolver {
+    grid: Grid,
+    dims: Dims,
+    cells: usize,
+    fuel: Vec<f32>,
+    noise: Vec<[f32; 3]>,
+    noise_seed: Option<u32>,
+    last_substeps: u32,
+    scratch: Scratch,
+    /// Solids the flow cannot enter. Empty until the app sets them.
+    solids: Vec<ColliderSolid>,
+}
+
+impl CpuSolver {
+    /// Replaces the collider solids. Applies the next time the solver steps,
+    /// and an empty list turns collision off again.
+    pub fn set_colliders(&mut self, solids: Vec<ColliderSolid>) {
+        self.solids = solids;
+    }
+
+    /// The solids the solver currently pushes flow out of.
+    pub fn colliders(&self) -> &[ColliderSolid] {
+        &self.solids
+    }
+
+    /// Builds a solver for `grid` and allocates all work buffers.
+    pub fn new(grid: Grid) -> Result<Self, SimError> {
+        if grid.size.contains(&0) {
+            return Err(SimError::EmptyGrid { size: grid.size });
+        }
+        if !grid.cell_size.is_finite() || grid.cell_size <= 0.0 {
+            return Err(SimError::InvalidParameter {
+                field: "grid.cell_size",
+            });
+        }
+        let cells = grid
+            .size
+            .iter()
+            .try_fold(1usize, |total, &n| total.checked_mul(n as usize));
+        let cells = cells.ok_or(SimError::InvalidParameter { field: "grid.size" })?;
+        let dims = Dims::from_size(grid.size);
+
+        Ok(Self {
+            grid,
+            dims,
+            cells,
+            fuel: vec![0.0; cells],
+            solids: Vec::new(),
+            noise: vec![[0.0; 3]; cells],
+            noise_seed: None,
+            scratch: Scratch {
+                velocity: vec![[0.0; 3]; cells],
+                density: vec![0.0; cells],
+                temperature: vec![0.0; cells],
+                fuel: vec![0.0; cells],
+                grid_velocity: vec![[0.0; 3]; cells],
+                curl: vec![[0.0; 3]; cells],
+                curl_magnitude: vec![0.0; cells],
+                divergence: vec![0.0; cells],
+                pressure_levels: PressureLevel::build(dims),
+                potential: vec![[0.0; 3]; cells],
+            },
+            last_substeps: 1,
+        })
+    }
+
+    /// The grid this solver was built for.
+    pub fn grid(&self) -> Grid {
+        self.grid
+    }
+
+    /// The internal fuel field, one entry per cell.
+    pub fn fuel(&self) -> &[f32] {
+        &self.fuel
+    }
+
+    /// The internal fuel field, one entry per cell.
+    ///
+    /// An emitter writes fuel here and raises the matching temperature. Values
+    /// that are not finite are replaced by zero at the start of the next step.
+    pub fn fuel_mut(&mut self) -> &mut [f32] {
+        &mut self.fuel
+    }
+
+    fn validate(&self, vol: &Volume, p: &SimParams) -> Result<(), SimError> {
+        if vol.density.len() != self.cells {
+            return Err(SimError::DimensionMismatch {
+                expected: self.cells,
+                found: vol.density.len(),
+            });
+        }
+        if vol.temperature.len() != self.cells {
+            return Err(SimError::DimensionMismatch {
+                expected: self.cells,
+                found: vol.temperature.len(),
+            });
+        }
+        if vol.velocity.len() != self.cells {
+            return Err(SimError::DimensionMismatch {
+                expected: self.cells,
+                found: vol.velocity.len(),
+            });
+        }
+        if !p.dt.is_finite() || p.dt <= 0.0 {
+            return Err(SimError::InvalidParameter { field: "dt" });
+        }
+        if p.substeps == 0 {
+            return Err(SimError::InvalidParameter { field: "substeps" });
+        }
+        if p.pressure_iterations == 0 {
+            return Err(SimError::InvalidParameter {
+                field: "pressure_iterations",
+            });
+        }
+        if p.burner_holes == 0 || p.burner_holes > 12 {
+            return Err(SimError::InvalidParameter {
+                field: "burner_holes",
+            });
+        }
+        for (field, value) in [
+            ("buoyancy", p.buoyancy),
+            ("vorticity", p.vorticity),
+            ("cooling", p.cooling),
+            ("ambient_temperature", p.ambient_temperature),
+            ("density_dissipation", p.density_dissipation),
+            ("ignition_temperature", p.ignition_temperature),
+            ("turbulence", p.turbulence),
+            ("velocity_damping", p.velocity_damping),
+            ("burner_spacing", p.burner_spacing),
+            ("confinement", p.confinement),
+        ] {
+            if !value.is_finite() {
+                return Err(SimError::InvalidParameter { field });
+            }
+        }
+        for value in p.gravity {
+            if !value.is_finite() {
+                return Err(SimError::InvalidParameter { field: "gravity" });
+            }
+        }
+        for value in p.wind {
+            if !value.is_finite() {
+                return Err(SimError::InvalidParameter { field: "wind" });
+            }
+        }
+        for (field, value) in [
+            ("cooling", p.cooling),
+            ("density_dissipation", p.density_dissipation),
+            ("velocity_damping", p.velocity_damping),
+            ("turbulence", p.turbulence),
+        ] {
+            if value < 0.0 {
+                return Err(SimError::InvalidParameter { field });
+            }
+        }
+        Ok(())
+    }
+
+    fn substep(&mut self, vol: &mut Volume, p: &SimParams, dt: f32, fuel_active: bool) {
+        let dims = self.dims;
+        let cell = self.grid.cell_size;
+        let k = dt / cell;
+
+        advect::advect(
+            &dims,
+            &vol.velocity,
+            &vol.density,
+            &vol.temperature,
+            &self.fuel,
+            fuel_active,
+            &mut self.scratch.velocity,
+            &mut self.scratch.density,
+            &mut self.scratch.temperature,
+            &mut self.scratch.fuel,
+            k,
+            p.mac_cormack,
+        );
+        std::mem::swap(&mut vol.velocity, &mut self.scratch.velocity);
+        std::mem::swap(&mut vol.density, &mut self.scratch.density);
+        std::mem::swap(&mut vol.temperature, &mut self.scratch.temperature);
+        if fuel_active {
+            std::mem::swap(&mut self.fuel, &mut self.scratch.fuel);
+        }
+        apply_velocity_boundaries(&mut vol.velocity, &dims);
+
+        forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
+        if p.vorticity != 0.0 || p.confinement != 0.0 {
+            forces::curl(
+                &vol.velocity,
+                &mut self.scratch.curl,
+                &mut self.scratch.curl_magnitude,
+                &dims,
+                cell,
+            );
+            if p.vorticity != 0.0 {
+                forces::vorticity_confinement(
+                    &mut vol.velocity,
+                    &self.scratch.curl,
+                    &self.scratch.curl_magnitude,
+                    &dims,
+                    cell,
+                    p.vorticity,
+                    dt,
+                );
+            }
+            if p.confinement != 0.0 {
+                forces::vorticity_confinement(
+                    &mut vol.velocity,
+                    &self.scratch.curl,
+                    &self.scratch.curl_magnitude,
+                    &dims,
+                    cell,
+                    p.confinement,
+                    dt,
+                );
+            }
+        }
+        if p.turbulence != 0.0 {
+            forces::turbulence(&mut vol.velocity, &self.noise, p.turbulence, dt);
+        }
+        apply_velocity_boundaries(&mut vol.velocity, &dims);
+
+        pressure::project(
+            &mut vol.velocity,
+            &mut self.scratch.grid_velocity,
+            &mut self.scratch.divergence,
+            &mut self.scratch.pressure_levels,
+            &dims,
+            p.pressure_iterations,
+            k,
+        );
+        apply_velocity_boundaries(&mut vol.velocity, &dims);
+
+        open_top_outflow(
+            &mut vol.density,
+            &mut vol.temperature,
+            &mut self.fuel,
+            &vol.velocity,
+            &dims,
+            k,
+        );
+        if fuel_active {
+            combust(
+                &mut vol.density,
+                &mut vol.temperature,
+                &mut self.fuel,
+                p,
+                dt,
+            );
+        }
+        relax(vol, p, dt);
+        if !self.solids.is_empty() {
+            solids::apply(
+                &mut vol.density,
+                &mut vol.temperature,
+                &mut self.fuel,
+                &mut vol.velocity,
+                &self.solids,
+                &dims,
+            );
+        }
+        apply_velocity_boundaries(&mut vol.velocity, &dims);
+    }
+}
+
+/// Picks a substep count from the CFL limit. `substeps` is the ceiling.
+fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
+    if !p.adaptive_substeps {
+        return p.substeps.max(1);
+    }
+    let max_speed = vol
+        .velocity
+        .iter()
+        .map(|velocity| {
+            (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2])
+                .sqrt()
+        })
+        .fold(0.0f32, f32::max);
+    if max_speed <= 1.0e-6 {
+        return 1;
+    }
+    let limit = 0.5 * cell_size / max_speed;
+    ((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1))
+}
+
+impl Solver for CpuSolver {
+    fn last_substeps(&self) -> u32 {
+        self.last_substeps
+    }
+
+    fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
+        self.validate(vol, p)?;
+        sanitize(vol, &mut self.fuel);
+        let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
+
+        if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
+            noise::build(
+                &self.dims,
+                p.turbulence_seed,
+                &mut self.scratch.potential,
+                &mut self.noise,
+            );
+            self.noise_seed = Some(p.turbulence_seed);
+        }
+
+        self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+        let dt = p.dt / self.last_substeps as f32;
+        for _ in 0..self.last_substeps {
+            self.substep(vol, p, dt, fuel_active);
+        }
+        sanitize(vol, &mut self.fuel);
+        Ok(())
+    }
+}
+
+fn apply_velocity_boundaries(velocity: &mut [[f32; 3]], d: &Dims) {
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            velocity[d.index(0, y, z)][0] = 0.0;
+            velocity[d.index(d.nx - 1, y, z)][0] = 0.0;
+        }
+    }
+    for z in 0..d.nz {
+        for x in 0..d.nx {
+            velocity[d.index(x, 0, z)][1] = 0.0;
+            let top = d.index(x, d.ny - 1, z);
+            if velocity[top][1] < 0.0 {
+                velocity[top][1] = 0.0;
+            }
+        }
+    }
+    for y in 0..d.ny {
+        for x in 0..d.nx {
+            velocity[d.index(x, y, 0)][2] = 0.0;
+            velocity[d.index(x, y, d.nz - 1)][2] = 0.0;
+        }
+    }
+}
+
+fn open_top_outflow(
+    density: &mut [f32],
+    temperature: &mut [f32],
+    fuel: &mut [f32],
+    velocity: &[[f32; 3]],
+    d: &Dims,
+    k: f32,
+) {
+    let y = d.ny - 1;
+    for z in 0..d.nz {
+        for x in 0..d.nx {
+            let i = d.index(x, y, z);
+            let outflow = (velocity[i][1] * k).clamp(0.0, 1.0);
+            if outflow > 0.0 {
+                let keep = 1.0 - outflow;
+                density[i] *= keep;
+                temperature[i] *= keep;
+                fuel[i] *= keep;
+            }
+        }
+    }
+}
+
+fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &SimParams, dt: f32) {
+    let burn = (FUEL_BURN_RATE * dt).min(1.0);
+    for i in 0..fuel.len() {
+        if fuel[i] > 0.0 && temperature[i] >= p.ignition_temperature {
+            let burned = fuel[i] * burn;
+            fuel[i] -= burned;
+            temperature[i] += burned * HEAT_RELEASE;
+            density[i] += burned * SMOKE_YIELD;
+        }
+    }
+}
+
+fn relax(vol: &mut Volume, p: &SimParams, dt: f32) {
+    let cooling = (1.0 - p.cooling * dt).clamp(0.0, 1.0);
+    let dissipation = (1.0 - p.density_dissipation * dt).clamp(0.0, 1.0);
+    let damping = (1.0 - p.velocity_damping * dt).clamp(0.0, 1.0);
+
+    if cooling < 1.0 {
+        for t in &mut vol.temperature {
+            *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+        }
+    }
+    if dissipation < 1.0 {
+        for d in &mut vol.density {
+            *d *= dissipation;
+        }
+    }
+    if damping < 1.0 {
+        for v in &mut vol.velocity {
+            v[0] *= damping;
+            v[1] *= damping;
+            v[2] *= damping;
+        }
+    }
+}
+
+fn sanitize(vol: &mut Volume, fuel: &mut [f32]) {
+    for i in 0..fuel.len() {
+        if !vol.density[i].is_finite() {
+            vol.density[i] = 0.0;
+        }
+        if !vol.temperature[i].is_finite() {
+            vol.temperature[i] = 0.0;
+        }
+        for component in &mut vol.velocity[i] {
+            if !component.is_finite() {
+                *component = 0.0;
+            }
+        }
+        if !fuel[i].is_finite() {
+            fuel[i] = 0.0;
+        }
+    }
+}

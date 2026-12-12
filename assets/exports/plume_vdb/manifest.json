@@ -1,0 +1,26 @@
+{
+  "name": "plume_vdb",
+  "start": 40,
+  "end": 40,
+  "step": 1,
+  "width": 512,
+  "height": 288,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "vdb",
+  "pattern": "plume_{frame:04}",
+  "columns": 4,
+  "rows": 4,
+  "frames": 1,
+  "file_count": 1,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "plume_0040.vdb",
+      "frame": 40,
+      "bytes": 593167,
+      "checksum": "9d51e9b29d4f2bb9"
+    }
+  ]
+}

@@ -1,0 +1,235 @@
+//! The graded look: ramp, tone curve, bloom, depth of field, lights and
+//! background, packed for the shaders.
+//!
+//! The same values drive the GPU path and the small CPU mirrors here, so a
+//! test can check the maths without a device.
+
+/// How many point lights the look uses.
+pub const MAX_LIGHTS: usize = 4;
+
+/// How many ramp control points fit in the uniform block.
+pub const RAMP_POINTS: usize = 4;
+
+/// How many floats the packed uniform block holds.
+pub const LOOK_FLOATS: usize = 76;
+
+/// One point light in the volume.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookLight {
+    /// Centre in metres from the box centre.
+    pub position: [f32; 3],
+    /// Radius of the glow in metres; zero turns the light off.
+    pub radius: f32,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub strength: f32,
+}
+
+impl LookLight {
+    /// A light that adds nothing.
+    pub const OFF: Self = Self {
+        position: [0.0; 3],
+        radius: 0.0,
+        color: [0.0; 3],
+        strength: 0.0,
+    };
+}
+
+/// Everything the viewport needs for the new look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookSettings {
+    /// False draws the old look, exactly as before.
+    pub enabled: bool,
+    /// Control points as `[kelvin, r, g, b]`, brightness folded into the
+    /// colour, sorted by temperature.
+    pub ramp: [[f32; 4]; RAMP_POINTS],
+    /// 0 is the ACES fit, 1 is the filmic curve.
+    pub tonemap: u32,
+    /// Exposure in stops before the tone curve.
+    pub exposure: f32,
+    /// Display gamma after the tone curve.
+    pub gamma: f32,
+    /// How much of the glow is added back.
+    pub bloom: f32,
+    /// Brightness above which the glow starts.
+    pub bloom_threshold: f32,
+    /// Focus distance in metres.
+    pub dof_focus: f32,
+    /// Blur amount; zero keeps every depth sharp.
+    pub dof_strength: f32,
+    /// 0 is a flat colour, 1 is a vertical gradient.
+    pub background: u32,
+    /// Colour at the top of the frame.
+    pub background_top: [f32; 3],
+    /// Colour at the bottom of the frame.
+    pub background_bottom: [f32; 3],
+    /// Point lights, at most [`MAX_LIGHTS`].
+    pub lights: [LookLight; MAX_LIGHTS],
+    /// 0 is low quality, 1 is high.
+    pub quality: u32,
+    /// Which render pass the raymarch writes, see [`crate::Pass`].
+    pub pass: u32,
+    /// Speed in metres per second that maps to full colour in the velocity
+    /// pass. Zero or less draws the speed through the ramp instead.
+    pub velocity_scale: f32,
+    /// Pressure magnitude that maps to white in the pressure pass.
+    pub pressure_scale: f32,
+    /// Density at which the isosurface pass finds its shell.
+    pub iso_threshold: f32,
+    /// Multiplier on the light term of the shaded pass.
+    pub shade_gain: f32,
+}
+
+impl Default for LookSettings {
+    fn default() -> Self {
+        Self::legacy()
+    }
+}
+
+impl LookSettings {
+    /// The old look: no ramp, no lights, no depth of field.
+    pub fn legacy() -> Self {
+        Self {
+            enabled: false,
+            ramp: fire_ramp(),
+            tonemap: 0,
+            exposure: 0.0,
+            gamma: 2.2,
+            bloom: 0.10,
+            bloom_threshold: 1.0,
+            dof_focus: 1.0,
+            dof_strength: 0.0,
+            background: 0,
+            background_top: [0.02, 0.03, 0.05],
+            background_bottom: [0.05, 0.05, 0.06],
+            lights: [LookLight::OFF; MAX_LIGHTS],
+            quality: 1,
+            pass: 0,
+            velocity_scale: 0.0,
+            pressure_scale: 1.0,
+            iso_threshold: 0.35,
+            shade_gain: 2.5,
+        }
+    }
+
+    /// The new look with the fire ramp and a gradient background.
+    pub fn fire() -> Self {
+        Self {
+            enabled: true,
+            ramp: fire_ramp(),
+            tonemap: 0,
+            exposure: 0.0,
+            gamma: 2.2,
+            bloom: 0.06,
+            bloom_threshold: 1.0,
+            dof_focus: 1.0,
+            dof_strength: 0.0,
+            background: 1,
+            background_top: [0.02, 0.03, 0.05],
+            background_bottom: [0.09, 0.07, 0.06],
+            lights: [LookLight::OFF; MAX_LIGHTS],
+            quality: 1,
+            pass: 0,
+            velocity_scale: 0.0,
+            pressure_scale: 1.0,
+            iso_threshold: 0.35,
+            shade_gain: 2.5,
+        }
+    }
+
+    /// The uniform block, 18 `vec4`s in the order `look.wgsl` reads them.
+    pub fn pack(&self) -> [f32; LOOK_FLOATS] {
+        let mut out = [0.0f32; LOOK_FLOATS];
+        out[0] = f32::from(u8::from(self.enabled));
+        out[1] = self.tonemap as f32;
+        out[2] = self.background as f32;
+        out[3] = self.quality as f32;
+        out[4] = self.exposure;
+        out[5] = self.gamma.max(0.1);
+        out[6] = self.bloom.max(0.0);
+        out[7] = self.bloom_threshold.max(0.0);
+        out[8] = self.dof_focus.max(0.0);
+        out[9] = self.dof_strength.max(0.0);
+        out[12..15].copy_from_slice(&self.background_top);
+        out[16..19].copy_from_slice(&self.background_bottom);
+        for (index, light) in self.lights.iter().enumerate() {
+            let base = 20 + index * 4;
+            out[base..base + 3].copy_from_slice(&light.position);
+            out[base + 3] = light.radius.max(0.0);
+            let color = 36 + index * 4;
+            out[color..color + 3].copy_from_slice(&light.color);
+            out[color + 3] = light.strength.max(0.0);
+        }
+        for (index, point) in self.ramp.iter().enumerate() {
+            let base = 52 + index * 4;
+            out[base..base + 4].copy_from_slice(point);
+        }
+        // Pass id and the two data-pass scales, the last `vec4`.
+        out[68] = self.pass as f32;
+        out[69] = self.velocity_scale;
+        out[70] = self.pressure_scale.max(1.0e-4);
+        // Isosurface threshold and shaded gain, the last `vec4`.
+        out[72] = self.iso_threshold.clamp(0.001, 4.0);
+        out[73] = self.shade_gain.max(0.1);
+        out
+    }
+}
+
+/// Primary and shadow step counts for one frame, from the quality setting.
+pub fn primary_steps(look: &LookSettings, detail: f32, paused: bool) -> [f32; 4] {
+    let detail = detail.clamp(0.25, 4.0);
+    if paused {
+        [320.0 * detail, 24.0, 24.0, 8.0]
+    } else if look.enabled && look.quality == 0 {
+        [96.0 * detail, 8.0, 8.0, 4.0]
+    } else {
+        [160.0 * detail, 10.0, 10.0, 5.0]
+    }
+}
+
+/// Weight the bloom extraction gives one pixel, the same as `bloom.wgsl`.
+pub fn bloom_weight(luminance: f32, threshold: f32) -> f32 {
+    let knee = 0.15;
+    let soft = ((luminance - threshold + knee) / (2.0 * knee)).clamp(0.0, 1.0);
+    soft * (luminance - threshold).max(0.0) / luminance.max(1.0e-4)
+}
+
+/// The `fire` ramp: dark soot, orange flame, white-yellow core.
+pub fn fire_ramp() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [300.0, 0.020, 0.020, 0.024],
+        [600.0, 0.240, 0.050, 0.018],
+        [1200.0, 0.950, 0.350, 0.080],
+        [2200.0, 0.980, 0.950, 0.880],
+    ]
+}
+
+/// The `smoke` ramp: grey at every temperature.
+pub fn smoke_ramp() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [300.0, 0.050, 0.050, 0.050],
+        [900.0, 0.250, 0.250, 0.250],
+        [1500.0, 0.550, 0.550, 0.550],
+        [2200.0, 0.850, 0.850, 0.850],
+    ]
+}
+
+/// The `ember` ramp: red-orange all the way up.
+pub fn ember_ramp() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [300.0, 0.080, 0.020, 0.010],
+        [900.0, 0.500, 0.120, 0.030],
+        [1500.0, 0.900, 0.250, 0.050],
+        [2200.0, 1.000, 0.550, 0.150],
+    ]
+}
+
+/// One of the three shipped ramps, by name.
+pub fn ramp_by_name(name: &str) -> [[f32; 4]; RAMP_POINTS] {
+    match name {
+        "smoke" => smoke_ramp(),
+        "ember" => ember_ramp(),
+        _ => fire_ramp(),
+    }
+}

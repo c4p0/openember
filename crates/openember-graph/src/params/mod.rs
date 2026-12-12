@@ -1,0 +1,23 @@
+//! Typed parameter sets, one per node kind.
+
+mod channel_mask;
+mod collider;
+mod emitter;
+mod falloff;
+mod force;
+mod hole;
+mod mask_node;
+mod render;
+mod shape;
+mod simulation;
+
+pub use channel_mask::ChannelMask;
+pub use collider::{ColliderKind, ColliderParams};
+pub use emitter::{EmitterParams, Mask, MaskKind};
+pub use falloff::{Falloff, FalloffMode};
+pub use force::{ForceKind, ForceParams};
+pub use hole::{Hole, HoleKind};
+pub use mask_node::{MaskChannel, VolumeMaskParams};
+pub use render::{LightParams, MAX_LIGHTS, RenderParams};
+pub use shape::{ShapeKind, ShapeParams};
+pub use simulation::SimulationParams;

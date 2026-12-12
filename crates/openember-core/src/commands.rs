@@ -1,0 +1,578 @@
+//! One command table for the CLI and for agents.
+//!
+//! Every command, argument, default and flag lives here once. The CLI parses
+//! and prints help from this table; it does not repeat any of it.
+
+/// The type of an argument or flag value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgKind {
+    /// A file or directory path.
+    Path,
+    /// Free text.
+    Text,
+    /// A whole number.
+    UInt,
+    /// A `WIDTHxHEIGHT` size.
+    Size,
+    /// A `START-END` frame range.
+    Range,
+    /// A shipped preset name.
+    Name,
+}
+
+/// A positional argument.
+#[derive(Debug, Clone, Copy)]
+pub struct ArgSpec {
+    /// Name shown in help and errors.
+    pub name: &'static str,
+    /// Value type.
+    pub kind: ArgKind,
+    /// True when the argument must be present.
+    pub required: bool,
+    /// True when the argument may repeat (`set` assignments).
+    pub variadic: bool,
+    /// Default value, or `None` when the argument has no default.
+    pub default: Option<&'static str>,
+    /// One line for a language model.
+    pub help: &'static str,
+}
+
+/// A `--flag`. A flag with no `kind` is a boolean switch.
+#[derive(Debug, Clone, Copy)]
+pub struct FlagSpec {
+    /// Name including the leading `--`.
+    pub name: &'static str,
+    /// Value type, or `None` for a boolean switch.
+    pub kind: Option<ArgKind>,
+    /// Default value, or `None` when absent means false or unset.
+    pub default: Option<&'static str>,
+    /// One line for a language model.
+    pub help: &'static str,
+}
+
+/// One command.
+#[derive(Debug, Clone, Copy)]
+pub struct CommandSpec {
+    /// Command name, for example `export vdb`.
+    pub name: &'static str,
+    /// One-line help written for a language model.
+    pub summary: &'static str,
+    /// Positional arguments in order.
+    pub args: &'static [ArgSpec],
+    /// Accepted flags.
+    pub flags: &'static [FlagSpec],
+}
+
+/// A simulation or render field that `params` and `set` know.
+#[derive(Debug, Clone, Copy)]
+pub struct ParamSpec {
+    /// JSON and CLI name.
+    pub name: &'static str,
+    /// Value type: `f32`, `u32`, `[f32; 3]` or `bool`.
+    pub kind: &'static str,
+    /// Default value as text.
+    pub default: &'static str,
+    /// One line for a language model.
+    pub help: &'static str,
+}
+
+const JSON: FlagSpec = FlagSpec {
+    name: "--json",
+    kind: None,
+    default: None,
+    help: "Print one JSON object with a version field; errors go to stdout too.",
+};
+
+const RES: FlagSpec = FlagSpec {
+    name: "--res",
+    kind: Some(ArgKind::UInt),
+    default: Some("32"),
+    help: "Cubic simulation resolution; above the voxel limit needs --allow-large.",
+};
+
+const MATRIX: FlagSpec = FlagSpec {
+    name: "--matrix",
+    kind: None,
+    default: None,
+    help: "Run 32, 64 and 128 cubed at 1, 4 and 8 substeps.",
+};
+
+const ALLOW_LARGE: FlagSpec = FlagSpec {
+    name: "--allow-large",
+    kind: None,
+    default: None,
+    help: "Accept a voxel count above the default limit.",
+};
+
+/// Every command the CLI accepts, in help order.
+pub const COMMANDS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "doctor",
+        summary: "Check the build, presets, GPU adapter, CPU fallback and the voxel limit.",
+        args: &[],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "new",
+        summary: "Write a new scene file with defaults and a named preset.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file to write.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--preset",
+                kind: Some(ArgKind::Name),
+                default: Some("plume"),
+                help: "Preset name stored in the scene: plume, explosion, candle or chimney.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "run",
+        summary: "Step a scene for N frames and write numbered PNG frames and a sheet.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file to run.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--frames",
+                kind: Some(ArgKind::UInt),
+                default: Some("120"),
+                help: "Number of simulation steps and frames to write.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("frames"),
+                help: "Directory for frame_0001.png and sheet.png.",
+            },
+            FlagSpec {
+                name: "--size",
+                kind: Some(ArgKind::UInt),
+                default: Some("192"),
+                help: "Square frame size in pixels.",
+            },
+            RES,
+            ALLOW_LARGE,
+        ],
+    },
+    CommandSpec {
+        name: "step",
+        summary: "Advance a scene by N steps and print a compact volume summary.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: false,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file; defaults are used when omitted.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--steps",
+                kind: Some(ArgKind::UInt),
+                default: Some("1"),
+                help: "Number of simulation steps.",
+            },
+            FlagSpec {
+                name: "--print",
+                kind: Some(ArgKind::Text),
+                default: Some("none"),
+                help: "What to print after stepping: volume or none.",
+            },
+            RES,
+            ALLOW_LARGE,
+        ],
+    },
+    CommandSpec {
+        name: "set",
+        summary: "Set simulation or render fields from key=value pairs and save the scene.",
+        args: &[
+            ArgSpec {
+                name: "scene",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "Scene JSON file to edit in place.",
+            },
+            ArgSpec {
+                name: "assignments",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: true,
+                default: None,
+                help: "One or more key=value pairs, for example buoyancy=2.4.",
+            },
+        ],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "export vdb",
+        summary: "Simulate a scene and write density and temperature to one OpenVDB file.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file to simulate.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("plume.vdb"),
+                help: "Destination VDB file.",
+            },
+            FlagSpec {
+                name: "--frames",
+                kind: Some(ArgKind::UInt),
+                default: Some("120"),
+                help: "Simulation steps before export.",
+            },
+            RES,
+            ALLOW_LARGE,
+        ],
+    },
+    CommandSpec {
+        name: "export flipbook",
+        summary: "Simulate a scene and write one flipbook atlas, its JSON sidecar and a manifest.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file to simulate.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--range",
+                kind: Some(ArgKind::Range),
+                default: Some("1-120"),
+                help: "Inclusive frame range, for example 1-120.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("flip"),
+                help: "Run folder name; the atlas is <out>/<out>.png.",
+            },
+            FlagSpec {
+                name: "--size",
+                kind: Some(ArgKind::UInt),
+                default: Some("192"),
+                help: "Square frame size in pixels.",
+            },
+            RES,
+            ALLOW_LARGE,
+        ],
+    },
+    CommandSpec {
+        name: "render still",
+        summary: "Simulate to one frame and render a PNG still at a chosen size.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene JSON file to simulate and render.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--frame",
+                kind: Some(ArgKind::UInt),
+                default: Some("1"),
+                help: "Simulation step to render.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("still.png"),
+                help: "Destination PNG file.",
+            },
+            FlagSpec {
+                name: "--size",
+                kind: Some(ArgKind::Size),
+                default: Some("1280x720"),
+                help: "Image size as WIDTHxHEIGHT.",
+            },
+            RES,
+            ALLOW_LARGE,
+        ],
+    },
+    CommandSpec {
+        name: "params",
+        summary: "List every simulation and render field with its type and default.",
+        args: &[],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "preset list",
+        summary: "List the shipped scene presets.",
+        args: &[],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "preset apply",
+        summary: "Write a shipped preset to a scene file.",
+        args: &[ArgSpec {
+            name: "name",
+            kind: ArgKind::Name,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "One of plume, explosion, candle or chimney.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("scene.json"),
+                help: "Scene file to write.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "benchmark",
+        summary: "Time solver steps at one resolution and report milliseconds per step.",
+        args: &[],
+        flags: &[
+            JSON,
+            RES,
+            MATRIX,
+            ALLOW_LARGE,
+            FlagSpec {
+                name: "--steps",
+                kind: Some(ArgKind::UInt),
+                default: Some("10"),
+                help: "Timed steps after one warmup step.",
+            },
+        ],
+    },
+];
+
+/// Simulation and render fields.
+pub const PARAMETERS: &[ParamSpec] = &[
+    ParamSpec {
+        name: "dt",
+        kind: "f32",
+        default: "0.016666668",
+        help: "Seconds per step.",
+    },
+    ParamSpec {
+        name: "substeps",
+        kind: "u32",
+        default: "8",
+        help: "Substep ceiling for the CFL rule.",
+    },
+    ParamSpec {
+        name: "buoyancy",
+        kind: "f32",
+        default: "1.0",
+        help: "Upward force per temperature unit.",
+    },
+    ParamSpec {
+        name: "vorticity",
+        kind: "f32",
+        default: "0.2",
+        help: "Vorticity confinement strength.",
+    },
+    ParamSpec {
+        name: "cooling",
+        kind: "f32",
+        default: "1.0",
+        help: "Cooling rate towards ambient.",
+    },
+    ParamSpec {
+        name: "ambient_temperature",
+        kind: "f32",
+        default: "0.0",
+        help: "Ambient temperature.",
+    },
+    ParamSpec {
+        name: "density_dissipation",
+        kind: "f32",
+        default: "0.0",
+        help: "Density removed per second.",
+    },
+    ParamSpec {
+        name: "gravity",
+        kind: "[f32; 3]",
+        default: "0,-9.81,0",
+        help: "Gravity in metres per second squared.",
+    },
+    ParamSpec {
+        name: "wind",
+        kind: "[f32; 3]",
+        default: "0,0,0",
+        help: "Constant wind in metres per second.",
+    },
+    ParamSpec {
+        name: "ignition_temperature",
+        kind: "f32",
+        default: "1.0",
+        help: "Temperature at which fuel ignites.",
+    },
+    ParamSpec {
+        name: "turbulence",
+        kind: "f32",
+        default: "0.0",
+        help: "Turbulence force strength.",
+    },
+    ParamSpec {
+        name: "velocity_damping",
+        kind: "f32",
+        default: "0.0",
+        help: "Velocity damping per second.",
+    },
+    ParamSpec {
+        name: "pressure_iterations",
+        kind: "u32",
+        default: "20",
+        help: "Coarse multigrid Jacobi sweeps per substep.",
+    },
+    ParamSpec {
+        name: "mac_cormack",
+        kind: "bool",
+        default: "false",
+        help: "Second-order advection correction.",
+    },
+    ParamSpec {
+        name: "turbulence_seed",
+        kind: "u32",
+        default: "2654435769",
+        help: "Turbulence noise seed.",
+    },
+    ParamSpec {
+        name: "burner_holes",
+        kind: "u32",
+        default: "1",
+        help: "Burner hole count, from 1 to 12.",
+    },
+    ParamSpec {
+        name: "burner_spacing",
+        kind: "f32",
+        default: "0.22",
+        help: "Centre-to-centre hole spacing in metres.",
+    },
+    ParamSpec {
+        name: "confinement",
+        kind: "f32",
+        default: "0.0",
+        help: "Extra small-eddy vorticity confinement strength.",
+    },
+    ParamSpec {
+        name: "exposure",
+        kind: "render f32",
+        default: "1.2",
+        help: "Exposure in stops before tone mapping.",
+    },
+    ParamSpec {
+        name: "smoke_sigma",
+        kind: "render f32",
+        default: "7.0",
+        help: "Smoke extinction per unit density.",
+    },
+    ParamSpec {
+        name: "emission",
+        kind: "render f32",
+        default: "0.0",
+        help: "Blackbody emission multiplier.",
+    },
+    ParamSpec {
+        name: "fire_threshold",
+        kind: "render f32",
+        default: "1.6",
+        help: "Emission start temperature.",
+    },
+    ParamSpec {
+        name: "zoom",
+        kind: "render f32",
+        default: "1.0",
+        help: "Camera distance multiplier.",
+    },
+];
+
+/// Largest grid this build accepts without `--allow-large` (128^3).
+pub const MAX_VOXELS: u64 = 128 * 128 * 128;
+
+/// Finds a command by exact name.
+pub fn command(name: &str) -> Option<&'static CommandSpec> {
+    COMMANDS.iter().find(|command| command.name == name)
+}
+
+/// Renders the whole table as plain text. The CLI prints this for `help`.
+pub fn help_text() -> String {
+    let mut text = String::from(
+        "openember-cli — make smoke, tune it and export it with no window.\n\nCommands:\n",
+    );
+    for command in COMMANDS {
+        text.push_str("  ");
+        text.push_str(command.name);
+        for arg in command.args {
+            text.push(' ');
+            if arg.required {
+                text.push('<');
+                text.push_str(arg.name);
+                text.push('>');
+            } else {
+                text.push('[');
+                text.push_str(arg.name);
+                text.push(']');
+            }
+        }
+        text.push('\n');
+        text.push_str("      ");
+        text.push_str(command.summary);
+        text.push('\n');
+        for arg in command.args {
+            text.push_str("      ");
+            text.push_str(arg.name);
+            text.push_str(": ");
+            text.push_str(arg.help);
+            if let Some(default) = arg.default {
+                text.push_str(" (default ");
+                text.push_str(default);
+                text.push(')');
+            }
+            text.push('\n');
+        }
+        for flag in command.flags {
+            text.push_str("      ");
+            text.push_str(flag.name);
+            if flag.kind.is_some() {
+                text.push_str(" <value>");
+            }
+            text.push_str(": ");
+            text.push_str(flag.help);
+            if let Some(default) = flag.default {
+                text.push_str(" (default ");
+                text.push_str(default);
+                text.push(')');
+            }
+            text.push('\n');
+        }
+    }
+    text.push_str("\nEvery command accepts --json. Exit 0 is success; exit 1 is failure.\n");
+    text
+}

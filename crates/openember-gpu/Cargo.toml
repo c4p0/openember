@@ -1,0 +1,23 @@
+[package]
+name = "openember-gpu"
+description = "wgpu device, surface and GPU solver for OpenEmber"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+openember-core = { path = "../openember-core" }
+pollster.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[[test]]
+name = "gpu"
+harness = false

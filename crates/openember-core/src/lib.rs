@@ -1,0 +1,28 @@
+// CORE-OWNED CRATE: only the Core agent may change the public interfaces here.
+//!
+//! Frozen data types and traits shared by the solver, renderer and exporter.
+//! The field order of [`SimParams`] and the signatures of [`Solver`] and
+//! [`Exporter`] are part of the contract for every later phase.
+
+mod collider;
+mod commands;
+mod cpu;
+mod error;
+mod exporter;
+mod grid;
+mod params;
+mod solver;
+mod volume;
+
+pub use collider::ColliderSolid;
+pub use commands::{
+    ArgKind, ArgSpec, COMMANDS, CommandSpec, FlagSpec, MAX_VOXELS, PARAMETERS, ParamSpec, command,
+    help_text,
+};
+pub use cpu::CpuSolver;
+pub use error::{IoError, SimError};
+pub use exporter::Exporter;
+pub use grid::Grid;
+pub use params::SimParams;
+pub use solver::Solver;
+pub use volume::Volume;

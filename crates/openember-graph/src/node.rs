@@ -1,0 +1,157 @@
+//! The node kinds, their pins and one-liners for the panel.
+
+use std::fmt;
+
+use crate::params::{
+    ColliderParams, EmitterParams, ForceParams, RenderParams, ShapeParams, SimulationParams,
+    VolumeMaskParams,
+};
+use crate::pin::PinKind;
+use serde::{Deserialize, Serialize};
+
+/// Stable identifier of one node in a graph.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
+pub struct NodeId(pub u64);
+
+impl fmt::Display for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{}", self.0)
+    }
+}
+
+/// A node and its typed parameter set.
+///
+/// The tag is `type`, because `ShapeParams` and `ForceParams` already carry a
+/// `kind` field of their own.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NodeKind {
+    /// The solver settings. One per graph.
+    Simulation(SimulationParams),
+    /// A source of fuel and temperature.
+    Emitter(EmitterParams),
+    /// A reusable box, sphere or cylinder.
+    Shape(ShapeParams),
+    /// A force that moves the smoke.
+    Force(ForceParams),
+    /// A solid that smoke cannot enter.
+    Collider(ColliderParams),
+    /// Scales one channel inside a shape.
+    VolumeMask(VolumeMaskParams),
+    /// The look of the finished volume.
+    Render(RenderParams),
+}
+
+impl NodeKind {
+    /// Name used in the UI.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Simulation(_) => "Simulation",
+            Self::Emitter(_) => "Emitter",
+            Self::Shape(_) => "Shape",
+            Self::Force(_) => "Force",
+            Self::Collider(_) => "Collider",
+            Self::VolumeMask(_) => "Volume Mask",
+            Self::Render(_) => "Render",
+        }
+    }
+
+    /// Input pins this kind accepts.
+    pub fn inputs(&self) -> &'static [PinKind] {
+        match self {
+            Self::Simulation(_) => &[
+                PinKind::Emitter,
+                PinKind::Force,
+                PinKind::Collider,
+                PinKind::Mask,
+            ],
+            Self::Emitter(_) => &[PinKind::Shape],
+            Self::Render(_) => &[PinKind::Simulation],
+            Self::Force(_) => &[PinKind::Force],
+            Self::Collider(_) => &[],
+            Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
+            Self::Shape(_) => &[],
+        }
+    }
+
+    /// Output pins this kind provides.
+    pub fn outputs(&self) -> &'static [PinKind] {
+        match self {
+            Self::Simulation(_) => &[PinKind::Simulation],
+            Self::Emitter(_) => &[PinKind::Emitter],
+            Self::Shape(_) => &[PinKind::Shape],
+            Self::Force(_) => &[PinKind::Force],
+            Self::Collider(_) => &[PinKind::Collider],
+            Self::VolumeMask(_) => &[PinKind::Mask],
+            Self::Render(_) => &[],
+        }
+    }
+
+    /// Every node type with default parameters, for the add menu.
+    ///
+    /// The list is built from the variants, so a new kind shows up here as soon
+    /// as it is declared.
+    pub fn catalogue() -> Vec<NodeKind> {
+        vec![
+            Self::Simulation(SimulationParams::default()),
+            Self::Emitter(EmitterParams::default()),
+            Self::Shape(ShapeParams::default()),
+            Self::Force(ForceParams::default()),
+            Self::Collider(ColliderParams::default()),
+            Self::VolumeMask(VolumeMaskParams::default()),
+            Self::Render(RenderParams::default()),
+        ]
+    }
+
+    /// True for the one Simulation node.
+    pub fn is_simulation(&self) -> bool {
+        matches!(self, Self::Simulation(_))
+    }
+
+    /// One line that sums up the parameter set.
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Simulation(params) => params.summary(),
+            Self::Emitter(params) => params.summary(),
+            Self::Shape(params) => params.summary(),
+            Self::Force(params) => params.summary(),
+            Self::Collider(params) => params.summary(),
+            Self::VolumeMask(params) => params.summary(),
+            Self::Render(params) => params.summary(),
+        }
+    }
+}
+
+/// One node: an id, a display name and a typed parameter set.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    /// Unique id inside the graph.
+    pub id: NodeId,
+    /// Name shown in the panel.
+    #[serde(default)]
+    pub name: String,
+    /// Canvas position in graph units. Older files leave it out, and the
+    /// automatic layout fills it in. The JSON key is `canvas`, because some
+    /// parameter sets have a `position` of their own.
+    #[serde(default, rename = "canvas", skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f32; 2]>,
+    /// The node itself.
+    #[serde(flatten)]
+    pub kind: NodeKind,
+}
+
+impl Node {
+    /// Builds a node with the default name for its kind.
+    pub fn new(id: NodeId, kind: NodeKind) -> Self {
+        let name = kind.label().to_string();
+        Self {
+            id,
+            name,
+            position: None,
+            kind,
+        }
+    }
+}

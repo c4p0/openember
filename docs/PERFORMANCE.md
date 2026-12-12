@@ -1,0 +1,151 @@
+# Performance
+
+## The 8 ms hardware gate
+
+**Status: OPEN. No hardware GPU was measured.**
+
+The target is one 1280 x 720 frame in 8 ms or less on a hardware GPU. This
+machine has no hardware GPU, so no hardware number is claimed or estimated.
+The gate must be met at **128³ cells and 6 substeps**. The best software
+number at 128³ is 793 ms for 4 substeps and 1583 ms for 8 substeps, so the
+software device is more than 100 times over the gate. These numbers do not
+count towards it.
+
+## Solver benchmark on lavapipe
+
+Device: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan, device type `Cpu`, through
+lavapipe 25.2.8. Numbers are milliseconds per full step. The 6c and 6d GPU
+rows use `step_device`: no volume upload or readback. The matrix runs with
+`adaptive_substeps = false` so each row uses the exact count in its column.
+
+Command: `openember-cli benchmark --matrix`, and the same with
+`OPENEMBER_CPU=1`. Single runs on this shared VM vary by about 20%.
+
+| res | substeps | GPU 6b (copy) | GPU 6c | GPU 6d | CPU 6b | CPU 6c |
+| --- | --- | --- | --- | --- | --- | --- |
+| 32³ | 1 | 10.9 | 18.0 | 8.4 | 4.6 | 5.1 |
+| 32³ | 4 | 51.9 | 42.5 | 28.3 | 20.0 | 21.6 |
+| 32³ | 8 | 72.5 | 81.9 | 58.9 | 50.2 | 55.5 |
+| 64³ | 1 | 52.3 | 40.1 | 34.7 | 42.4 | 32.9 |
+| 64³ | 4 | 157.3 | 147.9 | 118.2 | 168.3 | 122.1 |
+| 64³ | 8 | 268.5 | 308.2 | 247.3 | 346.3 | 294.7 |
+| 128³ | 1 | 327.2 | 236.5 | 217.6 | 347.1 | 248.3 |
+| 128³ | 4 | 867.4 | 825.1 | 793.1 | 1229.5 | 900.5 |
+| 128³ | 8 | 1534.0 | 1748.2 | 1583.4 | 2486.8 | 1974.6 |
+
+## The host copy removed
+
+`GpuSolver::step_device` runs every pass and copies the density and
+temperature fields into 3D textures on the device. Nothing is read back.
+`read_volume()` remains for export, stills and tests. Median of five runs at
+128³, 4 substeps:
+
+| path | ms |
+| --- | --- |
+| `step` with upload and readback | 904.0 |
+| `step_device` | 796.7 |
+| readback alone | 40.7 |
+
+That removes 107.3 ms per step at 128³ and 4 substeps. At 32³ the copy was
+under 2 ms, so the gain scales with the cell count, as expected.
+
+## Projection iterations
+
+The old 2-level solve used 20 full-resolution Jacobi sweeps and one coarse
+solve. The 6c projection is recursive to 4³ with two pre-smooths and two
+post-smooths at every level, and one residual restriction and trilinear
+prolongation per level. At 128³ that is 6 levels: 4 full-res sweeps plus 20
+coarse sweeps, instead of 20 full-res sweeps. The CPU keeps red-black Jacobi,
+where per-iteration determinism matters. The GPU uses one plain Jacobi pass
+per sweep in a single dispatch: every cell reads the old pressure, which is
+the same arithmetic red-black performs, only without the two-dispatch split.
+The parity tolerance is unchanged at 1e-3.
+
+The 6d GPU gain over 6c at 1 substep is 236 -> 218 ms (8%). At 4 substeps it
+is 825 -> 793 ms (4%). At 8 substeps the 6c regression is closed: 1748 ->
+1583 ms, still 3% over the 6b copy path (1534 ms). The recursive solve helps
+most at low substep counts.
+
+## Device CFL substeps
+
+`step_device` runs a one-dispatch `atomicMax` reduction over the current
+velocity into a 4-byte buffer and maps that one number once per frame. The
+count is `clamp(ceil(dt / (0.5 * cell / max_speed)), 1, substeps)`; at rest it
+is 1. There is no volume readback. With `adaptive_substeps = false` the count
+is the requested one, which the benchmark matrix uses.
+
+120 frames of the 128³ plume preset, device path, ceiling 8:
+
+- chosen substeps 2 to 5; histogram 2x7, 3x24, 4x37, 5x52.
+- The app uses this count for the live view; it is not fixed.
+
+## GPU/CPU parity with multigrid
+
+The reference is the same recursive V-cycle in `openember-core`, threaded and
+red-black, with Jacobi as the only smoother. Tolerance: 1e-3 absolute.
+
+- 32³, 40 steps: density 1.907e-6, temperature 5.126e-6, velocity 3.219e-5.
+- 32³ MacCormack, 12 steps: 2.384e-7, 4.768e-7, 2.771e-5.
+- 32³ fuel and combustion, 16 steps: 2.384e-7, 2.623e-6, 1.192e-6.
+- 64³, 16 steps: 4.172e-7, 9.537e-7, 2.083e-4.
+- 128³, 2 steps: 4.172e-7, 1.252e-6, 2.122e-5.
+
+The 64³ velocity difference is 2.1e-4, five times under the tolerance. No
+assertion was loosened.
+
+## Stills
+
+- 128³ plume after Phase 7b, 110 device steps in 16.0 s (no readback), then
+  1280 x 720 at 64 samples in 7.9 s. File:
+  `assets/screenshots/plume_128.png`, exposure 2.4 stops, white point 6, sigma
+  6.0, zoom 2.4.
+- The still goes through the app path. `render_screenshot_gpu` calls the same
+  `VolumeRenderer::new`, `set_volume_gpu` and `render` methods as the app's
+  live view; no host `Volume` is built and `read_volume` is not called. The
+  renderer keeps the external fields across its HDR resize, so the sampled
+  bind group is the one the app uses.
+- The VDB exporter has a fixed 32³ byte fixture at pre-6c HEAD:
+  `crates/openember-io/tests/data/plume32.vdb` (593,167 bytes), compared
+exactly by `crates/openember-io/tests/vdb_bytes.rs`.
+- Phase 6a 720p stills: smoke 41.7 s and fire 67.2 s at 64 samples.
+- Phase 6a noise patch high-pass std: 1.093 at 1 sample, 0.333 at 16, 0.287
+  at 64.
+
+## Look passes (Phase 7b)
+
+- Bloom: a threshold extract at half and quarter resolution, a nine-tap
+  separable gaussian at each, then both are added before the tone curve. Six
+  extra full-screen passes, none above one quarter of the pixels.
+- Tone map: Stephen Hill's fitted ACES RRT and ODT, exposure in stops, and a
+  white point. A 4x4 Bayer dither of half an 8-bit step is added last.
+- Self-shadow: the short 24-step march is joined by a coarse 8-step march with
+  1.8 times the step length and its own transmittance.
+- Flame: a four-stop ramp driven by temperature above the threshold times
+  density, so thin hot gas stays orange and only dense hot gas reaches white.
+
+Before and after, 1280 x 720, 64 samples, same scenes, lavapipe:
+
+| still | before | after | before ms/sample | after ms/sample |
+| --- | --- | --- | --- | --- |
+| smoke | 36.2 s | 35.2 s | 566.1 | 550.0 |
+| fire | 56.2 s | 56.1 s | 878.8 | 877.1 |
+
+The new low-resolution passes are cheap. The long coarse march adds eight
+samples per primary step; removing the per-step blackbody `pow`/`log` pays
+most of that back. The net change is inside the 20% run-to-run spread.
+
+Accumulation example after Phase 7b: high-pass std 4.246 at 1 sample, 1.127 at
+16, 0.876 at 64. Patch std is 19.27, 18.82 and 18.75; the room gradient, not
+noise, dominates that number. The Phase 6a high-pass numbers were 1.093,
+0.333 and 0.287 on the old flat room and curve.
+- The 64-sample smoke and fire stills were viewed, plus
+  `assets/screenshots/plume_fire_before_after.png` (old left, new right).
+  The fire now has a white-yellow core, orange edges and a soft bloom halo.
+  The smoke has a warm base, a dark horizon and a soft contact shadow; its
+  lit/dark side is visible but still gentle.
+
+## Not measured
+
+- The live app frame time on a hardware GPU, at 128³ or any size.
+- Memory use of the solver buffers at 128³.
+- The cost of the trilinear volume sampler on hardware.
