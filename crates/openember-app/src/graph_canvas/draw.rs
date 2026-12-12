@@ -149,11 +149,11 @@ pub fn card(
         FontId::proportional(theme::FONT_LABEL),
         theme::TEXT,
     );
-    if let Some(kind) = kind_chip(node) {
+    if let Some((kind, tint)) = kind_chip(node) {
         let galley = painter.layout_no_wrap(
             kind.to_string(),
             FontId::proportional(theme::FONT_SMALL),
-            theme::ACCENT,
+            tint,
         );
         let pad = vec2(theme::SPACE_4, 2.0);
         let size = galley.size() + pad * 2.0;
@@ -167,10 +167,10 @@ pub fn card(
         painter.rect_stroke(
             chip,
             round,
-            Stroke::new(1.0, theme::ACCENT_DEEP),
+            Stroke::new(1.0, tint.gamma_multiply(0.7)),
             StrokeKind::Inside,
         );
-        painter.galley(chip.min + pad, galley, theme::ACCENT);
+        painter.galley(chip.min + pad, galley, tint);
     }
     let summary = painter.layout(
         node.kind.summary().to_string(),
@@ -202,10 +202,14 @@ pub fn card(
     let _ = &card;
 }
 
-/// The kind word shown in the header chip: only the Force node has one.
-fn kind_chip(node: &openember_graph::Node) -> Option<&'static str> {
+/// The kind word shown in the header chip, with its own colour.
+///
+/// A Force names its kind; a Mask says what it cuts, in the mask colour so it
+/// is told apart from the other cards at a glance.
+fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     match &node.kind {
-        openember_graph::NodeKind::Force(params) => Some(params.kind.label()),
+        openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::ACCENT)),
+        openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
         _ => None,
     }
 }

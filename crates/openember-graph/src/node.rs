@@ -54,7 +54,7 @@ impl NodeKind {
             Self::Shape(_) => "Shape",
             Self::Force(_) => "Force",
             Self::Collider(_) => "Collider",
-            Self::VolumeMask(_) => "Volume Mask",
+            Self::VolumeMask(_) => "Mask",
             Self::Render(_) => "Render",
         }
     }

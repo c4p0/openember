@@ -21,6 +21,7 @@ pub(crate) fn graph_panel(
     let mut force_changed = false;
     let mut mesh_changed = false;
     let mut shape_changed = false;
+    let mut mask_changed = false;
     egui::Panel::right("openember_graph")
         .exact_size(WIDTH)
         .resizable(false)
@@ -68,6 +69,20 @@ pub(crate) fn graph_panel(
                             id,
                         );
                     }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::VolumeMask(_))
+                        )
+                    {
+                        mask_changed |= crate::mask_panel::mask_panel(
+                            ui,
+                            &mut document.timeline,
+                            state.frame as u32,
+                            &mut document.graph,
+                            id,
+                        );
+                    }
                     crate::keyed_params::panel(
                         ui,
                         &mut document.timeline,
@@ -90,7 +105,7 @@ pub(crate) fn graph_panel(
                     ui.add_space(6.0);
                 });
         });
-    force_changed || mesh_changed || shape_changed
+    force_changed || mesh_changed || shape_changed || mask_changed
 }
 
 /// The selected node: its name, its type and its summary.

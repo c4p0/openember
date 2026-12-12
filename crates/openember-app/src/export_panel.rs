@@ -92,8 +92,20 @@ impl ExportPanel {
             .resizable(false)
             .default_width(340.0)
             .show(ui.ctx(), |ui| {
+                let before = self.settings.format;
                 crate::export_fields::draw(ui, &mut self.settings);
-                changed = self.layers_row(ui, document);
+                // One setting behind both: a change in the format combo writes
+                // the scene, and the row below is the saved value.
+                if self.settings.format != before
+                    && matches!(self.settings.format, Format::Exr | Format::ExrLayers)
+                {
+                    document
+                        .graph
+                        .set_export_all_passes(self.settings.format == Format::ExrLayers);
+                    changed = true;
+                }
+                self.sync_format(document);
+                changed |= self.layers_row(ui, document);
                 ui.separator();
                 ui.label(RichText::new(&self.note).small());
                 ui.label(
@@ -112,6 +124,17 @@ impl ExportPanel {
             });
         self.open = open;
         changed
+    }
+
+    /// Keeps the format combo on the scene's saved choice, so the combo and the
+    /// EXR passes row can never disagree.
+    fn sync_format(&mut self, document: &Document) {
+        let all = document.graph.export_all_passes();
+        match self.settings.format {
+            Format::ExrLayers if !all => self.settings.format = Format::Exr,
+            Format::Exr if all => self.settings.format = Format::ExrLayers,
+            _ => {}
+        }
     }
 
     /// The EXR choice: one file with every pass, or the beauty pass alone.

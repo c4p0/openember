@@ -20,7 +20,7 @@ pub struct PresetMeta {
 }
 
 /// Every preset in the library, sorted by title.
-pub const CATALOGUE: [PresetMeta; 37] = [
+pub const CATALOGUE: [PresetMeta; 39] = [
     PresetMeta {
         name: "box_jet",
         title: "Box Jet",
@@ -44,6 +44,14 @@ pub const CATALOGUE: [PresetMeta; 37] = [
         tags: &["smoke", "mesh", "slow"],
         resolution: 128,
         frames: 91,
+    },
+    PresetMeta {
+        name: "ball_cut",
+        title: "Ball Cut",
+        description: "An explosion with its hot middle cut away, so a shell is left.",
+        tags: &["fire", "mask", "hollow"],
+        resolution: 128,
+        frames: 81,
     },
     PresetMeta {
         name: "campfire_ring",
@@ -122,6 +130,14 @@ pub const CATALOGUE: [PresetMeta; 37] = [
         title: "Ghost Wisp",
         description: "A pale wisp that drifts and curls.",
         tags: &["smoke", "slow", "thin"],
+        resolution: 128,
+        frames: 91,
+    },
+    PresetMeta {
+        name: "half_room",
+        title: "Half Room",
+        description: "A box mask cuts a rising plume in half, so it leans.",
+        tags: &["smoke", "mask", "cut"],
         resolution: 128,
         frames: 91,
     },

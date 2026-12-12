@@ -64,6 +64,18 @@ impl State {
                 self.ui.zoom,
                 points,
             ));
+            jobs.extend(crate::mask_gizmo::jobs(
+                &self.egui_ctx,
+                &self.document.graph,
+                self.selected_node,
+                crate::mask_gizmo::View {
+                    grid: self.grid,
+                    yaw: self.ui.yaw,
+                    pitch: self.ui.pitch,
+                    zoom: self.ui.zoom,
+                    rect: points,
+                },
+            ));
             jobs.extend(crate::mesh_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,

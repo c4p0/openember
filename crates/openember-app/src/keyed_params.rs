@@ -242,7 +242,7 @@ pub fn collider_panel(
     changed
 }
 
-fn row(
+pub(crate) fn row(
     ui: &mut Ui,
     timeline: &mut Timeline,
     frame: u32,

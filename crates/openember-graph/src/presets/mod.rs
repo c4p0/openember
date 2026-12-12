@@ -9,6 +9,7 @@ mod library_colliders;
 mod library_fire;
 mod library_forces;
 mod library_iso;
+mod library_masks;
 mod library_mesh;
 mod library_motion;
 mod library_slabs;
@@ -36,6 +37,7 @@ pub use library_iso::{
     hot_flame_iso_document, smoke_ball_hard_document, thick_flame_floor_document,
     thick_smoke_iso_document,
 };
+pub use library_masks::{ball_cut_document, half_room_document};
 pub use library_mesh::{CHALICE, FUNNEL, chalice_smoke_document, funnel_flame_document};
 pub use library_motion::{pulsing_jet_document, sweeping_flame_document};
 pub use library_slabs::{floor_mask_document, smoke_block_document};
@@ -48,7 +50,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 38] = [
+pub const GRAPH_PRESET_NAMES: [&str; 40] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -87,6 +89,8 @@ pub const GRAPH_PRESET_NAMES: [&str; 38] = [
     "chalice_smoke",
     "sweeping_flame",
     "pulsing_jet",
+    "half_room",
+    "ball_cut",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -129,6 +133,8 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "funnel_flame" => Some(funnel_flame_document()),
         "chalice_smoke" => Some(chalice_smoke_document()),
         "sweeping_flame" => Some(sweeping_flame_document()),
+        "half_room" => Some(half_room_document()),
+        "ball_cut" => Some(ball_cut_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;

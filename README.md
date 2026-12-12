@@ -155,6 +155,17 @@ Every row is keyed on the same timeline as the Shape rows (`mask.centre.0/1/2`,
 same `linear` / `smooth` / `step` curves. A keyed mask moves the cut as the
 shot runs.
 
+The selected mask draws as a green wire shape in the viewport: three rings for a
+sphere, twelve edges for a box, dashed when the mask keeps the outside. The card
+in the graph carries a `mask` chip in the same colour.
+
+Two presets need a mask:
+
+| preset | what it shows |
+|---|---|
+| `half_room` | a box mask wipes the right half of the room, so the plume is cut down one side and leans as it climbs |
+| `ball_cut` | a sphere mask eats the middle of a short explosion, so the blast burns as a shell around a dark core |
+
 ## Export
 
 
