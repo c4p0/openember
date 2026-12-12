@@ -192,3 +192,55 @@ fn shape_ids(document: &Document) -> Vec<openember_graph::NodeId> {
 fn primitive() -> ShapeParams {
     ShapeParams::sphere(0.1, [0.0; 3])
 }
+
+#[test]
+fn a_junk_obj_shows_a_plain_error_and_the_scene_still_loads() {
+    let file = std::env::temp_dir().join(format!("openember-junk-{}.obj", std::process::id()));
+    std::fs::write(&file, "not an obj at all\njust words\n").expect("write junk");
+    let path = file.to_string_lossy().to_string();
+
+    let mut document = presets::funnel_flame_document();
+    for id in shape_ids(&document) {
+        if let Some(node) = document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Shape(shape) = &mut node.kind
+        {
+            shape.mesh.path = path.clone();
+        }
+    }
+
+    // The compile still succeeds and the shape falls back to its primitive.
+    let compiled = document.compile_with_root(root()).expect("compiles");
+    let emitter = compiled.emitters.first().expect("one emitter");
+    assert!(emitter.samples.is_empty(), "no samples from junk");
+    assert_eq!(
+        emitter.shape.mesh_error.as_deref(),
+        Some(format!("mesh is not a valid OBJ: {path}").as_str())
+    );
+
+    // And the document itself carries the line for the panel.
+    document.sync_mesh_errors(Some(root()));
+    let shape = shape_ids(&document)
+        .into_iter()
+        .find_map(|id| match &document.graph.node(id)?.kind {
+            openember_graph::NodeKind::Shape(shape) => Some(shape.clone()),
+            _ => None,
+        })
+        .expect("a shape");
+    assert_eq!(
+        shape.mesh_error.as_deref(),
+        Some(format!("mesh is not a valid OBJ: {path}").as_str())
+    );
+
+    // The line is not saved, so the file round-trips to a shape without it.
+    for id in shape_ids(&document) {
+        if let Some(node) = document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Shape(shape) = &mut node.kind
+        {
+            shape.mesh_error = None;
+        }
+    }
+    let text = document.to_json().expect("json");
+    let back = Document::parse_json(&text).expect("parse");
+    assert_eq!(back, document);
+    let _ = std::fs::remove_file(&file);
+}

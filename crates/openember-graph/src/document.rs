@@ -81,6 +81,30 @@ impl Document {
         compile_with_root(&self.graph, Some(root))
     }
 
+    /// Re-reads every Shape mesh and puts its problem on the node.
+    ///
+    /// The compile already reports a problem on the compiled copy; this copies
+    /// it onto the document so the panel can show one plain line. A shape that
+    /// cannot be read keeps its primitive and the scene still loads.
+    pub fn sync_mesh_errors(&mut self, root: Option<&Path>) {
+        let ids: Vec<crate::NodeId> = self
+            .graph
+            .nodes()
+            .iter()
+            .filter(|node| matches!(node.kind, crate::NodeKind::Shape(_)))
+            .map(|node| node.id)
+            .collect();
+        for id in ids {
+            let Some(node) = self.graph.node_mut(id) else {
+                continue;
+            };
+            let crate::NodeKind::Shape(shape) = &mut node.kind else {
+                continue;
+            };
+            shape.mesh_error = crate::compile::mesh_error_for(shape, root);
+        }
+    }
+
     /// Pretty JSON, with a final newline.
     pub fn to_json(&self) -> Result<String, GraphError> {
         let mut text = serde_json::to_string_pretty(self)?;

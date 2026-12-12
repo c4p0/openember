@@ -213,15 +213,33 @@ fn resolve_samples(shape: &mut ShapeParams, root: Option<&Path>) -> Vec<[f32; 3]
             )
         }
         Err(error) => {
-            let reason = if error.reason.starts_with("cannot read the file") {
-                format!("mesh not found: {}", shape.mesh.path)
-            } else {
-                format!("mesh problem: {} ({})", shape.mesh.path, error.reason)
-            };
-            shape.mesh_error = Some(reason);
+            shape.mesh_error = Some(mesh_reason(&shape.mesh.path, &error));
             Vec::new()
         }
     }
+}
+
+/// The one plain line for a mesh that cannot be used.
+///
+/// A file that cannot be read is reported as missing; a file that reads but
+/// does not parse is reported as not being an OBJ.
+pub(crate) fn mesh_reason(path: &str, error: &openember_mesh::MeshError) -> String {
+    if error.reason.starts_with("cannot read the file") {
+        format!("mesh not found: {path}")
+    } else {
+        format!("mesh is not a valid OBJ: {path}")
+    }
+}
+
+/// Why a shape's mesh cannot be used, or None when it can.
+pub(crate) fn mesh_error_for(shape: &ShapeParams, root: Option<&Path>) -> Option<String> {
+    if !shape.mesh.active() {
+        return None;
+    }
+    let path = mesh_path(&shape.mesh.path, root);
+    openember_mesh::load_surface(&path)
+        .err()
+        .map(|error| mesh_reason(&shape.mesh.path, &error))
 }
 
 /// A mesh path, joined to `root` when there is one.

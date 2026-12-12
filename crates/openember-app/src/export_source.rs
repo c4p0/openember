@@ -56,7 +56,8 @@ pub struct SceneSource {
 impl SceneSource {
     /// Brings up a headless device and a solver for `document`.
     pub fn new(document: &Document, settings: &ExportSettings) -> Result<Self, String> {
-        let compiled = document.compile().map_err(|error| error.to_string())?;
+        let mut document = document.clone();
+        let compiled = crate::mesh_root::compile(&mut document, None)?;
         let grid = resolution_grid(compiled.resolution);
         let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
         let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
@@ -227,7 +228,7 @@ impl FrameSource for SceneSource {
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
         if crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph)
-            && let Ok(compiled) = self.document.compile()
+            && let Ok(compiled) = crate::mesh_root::compile(&mut self.document, None)
         {
             self.forces = compiled.forces;
         }

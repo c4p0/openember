@@ -69,7 +69,8 @@ impl State {
         apply_compiled(&self.document, &mut self.ui).map_err(|error| error.to_string())?;
         self.ui.preset = ScenePreset::Plume;
         self.ui.scene_label = Some(self.document.name.clone());
-        let compiled = self.document.compile().map_err(|error| error.to_string())?;
+        let compiled =
+            crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;
         self.ui.look = crate::look_map::look_from(&compiled.render);
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
@@ -78,7 +79,8 @@ impl State {
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
         self.resize_grid().map_err(|error| error.to_string())?;
-        let compiled = self.document.compile().map_err(|error| error.to_string())?;
+        let compiled =
+            crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;
         Ok(format!(
             "compiled graph {}: {} nodes, {} links, {} emitter(s)",
             self.document.name,
@@ -96,7 +98,8 @@ impl State {
 
     /// Loads a whole document: compiled values, masks, colliders and a fresh grid.
     pub(crate) fn open_document(&mut self, document: Document) -> Result<String, String> {
-        let compiled = document.compile().map_err(|error| error.to_string())?;
+        let mut document = document;
+        let compiled = crate::mesh_root::compile(&mut document, None)?;
         let base = ScenePreset::Plume.render();
         self.ui.sim = compiled.params;
         self.ui.render = RenderKnobs {
@@ -157,6 +160,7 @@ impl State {
     pub(crate) fn open_scene_path(&mut self, path: &std::path::Path) -> Result<String, String> {
         let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
         let document = Document::parse_json(&text).map_err(|error| error.to_string())?;
+        self.document_path = Some(path.to_path_buf());
         self.open_document(document)?;
         Ok(format!("opened {}", path.display()))
     }

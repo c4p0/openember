@@ -182,7 +182,8 @@ fn links(ui: &mut Ui, document: &Document, theme: Theme, selected: Option<NodeId
 }
 
 fn compile_line(ui: &mut Ui, document: &Document) {
-    match document.compile() {
+    let root = crate::mesh_root::root_for(None);
+    match document.compile_with_root(&root) {
         Ok(compiled) => {
             ui.label(
                 RichText::new(format!(

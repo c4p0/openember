@@ -137,6 +137,7 @@ impl State {
             canvas_needs_fit: false,
             pass: openember_render::Pass::Beauty,
             export: crate::export_panel::ExportPanel::default(),
+            document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             library: LibraryState::default(),
         };
@@ -174,6 +175,9 @@ impl State {
                 };
                 if let openember_graph::NodeKind::Shape(shape) = &mut node.kind {
                     shape.mesh.path = "assets/meshes/does_not_exist.obj".to_string();
+                    if let Err(error) = app.apply_graph() {
+                        eprintln!("openember: cannot reload the scene: {error}");
+                    }
                     break;
                 }
             }

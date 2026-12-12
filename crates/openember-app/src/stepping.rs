@@ -62,7 +62,9 @@ impl State {
 
     /// Recompiles the forces so a keyed force reaches the solver.
     fn refresh_forces(&mut self) {
-        if let Ok(compiled) = self.document.compile() {
+        if let Ok(compiled) =
+            crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())
+        {
             self.graph_forces = compiled.forces;
         }
     }

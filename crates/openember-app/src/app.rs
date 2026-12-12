@@ -73,6 +73,9 @@ pub(crate) struct State {
     pub(crate) applied_preset: ScenePreset,
     pub(crate) last_key: Option<RenderKey>,
     pub(crate) document: Document,
+    /// The scene file the document came from, when it came from one. A
+    /// relative mesh path resolves against its folder.
+    pub(crate) document_path: Option<PathBuf>,
     /// Emitters of the loaded graph preset. Empty means the classic preset
     /// path, which injects with the device burner instead.
     pub(crate) graph_emitters: Vec<EmitterSource>,
