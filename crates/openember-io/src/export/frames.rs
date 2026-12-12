@@ -45,6 +45,8 @@ pub struct Frame {
     pub rgba8: Vec<u8>,
     /// Linear RGBA floats, used by the EXR writer.
     pub rgba32: Option<Vec<f32>>,
+    /// One layer per pass, used by the multi-layer EXR writer.
+    pub layers: Option<Vec<super::exr::Layer>>,
     /// Density, temperature and velocity, used by the VDB writer.
     pub volume: Option<Volume>,
     /// Grid of [`Frame::volume`].

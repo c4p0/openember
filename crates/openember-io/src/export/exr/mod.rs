@@ -6,8 +6,10 @@
 
 use std::path::Path;
 
+pub mod layers;
 pub mod read;
 
+pub use layers::{Layer, read_exr_layers, write_exr_layers};
 pub use read::read_exr_rgba;
 
 use super::frames::ExportFailure;

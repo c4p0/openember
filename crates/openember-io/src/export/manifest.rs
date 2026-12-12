@@ -163,7 +163,7 @@ fn relative(path: &Path, folder: &Path) -> String {
 pub fn extension_of(format: Format) -> &'static str {
     match format {
         Format::Png | Format::Flipbook => "png",
-        Format::Exr => "exr",
+        Format::Exr | Format::ExrLayers => "exr",
         Format::Vdb => "vdb",
         Format::Gif => "gif",
         Format::Mp4 => "mp4",

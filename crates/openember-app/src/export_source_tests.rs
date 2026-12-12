@@ -99,6 +99,64 @@ fn hdr_values_above_one_survive_the_exr_write() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// One EXR holds every pass as its own layer, and the beauty layer keeps the
+/// light above one. The test prints each layer with its maximum.
+#[test]
+fn every_pass_is_a_layer_and_beauty_keeps_its_light() {
+    openember_gpu::test_support::ensure_adapter();
+    if openember_gpu::headless().is_err() {
+        println!("openember: GPU tests skipped, no Vulkan adapter found");
+        return;
+    }
+    let document = crate::export_util::with_grid_resolution(&presets::jet_engine_document(), 64)
+        .expect("resolution patch");
+    let folder = std::env::temp_dir().join(format!("openember-layers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let settings = ExportSettings {
+        name: "layers".to_string(),
+        start: 0,
+        end: 0,
+        width: 96,
+        height: 54,
+        format: Format::ExrLayers,
+        pass: "beauty".to_string(),
+        quality: "low".to_string(),
+        folder: folder.clone(),
+        ..Default::default()
+    };
+    let mut source = SceneSource::new(&document, &settings).expect("a scene source");
+    let cancel = AtomicBool::new(false);
+    let outcome = run_export(&settings, &mut source, &cancel, &mut |_| {}).expect("a run");
+    let file = outcome.files.first().cloned().expect("one exr file");
+    let (width, height, layers) = exr::read_exr_layers(&file).expect("read back");
+    assert_eq!((width, height), (96, 54));
+    let mut names: Vec<&str> = layers.iter().map(|layer| layer.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        ["beauty", "density", "pressure", "temperature", "velocity"],
+        "every pass is a layer"
+    );
+    let mut beauty_max = 0.0f32;
+    for layer in &layers {
+        let mut max = 0.0f32;
+        for pixel in layer.rgba.as_chunks::<4>().0 {
+            for &value in &pixel[..3] {
+                max = max.max(value);
+            }
+        }
+        println!("layer {}: max {max:.3}", layer.name);
+        if layer.name == "beauty" {
+            beauty_max = max;
+        }
+    }
+    assert!(
+        beauty_max > 1.0,
+        "the beauty layer is clamped to display range: {beauty_max}"
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn the_export_settings_keep_their_size() {
     let settings = ExportSettings {

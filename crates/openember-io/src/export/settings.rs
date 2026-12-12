@@ -13,6 +13,8 @@ pub enum Format {
     Png,
     /// One linear 32-bit float EXR per frame, with no tone map.
     Exr,
+    /// One EXR per frame with every pass as its own layer.
+    ExrLayers,
     /// One OpenVDB file per frame, from the density and temperature grids.
     Vdb,
     /// One PNG atlas of every frame, plus a JSON sidecar.
@@ -29,6 +31,7 @@ impl Format {
         match self {
             Self::Png => "png",
             Self::Exr => "exr",
+            Self::ExrLayers => "exr-layers",
             Self::Vdb => "vdb",
             Self::Flipbook => "flipbook",
             Self::Gif => "gif",
@@ -41,6 +44,7 @@ impl Format {
         match self {
             Self::Png => "PNG sequence",
             Self::Exr => "EXR sequence",
+            Self::ExrLayers => "EXR with all passes",
             Self::Vdb => "VDB sequence",
             Self::Flipbook => "Flipbook",
             Self::Gif => "Animated GIF",
@@ -54,9 +58,10 @@ impl Format {
     }
 
     /// Every format, in menu order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Png,
         Self::Exr,
+        Self::ExrLayers,
         Self::Vdb,
         Self::Flipbook,
         Self::Gif,

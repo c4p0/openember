@@ -52,7 +52,17 @@ pub struct SceneSource {
     fit_subject: bool,
     /// True when the run writes EXR, so the linear radiance is read back too.
     wants_hdr: bool,
+    /// True when the run writes one EXR with every pass as a layer.
+    wants_layers: bool,
 }
+
+/// The passes of a multi-layer file, in the order they are written.
+const LAYER_PASSES: [(&str, Pass); 4] = [
+    ("density", Pass::Density),
+    ("temperature", Pass::Temperature),
+    ("velocity", Pass::Velocity),
+    ("pressure", Pass::Pressure),
+];
 
 impl SceneSource {
     /// Brings up a headless device and a solver for `document`.
@@ -116,7 +126,8 @@ impl SceneSource {
             timeline: document.timeline.clone(),
             document: document.clone(),
             fit_subject: settings.fit_subject,
-            wants_hdr: settings.format == Format::Exr,
+            wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
+            wants_layers: settings.format == Format::ExrLayers,
         })
     }
 
@@ -186,7 +197,9 @@ impl SceneSource {
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
         self.renderer.set_pass(self.pass);
-        if self.pass == Pass::Beauty {
+        // A multi-layer run renders every pass from the CPU volume, so the
+        // beauty pass uses the same upload and the camera stays put.
+        if self.pass == Pass::Beauty && !self.wants_layers {
             self.renderer
                 .set_volume_gpu(
                     device,
@@ -212,13 +225,14 @@ impl SceneSource {
         self.look.pressure_scale = pressure_scale(&pressure);
         self.look.velocity_scale = 4.0;
         // The volume upload resets the camera, so the fit comes after it.
-        match fit {
-            Some(fit) => {
-                self.renderer.set_camera_target(fit.target);
-                self.render.zoom = fit.zoom;
-            }
-            None => self.render.zoom = 1.0,
+        let (target, zoom) = match fit {
+            Some(fit) => (Some(fit.target), fit.zoom),
+            None => (None, 1.0),
+        };
+        if let Some(target) = target {
+            self.renderer.set_camera_target(target);
         }
+        self.render.zoom = zoom;
         let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
@@ -233,14 +247,78 @@ impl SceneSource {
         // An EXR keeps the light the scene arrived with, scaled by the exposure
         // the viewport shows, with no white point and no curve.
         let rgba32 = radiance.map(|values| exposed(values, self.render.exposure));
+        let layers = if self.wants_layers {
+            Some(self.render_layers(&volume, target, zoom, rgba32.clone())?)
+        } else {
+            None
+        };
         Ok(Frame {
             width: self.width,
             height: self.height,
             rgba32,
             rgba8,
+            layers,
             volume: Some(volume),
             grid: Some(self.grid),
         })
+    }
+}
+
+impl SceneSource {
+    /// Renders every data pass at the frame size, one layer each.
+    ///
+    /// The beauty layer comes from the frame itself; these four come from the
+    /// same solver fields the pass views read, through the same march.
+    fn render_layers(
+        &mut self,
+        volume: &Volume,
+        target: Option<[f32; 3]>,
+        zoom: f32,
+        beauty: Option<Vec<f32>>,
+    ) -> Result<Vec<openember_io::export::exr::Layer>, ExportFailure> {
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        let mut layers = Vec::with_capacity(LAYER_PASSES.len() + 1);
+        let mut beauty_layer =
+            openember_io::export::exr::Layer::new("beauty", self.width, self.height);
+        // The beauty layer is the linear radiance of the frame just rendered.
+        if let Some(values) = beauty {
+            beauty_layer.rgba = values;
+        }
+        layers.push(beauty_layer);
+        self.renderer
+            .set_volume(device, queue, self.grid, volume)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        for (name, pass) in LAYER_PASSES {
+            self.look.pass = pass.id();
+            self.renderer.set_look(self.look);
+            self.renderer.set_pass(pass);
+            if let Some(target) = target {
+                self.renderer.set_camera_target(target);
+            }
+            self.render.zoom = zoom;
+            let (_display, radiance) = render_frame_to_buffer(
+                device,
+                queue,
+                &mut self.renderer,
+                self.width,
+                self.height,
+                &self.render,
+                self.samples,
+                true,
+            )
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            let mut layer = openember_io::export::exr::Layer::new(name, self.width, self.height);
+            if let Some(values) = radiance {
+                layer.rgba = values;
+            }
+            layers.push(layer);
+        }
+        // Leave the renderer on the pass the run asked for.
+        self.look.pass = self.pass.id();
+        self.renderer.set_look(self.look);
+        self.renderer.set_pass(self.pass);
+        Ok(layers)
     }
 }
 

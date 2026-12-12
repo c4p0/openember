@@ -1,0 +1,27 @@
+{
+  "name": "exr_layers",
+  "start": 45,
+  "end": 45,
+  "step": 1,
+  "width": 320,
+  "height": 180,
+  "pass": "beauty",
+  "quality": "high",
+  "fps": 60,
+  "format": "exr-layers",
+  "pattern": "{name}_{frame:04}.{ext}",
+  "columns": 4,
+  "rows": 4,
+  "fit_subject": false,
+  "frames": 1,
+  "file_count": 1,
+  "cancelled": false,
+  "files": [
+    {
+      "path": "exr_layers_0045.exr",
+      "frame": 45,
+      "bytes": 4610959,
+      "checksum": "f4857a3ac69efe25"
+    }
+  ]
+}

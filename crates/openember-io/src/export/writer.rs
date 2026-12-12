@@ -22,6 +22,14 @@ pub fn write_frame(
             let rgba = linear(frame);
             exr::write_exr_rgba(path, frame.width, frame.height, &rgba)?;
         }
+        Format::ExrLayers => {
+            let Some(layers) = frame.layers.as_ref() else {
+                return Err(ExportFailure::Frames(
+                    "a multi-layer EXR frame needs its layers".to_string(),
+                ));
+            };
+            exr::write_exr_layers(path, frame.width, frame.height, layers)?;
+        }
         Format::Vdb => {
             let (Some(volume), Some(grid)) = (frame.volume.as_ref(), frame.grid.as_ref()) else {
                 return Err(ExportFailure::Frames(

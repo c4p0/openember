@@ -192,6 +192,27 @@ Other flags: `--step`, `--fps` (also `--frames-per-second`), `--pass`,
 `--quality`, `--preset <name>` (any library preset), `--resolution` (solver
 grid for VDB), `--pattern`, and `--fit subject`.
 
+### Every pass in one file
+
+`--export exr-layers` writes one EXR per frame with five layers, so a comp
+program gets the picture and the data from one file:
+
+```sh
+./target/release/openember --export exr-layers --preset jet_engine \
+  --out assets/exports/exr_layers --start 45 --end 45 --size 320x180
+```
+
+| Layer | What it holds |
+| --- | --- |
+| `beauty` | The graded picture in linear light, values above 1.0 kept. |
+| `density` | How much smoke is in each pixel. |
+| `temperature` | How hot the gas is, through the fire ramp. |
+| `velocity` | Which way the gas moves: red is x, green is y, blue is z. |
+| `pressure` | The pressure of the last projection solve, grey with a warm and cool tint. |
+
+`--export exr` still writes the beauty pass alone, as before. The export panel
+has the same choice, and the scene remembers it.
+
 `--fit subject` moves and zooms the camera so the part of the volume that
 carries smoke or heat fills about 70 % of the frame; the rest of the framing
 is unchanged. `--fit none` is the default. The environment variable is

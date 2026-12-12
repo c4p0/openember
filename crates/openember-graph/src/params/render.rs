@@ -83,6 +83,9 @@ pub struct RenderParams {
     pub pass: String,
     /// Density at which the isosurface pass places its shell, 0 to 1.
     pub iso_threshold: f32,
+    /// True when an EXR export writes every pass as its own layer, false when
+    /// it writes the beauty pass alone.
+    pub export_all_passes: bool,
 }
 
 impl Default for RenderParams {
@@ -106,11 +109,21 @@ impl Default for RenderParams {
             grade: "look".to_string(),
             pass: "beauty".to_string(),
             iso_threshold: 0.35,
+            export_all_passes: false,
         }
     }
 }
 
 impl RenderParams {
+    /// The layers an EXR export writes, in order.
+    pub fn export_layers(&self) -> Vec<&'static str> {
+        if self.export_all_passes {
+            vec!["beauty", "density", "temperature", "velocity", "pressure"]
+        } else {
+            vec!["beauty"]
+        }
+    }
+
     /// The output pass, or `beauty` when the name is not one we know.
     pub fn pass_name(&self) -> &str {
         match self.pass.as_str() {

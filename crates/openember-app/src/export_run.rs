@@ -42,6 +42,12 @@ impl Request {
                 settings.height = 90;
                 Format::Exr
             }
+            "exr-layers" => {
+                settings.name = "plume_layers".to_string();
+                settings.width = 160;
+                settings.height = 90;
+                Format::ExrLayers
+            }
             "vdb" => {
                 settings.name = "plume_vdb".to_string();
                 Format::Vdb
@@ -76,7 +82,7 @@ impl Request {
             }
             other => {
                 return Err(format!(
-                    "unknown export kind {other}, use sequence, gif, mp4, exr, vdb or flipbook"
+                    "unknown export kind {other}, use sequence, gif, mp4, exr, exr-layers, vdb or flipbook"
                 ));
             }
         };
