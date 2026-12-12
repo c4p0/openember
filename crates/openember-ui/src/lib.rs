@@ -18,26 +18,49 @@ pub const PANEL_WIDTH: f32 = 300.0;
 /// Physical width of the simulation box in metres, at every resolution.
 pub const DOMAIN_SIZE: f32 = 2.16;
 
-/// The three grid presets.
+/// The quality levels: label, cells on the longest axis, substeps, cost line.
+///
+/// The two numbers are what the Simulation node stores; a level is only the
+/// shorthand the row offers.
+pub const QUALITY_LEVELS: [(&str, u32, u32, &str); 4] = [
+    ("Low", 48, 1, "Low: fastest, softest detail"),
+    ("Medium", 64, 2, "Medium: balanced, twice the work of Low"),
+    ("High", 96, 2, "High: crisper plumes, four times Low"),
+    ("Ultra", 128, 4, "Ultra: slowest, finest detail"),
+];
+
+/// The grid presets, cheapest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resolution {
     /// 32^3 cells.
     Draft,
+    /// 48^3 cells.
+    Small,
     /// 64^3 cells.
     Preview,
+    /// 96^3 cells.
+    Large,
     /// 128^3 cells.
     Final,
 }
 
 impl Resolution {
     /// Every preset in menu order.
-    pub const ALL: [Self; 3] = [Self::Draft, Self::Preview, Self::Final];
+    pub const ALL: [Self; 5] = [
+        Self::Draft,
+        Self::Small,
+        Self::Preview,
+        Self::Large,
+        Self::Final,
+    ];
 
     /// Cells along one axis.
     pub fn size(self) -> u32 {
         match self {
             Self::Draft => 32,
+            Self::Small => 48,
             Self::Preview => 64,
+            Self::Large => 96,
             Self::Final => 128,
         }
     }
@@ -46,9 +69,16 @@ impl Resolution {
     pub fn label(self) -> &'static str {
         match self {
             Self::Draft => "Draft",
+            Self::Small => "Small",
             Self::Preview => "Preview",
+            Self::Large => "Large",
             Self::Final => "Final",
         }
+    }
+
+    /// The preset with this many cells on one axis, if any.
+    pub fn of_size(size: u32) -> Option<Self> {
+        Self::ALL.into_iter().find(|item| item.size() == size)
     }
 
     /// Total number of cells.
@@ -373,6 +403,14 @@ pub struct UiState {
     pub samples: u32,
     /// Substeps the solver chose on the last step.
     pub substeps: u32,
+    /// Mean solver step time over the last 30 steps, in milliseconds.
+    pub step_ms: f32,
+    /// Slowest of those steps, in milliseconds.
+    pub max_step_ms: f32,
+    /// Wall time of the last whole frame, in milliseconds.
+    pub frame_ms: f32,
+    /// Cells the solver visits per second at the current step time.
+    pub cells_per_s: f32,
     touched: Vec<&'static str>,
 }
 
@@ -397,6 +435,10 @@ impl Default for UiState {
             detail: 1.0,
             samples: 0,
             substeps: 1,
+            step_ms: 0.0,
+            max_step_ms: 0.0,
+            frame_ms: 0.0,
+            cells_per_s: 0.0,
             touched: Vec::new(),
         }
     }
@@ -547,14 +589,62 @@ fn transport(ui: &mut Ui, state: &mut UiState, output: &mut UiOutput) {
     }
 }
 
+/// The quality row: four levels that set resolution and substeps together.
+fn quality_row(ui: &mut Ui, state: &mut UiState) {
+    ui.label("Quality");
+    ui.horizontal_wrapped(|ui| {
+        for (label, cells, substeps, _) in QUALITY_LEVELS {
+            let active = state.resolution.size() == cells && state.sim.substeps == substeps;
+            let text = format!("{label} {cells}/{substeps}");
+            if ui.selectable_label(active, text).clicked() {
+                if let Some(resolution) = Resolution::of_size(cells) {
+                    state.resolution = resolution;
+                }
+                state.sim.substeps = substeps;
+                state.touch("quality");
+            }
+        }
+    });
+    let caption = QUALITY_LEVELS
+        .iter()
+        .find(|(_, cells, substeps, _)| {
+            state.resolution.size() == *cells && state.sim.substeps == *substeps
+        })
+        .map(|(_, _, _, cost)| *cost)
+        .unwrap_or("Custom: your own resolution and substeps");
+    ui.label(
+        egui::RichText::new(caption)
+            .size(theme::FONT_SMALL)
+            .color(theme::TEXT_SUBDUED),
+    );
+}
+
+/// One line of measured timings, or dashes before the first step.
+fn timing_line(state: &UiState) -> String {
+    if state.step_ms <= 0.0 || !state.step_ms.is_finite() {
+        return "step — ms · frame — ms · — Mcell/s".to_string();
+    }
+    let rate = state.cells_per_s;
+    let cells = if rate >= 1.0e6 {
+        format!("{:.1} Mcell/s", rate / 1.0e6)
+    } else {
+        format!("{:.0} kcell/s", rate / 1.0e3)
+    };
+    format!(
+        "step {:.1} ms · frame {:.1} ms · {cells}",
+        state.step_ms, state.frame_ms
+    )
+}
+
 fn simulation_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Simulation");
     drag_f32(ui, "dt (s)", &mut state.sim.dt, 0.0005, 0.001..=0.05);
     state.touch("dt");
-    drag_u32(ui, "Substep ceiling", &mut state.sim.substeps, 1.0, 1..=8);
+    drag_u32(ui, "Substeps", &mut state.sim.substeps, 1.0, 1..=4);
     state.touch("substeps");
     ui.checkbox(&mut state.sim.adaptive_substeps, "Adaptive (CFL)");
     state.touch("adaptive_substeps");
+    quality_row(ui, state);
     ui.label("Grid size");
     for resolution in Resolution::ALL {
         ui.horizontal(|ui| {
@@ -569,6 +659,11 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
         });
     }
     state.touch("resolution");
+    ui.label(
+        egui::RichText::new(timing_line(state))
+            .size(theme::FONT_SMALL)
+            .color(theme::TEXT_SUBDUED),
+    );
     if reset {
         let defaults = SimParams::default();
         state.sim.dt = defaults.dt;

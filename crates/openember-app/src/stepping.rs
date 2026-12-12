@@ -8,6 +8,7 @@ use crate::preset_source;
 
 impl State {
     pub(crate) fn step_once(&mut self) -> Result<(), AppError> {
+        let started = std::time::Instant::now();
         if self.graph_emitters.is_empty() {
             preset_source::inject(
                 &mut self.solver,
@@ -37,6 +38,8 @@ impl State {
             self.ui.yaw = crate::camera::orbit_yaw(self.ui.frame);
         }
         self.ui.elapsed += self.ui.sim.dt as f64;
+        self.timing
+            .record_step(started.elapsed().as_secs_f32() * 1000.0);
         Ok(())
     }
 

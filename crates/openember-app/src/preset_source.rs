@@ -18,7 +18,9 @@ pub(crate) fn seed(
     let steps = match preset {
         ScenePreset::Plume => match resolution {
             Resolution::Draft => 30,
+            Resolution::Small => 24,
             Resolution::Preview => 20,
+            Resolution::Large => 10,
             Resolution::Final => 3,
         },
         ScenePreset::Explosion => 8,

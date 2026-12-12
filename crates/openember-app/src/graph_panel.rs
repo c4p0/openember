@@ -74,7 +74,7 @@ pub(crate) fn graph_panel(
                         &mut document.graph,
                     );
                     ui.separator();
-                    nodes(ui, document, theme, selected);
+                    nodes(ui, document, theme, selected, state);
                     ui.separator();
                     links(ui, document, theme, *selected);
                     ui.separator();
@@ -118,7 +118,13 @@ fn inspector(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
     ui.separator();
 }
 
-fn nodes(ui: &mut Ui, document: &Document, theme: Theme, selected: &mut Option<NodeId>) {
+fn nodes(
+    ui: &mut Ui,
+    document: &Document,
+    theme: Theme,
+    selected: &mut Option<NodeId>,
+    state: &openember_ui::UiState,
+) {
     for node in document.graph.nodes() {
         let is_selected = *selected == Some(node.id);
         if theme.is_spectrum() {
@@ -150,7 +156,31 @@ fn nodes(ui: &mut Ui, document: &Document, theme: Theme, selected: &mut Option<N
             ui.label(RichText::new(format!("{}  {}", node.id, node.name)).strong());
             ui.label(RichText::new(format!("      {}", node.kind.summary())).small());
         }
+        if matches!(node.kind, openember_graph::NodeKind::Simulation(_)) {
+            ui.label(
+                RichText::new(format!("      {}", timing_text(state)))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::TEXT_SUBDUED),
+            );
+        }
     }
+}
+
+/// The measured timings, shortened for the node list.
+fn timing_text(state: &openember_ui::UiState) -> String {
+    if state.step_ms <= 0.0 || !state.step_ms.is_finite() {
+        return "step — ms".to_string();
+    }
+    let rate = state.cells_per_s;
+    let cells = if rate >= 1.0e6 {
+        format!("{:.1} Mcell/s", rate / 1.0e6)
+    } else {
+        format!("{:.0} kcell/s", rate / 1.0e3)
+    };
+    format!(
+        "step {:.1} ms (max {:.1}) · frame {:.1} ms · {cells}",
+        state.step_ms, state.max_step_ms, state.frame_ms
+    )
 }
 
 fn links(ui: &mut Ui, document: &Document, theme: Theme, selected: Option<NodeId>) {

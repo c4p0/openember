@@ -101,7 +101,10 @@ pub fn run(options: &Options) -> Result<(), String> {
     let rgba = state
         .capture(options.size[0], options.size[1])
         .map_err(|error| error.to_string())?;
-    write_png(&options.path, &rgba, options.size[0], options.size[1])
+    write_png(&options.path, &rgba, options.size[0], options.size[1])?;
+    // One line a table can be collected from, for example `low · 48³ · ...`.
+    eprintln!("openember: {}", state.timing_line());
+    Ok(())
 }
 
 /// Renders the thumbnails that are not in the cache yet, so the grid is full.

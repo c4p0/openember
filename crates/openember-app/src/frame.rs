@@ -25,9 +25,12 @@ impl State {
     ) -> Result<(egui::FullOutput, UiOutput), AppError> {
         let ctx = self.egui_ctx.clone();
         let mut out = DrawOut::default();
+        let ui_started = std::time::Instant::now();
         let mut full = ctx.run_ui(raw_input, |ui| {
             out = self.draw_ui(ui);
         });
+        self.timing
+            .record_ui(ui_started.elapsed().as_secs_f32() * 1000.0);
         let ui_output = UiOutput {
             viewport: out.ui_output.viewport,
             step: out.ui_output.step,

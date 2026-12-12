@@ -102,6 +102,7 @@ impl State {
     }
 
     pub(crate) fn apply_draw(&mut self, out: DrawOut) -> Result<(), AppError> {
+        self.timing.tick_frame();
         let DrawOut {
             ui_output,
             timeline_actions,
@@ -147,6 +148,111 @@ impl State {
         } else if ui_output.step {
             self.step_once()?;
         }
+        self.sync_simulation_node();
+        self.publish_timing();
         Ok(())
+    }
+
+    /// Writes the resolution and the substeps into the Simulation node, so a
+    /// saved scene carries the numbers the panel shows.
+    pub(crate) fn sync_simulation_node(&mut self) {
+        let cells = self.ui.resolution.size();
+        let substeps = self.ui.sim.substeps;
+        if self.document.graph.simulation_settings() != Some((cells, substeps)) {
+            self.document.graph.set_resolution(cells);
+            self.document.graph.set_substeps(substeps);
+        }
+    }
+
+    /// Copies the measured timings into the panel state.
+    pub(crate) fn publish_timing(&mut self) {
+        self.ui.step_ms = self.timing.mean_step_ms();
+        self.ui.max_step_ms = self.timing.max_step_ms();
+        self.ui.frame_ms = self.timing.frame_ms();
+        self.ui.cells_per_s = self.timing.cells_per_s(cells_of(&self.grid));
+    }
+
+    /// One line of the measured timings, for a capture or a script.
+    pub(crate) fn timing_line(&self) -> String {
+        let substeps = self.ui.sim.substeps;
+        let quality = openember_graph::Quality::from_settings(self.ui.resolution.size(), substeps)
+            .map(|quality| quality.label().to_ascii_lowercase())
+            .unwrap_or_else(|| "custom".to_string());
+        format!(
+            "{quality} · {}³ · {substeps} substep{} · step {:.1} ms · frame {:.1} ms · {:.2} Mcell/s",
+            self.grid.size[0],
+            if substeps == 1 { "" } else { "s" },
+            self.timing.mean_step_ms(),
+            self.timing.frame_ms(),
+            self.timing.cells_per_s(cells_of(&self.grid)) / 1.0e6,
+        )
+    }
+}
+
+/// Cells in the grid.
+pub(crate) fn cells_of(grid: &openember_core::Grid) -> u64 {
+    grid.size.iter().map(|n| u64::from(*n)).product()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::{Parts, ShotView, State};
+    use openember_ui::Resolution;
+
+    /// A headless state, or `None` when no GPU is present.
+    fn headless() -> Option<State> {
+        let gpu = openember_gpu::headless().ok()?;
+        let parts = Parts {
+            device: gpu.device,
+            queue: gpu.queue,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            size: [64, 64],
+            adapter_name: gpu.adapter_info.name,
+            frame: None,
+        };
+        State::new_headless(parts, ShotView::Viewport).ok()
+    }
+
+    #[test]
+    fn a_resolution_change_rebuilds_the_volume_with_the_new_cell_count() {
+        let Some(mut state) = headless() else {
+            return;
+        };
+        state.ui.resolution = Resolution::Small;
+        state.resize_grid().expect("a rebuild");
+        assert_eq!(
+            state.grid.size,
+            [48, 48, 48],
+            "the volume follows the preset"
+        );
+        state.sync_simulation_node();
+        assert_eq!(
+            state
+                .document
+                .graph
+                .simulation_settings()
+                .map(|(cells, _)| cells),
+            Some(48),
+            "the Simulation node carries the resolution"
+        );
+    }
+
+    #[test]
+    fn a_substep_change_reaches_the_solver_and_the_document() {
+        let Some(mut state) = headless() else {
+            return;
+        };
+        state.ui.sim.substeps = 4;
+        state.sync_simulation_node();
+        assert_eq!(state.ui.sim.substeps, 4);
+        assert_eq!(
+            state
+                .document
+                .graph
+                .simulation_settings()
+                .map(|(_, steps)| steps),
+            Some(4),
+            "the Simulation node carries the substeps"
+        );
     }
 }

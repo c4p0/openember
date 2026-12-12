@@ -330,6 +330,41 @@ no network calls and collects no data. `OPENEMBER_CPU=1` is optional.
   the preset name. Four presets ship: `plume`, `explosion`, `candle`,
   `chimney`.
 
+## Resolution and quality
+
+The Simulation node owns two numbers: the cells on the longest axis and the
+substeps per step. The **Quality** row in the left panel sets both together,
+and the grid buttons below it set the cells alone (32, 48, 64, 96, 128). A
+change rebuilds the volume at the new size and reseeds the scene; both numbers
+are saved in the scene JSON, and a scene file that predates them loads with the
+old defaults.
+
+| Level | Cells | Substeps | Step ms | Frame ms | Look vs Low |
+| --- | --- | --- | --- | --- | --- |
+| Low | 48 | 1 | 29.2 | 29.8 | — |
+| Medium | 64 | 2 | 135.4 | 136.2 | 18.8 % of viewport pixels change |
+| High | 96 | 2 | 384.9 | 385.7 | 20.9 % |
+| Ultra | 128 | 4 | 1137.6 | 1138.1 | 22.1 % |
+
+Measured on `chimney_smoke` at frame 80 on **lavapipe**, a software device, so
+read them as relative costs, not hardware numbers. The plume stops gaining
+visible detail at about **96³**: from High to Ultra another 22 % of the step
+time buys a 1.2 point change in the picture.
+
+The panel shows the measured timings under the grid buttons: the mean solver
+step over the last 30 steps, the wall time of the last whole frame, and the
+cells per second. `--ui-shot` prints the same line after writing the picture,
+so a table can be collected from a script:
+
+```sh
+OPENEMBER_QUALITY=low OPENEMBER_PRESET=chimney_smoke ./target/release/openember \
+  --ui-shot /tmp/shot.png --size 1600x1000 --view viewport --frame 80
+# openember: low · 48³ · 1 substep · step 29.2 ms · frame 29.8 ms · 3.78 Mcell/s
+```
+
+`OPENEMBER_QUALITY=low|medium|high|ultra` sets the level at startup and wins
+over the preset's own resolution.
+
 ## Performance
 
 Times are milliseconds per full step on **lavapipe**, a software Vulkan device.

@@ -41,7 +41,7 @@ pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, m
 pub use node::{Node, NodeId, NodeKind};
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceKind,
-    ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind,
+    ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind, Quality,
     RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
 };
 pub use pin::{Direction, Pin, PinKind, PinRef};

@@ -139,6 +139,7 @@ impl State {
             export: crate::export_panel::ExportPanel::default(),
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
+            timing: crate::timing::Timing::default(),
             library: LibraryState::default(),
         };
         if let Some(pass) = crate::viewport_bar::from_env() {
@@ -158,6 +159,18 @@ impl State {
             && let Err(error) = app.apply_graph_preset(&name)
         {
             eprintln!("openember: cannot load {name}: {error}");
+        }
+        // A capture can pick a quality level. It wins over the preset's own
+        // resolution, so one scene can be shot at two levels.
+        if let Ok(name) = std::env::var("OPENEMBER_QUALITY")
+            && let Some(quality) = openember_graph::Quality::from_name(&name)
+        {
+            app.ui.resolution =
+                Resolution::of_size(quality.resolution()).unwrap_or(app.ui.resolution);
+            app.ui.sim.substeps = quality.substeps();
+            if let Err(error) = app.resize_grid() {
+                eprintln!("openember: cannot resize for {name}: {error}");
+            }
         }
         // A capture can point a Shape at a file that is not there, to show the
         // plain error line without a pointer.

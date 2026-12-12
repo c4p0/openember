@@ -39,6 +39,7 @@ mod subject_fit;
 mod timeline_bar;
 mod timeline_panel;
 mod timeline_seek;
+mod timing;
 mod ui_shot;
 mod viewport_bar;
 mod window;

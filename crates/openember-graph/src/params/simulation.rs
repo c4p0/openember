@@ -3,6 +3,8 @@
 use openember_core::SimParams;
 use serde::{Deserialize, Serialize};
 
+use crate::params::Quality;
+
 /// Everything the Simulation node carries.
 ///
 /// The first nine fields are the ones the node exists for. The rest are solver
@@ -120,6 +122,27 @@ impl SimulationParams {
             burner_spacing: self.burner_spacing,
             confinement: self.confinement,
         }
+    }
+
+    /// Sets the resolution and the substep count from one quality level.
+    pub fn set_quality(&mut self, quality: Quality) {
+        self.grid_resolution = quality.resolution();
+        self.substeps = quality.substeps();
+    }
+
+    /// The quality level that matches the two stored numbers, if any.
+    pub fn quality(&self) -> Option<Quality> {
+        Quality::from_settings(self.grid_resolution, self.substeps)
+    }
+
+    /// Sets the cells on the longest axis, leaving the substeps alone.
+    pub fn set_resolution(&mut self, cells: u32) {
+        self.grid_resolution = cells;
+    }
+
+    /// Sets the substeps, clamped to the 1 to 4 the panel offers.
+    pub fn set_substeps(&mut self, substeps: u32) {
+        self.substeps = substeps.clamp(1, 4);
     }
 
     /// One line for the read-only panel.

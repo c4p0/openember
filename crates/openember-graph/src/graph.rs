@@ -258,6 +258,37 @@ impl Graph {
         false
     }
 
+    /// Sets the cells on the longest axis of the Simulation node. True when
+    /// there is a Simulation node to change.
+    pub fn set_resolution(&mut self, cells: u32) -> bool {
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Simulation(params) = &mut node.kind {
+                params.set_resolution(cells);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Sets the substeps of the Simulation node, clamped to 1 to 4.
+    pub fn set_substeps(&mut self, substeps: u32) -> bool {
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Simulation(params) = &mut node.kind {
+                params.set_substeps(substeps);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The cells and substeps the Simulation node holds, if there is one.
+    pub fn simulation_settings(&self) -> Option<(u32, u32)> {
+        self.nodes.iter().find_map(|node| match &node.kind {
+            crate::NodeKind::Simulation(params) => Some((params.grid_resolution, params.substeps)),
+            _ => None,
+        })
+    }
+
     /// Sets the density threshold the isosurface pass uses.
     pub fn set_render_iso_threshold(&mut self, value: f32) -> bool {
         for node in &mut self.nodes {

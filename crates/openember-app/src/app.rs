@@ -107,6 +107,8 @@ pub(crate) struct State {
     pub(crate) export: crate::export_panel::ExportPanel,
     /// Timeline bar state.
     pub(crate) timeline_ui: crate::timeline_bar::TimelineUi,
+    /// Rolling step and frame timings.
+    pub(crate) timing: crate::timing::Timing,
     /// The preset library window.
     pub(crate) library: LibraryState,
 }
