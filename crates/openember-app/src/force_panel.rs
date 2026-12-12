@@ -10,7 +10,13 @@ use openember_graph::{ForceKind, Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the selected Force node's settings. True when one was edited.
-pub(crate) fn force_panel(ui: &mut Ui, id: NodeId, graph: &mut Graph) -> bool {
+pub(crate) fn force_panel(
+    ui: &mut Ui,
+    id: NodeId,
+    graph: &mut Graph,
+    timeline: &mut openember_graph::Timeline,
+    frame: u32,
+) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -66,6 +72,10 @@ pub(crate) fn force_panel(ui: &mut Ui, id: NodeId, graph: &mut Graph) -> bool {
     changed |= axes(ui, "Centre", &mut params.position);
     changed |= axes(ui, "Box", &mut params.size);
     changed |= number(ui, "Falloff", &mut params.falloff);
+    ui.separator();
+    if crate::keyed_params::force_key_rows(ui, timeline, frame, params) {
+        changed = true;
+    }
     changed
 }
 

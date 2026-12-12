@@ -46,6 +46,8 @@ pub struct SceneSource {
     frame: u32,
     /// Keys of the scene, evaluated at every exported frame.
     timeline: Timeline,
+    /// The scene itself, so a keyed force can be recompiled per frame.
+    document: Document,
 }
 
 impl SceneSource {
@@ -107,6 +109,7 @@ impl SceneSource {
             height: settings.height.max(1),
             frame: 0,
             timeline: document.timeline.clone(),
+            document: document.clone(),
         })
     }
 
@@ -204,6 +207,11 @@ impl FrameSource for SceneSource {
             &mut self.look,
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        if crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph)
+            && let Ok(compiled) = self.document.compile()
+        {
+            self.forces = compiled.forces;
+        }
         self.advance(index)?;
         self.render()
     }

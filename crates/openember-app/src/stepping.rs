@@ -51,6 +51,20 @@ impl State {
             &mut self.ui.look,
         );
         self.apply_collider_keys(&timeline);
+        if crate::keyed_params::apply_force_keys(
+            &timeline,
+            self.ui.frame as u32,
+            &mut self.document.graph,
+        ) {
+            self.refresh_forces();
+        }
+    }
+
+    /// Recompiles the forces so a keyed force reaches the solver.
+    fn refresh_forces(&mut self) {
+        if let Ok(compiled) = self.document.compile() {
+            self.graph_forces = compiled.forces;
+        }
     }
 
     /// Writes keyed collider values into the document and re-voxelises when any

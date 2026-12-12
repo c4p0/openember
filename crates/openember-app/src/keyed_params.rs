@@ -2,7 +2,7 @@
 
 use egui::{RichText, Ui};
 use openember_core::SimParams;
-use openember_graph::Timeline;
+use openember_graph::{ForceParams, Graph, NodeKind, Timeline};
 use openember_render::{LookSettings, RenderSettings};
 use openember_ui::RenderKnobs;
 use openember_ui::theme;
@@ -246,4 +246,116 @@ fn row(
         }
     });
     changed
+}
+
+/// The Force fields a curve can drive, by path.
+pub fn force_field<'a>(force: &'a mut ForceParams, path: &str) -> Option<&'a mut f32> {
+    Some(match path {
+        "force.strength" => &mut force.strength,
+        "force.size.0" => &mut force.size[0],
+        "force.size.1" => &mut force.size[1],
+        "force.size.2" => &mut force.size[2],
+        "force.falloff" => &mut force.falloff,
+        _ => return None,
+    })
+}
+
+/// Force paths the inspector can key.
+pub const FORCE: [(&str, &str); 5] = [
+    ("force.strength", "Force strength"),
+    ("force.size.0", "Force size x"),
+    ("force.size.1", "Force size y"),
+    ("force.size.2", "Force size z"),
+    ("force.falloff", "Force falloff"),
+];
+
+/// Writes every keyed force value into the document. True when one changed.
+pub fn apply_force_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -> bool {
+    let at = frame as f32;
+    let mut touched = false;
+    let ids: Vec<_> = graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::Force(_)))
+        .map(|node| node.id)
+        .collect();
+    for id in ids {
+        let Some(node) = graph.node_mut(id) else {
+            continue;
+        };
+        let NodeKind::Force(force) = &mut node.kind else {
+            continue;
+        };
+        for (path, _) in FORCE {
+            if let Some(value) = timeline.value(path, at)
+                && let Some(field) = force_field(force, path)
+            {
+                if *field != value {
+                    *field = value;
+                    touched = true;
+                }
+            }
+        }
+    }
+    touched
+}
+
+/// The keyed rows for one Force node. True when a key was added or removed.
+pub fn force_key_rows(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    force: &mut ForceParams,
+) -> bool {
+    let mut changed = false;
+    for (path, label) in FORCE {
+        if let Some(field) = force_field(force, path) {
+            changed |= row(ui, timeline, frame, path, label, field);
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod force_key_tests {
+    use super::*;
+    use openember_graph::presets;
+
+    fn wind_document() -> openember_graph::Document {
+        presets::graph_preset("wind_bent_flame").expect("the wind preset")
+    }
+
+    fn strength_at(document: &mut openember_graph::Document, frame: u32) -> f32 {
+        apply_force_keys(&document.timeline, frame, &mut document.graph);
+        let compiled = document.compile().expect("compile");
+        compiled
+            .forces
+            .first()
+            .map(|force| force.strength)
+            .unwrap_or(0.0)
+    }
+
+    #[test]
+    fn a_keyed_force_strength_changes_the_frame() {
+        let mut document = wind_document();
+        document.timeline.set_key("force.strength", 0, 0.0);
+        document.timeline.set_key("force.strength", 20, 6.0);
+        let first = strength_at(&mut document, 0);
+        let later = strength_at(&mut document, 20);
+        assert!((first - 0.0).abs() < 1e-6, "frame 0 strength {first}");
+        assert!((later - 6.0).abs() < 1e-6, "frame 20 strength {later}");
+        assert!((later - first).abs() > 1.0);
+    }
+
+    #[test]
+    fn a_force_kind_without_keys_keeps_its_own_value() {
+        let mut document = wind_document();
+        let before = strength_at(&mut document, 5);
+        assert!(before > 0.0, "the preset carries its own strength");
+        assert!(!apply_force_keys(
+            &document.timeline,
+            5,
+            &mut document.graph
+        ));
+    }
 }

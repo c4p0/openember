@@ -43,8 +43,13 @@ pub(crate) fn graph_panel(
                     let id = *selected;
                     inspector(ui, document, id);
                     if let Some(id) = id {
-                        force_changed |=
-                            crate::force_panel::force_panel(ui, id, &mut document.graph);
+                        force_changed |= crate::force_panel::force_panel(
+                            ui,
+                            id,
+                            &mut document.graph,
+                            &mut document.timeline,
+                            state.frame as u32,
+                        );
                     }
                     crate::keyed_params::panel(
                         ui,
