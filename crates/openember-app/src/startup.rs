@@ -160,6 +160,13 @@ impl State {
         {
             eprintln!("openember: cannot load {name}: {error}");
         }
+        // A capture can open the export panel on the multi-layer choice, so a
+        // still shows what a user gets in one file. It runs after the preset,
+        // because loading a preset replaces the document.
+        if std::env::var("OPENEMBER_EXPORT_PANEL").is_ok() {
+            app.document.graph.set_export_all_passes(true);
+            app.export.open_at(&app.document.timeline, &app.document);
+        }
         // A capture can pick a quality level. It wins over the preset's own
         // resolution, so one scene can be shot at two levels.
         if let Ok(name) = std::env::var("OPENEMBER_QUALITY")

@@ -39,7 +39,7 @@ impl State {
                         *mode = ViewMode::Viewport;
                     }
                     if openember_ui::theme::primary_button(ui, "Export").clicked() {
-                        export.open_at(&document.timeline);
+                        export.open_at(&document.timeline, document);
                     }
                 });
             });
@@ -89,7 +89,7 @@ impl State {
                 *selected_node = Some(id);
             }
         }
-        export.show(ui, document);
+        let export_changed = export.show(ui, document);
         let library_actions = crate::library_view::window(ui, library);
         menu_dialog(ui.ctx(), menu);
         DrawOut {
@@ -97,7 +97,7 @@ impl State {
             timeline_actions,
             library_actions,
             pass_changed,
-            graph_changed: force_changed,
+            graph_changed: force_changed || export_changed,
         }
     }
 

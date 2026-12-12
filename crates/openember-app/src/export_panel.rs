@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use egui::{RichText, Ui};
 use openember_graph::Document;
-use openember_io::export::{ExportSettings, Outcome, Progress, export};
+use openember_io::export::{ExportSettings, Format, Outcome, Progress, export};
 
 use crate::export_source::SceneSource;
 
@@ -42,11 +42,17 @@ pub struct ExportPanel {
 }
 
 impl ExportPanel {
-    /// Opens the window with the range of the timeline.
-    pub fn open_at(&mut self, timeline: &openember_graph::Timeline) {
+    /// Opens the window with the range of the timeline and the scene's choice
+    /// of one file with all passes or beauty only.
+    pub fn open_at(&mut self, timeline: &openember_graph::Timeline, document: &Document) {
         self.open = true;
         self.settings.start = timeline.start;
         self.settings.end = timeline.end;
+        self.settings.format = if document.graph.export_all_passes() {
+            Format::ExrLayers
+        } else {
+            Format::Exr
+        };
     }
 }
 
@@ -71,13 +77,15 @@ impl Default for ExportPanel {
 }
 
 impl ExportPanel {
-    /// Draws the window. `document` is what a new run exports.
-    pub fn show(&mut self, ui: &Ui, document: &Document) {
+    /// Draws the window. `document` is what a new run exports. True when the
+    /// panel changed the scene, so the graph is saved with the new choice.
+    pub fn show(&mut self, ui: &Ui, document: &mut Document) -> bool {
         self.poll();
         if !self.open {
-            return;
+            return false;
         }
         let mut open = self.open;
+        let mut changed = false;
         egui::Window::new("Export")
             .open(&mut open)
             .collapsible(false)
@@ -85,6 +93,7 @@ impl ExportPanel {
             .default_width(340.0)
             .show(ui.ctx(), |ui| {
                 crate::export_fields::draw(ui, &mut self.settings);
+                changed = self.layers_row(ui, document);
                 ui.separator();
                 ui.label(RichText::new(&self.note).small());
                 ui.label(
@@ -102,6 +111,50 @@ impl ExportPanel {
                 self.progress_row(ui);
             });
         self.open = open;
+        changed
+    }
+
+    /// The EXR choice: one file with every pass, or the beauty pass alone.
+    ///
+    /// The choice lives in the scene, so a saved document opens with the same
+    /// answer, and it sets the export format to match.
+    fn layers_row(&mut self, ui: &mut Ui, document: &mut Document) -> bool {
+        let all = document.graph.export_all_passes();
+        let mut changed = false;
+        ui.label(RichText::new("EXR passes").strong());
+        ui.horizontal(|ui| {
+            if ui
+                .selectable_label(all, "One file, all passes")
+                .on_hover_text("every pass as its own layer in one EXR")
+                .clicked()
+                && !all
+            {
+                document.graph.set_export_all_passes(true);
+                self.settings.format = Format::ExrLayers;
+                changed = true;
+            }
+            if ui
+                .selectable_label(!all, "Beauty only")
+                .on_hover_text("one layer, the graded look")
+                .clicked()
+                && all
+            {
+                document.graph.set_export_all_passes(false);
+                if self.settings.format == Format::ExrLayers {
+                    self.settings.format = Format::Exr;
+                }
+                changed = true;
+            }
+        });
+        let layers = document.graph.export_layers().join(", ");
+        ui.label(RichText::new(format!("layers: {layers}")).small());
+        if all {
+            ui.label(
+                RichText::new("All passes renders five passes a frame, about five times slower.")
+                    .small(),
+            );
+        }
+        changed
     }
 
     fn buttons(&mut self, ui: &mut Ui, document: &Document) {

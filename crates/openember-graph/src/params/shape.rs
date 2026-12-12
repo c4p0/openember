@@ -165,6 +165,12 @@ pub struct ShapeParams {
     /// Multiplier on the injected temperature.
     pub temperature: f32,
     /// Multiplier on the emit speed of the emitter that uses this shape.
+    ///
+    /// The direction always comes from the emitter's own velocity vector; this
+    /// value only scales how fast the gas leaves. 0 stops the jet, 1 keeps the
+    /// emitter's speed, 6 gives six times that speed. It is a multiplier and
+    /// not a speed in metres per second, because 1.0 must keep every older
+    /// preset exactly as it was.
     pub emit_velocity: f32,
     /// Falloff towards the edge.
     pub falloff: Falloff,

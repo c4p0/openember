@@ -289,6 +289,36 @@ impl Graph {
         })
     }
 
+    /// True when the first Render node writes every pass as its own EXR layer.
+    pub fn export_all_passes(&self) -> bool {
+        self.nodes.iter().any(|node| match &node.kind {
+            crate::NodeKind::Render(params) => params.export_all_passes,
+            _ => false,
+        })
+    }
+
+    /// Sets that choice. False when there is no Render node.
+    pub fn set_export_all_passes(&mut self, all: bool) -> bool {
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Render(params) = &mut node.kind {
+                params.export_all_passes = all;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The layer names the first Render node asks for.
+    pub fn export_layers(&self) -> Vec<&'static str> {
+        self.nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                crate::NodeKind::Render(params) => Some(params.export_layers()),
+                _ => None,
+            })
+            .unwrap_or_else(|| vec!["beauty"])
+    }
+
     /// Sets the density threshold the isosurface pass uses.
     pub fn set_render_iso_threshold(&mut self, value: f32) -> bool {
         for node in &mut self.nodes {

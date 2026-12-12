@@ -205,11 +205,13 @@ fn resolve_samples(shape: &mut ShapeParams, root: Option<&Path>) -> Vec<[f32; 3]
     match openember_mesh::load_surface(&path) {
         Ok(surface) => {
             shape.mesh_error = None;
+            // The shape's own scale multiplies the mesh placement, so a keyed
+            // `shape.scale` grows a mesh the same way it grows a primitive.
             surface.sample_surface(
                 shape.mesh.samples,
                 shape.mesh.seed,
                 shape.mesh.offset,
-                shape.mesh.scale,
+                shape.mesh.scale * shape_scale(shape),
             )
         }
         Err(error) => {
@@ -250,6 +252,15 @@ pub(crate) fn mesh_path(relative: &str, root: Option<&Path>) -> PathBuf {
     }
 }
 
+/// The shape's own scale, kept positive so a mesh never turns inside out.
+fn shape_scale(shape: &ShapeParams) -> f32 {
+    if shape.scale.is_finite() && shape.scale > 0.0 {
+        shape.scale
+    } else {
+        1.0
+    }
+}
+
 /// One solid per Shape node whose mesh is set to collide.
 ///
 /// A closed mesh has a well-defined inside, and the solver already treats a
@@ -277,7 +288,7 @@ fn mesh_solids(graph: &Graph, root: Option<&Path>) -> Vec<ColliderParams> {
         out.push(ColliderParams::mesh_solid(
             &shape.mesh.path,
             position,
-            shape.mesh.scale,
+            shape.mesh.scale * shape_scale(shape),
         ));
     }
     out
