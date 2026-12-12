@@ -37,7 +37,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                         let item =
                             ui.selectable_value(&mut s.pass, pass.name().to_string(), pass.label());
                         if pass == Pass::Pressure {
-                            item.on_hover_text("divergence of the velocity: -div v");
+                            item.on_hover_text("pressure field of the projection solve");
                         }
                     }
                 });

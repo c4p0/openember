@@ -66,6 +66,52 @@ fn frame(gpu: &openember_gpu::HeadlessGpu, pass: Pass) -> Vec<u8> {
         .expect("pixels")
 }
 
+/// The velocity pass reads the solver field: a column that rises in +y shows
+/// green as its strongest channel, and only over the gas.
+#[test]
+fn the_velocity_pass_is_non_zero_and_points_where_the_gas_moves() {
+    openember_gpu::test_support::ensure_adapter();
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let velocity = frame(&gpu, Pass::Velocity);
+    let density = frame(&gpu, Pass::Density);
+    // The data passes sit on the look background, so a gas pixel is one the
+    // smoke brightens above that background.
+    let corner = &density.as_chunks::<4>().0[0];
+    let floor = u32::from(corner[0]) + 24;
+    let column: Vec<(&[u8; 4], &[u8; 4])> = velocity
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(density.as_chunks::<4>().0.iter())
+        .filter(|(_, smoke)| u32::from(smoke[0]) > floor)
+        .collect();
+    assert!(
+        column.len() > 64,
+        "the smoke column must cover some pixels: {}",
+        column.len()
+    );
+    let nonzero = column
+        .iter()
+        .filter(|(flow, _)| u32::from(flow[0]) + u32::from(flow[1]) + u32::from(flow[2]) > 30)
+        .count();
+    assert!(nonzero > column.len() / 2, "velocity is empty over the gas");
+    let rising = column
+        .iter()
+        .filter(|(flow, _)| flow[1] > flow[0] && flow[1] > flow[2])
+        .count();
+    assert!(
+        rising * 5 > column.len() * 4,
+        "only {rising} of {} gas pixels point up",
+        column.len()
+    );
+}
+
 #[test]
 fn each_pass_writes_its_own_pixels() {
     openember_gpu::test_support::ensure_adapter();

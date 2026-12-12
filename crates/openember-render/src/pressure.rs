@@ -1,10 +1,10 @@
-//! A pressure proxy for the pressure pass.
+//! The divergence of a velocity field, and the scale of a pressure field.
 //!
-//! The solver does not hand its pressure field to the renderer, so the pass
-//! draws the divergence of the velocity field, negated: `p = -div v`. That is
-//! the source term of the pressure solve, so it is warm where the flow pushes
-//! out and cool where it pulls in. The UI and the manifest call it a
-//! divergence proxy.
+//! The pressure pass no longer uses [`divergence`]: it reads the pressure the
+//! projection solve leaves behind (see `CpuSolver::pressure` and
+//! `GpuSolver::pressure`). The divergence stays here as the source term the
+//! solve starts from, and as the reference a test can compare the pressure
+//! against.
 
 use openember_core::{Grid, Volume};
 

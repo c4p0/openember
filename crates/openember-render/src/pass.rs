@@ -12,8 +12,9 @@ pub enum Pass {
     Temperature,
     /// Flow direction as red, green and blue, or speed through the ramp.
     Velocity,
-    /// Divergence of the velocity, grey with a warm and cool zero-crossing tint.
-    /// The id stays `pressure` so old scenes load.
+    /// The pressure field of the last projection solve, grey with a warm and
+    /// cool sign tint. It is not the divergence: it carries the pressure that
+    /// removes the divergence, so a swirl shows a dipole where the smoke turns.
     Pressure,
     /// White coverage on a transparent background.
     Matte,
@@ -76,7 +77,7 @@ impl Pass {
             Self::Density => "Density",
             Self::Temperature => "Temperature",
             Self::Velocity => "Velocity",
-            Self::Pressure => "Divergence",
+            Self::Pressure => "Pressure",
             Self::Matte => "Matte",
             Self::Depth => "Depth",
             Self::Isosurface => "Isosurface",

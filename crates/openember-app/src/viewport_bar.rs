@@ -33,7 +33,7 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
                         );
                         let button = ui.selectable_label(active, label);
                         let button = if option == Pass::Pressure {
-                            button.on_hover_text("divergence of the velocity: -div v")
+                            button.on_hover_text("pressure field of the projection solve")
                         } else {
                             button
                         };
@@ -69,7 +69,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
         Pass::Density => "density, no lighting",
         Pass::Temperature => "temperature, fire ramp",
         Pass::Velocity => "velocity direction as RGB",
-        Pass::Pressure => "divergence (-div v)",
+        Pass::Pressure => "solver pressure",
         Pass::Matte => "white on transparent",
         Pass::Depth => "depth between the box planes",
         Pass::Isosurface => "density surface, gradient shading",
