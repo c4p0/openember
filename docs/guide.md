@@ -1,4 +1,4 @@
-# OpenEmber
+# OpenEmber guide
 
 OpenEmber is a free, open-source tool for real-time smoke, fire and explosions
 in a box, for artists and technical directors who want to change a knob and see

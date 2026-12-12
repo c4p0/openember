@@ -6,4 +6,4 @@
 - [AI.md](AI.md): CLI command table, JSON contract and MCP setup.
 - [ARCHITECTURE.md](ARCHITECTURE.md): crate map and data flow.
 
-Start with the top-level [README](../README.md) for install and controls.
+Start with the top-level [README](../README.md) for install and controls, then the [guide](guide.md) for every feature.
