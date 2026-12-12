@@ -51,6 +51,7 @@ pub fn index(x: u32, y: u32, z: u32) -> usize {
 
 /// A solver with a seeded volume, stepped once so the state lives on the device.
 pub fn seeded(volume: &Volume) -> Result<GpuSolver, String> {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = headless().map_err(|error| error.to_string())?;
     let mut solver =
         GpuSolver::new(gpu.device, gpu.queue, grid()).map_err(|error| error.to_string())?;
@@ -81,6 +82,7 @@ pub fn wind(axis: [f32; 3], strength: f32, mask: u32) -> ForceSpec {
 
 /// True when a device exists. A test returns early when it does not.
 pub fn has_gpu() -> bool {
+    openember_gpu::test_support::ensure_adapter();
     match headless() {
         Ok(_) => true,
         Err(error) => {

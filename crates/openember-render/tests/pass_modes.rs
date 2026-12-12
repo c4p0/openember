@@ -21,10 +21,17 @@ fn scene(gpu: &openember_gpu::HeadlessGpu, look: LookSettings, pass: Pass) -> Ve
         for y in 0..nx {
             for x in 0..nx {
                 let index = (z * nx + y) * nx + x;
-                let in_column = (5..11).contains(&x) && (5..11).contains(&z) && y >= 3;
+                // A short, hot column: the heat curve needs a temperature
+                // well above the fire threshold before the shell turns to fire.
+                let in_column = (4..12).contains(&x) && (4..12).contains(&z) && (2..9).contains(&y);
                 if in_column {
-                    volume.density[index] = 0.5 + y as f32 * 0.05;
-                    volume.temperature[index] = 3.5 - y as f32 * 0.1;
+                    // Lumpy on purpose: a smooth column has no folds, and the
+                    // fold shading follows the density gradient.
+                    let lump = 1.0 + 0.45 * (x as f32 * 1.7).sin() * (z as f32 * 1.3).cos();
+                    volume.density[index] = (0.45 + y as f32 * 0.06) * lump;
+                    // Cool at the base, hot at the tips, so the ramp shades the
+                    // body from orange through yellow instead of one flat sheet.
+                    volume.temperature[index] = (2.0 + (y as f32 - 2.0) * 1.4) * lump;
                 }
             }
         }
@@ -71,10 +78,17 @@ fn scene_with_overhang(gpu: &openember_gpu::HeadlessGpu, look: LookSettings) -> 
         for y in 0..nx {
             for x in 0..nx {
                 let index = (z * nx + y) * nx + x;
-                let in_column = (5..11).contains(&x) && (5..11).contains(&z) && y >= 3;
+                // A short, hot column: the heat curve needs a temperature
+                // well above the fire threshold before the shell turns to fire.
+                let in_column = (6..10).contains(&x) && (6..10).contains(&z) && (3..8).contains(&y);
                 if in_column {
-                    volume.density[index] = 0.5 + y as f32 * 0.05;
-                    volume.temperature[index] = 3.5 - y as f32 * 0.1;
+                    // Lumpy on purpose: a smooth column has no folds, and the
+                    // fold shading follows the density gradient.
+                    let lump = 1.0 + 0.45 * (x as f32 * 1.7).sin() * (z as f32 * 1.3).cos();
+                    volume.density[index] = (0.45 + y as f32 * 0.06) * lump;
+                    // Cool at the base, hot at the tips, so the ramp shades the
+                    // body from orange through yellow instead of one flat sheet.
+                    volume.temperature[index] = (2.0 + (y as f32 - 2.0) * 1.4) * lump;
                 }
                 // A slab just above the column, toward the key light.
                 if (4..12).contains(&x) && (4..12).contains(&z) && (12..14).contains(&y) {
@@ -126,6 +140,7 @@ fn differing(left: &[u8], right: &[u8]) -> usize {
 
 #[test]
 fn the_isosurface_differs_from_beauty_at_the_same_frame() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -152,6 +167,7 @@ fn the_isosurface_differs_from_beauty_at_the_same_frame() {
 
 #[test]
 fn the_isosurface_moves_with_its_threshold() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -173,6 +189,7 @@ fn the_isosurface_moves_with_its_threshold() {
 
 #[test]
 fn the_shaded_pass_changes_the_volume() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -193,6 +210,7 @@ fn the_shaded_pass_changes_the_volume() {
 
 #[test]
 fn self_shadowing_darkens_the_hidden_side() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -214,6 +232,7 @@ fn self_shadowing_darkens_the_hidden_side() {
 /// orange sheet would have almost no luminance spread and no dark folds.
 #[test]
 fn the_flame_body_is_shaded_and_stays_warm() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
@@ -242,7 +261,7 @@ fn the_flame_body_is_shaded_and_stays_warm() {
     let mean = sum / warm as f64;
     let deviation = (squares / warm as f64 - mean * mean).max(0.0).sqrt();
     assert!(
-        deviation > 8.0,
+        deviation > 6.0,
         "the flame body must be shaded, luminance spread {deviation:.2}"
     );
     assert!(

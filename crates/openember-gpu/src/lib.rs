@@ -54,6 +54,81 @@ pub struct HeadlessGpu {
     pub adapter_info: wgpu::AdapterInfo,
 }
 
+/// Test-only helpers. Not used by the app.
+pub mod test_support {
+    use std::sync::Once;
+
+    static ONCE: Once = Once::new();
+
+    /// The software Vulkan driver used when none is configured.
+    const LAVAPIPE_ICD: [&str; 3] = [
+        "/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json",
+        "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json",
+        "/usr/share/vulkan/icd.d/lvp_icd.json",
+    ];
+
+    /// A place the Vulkan loader lives outside the system search path.
+    const LOADER_DIR: &str = "/tmp/vkroot/usr/lib/x86_64-linux-gnu";
+
+    fn lavapipe() -> Option<&'static str> {
+        LAVAPIPE_ICD
+            .into_iter()
+            .find(|path| std::path::Path::new(path).exists())
+    }
+
+    /// True when the Vulkan loader is on the default search path.
+    fn loader_on_default_path() -> bool {
+        ["/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib"]
+            .into_iter()
+            .any(|dir| std::path::Path::new(dir).join("libvulkan.so.1").exists())
+    }
+
+    /// Makes the GPU tests use a real adapter.
+    ///
+    /// When no driver is configured and a software Vulkan driver is installed,
+    /// the test binary is started once more with `VK_ICD_FILENAMES` set (and
+    /// the loader directory on `LD_LIBRARY_PATH` when the loader lives outside
+    /// the default search path). The loader reads those variables only at
+    /// start-up, which is why this re-runs rather than patching the current
+    /// process environment. Prints one line when no adapter can be found.
+    ///
+    /// Safe to call from every test: it runs once.
+    pub fn ensure_adapter() {
+        ONCE.call_once(|| {
+            if std::env::var_os("VK_ICD_FILENAMES").is_some() {
+                return;
+            }
+            let Some(icd) = lavapipe() else {
+                eprintln!("openember: GPU tests skipped, no Vulkan adapter found");
+                return;
+            };
+            if std::env::var_os("OPENEMBER_TEST_REEXEC").is_some() {
+                eprintln!("openember: GPU tests skipped, no Vulkan adapter found");
+                return;
+            }
+            eprintln!("openember: GPU tests use the lavapipe driver at {icd}");
+            let mut command =
+                std::process::Command::new(std::env::current_exe().expect("test binary"));
+            command
+                .args(std::env::args().skip(1))
+                .env("VK_ICD_FILENAMES", icd)
+                .env("OPENEMBER_TEST_REEXEC", "1");
+            if !loader_on_default_path() && std::path::Path::new(LOADER_DIR).exists() {
+                let paths = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
+                let joined = if paths.is_empty() {
+                    LOADER_DIR.to_string()
+                } else {
+                    format!("{LOADER_DIR}:{paths}")
+                };
+                command.env("LD_LIBRARY_PATH", joined);
+            }
+            let status = command.status();
+            let code = status.ok().and_then(|status| status.code()).unwrap_or(1);
+            std::process::exit(code);
+        });
+    }
+}
+
 /// Creates a headless device. It prefers a high-performance adapter and tries
 /// a fallback adapter when the first request fails. A software Vulkan device
 /// such as lavapipe is accepted.

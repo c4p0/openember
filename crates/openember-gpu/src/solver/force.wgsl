@@ -108,8 +108,10 @@ fn acceleration(point: vec3<f32>) -> vec3<f32> {
         let radial = d - axis * dot(d, axis);
         let swirl = falloff(length(radial) / max(f.radius, 1.0e-4)) * weight;
         let tangential = safe_normal(cross(axis, radial)) * f.strength * swirl;
-        let inward = -safe_normal(radial) * f.strength * abs(f.pull) * swirl;
-        return tangential + inward * sign(f.pull);
+        // `pull` is signed: negative pulls toward the axis, positive pushes out,
+        // so `pull` scales the outward radial direction once.
+        let radial_force = safe_normal(radial) * f.strength * f.pull * swirl;
+        return tangential + radial_force;
     }
     if (f.kind == 3u) {
         // Drag damps the velocity in `apply_force`; it adds no acceleration.

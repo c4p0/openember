@@ -68,6 +68,7 @@ fn frame(gpu: &openember_gpu::HeadlessGpu, pass: Pass) -> Vec<u8> {
 
 #[test]
 fn each_pass_writes_its_own_pixels() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {

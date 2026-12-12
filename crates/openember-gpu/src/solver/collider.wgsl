@@ -91,8 +91,11 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     let bounce = clamp(u.feel.x, 0.0, 1.0);
     let keep = 1.0 - clamp(u.feel.y, 0.0, 1.0);
     var v = vec3<f32>(vx[i], vy[i], vz[i]);
+    // Stop penetration, but let gas reach the wall: the solid cell clears what
+    // enters it on the next pass, so the boundary cell must keep the incoming
+    // normal flow. A bounce above zero reflects it instead.
     let normal = v[axis] * sign;
-    if (normal > 0.0) {
+    if (normal > 0.0 && bounce > 0.0) {
         v[axis] = -normal * bounce;
     }
     for (var other = 0; other < 3; other = other + 1) {

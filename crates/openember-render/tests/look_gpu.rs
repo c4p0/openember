@@ -5,6 +5,7 @@ use openember_render::{LookSettings, RenderSettings};
 
 #[test]
 fn bloom_leaves_a_dark_frame_alone() {
+    openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
         Err(error) => {
