@@ -158,6 +158,26 @@ impl State {
         {
             eprintln!("openember: cannot load {name}: {error}");
         }
+        // A capture can point a Shape at a file that is not there, to show the
+        // plain error line without a pointer.
+        if std::env::var("OPENEMBER_MESH_MISSING").is_ok() {
+            let ids: Vec<_> = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .map(|node| node.id)
+                .collect();
+            for id in ids {
+                let Some(node) = app.document.graph.node_mut(id) else {
+                    continue;
+                };
+                if let openember_graph::NodeKind::Shape(shape) = &mut node.kind {
+                    shape.mesh.path = "assets/meshes/does_not_exist.obj".to_string();
+                    break;
+                }
+            }
+        }
         // A capture can select a node by kind or name (for example `force`).
         if let Ok(want) = std::env::var("OPENEMBER_SELECT") {
             let want = want.to_lowercase();

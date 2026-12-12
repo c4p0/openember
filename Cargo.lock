@@ -1797,6 +1797,7 @@ dependencies = [
  "openember-graph",
  "openember-io",
  "openember-library",
+ "openember-mesh",
  "openember-render",
  "openember-ui",
  "png",

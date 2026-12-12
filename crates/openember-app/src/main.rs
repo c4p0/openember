@@ -25,6 +25,8 @@ mod library_thumbs;
 mod library_view;
 mod look_map;
 mod menu;
+mod mesh_gizmo;
+mod mesh_panel;
 mod paint;
 mod panels;
 mod preset_source;

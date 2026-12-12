@@ -18,6 +18,7 @@ path = "src/main.rs"
 openember-core = { path = "../openember-core" }
 openember-gpu.workspace = true
 openember-graph.workspace = true
+openember-mesh.workspace = true
 openember-io = { path = "../openember-io" }
 openember-library = { path = "../openember-library" }
 openember-render = { path = "../openember-render" }

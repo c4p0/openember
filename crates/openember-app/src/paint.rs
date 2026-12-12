@@ -64,6 +64,15 @@ impl State {
                 self.ui.zoom,
                 points,
             ));
+            jobs.extend(crate::mesh_gizmo::jobs(
+                &self.egui_ctx,
+                &self.document.graph,
+                self.grid,
+                self.ui.yaw,
+                self.ui.pitch,
+                self.ui.zoom,
+                points,
+            ));
         }
 
         let mut accumulated = self.renderer.samples();
