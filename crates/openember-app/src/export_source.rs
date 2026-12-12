@@ -5,16 +5,15 @@
 //! run at every substep. The window is not needed, so a test or a script can
 //! export a sequence.
 
-use crate::export_util::{linear_rgba, pass_for, resolution_grid, samples_for};
+use crate::export_util::{exposed, pass_for, resolution_grid, samples_for};
 use openember_core::{Grid, SimParams, Volume};
 use openember_gpu::{GpuSolver, HeadlessGpu};
 use openember_graph::{
     CompiledForce, Document, EmitterSource, MaskGrid, Timeline, force_scale, mask_fields,
 };
-use openember_io::export::{ExportFailure, ExportSettings, Frame, FrameSource};
+use openember_io::export::{ExportFailure, ExportSettings, Format, Frame, FrameSource};
 use openember_render::{
-    LookSettings, Pass, RenderSettings, VolumeRenderer, divergence, pressure_scale,
-    render_to_buffer,
+    LookSettings, Pass, RenderSettings, VolumeRenderer, pressure_scale, render_frame_to_buffer,
 };
 
 use crate::graph_scene::{self, GraphScene, SolidField};
@@ -51,6 +50,8 @@ pub struct SceneSource {
     document: Document,
     /// True when the camera should fit the subject instead of the volume.
     fit_subject: bool,
+    /// True when the run writes EXR, so the linear radiance is read back too.
+    wants_hdr: bool,
 }
 
 impl SceneSource {
@@ -115,6 +116,7 @@ impl SceneSource {
             timeline: document.timeline.clone(),
             document: document.clone(),
             fit_subject: settings.fit_subject,
+            wants_hdr: settings.format == Format::Exr,
         })
     }
 
@@ -181,7 +183,12 @@ impl SceneSource {
                 .set_volume(device, queue, self.grid, &volume)
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         }
-        let pressure = divergence(&volume, self.grid);
+        // The pressure pass shows the solver's pressure, not a divergence
+        // proxy: the projection leaves it in the fine level after every step.
+        let pressure = self
+            .solver
+            .pressure()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         self.renderer
             .set_aux(device, queue, self.grid, &volume.velocity, &pressure)
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
@@ -195,7 +202,7 @@ impl SceneSource {
             }
             None => self.render.zoom = 1.0,
         }
-        let rgba8 = render_to_buffer(
+        let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
             &mut self.renderer,
@@ -203,12 +210,16 @@ impl SceneSource {
             self.height,
             &self.render,
             self.samples,
+            self.wants_hdr,
         )
         .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        // An EXR keeps the light the scene arrived with, scaled by the exposure
+        // the viewport shows, with no white point and no curve.
+        let rgba32 = radiance.map(|values| exposed(values, self.render.exposure));
         Ok(Frame {
             width: self.width,
             height: self.height,
-            rgba32: Some(linear_rgba(&rgba8)),
+            rgba32,
             rgba8,
             volume: Some(volume),
             grid: Some(self.grid),

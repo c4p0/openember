@@ -181,6 +181,14 @@ impl CpuSolver {
         &self.fuel
     }
 
+    /// The pressure of the last projection, one entry per cell, in grid units.
+    ///
+    /// The pressure solve writes it, and the pressure pass shows it. Zero
+    /// until the first step runs.
+    pub fn pressure(&self) -> &[f32] {
+        &self.scratch.pressure_levels[0].pressure
+    }
+
     /// The internal fuel field, one entry per cell.
     ///
     /// An emitter writes fuel here and raises the matching temperature. Values

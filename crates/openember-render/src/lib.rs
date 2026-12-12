@@ -8,13 +8,14 @@
 mod aux;
 mod blue_noise;
 mod buffer;
+mod hdr;
 mod look;
 mod look_math;
 mod noise;
 mod pass;
 mod pressure;
 
-pub use buffer::render_to_buffer;
+pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub use look::{
     LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp, fire_ramp,
     primary_steps, ramp_by_name, smoke_ramp,
@@ -1155,6 +1156,24 @@ impl VolumeRenderer {
     /// Samples in the current history.
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// The linear radiance of the last `render`, as RGBA `f32` rows from the
+    /// top.
+    ///
+    /// This reads the half-float target the raymarch writes, before exposure,
+    /// the tone curve and the dither. Nothing is clamped, so a flame keeps the
+    /// values it reached.
+    pub fn read_hdr(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> Result<Vec<f32>, RenderError> {
+        let (texture, size) = match self.hdr.as_ref() {
+            Some(target) => (&target._current, target.size),
+            None => return Err(RenderError::Readback("no frame yet".to_string())),
+        };
+        hdr::read_rgba16f(device, queue, texture, size[0], size[1])
     }
 
     fn ensure_hdr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) {

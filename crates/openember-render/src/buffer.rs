@@ -13,6 +13,50 @@ pub fn render_to_buffer(
     settings: &RenderSettings,
     samples: u32,
 ) -> Result<Vec<u8>, RenderError> {
+    let (display, _) = render_frame_to_buffer(
+        device, queue, renderer, width, height, settings, samples, false,
+    )?;
+    Ok(display)
+}
+
+/// Renders one frame and reads back both outputs of the same render: the
+/// display pixels and, when `hdr` is set, the linear radiance of the half-float
+/// target.
+///
+/// The radiance has no exposure, white point, tone curve or dither, so a bright
+/// flame keeps values above one. The tone pass still runs, so the display
+/// pixels are exactly what the window shows.
+#[allow(clippy::too_many_arguments)]
+pub fn render_frame_to_buffer(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut VolumeRenderer,
+    width: u32,
+    height: u32,
+    settings: &RenderSettings,
+    samples: u32,
+    hdr: bool,
+) -> Result<(Vec<u8>, Option<Vec<f32>>), RenderError> {
+    let target = render_into(device, queue, renderer, width, height, settings, samples)?;
+    let pixels = read_target(device, queue, &target, width, height)?;
+    let radiance = if hdr {
+        Some(renderer.read_hdr(device, queue)?)
+    } else {
+        None
+    };
+    Ok((pixels, radiance))
+}
+
+/// Draws the samples into a fresh sRGB target and returns it.
+fn render_into(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut VolumeRenderer,
+    width: u32,
+    height: u32,
+    settings: &RenderSettings,
+    samples: u32,
+) -> Result<wgpu::Texture, RenderError> {
     if width == 0 || height == 0 {
         return Err(RenderError::Readback("empty frame".to_string()));
     }
@@ -32,13 +76,6 @@ pub fn render_to_buffer(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let bytes_per_row = (width * 4).div_ceil(256) * 256;
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("buffer readback"),
-        size: u64::from(bytes_per_row) * u64::from(height),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
 
     for index in 0..samples.max(1) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -59,13 +96,30 @@ pub fn render_to_buffer(
         );
         queue.submit(Some(encoder.finish()));
     }
+    Ok(target)
+}
 
+/// Copies an sRGB target back to RGBA8 rows.
+fn read_target(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    target: &wgpu::Texture,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, RenderError> {
+    let bytes_per_row = (width * 4).div_ceil(256) * 256;
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("buffer readback"),
+        size: u64::from(bytes_per_row) * u64::from(height),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("buffer copy"),
     });
     encoder.copy_texture_to_buffer(
         wgpu::TexelCopyTextureInfo {
-            texture: &target,
+            texture: target,
             mip_level: 0,
             origin: wgpu::Origin3d::ZERO,
             aspect: wgpu::TextureAspect::All,

@@ -4,6 +4,8 @@
 
 use super::*;
 use openember_graph::presets;
+use openember_io::export::{ExportSettings, Format, export as run_export, exr};
+use std::sync::atomic::AtomicBool;
 
 #[test]
 fn a_plume_document_compiles_at_128() {
@@ -47,6 +49,54 @@ fn a_keyed_value_reaches_the_export_frame() {
     let mut settings = RenderSettings::default();
     crate::keyed_params::apply_render_settings(&timeline, 10, &mut settings);
     assert!((settings.exposure - 3.0).abs() < 1e-5);
+}
+
+/// The EXR holds the linear radiance of the beauty pass, not its display
+/// values: the brightest texel stays above one.
+#[test]
+fn hdr_values_above_one_survive_the_exr_write() {
+    openember_gpu::test_support::ensure_adapter();
+    if openember_gpu::headless().is_err() {
+        println!("SKIP: no GPU adapter");
+        return;
+    }
+    let document = crate::export_util::with_grid_resolution(&presets::jet_engine_document(), 64)
+        .expect("resolution patch");
+    let folder = std::env::temp_dir().join(format!("openember-hdr-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let settings = ExportSettings {
+        name: "hdr".to_string(),
+        start: 0,
+        end: 0,
+        width: 96,
+        height: 54,
+        format: Format::Exr,
+        pass: "beauty".to_string(),
+        quality: "low".to_string(),
+        folder: folder.clone(),
+        ..Default::default()
+    };
+    let mut source = SceneSource::new(&document, &settings).expect("a scene source");
+    let cancel = AtomicBool::new(false);
+    let outcome = run_export(&settings, &mut source, &cancel, &mut |_| {}).expect("a run");
+    let file = outcome.files.first().cloned().expect("one exr file");
+    let (width, height, values) = exr::read_exr_rgba(&file).expect("read back");
+    assert_eq!((width, height), (96, 54));
+    let mut max = 0.0f32;
+    let mut sum = 0.0f64;
+    let mut count = 0usize;
+    for pixel in values.as_chunks::<4>().0 {
+        for &value in &pixel[..3] {
+            max = max.max(value);
+            sum += f64::from(value);
+            count += 1;
+        }
+    }
+    let mean = sum / count as f64;
+    println!("{}: max {max:.3} mean {mean:.4}", file.display());
+    assert!(max > 1.0, "the exr is clamped to display range: {max}");
+    assert!(mean > 0.0, "the exr is empty");
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[test]

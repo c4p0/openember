@@ -57,26 +57,18 @@ pub fn resolution_grid(resolution: u32) -> Grid {
         _ => Resolution::Final.grid(),
     }
 }
-
-/// sRGB 8-bit RGBA to linear f32 RGBA, for the EXR writer.
-pub fn linear_rgba(rgba8: &[u8]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(rgba8.len());
-    for (slot, value) in rgba8.iter().enumerate() {
-        if slot % 4 == 3 {
-            out.push(f32::from(*value) / 255.0);
-        } else {
-            out.push(srgb_to_linear(f32::from(*value) / 255.0));
+/// Linear radiance raised by the exposure the viewport shows.
+///
+/// No white point and no tone curve: a value of 4.0 stays 4.0, so an EXR keeps
+/// the range the flame reached. Alpha is left alone.
+pub fn exposed(mut values: Vec<f32>, exposure: f32) -> Vec<f32> {
+    let gain = 2f32.powf(exposure.clamp(-20.0, 20.0));
+    for (slot, value) in values.iter_mut().enumerate() {
+        if slot % 4 != 3 {
+            *value *= gain;
         }
     }
-    out
-}
-
-fn srgb_to_linear(value: f32) -> f32 {
-    if value <= 0.04045 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
+    values
 }
 
 #[cfg(test)]
@@ -119,13 +111,11 @@ mod tests {
     }
 
     #[test]
-    fn the_srgb_transfer_is_reversible_enough() {
-        assert!(srgb_to_linear(0.0).abs() < 1.0e-6);
-        assert!((srgb_to_linear(1.0) - 1.0).abs() < 1.0e-5);
-        assert!(srgb_to_linear(0.5) < 0.5);
-        let linear = linear_rgba(&[255, 0, 128, 255]);
-        assert!((linear[0] - 1.0).abs() < 1.0e-5);
-        assert!(linear[1].abs() < 1.0e-6);
-        assert!((linear[3] - 1.0).abs() < 1.0e-6);
+    fn the_exposure_scales_the_colour_and_not_the_alpha() {
+        let values = exposed(vec![0.5, 0.25, 0.125, 1.0], 2.0);
+        assert!((values[0] - 2.0).abs() < 1.0e-6, "two stops: {values:?}");
+        assert!((values[1] - 1.0).abs() < 1.0e-6);
+        assert!((values[3] - 1.0).abs() < 1.0e-6, "alpha stays");
+        assert!(values.iter().any(|value| *value > 1.0), "no clamp");
     }
 }

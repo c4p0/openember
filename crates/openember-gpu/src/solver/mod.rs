@@ -1610,6 +1610,58 @@ impl GpuSolver {
         })
     }
 
+    /// The pressure of the last projection, one entry per cell, in grid units.
+    ///
+    /// The multigrid solve leaves the fine level in its first buffer, which the
+    /// gradient pass then reads. The copy goes to a staging buffer with
+    /// `MAP_READ`, and the device is polled once for the mapping callback.
+    pub fn pressure(&self) -> Result<Vec<f32>, GpuError> {
+        let cells = self.cells as usize;
+        let field_bytes = cells as u64 * 4;
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pressure readback"),
+            size: field_bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pressure readback copy"),
+            });
+        encoder.copy_buffer_to_buffer(
+            &self.buffers.levels[0].pressure[0],
+            0,
+            &staging,
+            0,
+            field_bytes,
+        );
+        let index = self.queue.submit(Some(encoder.finish()));
+
+        let slice = staging.slice(..);
+        let (sender, receiver) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            })
+            .map_err(|error| GpuError::Readback(error.to_string()))?;
+        receiver
+            .recv()
+            .map_err(|error| GpuError::Readback(error.to_string()))?
+            .map_err(|error| GpuError::Readback(format!("{error:?}")))?;
+        let view = slice
+            .get_mapped_range()
+            .map_err(|error| GpuError::Readback(error.to_string()))?;
+        let field: Vec<f32> = bytemuck::cast_slice(&view[..]).to_vec();
+        drop(view);
+        staging.unmap();
+        Ok(field)
+    }
+
     fn validate(&self, vol: &Volume, p: &SimParams) -> Result<(), SimError> {
         let cells = self.cells as usize;
         if vol.density.len() != cells {
