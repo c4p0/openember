@@ -107,18 +107,20 @@ pub fn half_room_document() -> Document {
 /// just inside the source and runs every step, so the hole holds while the
 /// ball expands.
 pub fn hollow_fire_document() -> Document {
-    let shape = ShapeParams::sphere(0.26, [0.0, -0.05, 0.0]).with_falloff(Falloff::radial(0.14));
+    let shape = ShapeParams::sphere(0.40, [0.0, -0.05, 0.0]).with_falloff(Falloff::radial(0.18));
     let source = EmitterParams {
-        duration: Some(0.16),
-        fuel: 5.0,
-        temperature: 3.5,
-        velocity: [0.0, 1.2, 0.0],
-        velocity_rate: 2.5,
+        duration: Some(0.30),
+        fuel: 6.0,
+        temperature: 4.0,
+        // It must stay a compact ball: a blast that expands past the cut has
+        // no hole left to show.
+        velocity: [0.0, 0.3, 0.0],
+        velocity_rate: 0.6,
         shape: shape.clone(),
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
-        buoyancy: 1.2,
+        buoyancy: 0.5,
         vorticity_confinement: 1.2,
         smoke_dissipation: 0.06,
         temperature_dissipation: 0.25,
@@ -128,19 +130,23 @@ pub fn hollow_fire_document() -> Document {
         substeps: 2,
         ..base_sim()
     };
-    // The ball rises as it burns, so the cut sits above the source and follows
-    // the bright part once the burst has stopped.
-    let core = ShapeParams::sphere(0.30, [0.0, 0.02, 0.0]);
-    let mut mask = cut(core, 0.0, false, 0.06);
-    mask.channel = MaskChannel::Heat;
+    // The cut sits in the middle of the ball and is smaller than it, so a
+    // shell of glowing gas is left around a dark core.
+    // Heat alone leaves the front of the ball glowing over the hole, so the cut
+    // takes the smoke as well: the hole is then visible from the side.
+    // The cut is nearly as big as the ball, so only a thin rim of gas survives
+    // and the middle reads as a hole from any side.
+    let core = ShapeParams::sphere(0.30, [0.0, 0.0, 0.0]);
+    let mut mask = cut(core, 0.0, false, 0.08);
+    mask.channel = MaskChannel::Both;
     masked_graph(
         "hollow_fire",
         sim,
         shape,
         source,
         mask,
-        fire_look(1.0, 0.5, 1.1),
-        (18, 110),
+        fire_look(1.0, 0.7, 1.1),
+        (14, 110),
     )
 }
 
