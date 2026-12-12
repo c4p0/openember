@@ -2,7 +2,31 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::ShapeParams;
+use super::{Falloff, ShapeKind, ShapeParams};
+
+/// The two shapes a Mask node offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskShape {
+    /// A ball of `size` radius.
+    #[default]
+    Sphere,
+    /// A box of `size` half-extent on every axis.
+    Box,
+}
+
+impl MaskShape {
+    /// Word used in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sphere => "sphere",
+            Self::Box => "box",
+        }
+    }
+
+    /// Both shapes, in menu order.
+    pub const ALL: [MaskShape; 2] = [Self::Sphere, Self::Box];
+}
 
 /// The channel a mask multiplies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,14 +81,78 @@ impl Default for VolumeMaskParams {
 }
 
 impl VolumeMaskParams {
+    /// The shape this mask cuts with.
+    pub fn mask_shape(&self) -> MaskShape {
+        match self.shape.kind {
+            ShapeKind::Box => MaskShape::Box,
+            _ => MaskShape::Sphere,
+        }
+    }
+
+    /// Picks the sphere or the box. The other shape fields are kept.
+    pub fn set_mask_shape(&mut self, shape: MaskShape) {
+        self.shape.kind = match shape {
+            MaskShape::Sphere => ShapeKind::Sphere,
+            MaskShape::Box => ShapeKind::Box,
+        };
+    }
+
+    /// Centre of the mask in metres from the box centre.
+    pub fn centre(&self) -> [f32; 3] {
+        self.shape.position
+    }
+
+    /// Moves the mask.
+    pub fn set_centre(&mut self, centre: [f32; 3]) {
+        self.shape.position = centre;
+    }
+
+    /// Radius of the sphere, or the half-size of the box, in metres.
+    pub fn size(&self) -> f32 {
+        match self.mask_shape() {
+            MaskShape::Sphere => self.shape.radius,
+            MaskShape::Box => self.shape.size[0],
+        }
+    }
+
+    /// Sets the radius of the sphere, or every half-extent of the box.
+    pub fn set_size(&mut self, size: f32) {
+        let size = size.max(0.0);
+        match self.mask_shape() {
+            MaskShape::Sphere => self.shape.radius = size,
+            MaskShape::Box => self.shape.size = [size; 3],
+        }
+    }
+
+    /// Width of the blended edge in metres. Zero is a hard cut.
+    pub fn softness(&self) -> f32 {
+        if self.shape.falloff.is_active() {
+            self.shape.falloff.distance
+        } else {
+            0.0
+        }
+    }
+
+    /// Sets the blended edge; zero turns the blend off.
+    pub fn set_softness(&mut self, softness: f32) {
+        self.shape.falloff = if softness > 0.0 {
+            Falloff::radial(softness)
+        } else {
+            Falloff::none()
+        };
+    }
+
     /// One line for the read-only panel.
     pub fn summary(&self) -> String {
         format!(
-            "{} x{:.2}{}, {}",
+            "{} x{:.2}{}, {} {:.2} at {:?} soft {:.2}",
             self.channel.label(),
             self.strength,
             if self.invert { " outside" } else { "" },
-            self.shape.summary()
+            self.mask_shape().label(),
+            self.size(),
+            self.centre(),
+            self.softness()
         )
     }
 }

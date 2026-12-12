@@ -18,7 +18,7 @@ pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceKind, ForceParams};
 pub use hole::{Hole, HoleKind};
-pub use mask_node::{MaskChannel, VolumeMaskParams};
+pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
 pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams};

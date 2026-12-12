@@ -39,12 +39,12 @@ pub fn field<'a>(shape: &'a mut ShapeParams, path: &str) -> Option<&'a mut f32> 
     })
 }
 
-/// True when the timeline drives any Shape field.
+/// True when the timeline drives any Shape or Mask field.
 pub fn has_keys(timeline: &Timeline) -> bool {
     timeline
         .keys
         .iter()
-        .any(|key| key.path.starts_with("shape."))
+        .any(|key| key.path.starts_with("shape.") || key.path.starts_with("mask."))
 }
 
 /// The shape with every keyed field read at `frame`.
@@ -68,13 +68,14 @@ pub fn apply(graph: &mut Graph, timeline: &Timeline, frame: f32) -> bool {
     if !has_keys(timeline) {
         return false;
     }
+    // Masks share this call, so one place moves every keyed cut.
+    let mut touched = crate::mask_keys::apply(graph, timeline, frame);
     let ids: Vec<_> = graph
         .nodes()
         .iter()
         .filter(|node| matches!(node.kind, NodeKind::Shape(_)))
         .map(|node| node.id)
         .collect();
-    let mut touched = false;
     for id in ids {
         let Some(node) = graph.node_mut(id) else {
             continue;

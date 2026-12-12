@@ -133,7 +133,32 @@ Two presets use this:
 | `sweeping_flame` | x from −0.42 to +0.42, smooth | `shape.position.0` at frames 30 and 50 |
 | `pulsing_jet` | density 0.35 to 1.70 and scale 0.55 to 1.55 | `shape.density`, `shape.scale` at 30, 45, 60, 75, 90 |
 
+## Masks
+
+The **Volume Mask** node cuts smoke with a shape. Pick `sphere` or `box`, then
+set where it sits and how big it is. Link its output to the Simulation's Mask
+input and it runs on every step.
+
+| row | what it does |
+|---|---|
+| centre x, y, z | where the mask sits, in metres from the box centre |
+| size | the radius of a sphere, or the half-size of a box |
+| softness | the width of the blended edge; 0 is a hard cut |
+| strength | how much is left inside: 0 wipes it out, 1 does nothing |
+| inside / outside | cut inside the shape, or keep only the inside |
+
+Density is scaled; temperature is left alone, so a cut keeps the heat where it
+was and the smoke thins without going cold.
+
+Every row is keyed on the same timeline as the Shape rows (`mask.centre.0/1/2`,
+`mask.size`, `mask.softness`, `mask.strength`), with the same diamonds and the
+same `linear` / `smooth` / `step` curves. A keyed mask moves the cut as the
+shot runs.
+
 ## Export
+
+
+
 
 Every export runs without a window. In the app, the **Export** button opens the
 same settings as a dialog. A script has two ways in: flags, or environment

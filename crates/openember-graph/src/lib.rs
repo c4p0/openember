@@ -19,6 +19,7 @@ pub mod colliders;
 mod compile;
 mod graph;
 pub mod layout;
+pub mod mask_keys;
 pub mod masks;
 mod node;
 pub mod params;
@@ -37,12 +38,13 @@ pub use camera::{
 pub use compile::{CompiledForce, CompiledGraph, EmitterSource, compile, compile_with_root};
 pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document};
 pub use graph::{Graph, Link};
+pub use mask_keys::MASK as MASK_KEYS;
 pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, mask_fields};
 pub use node::{Node, NodeId, NodeKind};
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceKind,
-    ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind, Quality,
-    RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
+    ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind, MaskShape,
+    Quality, RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
 };
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};
