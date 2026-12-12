@@ -289,11 +289,10 @@ pub fn apply_force_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -> b
         for (path, _) in FORCE {
             if let Some(value) = timeline.value(path, at)
                 && let Some(field) = force_field(force, path)
+                && *field != value
             {
-                if *field != value {
-                    *field = value;
-                    touched = true;
-                }
+                *field = value;
+                touched = true;
             }
         }
     }
