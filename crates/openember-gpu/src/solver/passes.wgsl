@@ -504,13 +504,13 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    var x = vx[i];
-    var y = vy[i];
-    var z = vz[i];
+    var x = vx[slab_address(i)];
+    var y = vy[slab_address(i)];
+    var z = vz[slab_address(i)];
     if (gid.x == 0u || gid.x + 1u == u.nx) {
         x = 0.0;
     }
@@ -523,9 +523,9 @@ fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.z == 0u || gid.z + 1u == u.nz) {
         z = 0.0;
     }
-    vx[i] = x;
-    vy[i] = y;
-    vz[i] = z;
+    vx[slab_address(i)] = x;
+    vy[slab_address(i)] = y;
+    vz[slab_address(i)] = z;
 }
 
 fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
@@ -709,7 +709,7 @@ fn jacobi(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);

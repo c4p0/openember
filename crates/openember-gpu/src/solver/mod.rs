@@ -177,13 +177,11 @@ struct Pipelines {
 }
 
 struct BindGroups {
-    boundaries: [wgpu::BindGroup; 2],
     forces: [wgpu::BindGroup; 2],
     curl: [wgpu::BindGroup; 2],
     turbulence: [wgpu::BindGroup; 2],
     restrict: Vec<wgpu::BindGroup>,
     prolong: Vec<wgpu::BindGroup>,
-    gradient: [[wgpu::BindGroup; 2]; 2],
     outflow: [wgpu::BindGroup; 2],
     combustion: [wgpu::BindGroup; 2],
     relax: [wgpu::BindGroup; 2],
@@ -244,6 +242,9 @@ pub struct GpuSolver {
     /// The layouts the per-slab curl and divergence groups are built from.
     curl_layout: wgpu::BindGroupLayout,
     divergence_layout: wgpu::BindGroupLayout,
+    /// The layouts the per-slab boundary and gradient groups are built from.
+    boundaries_layout: wgpu::BindGroupLayout,
+    gradient_layout: wgpu::BindGroupLayout,
     /// Jacobi runs once a slab at every level: its runs, the grid uniform each
     /// slab owns, and the uniform groups those make.
     smooth_runs: Vec<Vec<slab_pass::SlabRun>>,
@@ -997,6 +998,8 @@ impl GpuSolver {
         };
         let curl_layout = layouts.curl.clone();
         let divergence_layout = layouts.divergence.clone();
+        let boundaries_layout = layouts.boundaries.clone();
+        let gradient_layout = layouts.gradient.clone();
         // Jacobi runs once a slab at every level. Each slab owns a grid uniform
         // with its first plane and its depth, and a uniform group over it; the
         // bind groups over pressure and right-hand side are built per sweep.
@@ -1078,26 +1081,6 @@ impl GpuSolver {
             .collect();
 
         let bindings = BindGroups {
-            boundaries: [
-                bind_group(
-                    &device,
-                    &layouts.boundaries,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.boundaries,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                    ],
-                ),
-            ],
             forces: [
                 bind_group(
                     &device,
@@ -1204,64 +1187,6 @@ impl GpuSolver {
                     )
                 })
                 .collect(),
-            gradient: [
-                [
-                    bind_group(
-                        &device,
-                        &layouts.gradient,
-                        &[
-                            (26, &buffers.grid_velocity[0]),
-                            (27, &buffers.grid_velocity[1]),
-                            (28, &buffers.grid_velocity[2]),
-                            (32, &buffers.levels[0].pressure[0]),
-                            (12, &buffers.velocity[0].x),
-                            (13, &buffers.velocity[0].y),
-                            (14, &buffers.velocity[0].z),
-                        ],
-                    ),
-                    bind_group(
-                        &device,
-                        &layouts.gradient,
-                        &[
-                            (26, &buffers.grid_velocity[0]),
-                            (27, &buffers.grid_velocity[1]),
-                            (28, &buffers.grid_velocity[2]),
-                            (32, &buffers.levels[0].pressure[1]),
-                            (12, &buffers.velocity[0].x),
-                            (13, &buffers.velocity[0].y),
-                            (14, &buffers.velocity[0].z),
-                        ],
-                    ),
-                ],
-                [
-                    bind_group(
-                        &device,
-                        &layouts.gradient,
-                        &[
-                            (26, &buffers.grid_velocity[0]),
-                            (27, &buffers.grid_velocity[1]),
-                            (28, &buffers.grid_velocity[2]),
-                            (32, &buffers.levels[0].pressure[0]),
-                            (12, &buffers.velocity[1].x),
-                            (13, &buffers.velocity[1].y),
-                            (14, &buffers.velocity[1].z),
-                        ],
-                    ),
-                    bind_group(
-                        &device,
-                        &layouts.gradient,
-                        &[
-                            (26, &buffers.grid_velocity[0]),
-                            (27, &buffers.grid_velocity[1]),
-                            (28, &buffers.grid_velocity[2]),
-                            (32, &buffers.levels[0].pressure[1]),
-                            (12, &buffers.velocity[1].x),
-                            (13, &buffers.velocity[1].y),
-                            (14, &buffers.velocity[1].z),
-                        ],
-                    ),
-                ],
-            ],
             outflow: [
                 bind_group(
                     &device,
@@ -1509,6 +1434,8 @@ impl GpuSolver {
             advect_layouts,
             curl_layout,
             divergence_layout,
+            boundaries_layout,
+            gradient_layout,
             smooth_runs,
             smooth_uniforms,
             smooth_groups,
@@ -1902,6 +1829,21 @@ impl GpuSolver {
         self.read_field(&self.buffers.levels[0].pressure[1])
     }
 
+    /// Runs the gradient and the velocity subtract once, once a slab, for the
+    /// tests. The caller loads the pressure and the velocity first.
+    pub fn gradient_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, 1);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("gradient only"),
+            });
+        self.encode_gradient(&mut encoder, self.parity as usize);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
+
     fn validate(&self, vol: &Volume, p: &SimParams) -> Result<(), SimError> {
         let cells = self.cells as usize;
         if vol.density.len() != cells {
@@ -2126,12 +2068,9 @@ impl GpuSolver {
         source: usize,
         run: &slab_pass::SlabRun,
     ) {
-        let velocity = &self.buffers.velocity[source];
         let scalars = &self.buffers.scalars[source];
+        self.encode_velocity_halo(encoder, source, run);
         for field in [
-            &velocity.x,
-            &velocity.y,
-            &velocity.z,
             &scalars.density,
             &scalars.temperature,
             &scalars.fuel,
@@ -2181,6 +2120,86 @@ impl GpuSolver {
             if !std::ptr::eq(source, target) {
                 encoder.copy_buffer_to_buffer(source, 0, target, (body + plane) * 4, plane_bytes);
             }
+        }
+    }
+
+    /// Records the pressure gradient and the velocity subtract once for each
+    /// slab.
+    ///
+    /// The pass reads the pressure at its six neighbours, so each slab takes
+    /// the two halo planes from the slabs beside it. It writes the velocity,
+    /// so the velocity haloes are refreshed from the written bodies last.
+    fn encode_gradient(&self, encoder: &mut wgpu::CommandEncoder, current: usize) {
+        let pressure = &self.buffers.levels[0].pressure[0];
+        let velocity = &self.buffers.velocity[current];
+        for run in &self.advect_runs {
+            self.encode_field_halo(encoder, pressure, run, &self.advect_runs);
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.gradient_layout,
+                &[
+                    (26, self.buffers.grid_velocity[0].slab(slab)),
+                    (27, self.buffers.grid_velocity[1].slab(slab)),
+                    (28, self.buffers.grid_velocity[2].slab(slab)),
+                    (32, pressure.slab(slab)),
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.gradient,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+        for run in &self.advect_runs {
+            self.encode_velocity_halo(encoder, current, run);
+        }
+    }
+
+    /// Records the velocity boundary pass once for each slab.
+    ///
+    /// The pass reads no neighbour and only sets edge cells, so it needs no
+    /// halo copies before its dispatch. Its halo planes are refreshed from the
+    /// written bodies after every slab has run.
+    fn encode_boundaries(&self, encoder: &mut wgpu::CommandEncoder, current: usize) {
+        let velocity = &self.buffers.velocity[current];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.boundaries_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.boundaries,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+        for run in &self.advect_runs {
+            self.encode_velocity_halo(encoder, current, run);
+        }
+    }
+
+    /// Copies the three velocity fields' halo planes into one slab.
+    fn encode_velocity_halo(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        current: usize,
+        run: &slab_pass::SlabRun,
+    ) {
+        let velocity = &self.buffers.velocity[current];
+        for field in [&velocity.x, &velocity.y, &velocity.z] {
+            self.encode_field_halo(encoder, field, run, &self.advect_runs);
         }
     }
 
@@ -2446,11 +2465,7 @@ impl GpuSolver {
         self.parity = !self.parity;
         let current = self.parity as usize;
 
-        self.run(
-            encoder,
-            &self.pipelines.boundaries,
-            &self.bindings.boundaries[current],
-        );
+        self.encode_boundaries(encoder, current);
         self.run(
             encoder,
             &self.pipelines.forces,
@@ -2480,11 +2495,7 @@ impl GpuSolver {
                 &self.bindings.turbulence[current],
             );
         }
-        self.run(
-            encoder,
-            &self.pipelines.boundaries,
-            &self.bindings.boundaries[current],
-        );
+        self.encode_boundaries(encoder, current);
 
         self.encode_divergence(encoder, current);
         let plan = self.buffers.divergence.slabs();
@@ -2503,16 +2514,8 @@ impl GpuSolver {
             encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
         }
         self.encode_vcycle(encoder, 0);
-        self.run(
-            encoder,
-            &self.pipelines.gradient,
-            &self.bindings.gradient[current][0],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.boundaries,
-            &self.bindings.boundaries[current],
-        );
+        self.encode_gradient(encoder, current);
+        self.encode_boundaries(encoder, current);
 
         self.run(
             encoder,
@@ -2529,11 +2532,7 @@ impl GpuSolver {
             &self.pipelines.relax,
             &self.bindings.relax[current],
         );
-        self.run(
-            encoder,
-            &self.pipelines.boundaries,
-            &self.bindings.boundaries[current],
-        );
+        self.encode_boundaries(encoder, current);
     }
 
     fn encode_vcycle(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
