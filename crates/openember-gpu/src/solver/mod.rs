@@ -90,6 +90,12 @@ struct GridUniform {
     ny: u32,
     nz: u32,
     _pad: u32,
+    /// Where the level's slab starts, and how many planes it holds. A level
+    /// that fits in one buffer keeps 0 and the whole height.
+    slab_start: u32,
+    slab_depth: u32,
+    _pad2: u32,
+    _pad3: u32,
 }
 
 struct VelocityBuffers {
@@ -342,6 +348,10 @@ impl GpuSolver {
                         ny: dims[1],
                         nz: dims[2],
                         _pad: 0,
+                        slab_start: 0,
+                        slab_depth: dims[2],
+                        _pad2: 0,
+                        _pad3: 0,
                     }),
                 );
                 buffer

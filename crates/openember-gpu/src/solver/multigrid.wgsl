@@ -7,6 +7,12 @@ struct Grid {
     ny: u32,
     nz: u32,
     pad: u32,
+    // The level's slab: where it starts and how many planes it holds. A level
+    // that fits in one buffer keeps 0 and the whole height, which is identity.
+    slab_start: u32,
+    slab_depth: u32,
+    pad2: u32,
+    pad3: u32,
 };
 
 @group(0) @binding(0) var<uniform> u: Grid;
@@ -15,6 +21,23 @@ struct Grid {
 @group(1) @binding(0) var<storage, read> a: array<f32>;
 @group(1) @binding(1) var<storage, read> b: array<f32>;
 @group(1) @binding(2) var<storage, read_write> c: array<f32>;
+
+// Maps a cell of this level to its address in the bound slab, or to its halo
+// plane at a seam. Mirrors `slab_address` in `passes.wgsl`.
+fn level_address(global: u32) -> u32 {
+    let plane = u.nx * u.ny;
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start && z < u.slab_start + depth) {
+        return (z - u.slab_start) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start) {
+        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+}
 
 fn finite(value: f32) -> bool {
     return value == value && abs(value) < 3.402823e38;
@@ -32,11 +55,12 @@ fn smooth_all(gid: vec3<u32>) {
     let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
     var yp = 0.0;
     if (gid.y + 1u < u.ny) {
-        yp = a[i + u.nx];
+        yp = a[level_address(i + u.nx)];
     }
-    let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
-    let value = (sum - b[i]) / 6.0;
-    c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+    let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
+        + a[level_address(zm)] + a[level_address(zp)];
+    let value = (sum - b[level_address(i)]) / 6.0;
+    c[level_address(i)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -60,11 +84,12 @@ fn smooth_color(color: u32, gid: vec3<u32>) {
     let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
     var yp = 0.0;
     if (gid.y + 1u < u.ny) {
-        yp = a[i + u.nx];
+        yp = a[level_address(i + u.nx)];
     }
-    let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
-    let value = (sum - b[i]) / 6.0;
-    c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+    let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
+        + a[level_address(zm)] + a[level_address(zp)];
+    let value = (sum - b[level_address(i)]) / 6.0;
+    c[level_address(i)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -100,18 +125,20 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let ym = select(i, i - u.nx, y > 0u);
                 var yp = 0.0;
                 if (y + 1u < u.ny) {
-                    yp = a[i + u.nx];
+                    yp = a[level_address(i + u.nx)];
                 }
                 let zm = select(i, i - u.nx * u.ny, z > 0u);
                 let zp = select(i, i + u.nx * u.ny, z + 1u < u.nz);
-                let applied = 6.0 * a[i] - (a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp]);
-                sum += b[i] - applied;
+                let applied = 6.0 * a[level_address(i)]
+                    - (a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
+                        + a[level_address(zm)] + a[level_address(zp)]);
+                sum += b[level_address(i)] - applied;
                 count += 1.0;
             }
         }
     }
     let value = sum / count;
-    c[ci] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+    c[level_address(ci)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
 fn axis(position: u32, size: u32) -> vec3<f32> {
@@ -124,7 +151,7 @@ fn axis(position: u32, size: u32) -> vec3<f32> {
 }
 
 fn sample(x: u32, y: u32, z: u32) -> f32 {
-    return a[x + coarse.nx * (y + coarse.ny * z)];
+    return a[coarse.nx * (y + coarse.ny * z) + x];
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -148,5 +175,5 @@ fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c0 = c00 * (1.0 - wy.z) + c10 * wy.z;
     let c1 = c01 * (1.0 - wy.z) + c11 * wy.z;
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    c[i] = c[i] + c0 * (1.0 - wz.z) + c1 * wz.z;
+    c[level_address(i)] = c[level_address(i)] + c0 * (1.0 - wz.z) + c1 * wz.z;
 }

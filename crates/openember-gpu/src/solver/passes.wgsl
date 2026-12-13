@@ -686,16 +686,17 @@ fn jacobi(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var yp = 0.0;
     if (gid.y + 1u < u.ny) {
-        yp = pressure_src[i + u.nx];
+        yp = pressure_src[slab_address(i + u.nx)];
     }
 
-    let sum = pressure_src[xm] + pressure_src[xp] + pressure_src[ym] + yp
-        + pressure_src[zm] + pressure_src[zp];
-    let value = (sum - divergence[i]) / 6.0;
+    let sum = pressure_src[slab_address(xm)] + pressure_src[slab_address(xp)]
+        + pressure_src[slab_address(ym)] + yp
+        + pressure_src[slab_address(zm)] + pressure_src[slab_address(zp)];
+    let value = (sum - divergence[slab_address(i)]) / 6.0;
     if (!is_finite_value(value)) {
-        pressure_dst[i] = 0.0;
+        pressure_dst[slab_address(i)] = 0.0;
     } else {
-        pressure_dst[i] = clamp(value, -1.0e6, 1.0e6);
+        pressure_dst[slab_address(i)] = clamp(value, -1.0e6, 1.0e6);
     }
 }
 
@@ -716,26 +717,27 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
     var yp = 0.0;
     var yd = 1.0;
     if (gid.y + 1u < u.ny) {
-        yp = pressure_final[i + u.nx];
+        yp = pressure_final[slab_address(i + u.nx)];
         yd = select(1.0, 0.5, gid.y > 0u);
     }
 
     let gradient = vec3<f32>(
-        (pressure_final[xp] - pressure_final[xm]) * xd,
-        (yp - pressure_final[ym]) * yd,
-        (pressure_final[zp] - pressure_final[zm]) * zd,
+        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
+        (yp - pressure_final[slab_address(ym)]) * yd,
+        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
     );
     let inverse = 1.0 / u.k;
-    let corrected = (vec3<f32>(gvx[i], gvy[i], gvz[i]) - gradient) * inverse;
+    let corrected = (vec3<f32>(gvx[slab_address(i)], gvy[slab_address(i)], gvz[slab_address(i)])
+        - gradient) * inverse;
     if (!is_finite_value(corrected.x) || !is_finite_value(corrected.y)
         || !is_finite_value(corrected.z)) {
-        vx[i] = 0.0;
-        vy[i] = 0.0;
-        vz[i] = 0.0;
+        vx[slab_address(i)] = 0.0;
+        vy[slab_address(i)] = 0.0;
+        vz[slab_address(i)] = 0.0;
     } else {
-        vx[i] = corrected.x;
-        vy[i] = corrected.y;
-        vz[i] = corrected.z;
+        vx[slab_address(i)] = corrected.x;
+        vy[slab_address(i)] = corrected.y;
+        vz[slab_address(i)] = corrected.z;
     }
 }
 
