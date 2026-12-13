@@ -149,6 +149,30 @@ struct Puff {
     life: f32,
 }
 
+/// One sprite of a particle emitter: where it is, how big, and where it sits
+/// in its life.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpritePuff {
+    /// Centre in metres from the box centre.
+    pub at: [f32; 3],
+    /// Radius in metres, already scaled by the size over life.
+    pub radius: f32,
+    /// Where it is in its life, 0 at birth and 1 at death.
+    pub life: f32,
+}
+
+/// Every puff of a particle emitter at `time`, for the sprite pass.
+pub fn sprite_puffs(params: &ParticleParams, time: f32) -> Vec<SpritePuff> {
+    puffs(params, time)
+        .into_iter()
+        .map(|puff| SpritePuff {
+            at: puff.at,
+            radius: puff.radius,
+            life: puff.life,
+        })
+        .collect()
+}
+
 /// Every puff of a particle emitter at `time`, in seconds.
 fn puffs(params: &ParticleParams, time: f32) -> Vec<Puff> {
     let count = params.count.clamp(1, 20_000);

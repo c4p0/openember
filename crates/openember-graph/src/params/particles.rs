@@ -69,6 +69,10 @@ pub struct ParticleParams {
     pub size_over_life: [f32; 4],
     /// Colour over the life, as stops.
     pub colour_over_life: Vec<ColourStop>,
+    /// Size multiplier on top of the size over life curve.
+    pub size_scale: f32,
+    /// How much the sprites glow, 0 turns them off.
+    pub brightness: f32,
     /// Shape used when no Shape node is linked.
     pub shape: ShapeParams,
 }
@@ -95,6 +99,8 @@ impl Default for ParticleParams {
                 ColourStop::new(0.5, [1.0, 0.45, 0.15]),
                 ColourStop::new(1.0, [0.25, 0.22, 0.22]),
             ],
+            size_scale: 1.0,
+            brightness: 1.0,
             shape: ShapeParams::sphere(0.12, [0.0, -0.8, 0.0]),
         }
     }

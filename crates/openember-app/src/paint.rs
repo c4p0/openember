@@ -122,6 +122,18 @@ impl State {
                 if let Some(settings) = crate::blend_map::settings(&self.document.graph) {
                     self.renderer.set_blend(&self.device, &self.queue, settings);
                 }
+                // The particle emitters draw as camera-facing sprites over the
+                // volume, coloured by the same ramp the volume reads.
+                let sprites = crate::sprite_map::sprites(
+                    &self.document.graph,
+                    self.ui.frame as f32 * self.ui.sim.dt,
+                );
+                if let Some((list, style)) = sprites {
+                    self.renderer
+                        .set_sprites(&self.device, &self.queue, &list, style);
+                } else {
+                    self.renderer.clear_sprites();
+                }
             } else {
                 // A data pass needs the velocity and the pressure, which the
                 // density and temperature textures do not carry: read the

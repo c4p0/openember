@@ -22,6 +22,8 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         changed |= ui.checkbox(&mut params.lit, "Lit").changed();
         changed |= ui.checkbox(&mut params.shadows, "Cast shadows").changed();
     });
+    changed |= row(ui, "Size scale", &mut params.size_scale, 0.01, 0.0..=4.0);
+    changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=8.0);
     changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
     changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
     ui.horizontal(|ui| {

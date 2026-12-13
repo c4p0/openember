@@ -22,6 +22,7 @@ mod library_shapes;
 mod library_sky;
 mod library_slabs;
 mod library_smoke;
+mod library_sparks;
 mod library_timeline;
 mod library_volume;
 mod look;
@@ -67,6 +68,7 @@ pub use library_smoke::{
     chimney_smoke_document, dry_ice_document, dust_devil_document, ghost_wisp_document,
     steam_vent_document, waterfall_mist_document,
 };
+pub use library_sparks::{embers_document, sparks_document};
 pub use library_timeline::keyed_burst_document;
 pub use library_volume::thin_haze_document;
 pub use look::{LOOK_PRESET_NAMES, look_fire_document, look_fire_legacy_document, look_preset};
@@ -74,7 +76,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 56] = [
+pub const GRAPH_PRESET_NAMES: [&str; 58] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -119,6 +121,8 @@ pub const GRAPH_PRESET_NAMES: [&str; 56] = [
     "cone_flame",
     "split_jet",
     "ember_puffs",
+    "sparks",
+    "embers",
     "line_and_swirl",
     "line_and_swirl_off",
     "smoke_hits_sphere",
@@ -179,6 +183,8 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "cone_flame" => Some(cone_flame_document()),
         "split_jet" => Some(split_jet_document()),
         "ember_puffs" => Some(ember_puffs_document()),
+        "sparks" => Some(sparks_document()),
+        "embers" => Some(embers_document()),
         "line_and_swirl" => Some(line_and_swirl_document()),
         "line_and_swirl_off" => Some(line_and_swirl_off_document()),
         "smoke_hits_sphere" => Some(smoke_hits_sphere_document()),

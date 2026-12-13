@@ -18,6 +18,7 @@ mod pressure;
 
 pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
+pub mod sprites;
 pub use look::{
     LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp,
     fire_ramp, primary_steps, ramp_by_name, sky_colour, smoke_ramp,
@@ -25,6 +26,7 @@ pub use look::{
 pub use noise::source_noise;
 pub use pass::Pass;
 pub use pressure::{divergence, pressure_scale};
+pub use sprites::{SpriteInstance, SpriteScale};
 
 /// Samples a paused still accumulates before it stops.
 pub const SAMPLE_BUDGET: u32 = 256;
@@ -129,6 +131,19 @@ struct CameraUniform {
     sky: [f32; 4],
 }
 
+/// The block the sprite pass reads: the frame camera, the ramp scale and the
+/// falloff shape.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Default)]
+struct SpriteUniform {
+    view_projection: [[f32; 4]; 4],
+    eye: [f32; 4],
+    ramp: [f32; 4],
+    shape: [f32; 4],
+    bounds_min: [f32; 4],
+    bounds_max: [f32; 4],
+}
+
 struct HdrTarget {
     _current: wgpu::Texture,
     current_view: wgpu::TextureView,
@@ -206,6 +221,15 @@ pub struct VolumeRenderer {
     blend_settings: BlendSettings,
     /// The blended volume the beauty and shadow passes read when a blend is on.
     blended: Option<blend::Fields>,
+    sprite_pipeline: wgpu::RenderPipeline,
+    sprite_layout: wgpu::BindGroupLayout,
+    sprite_params: wgpu::Buffer,
+    sprite_bind_group: wgpu::BindGroup,
+    sprite_quad: wgpu::Buffer,
+    sprite_buffer: wgpu::Buffer,
+    sprite_capacity: u32,
+    sprite_count: u32,
+    sprite_style: [f32; 2],
     grid: Grid,
     camera_position: Vec3,
     camera_target: Vec3,
@@ -621,6 +645,93 @@ impl VolumeRenderer {
             &aux.age_view,
         );
 
+        // The sprite pass: camera-facing quads for the particle emitters.
+        let sprite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite bind group layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 6,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let sprite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sprite shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                format!(
+                    "{}\n{}",
+                    include_str!("look.wgsl"),
+                    include_str!("sprites.wgsl")
+                )
+                .into(),
+            ),
+        });
+        let sprite_pipeline = make_sprite_pipeline(device, &sprite_shader, &sprite_layout);
+        let sprite_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sprite params"),
+            size: 160,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sprite_quad = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sprite quad"),
+            size: 32,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &sprite_quad,
+            0,
+            bytemuck::cast_slice(&[-1.0f32, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0]),
+        );
+        let sprite_capacity = 4096;
+        let sprite_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sprite instances"),
+            size: (sprite_capacity as u64) * 32,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let sprite_bind_group = make_sprite_bind_group(
+            device,
+            &sprite_layout,
+            &sprite_params,
+            &density,
+            &sampler,
+            &look_buffer,
+        );
+
         Ok(Self {
             volume_pipeline,
             tonemap_pipeline,
@@ -666,10 +777,57 @@ impl VolumeRenderer {
             orbit_yaw: 0.0,
             orbit_pitch: 0.0,
             fov_degrees: FIELD_OF_VIEW_DEGREES,
+            sprite_pipeline,
+            sprite_layout,
+            sprite_params,
+            sprite_bind_group,
+            sprite_quad,
+            sprite_buffer,
+            sprite_capacity,
+            sprite_count: 0,
+            sprite_style: [1.0, 0.5],
             hdr: None,
             samples: 0,
             look: LookSettings::legacy(),
         })
+    }
+
+    /// Sets the sprites the particle emitters draw this frame.
+    ///
+    /// `style` is the roundness and the sharpness of the falloff, both 0 to 1.
+    /// An empty list draws nothing.
+    pub fn set_sprites(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        sprites: &[SpriteInstance],
+        style: [f32; 2],
+    ) {
+        self.sprite_style = [style[0].clamp(0.0, 1.0), style[1].clamp(0.0, 1.0)];
+        let count = sprites.len().min(65_535);
+        self.sprite_count = count as u32;
+        if count == 0 {
+            return;
+        }
+        if count as u32 > self.sprite_capacity {
+            self.sprite_capacity = (count as u32).next_power_of_two();
+            self.sprite_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sprite instances"),
+                size: (self.sprite_capacity as u64) * 32,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        let mut packed = Vec::with_capacity(count * 8);
+        for sprite in sprites.iter().take(count) {
+            packed.extend_from_slice(&sprite.pack());
+        }
+        queue.write_buffer(&self.sprite_buffer, 0, bytemuck::cast_slice(&packed));
+    }
+
+    /// Drops every sprite; the next frame draws the volume alone.
+    pub fn clear_sprites(&mut self) {
+        self.sprite_count = 0;
     }
 
     /// Sets the graded look of the next frames. `LookSettings::legacy()` draws
@@ -855,6 +1013,14 @@ impl VolumeRenderer {
                 &self.look_buffer,
                 aux,
                 &age_view,
+            );
+            self.sprite_bind_group = make_sprite_bind_group_view(
+                device,
+                &self.sprite_layout,
+                &self.sprite_params,
+                &density_view,
+                &self.sampler,
+                &self.look_buffer,
             );
             self.volume_bind_group_dirty = false;
             return;
@@ -1176,6 +1342,35 @@ impl VolumeRenderer {
             pass.set_pipeline(&self.volume_pipeline);
             pass.set_bind_group(0, &self.volume_bind_group, &[]);
             pass.draw(0..3, 0..1);
+        }
+
+        // The particle sprites, added over the volume so smoke in front of a
+        // sprite dims it and bloom catches the bright ones.
+        if self.sprite_count > 0 {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("particle sprites"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &hdr.current_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+            }
+            pass.set_pipeline(&self.sprite_pipeline);
+            pass.set_bind_group(0, &self.sprite_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
+            pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
+            pass.draw(0..4, 0..self.sprite_count);
         }
 
         {
@@ -1745,6 +1940,21 @@ impl VolumeRenderer {
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let sprites = SpriteUniform {
+            view_projection: (projection * view).to_cols_array_2d(),
+            eye: [eye.x, eye.y, eye.z, cell],
+            // The volume's ramp scale, so a sprite reads the same ramp the smoke does.
+            ramp: [self.look.ramp_scale.max(1.0e-4), 0.0, 0.0, 0.0],
+            shape: [
+                self.sprite_style[0],
+                self.sprite_style[1],
+                nx.max(ny).max(nz) as f32,
+                self.look.ramp_source as f32,
+            ],
+            bounds_min: [bounds_min.x, bounds_min.y, bounds_min.z, 0.0],
+            bounds_max: [bounds_max.x, bounds_max.y, bounds_max.z, 0.0],
+        };
+        queue.write_buffer(&self.sprite_params, 0, bytemuck::bytes_of(&sprites));
         queue.write_buffer(&self.look_buffer, 0, bytemuck::bytes_of(&self.look.pack()));
     }
 }
@@ -2273,5 +2483,128 @@ fn make_volume_bind_group(
                 resource: wgpu::BindingResource::TextureView(age),
             },
         ],
+    })
+}
+
+/// The layout of one sprite instance: position and radius, then life and
+/// brightness.
+fn sprite_vertex_layout() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
+    const QUAD: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x2];
+    const INSTANCE: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4];
+    [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: 8,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &QUAD,
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: 32,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE,
+        }),
+    ]
+}
+
+/// The sprite pipeline: additive blending over the volume, no depth buffer, and
+/// a triangle strip quad.
+fn make_sprite_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("sprite pipeline layout"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let additive = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sprite pipeline"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &sprite_vertex_layout(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend: Some(additive),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The sprite bind group: the frame camera, the density for the occlusion
+/// march, the sampler and the look block for the ramp colour.
+fn make_sprite_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    params: &wgpu::Buffer,
+    density: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+    look: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let view = density.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D3),
+        ..Default::default()
+    });
+    make_sprite_bind_group_view(device, layout, params, &view, sampler, look)
+}
+
+/// The sprite bind group from a density view the caller already holds.
+fn make_sprite_bind_group_view(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    params: &wgpu::Buffer,
+    density: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+    look: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    let params_entry = wgpu::BindGroupEntry {
+        binding: 0,
+        resource: params.as_entire_binding(),
+    };
+    let density_entry = wgpu::BindGroupEntry {
+        binding: 1,
+        resource: wgpu::BindingResource::TextureView(density),
+    };
+    let sampler_entry = wgpu::BindGroupEntry {
+        binding: 2,
+        resource: wgpu::BindingResource::Sampler(sampler),
+    };
+    let look_entry = wgpu::BindGroupEntry {
+        binding: 6,
+        resource: look.as_entire_binding(),
+    };
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("sprite bind group"),
+        layout,
+        entries: &[params_entry, density_entry, sampler_entry, look_entry],
     })
 }

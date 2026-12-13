@@ -49,6 +49,7 @@ mod scene_map;
 mod scene_panel;
 mod second_solver;
 mod shape_nodes_panel;
+mod sprite_map;
 mod startup;
 mod stepping;
 mod subject_fit;
