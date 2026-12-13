@@ -21,6 +21,7 @@ mod inject_layout;
 mod mask;
 mod mask_layout;
 mod noise;
+mod slab_pass;
 pub mod slabs;
 
 pub use collider::ColliderField;
