@@ -6,6 +6,7 @@
 //! to a PNG, so stills work on a machine without a window.
 
 mod aux;
+mod blend;
 mod blue_noise;
 mod buffer;
 mod hdr;
@@ -15,6 +16,7 @@ mod noise;
 mod pass;
 mod pressure;
 
+pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub use look::{
     LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp,
@@ -195,6 +197,15 @@ pub struct VolumeRenderer {
     density: wgpu::Texture,
     temperature: wgpu::Texture,
     external_volume: Option<(wgpu::Texture, wgpu::Texture)>,
+    /// The second volume a Blend node brings in.
+    /// The second solver's fields, as views, so the caller keeps the textures.
+    second_volume: Option<(wgpu::TextureView, wgpu::TextureView, wgpu::TextureView)>,
+    /// The blend pass over the two volumes.
+    blend_pass: blend::Blend,
+    /// What the Blend node asks for.
+    blend_settings: BlendSettings,
+    /// The blended volume the beauty and shadow passes read when a blend is on.
+    blended: Option<blend::Fields>,
     grid: Grid,
     camera_position: Vec3,
     camera_target: Vec3,
@@ -642,6 +653,10 @@ impl VolumeRenderer {
             density,
             temperature,
             external_volume: None,
+            second_volume: None,
+            blend_pass: blend::Blend::new(device),
+            blend_settings: BlendSettings::default(),
+            blended: None,
             grid: Grid {
                 size: [1, 1, 1],
                 cell_size: 1.0,
@@ -722,6 +737,91 @@ impl VolumeRenderer {
         self.refresh_bind_group(device);
     }
 
+    /// Binds the second volume a Blend node brings in. The caller keeps the
+    /// textures alive; the renderer holds handles until they are cleared.
+    pub fn set_second_volume_gpu(
+        &mut self,
+        grid: Grid,
+        density: &wgpu::Texture,
+        temperature: &wgpu::Texture,
+        age: &wgpu::Texture,
+    ) {
+        let view = |texture: &wgpu::Texture| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D3),
+                ..Default::default()
+            })
+        };
+        self.second_volume = Some((view(density), view(temperature), view(age)));
+        self.grid = grid;
+    }
+
+    /// Drops the second volume and goes back to the plain smoke.
+    pub fn clear_second_volume(&mut self) {
+        self.second_volume = None;
+        self.blended = None;
+        self.volume_bind_group_dirty = true;
+    }
+
+    /// Sets what the Blend node asks for and runs the pass when it is on.
+    pub fn set_blend(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        settings: BlendSettings,
+    ) {
+        self.blend_settings = settings;
+        self.run_blend(device, queue);
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
+    }
+
+    /// What the Blend node asks for.
+    pub fn blend(&self) -> BlendSettings {
+        self.blend_settings
+    }
+
+    /// Runs the blend of the two volumes into the blended textures, when it is
+    /// on and both volumes are bound.
+    fn run_blend(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.blended = None;
+        if !self.blend_settings.on {
+            return;
+        }
+        let (
+            Some((a_density, a_temperature)),
+            Some((b_density, b_temperature, b_age)),
+            Some(a_age),
+        ) = (
+            &self.external_volume,
+            &self.second_volume,
+            self.aux.age_texture(),
+        )
+        else {
+            return;
+        };
+        let size = self.grid.size;
+        let target = blend::Blend::target(device, size);
+        let view = |texture: &wgpu::Texture| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D3),
+                ..Default::default()
+            })
+        };
+        let a_views = (view(a_density), view(a_temperature), view(a_age));
+        let out_views = (view(&target.0), view(&target.1), view(&target.2));
+        self.blend_pass.run_views(
+            device,
+            queue,
+            size,
+            (&a_views.0, &a_views.1, &a_views.2),
+            (b_density, b_temperature, b_age),
+            (&out_views.0, &out_views.1, &out_views.2),
+            self.blend_settings,
+        );
+        self.blended = Some(target);
+    }
+
     /// Drops the auxiliary fields; the data passes then read zero.
     pub fn clear_aux(&mut self) {
         self.aux.clear();
@@ -732,6 +832,33 @@ impl VolumeRenderer {
     fn refresh_bind_group(&mut self, device: &wgpu::Device) {
         let overlays = (&self.blue_noise_view, &self.shadow_view);
         let aux = (&self.aux.velocity_view, &self.aux.pressure_view);
+        // A blend that is on replaces the smoke with the blended volume, so
+        // the beauty pass and the shadow pass read the same result.
+        if let Some((density, temperature, age)) = self.blended.clone() {
+            let field_view = |texture: &wgpu::Texture| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D3),
+                    ..Default::default()
+                })
+            };
+            let density_view = field_view(&density);
+            let temperature_view = field_view(&temperature);
+            let age_view = field_view(&age);
+            self.volume_bind_group = make_volume_bind_group_views(
+                device,
+                &self.volume_layout,
+                &self.uniform,
+                &density_view,
+                &temperature_view,
+                &self.sampler,
+                overlays,
+                &self.look_buffer,
+                aux,
+                &age_view,
+            );
+            self.volume_bind_group_dirty = false;
+            return;
+        }
         self.volume_bind_group = match &self.external_volume {
             Some((density, temperature)) => {
                 let density_view = density.create_view(&wgpu::TextureViewDescriptor {
@@ -1437,22 +1564,47 @@ impl VolumeRenderer {
         }
 
         self.shadow_view = shadow_final_view.clone();
-        let (density, temperature) = match &self.external_volume {
-            Some((density, temperature)) => (density, temperature),
-            None => (&self.density, &self.temperature),
-        };
-        self.volume_bind_group = make_volume_bind_group(
-            device,
-            &self.volume_layout,
-            &self.uniform,
-            density,
-            temperature,
-            &self.sampler,
-            (&self.blue_noise_view, &self.shadow_view),
-            &self.look_buffer,
-            (&self.aux.velocity_view, &self.aux.pressure_view),
-            &self.aux.age_view,
-        );
+        // A blend that is on replaces the smoke for this frame, and for the
+        // shadow pass too, so both read the blended volume.
+        if let Some((density, temperature, age)) = self.blended.clone() {
+            let view = |texture: &wgpu::Texture| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D3),
+                    ..Default::default()
+                })
+            };
+            let (density_view, temperature_view, age_view) =
+                (view(&density), view(&temperature), view(&age));
+            self.volume_bind_group = make_volume_bind_group_views(
+                device,
+                &self.volume_layout,
+                &self.uniform,
+                &density_view,
+                &temperature_view,
+                &self.sampler,
+                (&self.blue_noise_view, &self.shadow_view),
+                &self.look_buffer,
+                (&self.aux.velocity_view, &self.aux.pressure_view),
+                &age_view,
+            );
+        } else {
+            let (density, temperature) = match &self.external_volume {
+                Some((density, temperature)) => (density, temperature),
+                None => (&self.density, &self.temperature),
+            };
+            self.volume_bind_group = make_volume_bind_group(
+                device,
+                &self.volume_layout,
+                &self.uniform,
+                density,
+                temperature,
+                &self.sampler,
+                (&self.blue_noise_view, &self.shadow_view),
+                &self.look_buffer,
+                (&self.aux.velocity_view, &self.aux.pressure_view),
+                &self.aux.age_view,
+            );
+        }
         self.samples = 0;
         self.hdr = Some(HdrTarget {
             _current: current,

@@ -107,6 +107,21 @@ impl State {
                 )?;
                 self.renderer
                     .set_age_gpu(&self.device, self.solver.age_texture());
+                // A Blend node folds its second volume into the beauty pass
+                // and the shadow pass at once.
+                if let Some(second) = &self.second {
+                    self.renderer.set_second_volume_gpu(
+                        self.grid,
+                        second.density_texture(),
+                        second.temperature_texture(),
+                        second.age_texture(),
+                    );
+                } else {
+                    self.renderer.clear_second_volume();
+                }
+                if let Some(settings) = crate::blend_map::settings(&self.document.graph) {
+                    self.renderer.set_blend(&self.device, &self.queue, settings);
+                }
             } else {
                 // A data pass needs the velocity and the pressure, which the
                 // density and temperature textures do not carry: read the

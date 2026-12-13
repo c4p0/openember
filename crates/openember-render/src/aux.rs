@@ -118,6 +118,11 @@ impl AuxFields {
         }
     }
 
+    /// The age texture the blend reads, when one is bound.
+    pub(crate) fn age_texture(&self) -> Option<&wgpu::Texture> {
+        self._age.as_ref()
+    }
+
     /// Goes back to the zero textures.
     pub(crate) fn clear(&mut self) {
         self._velocity = None;

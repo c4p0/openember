@@ -120,6 +120,7 @@ pub(crate) fn graph_panel(
                                 | Some(openember_graph::NodeKind::Blur(_))
                                 | Some(openember_graph::NodeKind::Remap(_))
                                 | Some(openember_graph::NodeKind::Transform(_))
+                                | Some(openember_graph::NodeKind::Blend(_))
                                 | Some(openember_graph::NodeKind::MeshImport(_))
                                 | Some(openember_graph::NodeKind::VdbImport(_))
                                 | Some(openember_graph::NodeKind::CameraImport(_))

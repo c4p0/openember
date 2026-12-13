@@ -1801,6 +1801,8 @@ dependencies = [
  "openember-render",
  "openember-ui",
  "png",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "wgpu",
  "winit",

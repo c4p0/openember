@@ -22,8 +22,19 @@ impl State {
                 .map_err(|err| AppError::Simulation(err.to_string()))?;
         } else {
             let time = self.ui.elapsed as f32;
+            // With two Simulation nodes each solver keeps only its own emitters.
+            let split = crate::second_solver::second_simulation(&self.document.graph)
+                .and_then(|_| crate::second_solver::first_simulation(&self.document.graph));
+            let mine: Vec<openember_graph::EmitterSource> = match split {
+                Some(sim) => crate::second_solver::emitters_for(
+                    &self.document.graph,
+                    sim,
+                    &self.graph_emitters,
+                ),
+                None => self.graph_emitters.clone(),
+            };
             let scene = graph_scene::GraphScene {
-                emitters: &self.graph_emitters,
+                emitters: &mine,
                 timeline: &self.document.timeline,
                 forces: &self.graph_forces,
                 masks: &self.graph_mask_grids,
@@ -40,6 +51,9 @@ impl State {
             )
             .map_err(AppError::Simulation)?;
         }
+        // A second Simulation node runs on its own solver, one frame behind the
+        // same clock: it is stepped after the first so both read the same time.
+        self.step_second()?;
         self.ui.substeps = self.solver.last_substeps();
         self.ui.frame += 1;
         if self.ui.auto_orbit {

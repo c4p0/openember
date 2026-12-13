@@ -131,6 +131,12 @@ pub fn compile_with_root(graph: &Graph, root: Option<&Path>) -> Result<CompiledG
     })
 }
 
+/// Every Emitter node that feeds `sim`, for a graph with more than one
+/// Simulation node. Mesh paths are read relative to `root`.
+pub fn emitters_for(graph: &Graph, sim: crate::NodeId, root: Option<&Path>) -> Vec<EmitterSource> {
+    collect_emitters(graph, sim, root)
+}
+
 /// Every Emitter node linked to the Simulation input, by node id.
 fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<EmitterSource> {
     let input = PinRef::new(sim, Pin::input(PinKind::Emitter));

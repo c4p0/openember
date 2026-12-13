@@ -3,9 +3,10 @@
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
-    AmbientParams, BlurParams, CameraImportParams, CameraNodeParams, DirectionalLightParams, Graph,
-    GroundParams, MeshImportParams, NodeId, NodeKind, PointLightParams, RemapParams, ShadeParams,
-    SkyboxParams, ToneCurveParams, TransformParams, VdbImportParams,
+    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraNodeParams,
+    DirectionalLightParams, Graph, GroundParams, MeshImportParams, NodeId, NodeKind,
+    PointLightParams, RemapParams, ShadeParams, SkyboxParams, ToneCurveParams, TransformParams,
+    VdbImportParams, VolumeBlend,
 };
 use openember_ui::theme;
 
@@ -49,6 +50,9 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::Transform(params) => {
             changed |= transform(ui, params);
+        }
+        NodeKind::Blend(params) => {
+            changed |= blend(ui, params);
         }
         NodeKind::MeshImport(params) => {
             changed |= mesh_import(ui, id, params);
@@ -270,6 +274,35 @@ fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.clamp, "").changed();
     });
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn blend(ui: &mut Ui, params: &mut BlendParams) -> bool {
+    section(ui, "Blend", "◑ folds a second volume into this one");
+    let mut changed = ui.checkbox(&mut params.on, "Blend on").changed();
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Mode")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for mode in VolumeBlend::ALL {
+            if ui
+                .selectable_label(params.mode == mode, mode.label())
+                .clicked()
+            {
+                params.mode = mode;
+                changed = true;
+            }
+        }
+    });
+    changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)

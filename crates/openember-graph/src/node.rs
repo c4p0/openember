@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::params::{
-    AmbientParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
+    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
     ColourAdjustParams, ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams,
     GradientMapParams, GroundParams, MeshImportParams, MidiImportParams, ModulatorParams,
     ParticleParams, PointLightParams, RemapParams, RenderParams, ShadeParams, ShapeBlendParams,
@@ -88,6 +88,8 @@ pub enum NodeKind {
     Remap(RemapParams),
     /// A move, a turn and a scale of the whole volume.
     Transform(TransformParams),
+    /// A blend of two volumes into one.
+    Blend(BlendParams),
     /// A mesh file used as a solid or as an emitter surface.
     MeshImport(MeshImportParams),
     /// A volume grid read from a file and placed in the box.
@@ -131,6 +133,7 @@ impl NodeKind {
             Self::Blur(_) => "Blur",
             Self::Remap(_) => "Remap",
             Self::Transform(_) => "Transform",
+            Self::Blend(_) => "Blend",
             Self::MeshImport(_) => "Mesh Import",
             Self::VdbImport(_) => "VDB Import",
             Self::CameraImport(_) => "Camera Import",
@@ -166,6 +169,9 @@ impl NodeKind {
             Self::Blur(_) | Self::Remap(_) | Self::Transform(_) => {
                 &[PinKind::Simulation, PinKind::Volume]
             }
+            // The first volume comes down the volume chain, the second one
+            // straight from its own solver.
+            Self::Blend(_) => &[PinKind::Volume, PinKind::Simulation],
             Self::PointLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
@@ -213,7 +219,9 @@ impl NodeKind {
             | Self::Skybox(_)
             | Self::Ground(_)
             | Self::VolumeShade(_) => &[PinKind::Scene],
-            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) => &[PinKind::Volume],
+            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) | Self::Blend(_) => {
+                &[PinKind::Volume]
+            }
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -271,6 +279,7 @@ impl NodeKind {
             Self::Blur(BlurParams::default()),
             Self::Remap(RemapParams::default()),
             Self::Transform(TransformParams::default()),
+            Self::Blend(BlendParams::default()),
             Self::MeshImport(MeshImportParams::default()),
             Self::VdbImport(VdbImportParams::default()),
             Self::CameraImport(CameraImportParams::default()),
@@ -314,6 +323,7 @@ impl NodeKind {
             Self::VolumeShade(params) => params.summary(),
             Self::Blur(params) => params.summary(),
             Self::Remap(params) => params.summary(),
+            Self::Blend(params) => params.summary(),
             Self::Transform(params) => params.summary(),
             Self::MeshImport(params) => params.summary(),
             Self::VdbImport(params) => params.summary(),

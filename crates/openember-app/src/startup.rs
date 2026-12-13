@@ -124,6 +124,7 @@ impl State {
             egui_renderer,
             renderer,
             solver,
+            second: None,
             grid,
             applied_resolution: ui.resolution,
             applied_preset: ui.preset,

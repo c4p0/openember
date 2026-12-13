@@ -18,8 +18,16 @@ impl State {
                 self.ui.resolution,
             );
         }
+        let split = crate::second_solver::second_simulation(&self.document.graph)
+            .and_then(|_| crate::second_solver::first_simulation(&self.document.graph));
+        let mine: Vec<openember_graph::EmitterSource> = match split {
+            Some(sim) => {
+                crate::second_solver::emitters_for(&self.document.graph, sim, &self.graph_emitters)
+            }
+            None => self.graph_emitters.clone(),
+        };
         let scene = graph_scene::GraphScene {
-            emitters: &self.graph_emitters,
+            emitters: &mine,
             timeline: &self.document.timeline,
             forces: &self.graph_forces,
             masks: &self.graph_mask_grids,
@@ -47,6 +55,7 @@ impl State {
             .map_err(|err| AppError::Simulation(err.to_string()))?;
         self.upload_volume_import()?;
         let steps = self.seed()?;
+        self.rebuild_second()?;
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;
@@ -79,6 +88,7 @@ impl State {
             .map_err(|err| AppError::Simulation(err.to_string()))?;
         self.upload_volume_import()?;
         let steps = self.seed()?;
+        self.rebuild_second()?;
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;

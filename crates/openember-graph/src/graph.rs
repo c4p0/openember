@@ -63,11 +63,10 @@ impl Graph {
         self.nodes.iter().find(|node| node.kind.is_simulation())
     }
 
-    /// Adds a node. A second Simulation node is refused.
+    /// Adds a node. A graph may hold a second Simulation node, which solves
+    /// its own smoke in its own box; a Blend node brings the two volumes
+    /// together again.
     pub fn add_node(&mut self, kind: NodeKind) -> Result<NodeId, GraphError> {
-        if kind.is_simulation() && self.simulation().is_some() {
-            return Err(GraphError::DuplicateSimulation);
-        }
         let id = NodeId(self.next_id.max(1));
         self.next_id = id.0 + 1;
         self.nodes.push(Node::new(id, kind));
@@ -148,10 +147,6 @@ impl Graph {
 
     /// Checks every rule over the whole graph. Used after a load.
     pub fn validate(&self) -> Result<(), GraphError> {
-        let simulations = self.nodes.iter().filter(|n| n.kind.is_simulation()).count();
-        if simulations > 1 {
-            return Err(GraphError::DuplicateSimulation);
-        }
         for link in &self.links {
             self.check_pins(link.from, link.to)?;
             let reuse = self

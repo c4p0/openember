@@ -66,6 +66,8 @@ pub(crate) struct State {
     pub(crate) egui_renderer: egui_wgpu::Renderer,
     pub(crate) renderer: VolumeRenderer,
     pub(crate) solver: GpuSolver,
+    /// The solver of a second Simulation node, when the graph has one.
+    pub(crate) second: Option<GpuSolver>,
     pub(crate) grid: Grid,
     pub(crate) ui: UiState,
     pub(crate) menu: MenuState,

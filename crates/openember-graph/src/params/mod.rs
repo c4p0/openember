@@ -52,4 +52,4 @@ pub use shape_nodes::{
 };
 pub use simulation::SimulationParams;
 pub use sky::{GroundParams, SkyboxParams};
-pub use volume_ops::{BlurParams, RemapParams, TransformParams};
+pub use volume_ops::{BlendParams, BlurParams, RemapParams, TransformParams, VolumeBlend};

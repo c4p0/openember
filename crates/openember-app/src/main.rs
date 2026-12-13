@@ -1,4 +1,5 @@
 mod app;
+mod blend_map;
 mod camera;
 mod camera_bar;
 mod capture;
@@ -46,6 +47,7 @@ mod save_preset;
 mod scene;
 mod scene_map;
 mod scene_panel;
+mod second_solver;
 mod shape_nodes_panel;
 mod startup;
 mod stepping;

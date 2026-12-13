@@ -2,6 +2,92 @@
 
 use serde::{Deserialize, Serialize};
 
+/// How a Blend node combines its two volumes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeBlend {
+    /// A moves towards B with the factor.
+    #[default]
+    Mix,
+    /// B is added on top of A, held at one.
+    Add,
+    /// A moves towards the larger of the two with the factor.
+    Max,
+    /// A moves towards A times B with the factor.
+    Multiply,
+}
+
+impl VolumeBlend {
+    /// Every mode, in menu order.
+    pub const ALL: [VolumeBlend; 4] = [
+        VolumeBlend::Mix,
+        VolumeBlend::Add,
+        VolumeBlend::Max,
+        VolumeBlend::Multiply,
+    ];
+
+    /// The name used in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Mix => "Mix",
+            Self::Add => "Add",
+            Self::Max => "Max",
+            Self::Multiply => "Multiply",
+        }
+    }
+
+    /// The code the renderer reads.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Mix => 0,
+            Self::Add => 1,
+            Self::Max => 2,
+            Self::Multiply => 3,
+        }
+    }
+}
+
+/// A blend of two volumes: the smoke of both, not just their numbers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BlendParams {
+    /// True when the blend runs; off passes the first volume through.
+    pub on: bool,
+    /// How the two volumes are combined.
+    pub mode: VolumeBlend,
+    /// How far the blend moves towards the second volume, 0 to 1.
+    pub factor: f32,
+}
+
+impl Default for BlendParams {
+    fn default() -> Self {
+        Self {
+            on: true,
+            mode: VolumeBlend::Mix,
+            factor: 0.5,
+        }
+    }
+}
+
+impl BlendParams {
+    /// One line for the node chip.
+    pub fn summary(&self) -> String {
+        if !self.on {
+            return "blend off".to_string();
+        }
+        format!(
+            "{} at {:.2}",
+            self.mode.label(),
+            self.factor.clamp(0.0, 1.0)
+        )
+    }
+
+    /// The factor held to the range the shader reads.
+    pub fn factor_or_default(&self) -> f32 {
+        self.factor.clamp(0.0, 1.0)
+    }
+}
+
 /// A soft blur over the density and the temperature, in cells.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

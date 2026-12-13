@@ -36,7 +36,9 @@ use thiserror::Error;
 pub use camera::{
     CameraParams, FOCAL_MAX, FOCAL_MIN, PITCH_LIMIT, ZOOM_MAX, ZOOM_MIN, aim, orbit_direction,
 };
-pub use compile::{CompiledForce, CompiledGraph, EmitterSource, compile, compile_with_root};
+pub use compile::{
+    CompiledForce, CompiledGraph, EmitterSource, compile, compile_with_root, emitters_for,
+};
 pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document};
 pub use graph::{Graph, Link};
 pub use mask_keys::MASK as MASK_KEYS;
@@ -50,7 +52,8 @@ pub use params::{
     TonePreset,
 };
 pub use params::{
-    BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
+    BlendParams, BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
+    VolumeBlend,
 };
 pub use params::{
     CameraImportParams, ChannelRoute, MeshImportParams, MeshShape, MidiImportParams, MidiTarget,
@@ -74,9 +77,6 @@ pub use timeline::{Interpolation, Key, Timeline};
 /// A graph rule that a link or a document breaks.
 #[derive(Debug, Error)]
 pub enum GraphError {
-    /// A second Simulation node is not allowed.
-    #[error("the graph already has a Simulation node")]
-    DuplicateSimulation,
     /// The node id is not in the graph.
     #[error("node #{0} is not in the graph")]
     UnknownNode(NodeId),
