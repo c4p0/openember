@@ -27,6 +27,11 @@ impl FieldList {
     ///
     /// The limit is held under [`SLAB_LIMIT`] too, so a device that allows
     /// more still gets slabs of a sane size.
+    ///
+    /// A slab keeps room for its two halo planes, so its planes are what is
+    /// left of the limit after those two. The depth is even, so a coarser
+    /// multigrid level can halve it and stay a whole number of planes: its
+    /// slabs then hold the coarse planes of one slab of the level below.
     pub fn plan(cells: u64, bytes_per_cell: u64, limit: u64, plane: u64) -> SlabPlan {
         let limit = if limit == 0 {
             SLAB_LIMIT
@@ -34,7 +39,21 @@ impl FieldList {
             limit.min(SLAB_LIMIT)
         };
         let plane_cells = plane.max(1);
-        SlabPlan::for_planes(cells / plane_cells, plane_cells, bytes_per_cell, limit)
+        let planes = cells.div_ceil(plane_cells).max(1);
+        let usable = limit
+            .checked_div(bytes_per_cell.max(1))
+            .unwrap_or(0)
+            .checked_div(plane_cells)
+            .unwrap_or(0)
+            .max(1);
+        let mut depth = usable.saturating_sub(2).max(1).min(planes);
+        if depth > 1 {
+            depth -= depth % 2;
+        }
+        SlabPlan {
+            cells_per_slab: depth * plane_cells,
+            count: u32::try_from(planes.div_ceil(depth)).unwrap_or(u32::MAX),
+        }
     }
 
     /// Creates one buffer for each slab of the field.
@@ -48,6 +67,41 @@ impl FieldList {
     ) -> Self {
         let plane_cells = plane.max(1);
         let plan = Self::plan(cells, bytes_per_cell, limit, plane_cells);
+        Self::from_plan(device, label, cells, bytes_per_cell, plan, plane_cells)
+    }
+
+    /// Creates a field cut at an exact plane depth, for the multigrid levels.
+    ///
+    /// The level's depth comes from the level below it, not from a byte
+    /// budget, so that a coarse slab holds the coarse planes of one fine slab.
+    pub fn with_planes(
+        device: &wgpu::Device,
+        label: &str,
+        cells: u64,
+        planes_per_slab: u32,
+        bytes_per_cell: u64,
+        plane: u64,
+    ) -> Self {
+        let plane_cells = plane.max(1);
+        let planes = cells.div_ceil(plane_cells).max(1);
+        let depth = u64::from(planes_per_slab.max(1)).min(planes);
+        let plan = SlabPlan {
+            cells_per_slab: depth * plane_cells,
+            count: u32::try_from(planes.div_ceil(depth)).unwrap_or(u32::MAX),
+        };
+        Self::from_plan(device, label, cells, bytes_per_cell, plan, plane_cells)
+    }
+
+    /// Creates one buffer for each slab of `plan`.
+    fn from_plan(
+        device: &wgpu::Device,
+        label: &str,
+        cells: u64,
+        bytes_per_cell: u64,
+        plan: SlabPlan,
+        plane: u64,
+    ) -> Self {
+        let plane_cells = plane.max(1);
         let mut buffers = Vec::with_capacity(plan.count as usize);
         for index in 0..plan.count {
             let (_, length) = plan.range(index, cells);
@@ -160,5 +214,29 @@ mod tests {
                 length * 4
             );
         }
+    }
+
+    #[test]
+    fn a_split_level_holds_an_even_number_of_planes() {
+        let plane = 32 * 32;
+        let plan = FieldList::plan(cells(32), 4, 64 * 1024, plane);
+        let planes = plan.cells_per_slab / plane;
+        assert!(plan.count > 1, "the small limit splits the field");
+        assert_eq!(planes % 2, 0, "a level halves this depth, got {planes}");
+        // The two halo planes fit under the limit as well.
+        assert!((planes + 2) * plane * 4 <= 64 * 1024);
+    }
+
+    #[test]
+    fn a_coarse_level_halves_the_planes_of_the_level_below() {
+        // The fine level gets 14 planes a slab at 64 KB and 32³.
+        let fine = FieldList::plan(cells(32), 4, 64 * 1024, 32 * 32);
+        let planes = fine.cells_per_slab / (32 * 32);
+        assert_eq!(planes, 14);
+        // A 16³ level planned at half that depth has the same number of slabs
+        // as the fine level, one for each fine slab.
+        let half = (planes / 2) as u32;
+        let count = 16u32.div_ceil(half);
+        assert_eq!(count, fine.count);
     }
 }

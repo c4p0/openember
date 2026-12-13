@@ -22,21 +22,53 @@ struct Grid {
 @group(1) @binding(1) var<storage, read> b: array<f32>;
 @group(1) @binding(2) var<storage, read_write> c: array<f32>;
 
-// Maps a cell of this level to its address in the bound slab, or to its halo
-// plane at a seam. Mirrors `slab_address` in `passes.wgsl`.
-fn level_address(global: u32) -> u32 {
-    let plane = u.nx * u.ny;
-    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+// Maps a cell of a grid to its address in the bound slab, or to its halo plane
+// at a seam. Mirrors `slab_address` in `passes.wgsl`.
+fn slab_address(grid: vec3<u32>, slab_start: u32, slab_depth: u32, global: u32) -> u32 {
+    let plane = grid.x * grid.y;
+    let depth = select(grid.z, slab_depth, slab_depth > 0u);
     let z = global / plane;
     let in_plane = global - z * plane;
-    if (z >= u.slab_start && z < u.slab_start + depth) {
-        return (z - u.slab_start) * plane + in_plane;
+    if (z >= slab_start && z < slab_start + depth) {
+        return (z - slab_start) * plane + in_plane;
     }
     let body = depth * plane;
-    if (z < u.slab_start) {
-        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    if (z < slab_start) {
+        return body + (slab_start - 1u - z) * plane + in_plane;
     }
-    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+    return body + plane + (z - slab_start - depth) * plane + in_plane;
+}
+
+// The fine level of the pair: the grid this pass reads and writes.
+fn level_address(global: u32) -> u32 {
+    return slab_address(vec3<u32>(u.nx, u.ny, u.nz), u.slab_start, u.slab_depth, global);
+}
+
+// The coarse level of the pair, which the restriction writes and the
+// prolongation reads. It has slabs of its own, so its cells map through its own
+// bounds and not through the fine ones.
+fn coarse_address(global: u32) -> u32 {
+    return slab_address(
+        vec3<u32>(coarse.nx, coarse.ny, coarse.nz),
+        coarse.slab_start,
+        coarse.slab_depth,
+        global,
+    );
+}
+
+// The coarse planes that belong to the fine slab this dispatch was handed.
+// Coarse plane c holds fine planes 2c and 2c+1, so it belongs to the slab that
+// holds its first fine plane. A restriction may only write these planes, so a
+// coarse slab that holds a whole level is not written once for every fine slab.
+fn coarse_range() -> vec2<u32> {
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    return vec2<u32>((u.slab_start + 1u) / 2u, (u.slab_start + depth + 1u) / 2u);
+}
+
+// True when a coarse plane belongs to the coarse slab this dispatch was handed.
+fn in_coarse_slab(z: u32) -> bool {
+    let depth = select(coarse.nz, coarse.slab_depth, coarse.slab_depth > 0u);
+    return z >= coarse.slab_start && z < coarse.slab_start + depth;
 }
 
 fn finite(value: f32) -> bool {
@@ -111,7 +143,9 @@ fn smooth_black(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= coarse.nx || gid.y >= coarse.ny || gid.z >= coarse.nz) {
+    let range = coarse_range();
+    if (gid.x >= coarse.nx || gid.y >= coarse.ny || gid.z >= coarse.nz
+        || gid.z < range.x || gid.z >= range.y || !in_coarse_slab(gid.z)) {
         return;
     }
     let ci = gid.x + coarse.nx * (gid.y + coarse.ny * gid.z);
@@ -145,7 +179,7 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     let value = sum / count;
-    c[level_address(ci)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+    c[coarse_address(ci)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
 fn axis(position: u32, size: u32) -> vec3<f32> {
@@ -158,12 +192,12 @@ fn axis(position: u32, size: u32) -> vec3<f32> {
 }
 
 fn sample(x: u32, y: u32, z: u32) -> f32 {
-    return a[coarse.nx * (y + coarse.ny * z) + x];
+    return a[coarse_address(coarse.nx * (y + coarse.ny * z) + x)];
 }
 
 @compute @workgroup_size(8, 8, 2)
 fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
         return;
     }
     let wx = axis(gid.x, coarse.nx);
