@@ -536,20 +536,22 @@ fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
     return f32(h & 0xffffu) / 65535.0;
 }
 
+// The force pass reads the temperature of the cell itself, so a slab needs no
+// neighbour plane of its own; the uniform's bounds keep it inside one slab.
 @compute @workgroup_size(8, 8, 2)
 fn forces(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let heat = max(temp_ro[i] - u.ambient, 0.0);
+    let heat = max(temp_ro[slab_address(i)] - u.ambient, 0.0);
     let ragged = hash01(gid.x / 2u, gid.y / 2u, gid.z / 2u, u.seed);
-    let lift = u.buoyancy * (temp_ro[i] - u.ambient) * u.dt
+    let lift = u.buoyancy * (temp_ro[slab_address(i)] - u.ambient) * u.dt
         + u.buoyancy * 0.18 * (ragged - 0.5) * min(heat, 4.0) * u.dt;
     let gravity = (u.gravity + vec3<f32>(u.wind_x, u.wind_y, u.wind_z)) * u.dt;
-    vx[i] = vx[i] + gravity.x;
-    vy[i] = vy[i] + (gravity.y + lift);
-    vz[i] = vz[i] + gravity.z;
+    vx[slab_address(i)] = vx[slab_address(i)] + gravity.x;
+    vy[slab_address(i)] = vy[slab_address(i)] + (gravity.y + lift);
+    vz[slab_address(i)] = vz[slab_address(i)] + gravity.z;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -594,8 +596,10 @@ fn confinement(@builtin(global_invocation_id) gid: vec3<u32>) {
     confinement_force(gid, u.confinement);
 }
 
+// The confinement pass takes the curl magnitude at its six neighbours, so it
+// reads the halo planes a slab takes from the slabs beside it.
 fn confinement_force(gid: vec3<u32>, strength: f32) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -613,20 +617,24 @@ fn confinement_force(gid: vec3<u32>, strength: f32) {
     let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
 
     let gradient = vec3<f32>(
-        (curl_mag[xp] - curl_mag[xm]) * xd * scale,
-        (curl_mag[yp] - curl_mag[ym]) * yd * scale,
-        (curl_mag[zp] - curl_mag[zm]) * zd * scale,
+        (curl_mag[slab_address(xp)] - curl_mag[slab_address(xm)]) * xd * scale,
+        (curl_mag[slab_address(yp)] - curl_mag[slab_address(ym)]) * yd * scale,
+        (curl_mag[slab_address(zp)] - curl_mag[slab_address(zm)]) * zd * scale,
     );
     let length = sqrt(gradient.x * gradient.x + gradient.y * gradient.y + gradient.z * gradient.z);
     if (length < 1.0e-6 || !is_finite_value(length)) {
         return;
     }
     let normal = gradient / length;
-    let omega = vec3<f32>(curl_x[i], curl_y[i], curl_z[i]);
+    let omega = vec3<f32>(
+        curl_x[slab_address(i)],
+        curl_y[slab_address(i)],
+        curl_z[slab_address(i)],
+    );
     let correction = cross(normal, omega) * gain;
-    vx[i] = vx[i] + correction.x;
-    vy[i] = vy[i] + correction.y;
-    vz[i] = vz[i] + correction.z;
+    vx[slab_address(i)] = vx[slab_address(i)] + correction.x;
+    vy[slab_address(i)] = vy[slab_address(i)] + correction.y;
+    vz[slab_address(i)] = vz[slab_address(i)] + correction.z;
 }
 
 @compute @workgroup_size(8, 8, 2)

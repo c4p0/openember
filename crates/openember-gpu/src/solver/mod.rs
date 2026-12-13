@@ -177,8 +177,6 @@ struct Pipelines {
 }
 
 struct BindGroups {
-    forces: [wgpu::BindGroup; 2],
-    curl: [wgpu::BindGroup; 2],
     turbulence: [wgpu::BindGroup; 2],
     outflow: [wgpu::BindGroup; 2],
     combustion: [wgpu::BindGroup; 2],
@@ -236,7 +234,9 @@ pub struct GpuSolver {
     advect_groups: Vec<wgpu::BindGroup>,
     /// The layouts the per-slab advection bind groups are built from.
     advect_layouts: AdvectLayouts,
-    /// The layouts the per-slab curl and divergence groups are built from.
+    /// The layouts the per-slab force, curl and divergence groups are built
+    /// from.
+    forces_layout: wgpu::BindGroupLayout,
     curl_layout: wgpu::BindGroupLayout,
     divergence_layout: wgpu::BindGroupLayout,
     /// The layouts the per-slab boundary and gradient groups are built from.
@@ -937,6 +937,7 @@ impl GpuSolver {
         let divergence_layout = layouts.divergence.clone();
         let boundaries_layout = layouts.boundaries.clone();
         let gradient_layout = layouts.gradient.clone();
+        let forces_layout = layouts.forces.clone();
         // Jacobi runs once a slab at every level. Each slab owns a grid uniform
         // with its first plane and its depth, and a uniform group over it; the
         // bind groups over pressure and right-hand side are built per sweep.
@@ -1019,56 +1020,6 @@ impl GpuSolver {
             .collect();
 
         let bindings = BindGroups {
-            forces: [
-                bind_group(
-                    &device,
-                    &layouts.forces,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (18, &buffers.scalars[0].temperature),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.forces,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (18, &buffers.scalars[1].temperature),
-                    ],
-                ),
-            ],
-            curl: [
-                bind_group(
-                    &device,
-                    &layouts.curl,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (19, &buffers.curl[0]),
-                        (20, &buffers.curl[1]),
-                        (21, &buffers.curl[2]),
-                        (22, &buffers.curl_magnitude),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.curl,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (19, &buffers.curl[0]),
-                        (20, &buffers.curl[1]),
-                        (21, &buffers.curl[2]),
-                        (22, &buffers.curl_magnitude),
-                    ],
-                ),
-            ],
             turbulence: [
                 bind_group(
                     &device,
@@ -1343,6 +1294,7 @@ impl GpuSolver {
             divergence_layout,
             boundaries_layout,
             gradient_layout,
+            forces_layout,
             smooth_runs,
             smooth_uniforms,
             smooth_groups,
@@ -1966,6 +1918,85 @@ impl GpuSolver {
         }
     }
 
+    /// Records the force pass once for each slab.
+    ///
+    /// The pass reads the temperature of the cell itself and writes the
+    /// velocity, so the slab seams matter only for the writes. Each slab takes
+    /// its temperature halo planes first, and the velocity haloes are refreshed
+    /// from the written bodies after every slab has run.
+    fn encode_force_pass(&self, encoder: &mut wgpu::CommandEncoder, current: usize) {
+        let velocity = &self.buffers.velocity[current];
+        let temperature = &self.buffers.scalars[current].temperature;
+        for run in &self.advect_runs {
+            self.encode_field_halo(encoder, temperature, run, &self.advect_runs);
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.forces_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (18, temperature.slab(slab)),
+                ],
+            );
+            let uniform = &self.advect_groups[slab as usize];
+            self.run_with(encoder, &self.pipelines.forces, uniform, &group);
+        }
+        for run in &self.advect_runs {
+            self.encode_velocity_halo(encoder, current, run);
+        }
+    }
+
+    /// Copies the curl and curl magnitude halo planes into one slab.
+    fn encode_curl_halo(&self, encoder: &mut wgpu::CommandEncoder, run: &slab_pass::SlabRun) {
+        for field in [
+            &self.buffers.curl[0],
+            &self.buffers.curl[1],
+            &self.buffers.curl[2],
+            &self.buffers.curl_magnitude,
+        ] {
+            self.encode_field_halo(encoder, field, run, &self.advect_runs);
+        }
+    }
+
+    /// Records a confinement pass once for each slab.
+    ///
+    /// The pass takes the curl magnitude at its six neighbours, so each slab
+    /// takes the curl halo planes from the slabs beside it first. It writes the
+    /// velocity, so the velocity haloes are refreshed from the written bodies
+    /// after every slab has run.
+    fn encode_confinement(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        current: usize,
+        pipeline: &wgpu::ComputePipeline,
+    ) {
+        let velocity = &self.buffers.velocity[current];
+        for run in &self.advect_runs {
+            self.encode_curl_halo(encoder, run);
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.curl_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (19, self.buffers.curl[0].slab(slab)),
+                    (20, self.buffers.curl[1].slab(slab)),
+                    (21, self.buffers.curl[2].slab(slab)),
+                    (22, self.buffers.curl_magnitude.slab(slab)),
+                ],
+            );
+            let uniform = &self.advect_groups[slab as usize];
+            self.run_with(encoder, pipeline, uniform, &group);
+        }
+        for run in &self.advect_runs {
+            self.encode_velocity_halo(encoder, current, run);
+        }
+    }
+
     /// Records the divergence pass once for each slab.
     ///
     /// Divergence reads the velocity at its six neighbours, so it takes the
@@ -2196,6 +2227,25 @@ impl GpuSolver {
             .map_err(|error| SimError::Backend(error.to_string()))
     }
 
+    /// Runs the force, curl, vorticity and confinement passes once each, once a
+    /// slab, for the tests. The caller loads the volume first.
+    pub fn forces_vorticity_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, 1);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("forces and vorticity only"),
+            });
+        let current = self.parity as usize;
+        self.encode_force_pass(&mut encoder, current);
+        self.encode_curl(&mut encoder, current);
+        self.encode_confinement(&mut encoder, current, &self.pipelines.vorticity);
+        self.encode_confinement(&mut encoder, current, &self.pipelines.confinement);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
+
     /// The divergence field, in grid order, for the tests.
     pub fn divergence_values(&self) -> Result<Vec<f32>, GpuError> {
         self.read_field(&self.buffers.divergence)
@@ -2399,26 +2449,14 @@ impl GpuSolver {
         let current = self.parity as usize;
 
         self.encode_boundaries(encoder, current);
-        self.run(
-            encoder,
-            &self.pipelines.forces,
-            &self.bindings.forces[current],
-        );
+        self.encode_force_pass(encoder, current);
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             self.encode_curl(encoder, current);
             if p.vorticity != 0.0 {
-                self.run(
-                    encoder,
-                    &self.pipelines.vorticity,
-                    &self.bindings.curl[current],
-                );
+                self.encode_confinement(encoder, current, &self.pipelines.vorticity);
             }
             if p.confinement != 0.0 {
-                self.run(
-                    encoder,
-                    &self.pipelines.confinement,
-                    &self.bindings.curl[current],
-                );
+                self.encode_confinement(encoder, current, &self.pipelines.confinement);
             }
         }
         if p.turbulence != 0.0 {
