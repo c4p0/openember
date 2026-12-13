@@ -215,6 +215,15 @@ impl State {
                 plan.count,
                 plan.bytes(24) / (1024 * 1024)
             );
+            let widest = app.solver.field_plans().slab_count();
+            if let Some(field) = app.solver.field_plans().widest() {
+                eprintln!(
+                    "openember: fields need {} slab(s), widest {} at {} MB a slab",
+                    widest,
+                    field.name,
+                    field.slab_bytes() / (1024 * 1024)
+                );
+            }
         }
         // A capture can sweep a Shape across the box, so one still shows a
         // shape on the move. The keys are the same ones the timeline edits.

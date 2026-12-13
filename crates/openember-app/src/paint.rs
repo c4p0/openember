@@ -251,6 +251,12 @@ impl State {
                 reset,
                 paused,
             );
+            // Wait for the render before the clock stops, so this row is the
+            // render's own time and the three rows add up to the frame.
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: None,
+            });
             let render_ms = render_started.elapsed().as_secs_f32() * 1000.0;
             self.stats
                 .record(self.timing.mean_step_ms(), volume_ms, render_ms);

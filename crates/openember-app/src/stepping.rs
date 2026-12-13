@@ -60,6 +60,12 @@ impl State {
             self.ui.yaw = crate::camera::orbit_yaw(self.ui.frame);
         }
         self.ui.elapsed += self.ui.sim.dt as f64;
+        // The sim work is submitted here, so wait for it before the clock stops.
+        // Without this the sim showed as zero and its time fell into the render.
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
         self.timing
             .record_step(started.elapsed().as_secs_f32() * 1000.0);
         Ok(())

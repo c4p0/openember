@@ -11,6 +11,7 @@
 
 mod collider;
 mod collider_layout;
+pub mod fields;
 mod force;
 mod force_layout;
 mod force_step;
@@ -219,6 +220,8 @@ pub struct GpuSolver {
     buffer_limit: u64,
     /// How the grid is cut into slabs for the inject source.
     inject_plan: slabs::SlabPlan,
+    /// How every field is cut into slabs, and the limit each slab is held to.
+    field_plans: fields::GridFields,
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
@@ -1351,6 +1354,8 @@ impl GpuSolver {
             .min(slabs::SLAB_LIMIT);
         let buffer_limit = limit.unwrap_or(device_limit).min(device_limit);
         let inject_plan = slabs::SlabPlan::new(cells as u64, 24, buffer_limit);
+        let field_plans =
+            fields::GridFields::new(grid.size[0], grid.size[1], grid.size[2], buffer_limit);
         let inject = inject::InjectPass::new(
             &device,
             &buffers.velocity,
@@ -1402,6 +1407,7 @@ impl GpuSolver {
             inject,
             buffer_limit,
             inject_plan,
+            field_plans,
             collider,
             mask,
             parity: false,
@@ -1423,6 +1429,14 @@ impl GpuSolver {
     /// The plan that cuts the grid into slabs, and how many it found.
     pub fn inject_plan(&self) -> slabs::SlabPlan {
         self.inject_plan
+    }
+
+    /// How every field would be cut into slabs at this device's limit.
+    ///
+    /// The inject source is the only field bound slab by slab today; the rest
+    /// are still bound whole, so this reports the plan the tiling will use.
+    pub fn field_plans(&self) -> &fields::GridFields {
+        &self.field_plans
     }
 
     /// The grid this solver was built for.
