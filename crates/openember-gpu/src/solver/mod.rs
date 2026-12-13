@@ -181,7 +181,6 @@ struct BindGroups {
     forces: [wgpu::BindGroup; 2],
     curl: [wgpu::BindGroup; 2],
     turbulence: [wgpu::BindGroup; 2],
-    divergence: [wgpu::BindGroup; 2],
     smooth: Vec<[wgpu::BindGroup; 2]>,
     restrict: Vec<wgpu::BindGroup>,
     prolong: Vec<wgpu::BindGroup>,
@@ -244,6 +243,9 @@ pub struct GpuSolver {
     advect_groups: Vec<wgpu::BindGroup>,
     /// The layouts the per-slab advection bind groups are built from.
     advect_layouts: AdvectLayouts,
+    /// The layouts the per-slab curl and divergence groups are built from.
+    curl_layout: wgpu::BindGroupLayout,
+    divergence_layout: wgpu::BindGroupLayout,
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
@@ -992,6 +994,8 @@ impl GpuSolver {
             fuel: layouts.advect_fuel.clone(),
             age: layouts.advect_age.clone(),
         };
+        let curl_layout = layouts.curl.clone();
+        let divergence_layout = layouts.divergence.clone();
         let advect_runs =
             slab_pass::plane_runs(&buffers.velocity[0].x.slabs(), grid.size, cells as u64);
         let advect_uniforms: Vec<wgpu::Buffer> = advect_runs
@@ -1113,34 +1117,6 @@ impl GpuSolver {
                         (23, &buffers.noise[0]),
                         (24, &buffers.noise[1]),
                         (25, &buffers.noise[2]),
-                    ],
-                ),
-            ],
-            divergence: [
-                bind_group(
-                    &device,
-                    &layouts.divergence,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (26, &buffers.grid_velocity[0]),
-                        (27, &buffers.grid_velocity[1]),
-                        (28, &buffers.grid_velocity[2]),
-                        (29, &buffers.divergence),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.divergence,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (26, &buffers.grid_velocity[0]),
-                        (27, &buffers.grid_velocity[1]),
-                        (28, &buffers.grid_velocity[2]),
-                        (29, &buffers.divergence),
                     ],
                 ),
             ],
@@ -1504,6 +1480,8 @@ impl GpuSolver {
             advect_uniforms,
             advect_groups,
             advect_layouts,
+            curl_layout,
+            divergence_layout,
             collider,
             mask,
             parity: false,
@@ -2045,6 +2023,64 @@ impl GpuSolver {
         ]
     }
 
+    /// Records the curl pass once for each slab.
+    ///
+    /// Curl reads the velocity at its six neighbours, so each slab gets the two
+    /// halo planes from the slabs beside it before its dispatch.
+    fn encode_curl(&self, encoder: &mut wgpu::CommandEncoder, source: usize) {
+        let velocity = &self.buffers.velocity[source];
+        for run in &self.advect_runs {
+            for field in [&velocity.x, &velocity.y, &velocity.z] {
+                self.encode_field_halo(encoder, field, run);
+            }
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.curl_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (19, self.buffers.curl[0].slab(slab)),
+                    (20, self.buffers.curl[1].slab(slab)),
+                    (21, self.buffers.curl[2].slab(slab)),
+                    (22, self.buffers.curl_magnitude.slab(slab)),
+                ],
+            );
+            let uniform = &self.advect_groups[slab as usize];
+            self.run_with(encoder, &self.pipelines.curl, uniform, &group);
+        }
+    }
+
+    /// Records the divergence pass once for each slab.
+    ///
+    /// Divergence reads the velocity at its six neighbours, so it takes the
+    /// same halo planes the curl pass does.
+    fn encode_divergence(&self, encoder: &mut wgpu::CommandEncoder, source: usize) {
+        let velocity = &self.buffers.velocity[source];
+        for run in &self.advect_runs {
+            for field in [&velocity.x, &velocity.y, &velocity.z] {
+                self.encode_field_halo(encoder, field, run);
+            }
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.divergence_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (26, self.buffers.grid_velocity[0].slab(slab)),
+                    (27, self.buffers.grid_velocity[1].slab(slab)),
+                    (28, self.buffers.grid_velocity[2].slab(slab)),
+                    (29, self.buffers.divergence.slab(slab)),
+                ],
+            );
+            let uniform = &self.advect_groups[slab as usize];
+            self.run_with(encoder, &self.pipelines.divergence, uniform, &group);
+        }
+    }
+
     /// Copies the halo planes a slab reads from the slabs on either side.
     fn encode_advect_halo(
         &self,
@@ -2152,6 +2188,78 @@ impl GpuSolver {
     ///
     /// A test uses it to compare a slab split against a whole field for this
     /// pass alone, without the passes that are still bound whole.
+    /// Runs only the curl and divergence passes, once a slab, for the tests.
+    pub fn curl_divergence_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, p.substeps.max(1));
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("curl and divergence only"),
+            });
+        let current = self.parity as usize;
+        self.encode_curl(&mut encoder, current);
+        self.encode_divergence(&mut encoder, current);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
+
+    /// The divergence field, in grid order, for the tests.
+    pub fn divergence_values(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.divergence)
+    }
+
+    /// The curl magnitude field, in grid order, for the tests.
+    pub fn curl_magnitude_values(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.curl_magnitude)
+    }
+
+    /// Reads one f32 field back, slab by slab, into grid order.
+    fn read_field(&self, field: &field_list::FieldList) -> Result<Vec<f32>, GpuError> {
+        let cells = self.cells as usize;
+        let bytes = cells as u64 * 4;
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("field readback"),
+            size: bytes,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("field readback copy"),
+            });
+        let plan = field.slabs();
+        for index in 0..plan.count {
+            let (start, length) = plan.range(index, cells as u64);
+            encoder.copy_buffer_to_buffer(field.slab(index), 0, &staging, start * 4, length * 4);
+        }
+        let index = self.queue.submit(Some(encoder.finish()));
+        let slice = staging.slice(..);
+        let (sender, receiver) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            })
+            .map_err(|error| GpuError::Readback(error.to_string()))?;
+        receiver
+            .recv()
+            .map_err(|error| GpuError::Readback(error.to_string()))?
+            .map_err(|error| GpuError::Readback(format!("{error:?}")))?;
+        let view = slice
+            .get_mapped_range()
+            .map_err(|error| GpuError::Readback(error.to_string()))?;
+        let floats: &[f32] = bytemuck::cast_slice(&view[..]);
+        let out = floats[..cells.min(floats.len())].to_vec();
+        drop(view);
+        staging.unmap();
+        Ok(out)
+    }
+
     pub fn advect_once(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.prepare(p, p.substeps.max(1));
         let mut encoder = self
@@ -2287,7 +2395,7 @@ impl GpuSolver {
             &self.bindings.forces[current],
         );
         if p.vorticity != 0.0 || p.confinement != 0.0 {
-            self.run(encoder, &self.pipelines.curl, &self.bindings.curl[current]);
+            self.encode_curl(encoder, current);
             if p.vorticity != 0.0 {
                 self.run(
                     encoder,
@@ -2316,11 +2424,7 @@ impl GpuSolver {
             &self.bindings.boundaries[current],
         );
 
-        self.run(
-            encoder,
-            &self.pipelines.divergence,
-            &self.bindings.divergence[current],
-        );
+        self.encode_divergence(encoder, current);
         let plan = self.buffers.divergence.slabs();
         let cells = u64::from(self.cells);
         for index in 0..plan.count {
