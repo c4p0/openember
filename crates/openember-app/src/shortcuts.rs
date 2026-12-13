@@ -52,6 +52,13 @@ pub enum Command {
     ZoomIn,
     ZoomOut,
     Roll,
+    // Node graph and node details
+    FitGraph,
+    SearchGraph,
+    ShowTree,
+    SearchDetails,
+    KeyFilter,
+    RandomSeeds,
     // Edit and app
     Undo,
     Redo,
@@ -70,13 +77,21 @@ pub enum Section {
     Viewport,
     /// The camera.
     Camera,
+    /// The node graph and the node details.
+    Graph,
     /// Editing and the app.
     Edit,
 }
 
 impl Section {
     /// The sections in display order.
-    pub const ALL: [Section; 4] = [Self::Timeline, Self::Viewport, Self::Camera, Self::Edit];
+    pub const ALL: [Section; 5] = [
+        Self::Timeline,
+        Self::Viewport,
+        Self::Camera,
+        Self::Graph,
+        Self::Edit,
+    ];
 
     /// The heading of the section.
     pub fn label(self) -> &'static str {
@@ -84,6 +99,7 @@ impl Section {
             Self::Timeline => "Timeline",
             Self::Viewport => "Viewport",
             Self::Camera => "Camera",
+            Self::Graph => "Node graph",
             Self::Edit => "Edit",
         }
     }
@@ -91,7 +107,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 40] = [
+    pub const ALL: [Command; 46] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -126,6 +142,12 @@ impl Command {
         Self::ZoomIn,
         Self::ZoomOut,
         Self::Roll,
+        Self::FitGraph,
+        Self::SearchGraph,
+        Self::ShowTree,
+        Self::SearchDetails,
+        Self::KeyFilter,
+        Self::RandomSeeds,
         Self::Undo,
         Self::Redo,
         Self::RedoAlt,
@@ -171,6 +193,12 @@ impl Command {
             Self::ZoomIn => "zoom_in",
             Self::ZoomOut => "zoom_out",
             Self::Roll => "roll",
+            Self::FitGraph => "fit_graph",
+            Self::SearchGraph => "search_graph",
+            Self::ShowTree => "show_tree",
+            Self::SearchDetails => "search_details",
+            Self::KeyFilter => "key_filter",
+            Self::RandomSeeds => "random_seeds",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
@@ -217,6 +245,12 @@ impl Command {
             Self::ZoomIn => "Zoom in",
             Self::ZoomOut => "Zoom out",
             Self::Roll => "Roll",
+            Self::FitGraph => "Fit graph to view",
+            Self::SearchGraph => "Search the node graph",
+            Self::ShowTree => "Toggle the node tree",
+            Self::SearchDetails => "Search the node details",
+            Self::KeyFilter => "Keyed rows only",
+            Self::RandomSeeds => "Randomize seeds",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (second key)",
@@ -263,6 +297,12 @@ impl Command {
             | Self::ZoomIn
             | Self::ZoomOut
             | Self::Roll => Section::Camera,
+            Self::FitGraph
+            | Self::SearchGraph
+            | Self::ShowTree
+            | Self::SearchDetails
+            | Self::KeyFilter
+            | Self::RandomSeeds => Section::Graph,
             Self::Undo
             | Self::Redo
             | Self::RedoAlt
@@ -334,6 +374,24 @@ impl Command {
             Self::ZoomIn => plain(Key::Plus),
             Self::ZoomOut => plain(Key::Minus),
             Self::Roll => plain(Key::Num9),
+            // EmberGen frames the selection in the node graph with F, and
+            // keeps the search boxes on Ctrl+F, as every other tool does.
+            Self::FitGraph => plain(Key::F),
+            Self::SearchGraph => ctrl(Key::F),
+            Self::ShowTree => ctrl(Key::B),
+            Self::SearchDetails => Binding {
+                key: Key::F,
+                ctrl: true,
+                shift: true,
+                alt: false,
+            },
+            Self::KeyFilter => ctrl(Key::K),
+            Self::RandomSeeds => Binding {
+                key: Key::S,
+                ctrl: true,
+                shift: true,
+                alt: false,
+            },
             Self::Undo => ctrl(Key::Z),
             Self::Redo => ctrl(Key::Y),
             Self::RedoAlt => Binding {
@@ -854,6 +912,36 @@ impl crate::app::State {
                 } else {
                     self.menu.message = Some("delete works on the node graph".into());
                 }
+            }
+            Command::FitGraph => {
+                self.mode = crate::app::ViewMode::Graph;
+                if self.canvas.selection.is_empty() {
+                    self.canvas_needs_fit = true;
+                    self.canvas.status = "fit to view".into();
+                } else {
+                    crate::graph_toolbar::focus(&mut self.canvas, &self.document, self.graph_area);
+                }
+            }
+            Command::SearchGraph => {
+                self.mode = crate::app::ViewMode::Graph;
+                self.graph_search_focus = true;
+            }
+            Command::ShowTree => {
+                self.graph_tree_open = !self.graph_tree_open;
+                let state = if self.graph_tree_open { "on" } else { "off" };
+                self.canvas.status = format!("node tree {state}");
+            }
+            Command::SearchDetails => self.details_search_focus = true,
+            Command::KeyFilter => {
+                self.details_keys_only = !self.details_keys_only;
+            }
+            Command::RandomSeeds => {
+                let values = crate::graph_toolbar::random_values();
+                let changed = crate::graph_tree::randomise_seeds(&mut self.document.graph, &values);
+                self.canvas.snapshot(&self.document);
+                self.graph_dirty |= changed > 0;
+                self.canvas.edited |= changed > 0;
+                self.canvas.status = format!("{changed} seed(s) changed");
             }
             Command::Quit => self
                 .egui_ctx

@@ -15,8 +15,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Status bar: VRAM used/total, GPU usage %, Sim time, Render time, UI framerate, particle count.
 - [x] Viewport tabs: Scene, Render, Export, plus Camera and Preview.
 - [x] Viewport view dropdown: Simulation (M), Unlit (U), Bounding Box (B), Shapes (H), Backplates (Shift+B, greyed: no backplate yet), Masking, Manipulators (Shift+Q), Move/Rotate/Scale (Shift+8/9/0), Entity icons, Camera gizmo, Render Quality (Ctrl+1/2/3).
-- [ ] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.
-- [ ] Node Details: search, key filter, reset/randomize menu, parameter tabs, override state per row (none / timeline / pin).
+- [x] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.
+- [ ] Node Details: search, key filter, reset/randomize menu, parameter tabs, override state per row (none / timeline / pin). Search, key filter and the per-row override state are done and tested; the reset and randomize menu is still missing.
 - [ ] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list.
 - [ ] Project Manager window with recent presets.
 
@@ -35,8 +35,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Timeline, keyframes, curve editor, loop, substeps.
 - [x] Render passes, HDR, multi-layer EXR, VDB, flipbook, image sequence.
 - [x] Preset library with thumbnails.
-- [ ] Node graph tree and minimap.
-- [ ] Parameter search and override states.
+- [x] Node graph tree and minimap.
+- [x] Parameter search and override states (name filter, keyed filter, none / timeline / pinned chip on each row).
 - [ ] Command, parameter and project palettes.
 - [ ] EmberGen-style dropdowns per pass (Combined, Motion Vector, Six Point, Data).
 - [ ] Particles node and particle view.

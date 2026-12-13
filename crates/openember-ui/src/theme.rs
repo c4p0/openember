@@ -87,16 +87,22 @@ pub fn link_color(active: bool) -> egui::Color32 {
 /// One inspector row: muted label on the left, control on the right, an 8 px
 /// gap. The legacy theme keeps the old row.
 pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+    // The node details filters hide a row before it draws anything.
+    if !crate::details::row_visible(ui, label) {
+        return;
+    }
     if current(ui.ctx()).is_legacy() {
         ui.horizontal(|ui| {
             ui.label(label);
             add(ui);
+            crate::details::chip(ui, label);
         });
     } else {
         ui.horizontal(|ui| {
             ui.label(RichText::new(label).size(FONT_LABEL).color(MUTED));
             ui.add_space(SPACE_8);
             add(ui);
+            crate::details::chip(ui, label);
         });
     }
 }

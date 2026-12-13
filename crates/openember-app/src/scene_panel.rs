@@ -312,17 +312,23 @@ fn blend(ui: &mut Ui, params: &mut BlendParams) -> bool {
 }
 
 fn file_row(ui: &mut Ui, label: &str, value: &mut String) -> bool {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(label)
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        ui.add(egui::TextEdit::singleline(value).desired_width(190.0))
-            .changed()
-    })
-    .inner
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let changed = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new(label)
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            ui.add(egui::TextEdit::singleline(value).desired_width(190.0))
+                .changed()
+        })
+        .inner;
+    openember_ui::details::chip(ui, label);
+    changed
 }
 
 fn error_line(ui: &mut Ui, error: &Option<String>) -> bool {
@@ -697,6 +703,9 @@ fn colour_row(ui: &mut Ui, id: NodeId, color: &mut [f32; 3]) -> bool {
 }
 
 fn xyz_rows(ui: &mut Ui, label: &str, value: &mut [f32; 3], speed: f32) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     let mut changed = false;
     for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
         ui.horizontal(|ui| {
@@ -715,6 +724,7 @@ fn xyz_rows(ui: &mut Ui, label: &str, value: &mut [f32; 3], speed: f32) -> bool 
                 .changed();
         });
     }
+    openember_ui::details::chip(ui, label);
     changed
 }
 
@@ -750,6 +760,9 @@ fn row(
     speed: f32,
     range: std::ops::RangeInclusive<f32>,
 ) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(label)
@@ -757,8 +770,11 @@ fn row(
                 .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
-        ui.add(egui::DragValue::new(value).speed(speed).range(range))
-            .changed()
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
     })
     .inner
 }

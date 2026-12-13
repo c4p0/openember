@@ -135,18 +135,27 @@ pub(crate) fn force_panel(
 /// One labelled drag value.
 /// A whole-number row, for counts.
 fn count(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(label)
-                .size(theme::FONT_SMALL)
-                .color(theme::muted()),
-        );
-        ui.add(egui::DragValue::new(value).range(1..=64)).changed()
-    })
-    .inner
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let changed = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new(label)
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+            ui.add(egui::DragValue::new(value).range(1..=64)).changed()
+        })
+        .inner;
+    openember_ui::details::chip(ui, label);
+    changed
 }
 
 fn number(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(

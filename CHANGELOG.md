@@ -2,6 +2,26 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased]
+
+The node graph and the node details panel follow EmberGen 0.5.3.2.
+
+### Added
+
+- **Node graph:** a node tree on the left, grouped as Emit, Forces, Colliders,
+  Sim, Render and Output, with the feeders of the selected node under it. A
+  search box over the canvas that picks and frames the first match. A minimap
+  in the corner that shows the whole graph and the current view, and moves the
+  view when it is clicked. Buttons for fit to view, focus the selected node,
+  reset zoom, randomize seeds and the tree toggle, each with a status line.
+- **Node details:** a name filter and a keyed-only filter in the panel header,
+  and an override chip at the end of every row that cycles none, timeline and
+  pinned. The three states differ in glyph and in colour.
+- **Hotkeys:** a Node graph section in the key map with Fit graph to view (F),
+  search the node graph (Ctrl+F), toggle the node tree (Ctrl+B), search the
+  node details (Ctrl+Shift+F), keyed rows only (Ctrl+K) and randomize seeds
+  (Ctrl+Shift+S). The map now holds 46 commands.
+
 ## [0.2.0] — 2026-12-13
 
 The window follows EmberGen now, every key is in one map, and each release ships

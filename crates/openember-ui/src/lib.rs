@@ -4,6 +4,7 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
+pub mod details;
 pub mod fonts;
 pub mod meridian;
 pub mod theme;
@@ -1121,6 +1122,9 @@ fn value_row(
     range: RangeInclusive<f32>,
     default: f32,
 ) {
+    if !details::row_visible(ui, label) {
+        return;
+    }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         let width = ui.max_rect().width();
@@ -1162,6 +1166,7 @@ fn value_row(
         {
             *value = random_in(&range, label, ui);
         }
+        details::chip(ui, label);
     });
 }
 

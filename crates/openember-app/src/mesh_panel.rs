@@ -97,6 +97,9 @@ fn row(
     speed: f64,
     range: std::ops::RangeInclusive<f32>,
 ) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).color(theme::muted()));
@@ -107,15 +110,20 @@ fn row(
                     .range(*range.start()..=*range.end()),
             )
             .changed();
+        openember_ui::details::chip(ui, label);
     });
     changed
 }
 
 fn float(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).color(theme::muted()));
         changed = ui.add(DragValue::new(value).speed(0.01)).changed();
     });
+    openember_ui::details::chip(ui, label);
     changed
 }

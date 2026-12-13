@@ -56,6 +56,15 @@ impl State {
         let timeline_ui = &mut self.timeline_ui;
         let library = &mut self.library;
         let view_menu_open = self.view_menu_open;
+        let graph_tree_open = &mut self.graph_tree_open;
+        let graph_search = &mut self.graph_search;
+        let graph_message = &mut self.graph_message;
+        let details_search = &mut self.details_search;
+        let details_keys_only = &mut self.details_keys_only;
+        let row_overrides = &mut self.row_overrides;
+        let graph_area = &mut self.graph_area;
+        let graph_search_focus = &mut self.graph_search_focus;
+        let details_search_focus = &mut self.details_search_focus;
         let shortcuts = &mut self.shortcuts;
         let mut shortcuts_open = shortcuts.open;
         let keys = &self.keys;
@@ -159,17 +168,52 @@ impl State {
             if panel_header(ui, head, "Node Graph", Pane::Graph, layout) {
                 layout_changed = true;
             }
-            let mut child = child(ui, rest);
-            canvas.show(&mut child, rest, document);
+            // The tools of the graph, in the order EmberGen puts them.
+            let (tools, below) = split_header(rest);
+            let mut tools_ui = child(ui, tools);
+            let mut tree_open = *graph_tree_open;
+            crate::graph_toolbar::bar(
+                &mut tools_ui,
+                crate::graph_toolbar::Bar {
+                    canvas,
+                    document,
+                    area: below,
+                    tree_open: &mut tree_open,
+                    search: graph_search,
+                    message: graph_message,
+                    focus_search: *graph_search_focus,
+                },
+            );
+            *graph_search_focus = false;
+            *graph_tree_open = tree_open;
+
+            // The node tree on the left, the canvas beside it.
+            let canvas_rect = if tree_open {
+                let edge = below.min.x + 150.0;
+                let tree_rect = Rect::from_min_max(below.min, pos2(edge, below.max.y));
+                let mut tree_ui = child(ui, tree_rect);
+                crate::graph_toolbar::tree(&mut tree_ui, canvas, document, below);
+                ui.painter()
+                    .vline(edge, below.y_range(), egui::Stroke::new(1.0, theme::line()));
+                Rect::from_min_max(pos2(edge + 1.0, below.min.y), below.max)
+            } else {
+                below
+            };
+
+            let mut child = child(ui, canvas_rect);
+            canvas.show(&mut child, canvas_rect, document);
             if let Some(id) = canvas.selected() {
                 *selected_node = Some(id);
             }
             // The graph is framed once, and again whenever the panel changes
             // size, so a dragged divider never leaves a node outside the view.
-            if needs_fit || std::mem::take(fit_request) || *graph_rect != Some(rest) {
-                canvas.fit(rest, &document.graph);
-                *graph_rect = Some(rest);
+            if needs_fit || std::mem::take(fit_request) || *graph_rect != Some(canvas_rect) {
+                canvas.fit(canvas_rect, &document.graph);
+                *graph_rect = Some(canvas_rect);
             }
+            *graph_area = canvas_rect;
+            // The map sits on top of the canvas, in its corner.
+            crate::graph_toolbar::minimap(ui, canvas, document, canvas_rect);
         }
 
         // The node info.
@@ -182,14 +226,65 @@ impl State {
             let (tabs, rows) = split_header(after_head);
             let mut tab_ui = child(ui, tabs);
             tab_ui.add_space(4.0);
-            info_tabs(&mut tab_ui, info_tab);
+            tab_ui.horizontal(|ui| {
+                info_tabs(ui, info_tab);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(6.0);
+                    let label = if *details_keys_only {
+                        "◆ keyed"
+                    } else {
+                        "◇ keyed"
+                    };
+                    let colour = if *details_keys_only {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(label).size(theme::FONT_SMALL).color(colour),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text("show only rows with a keyframe")
+                        .clicked()
+                    {
+                        *details_keys_only = !*details_keys_only;
+                    }
+                    let field = ui.add(
+                        egui::TextEdit::singleline(details_search)
+                            .hint_text("filter rows")
+                            .desired_width(120.0)
+                            .font(egui::TextStyle::Small),
+                    );
+                    if *details_search_focus {
+                        field.request_focus();
+                        *details_search_focus = false;
+                    }
+                });
+            });
             let mut child = child(ui, rows);
+            // The rows read the filter and the override states from here.
+            let keyed = crate::graph_panel::keyed_labels(document);
+            openember_ui::details::set(
+                ui.ctx(),
+                crate::node_details::Filter {
+                    query: details_search.clone(),
+                    keys_only: *details_keys_only,
+                },
+                &keyed,
+                row_overrides,
+            );
             match info_tab {
                 InfoTab::Properties => {
                     // The scene groups first, with a section header each, then
-                    // the rows of the selected node.
-                    openember_ui::node_info(&mut child, ui_state);
-                    child.separator();
+                    // the rows of the selected node. A filter that is set hides
+                    // the groups, since their controls carry no name to match.
+                    if details_search.trim().is_empty() {
+                        openember_ui::node_info(&mut child, ui_state);
+                        child.separator();
+                    }
                     crate::graph_panel::inspector(
                         &mut child,
                         document,
@@ -197,6 +292,11 @@ impl State {
                         selected_node,
                         ui_state,
                     );
+                    // A click on a row's chip moves that row's state on.
+                    if let Some((label, state)) = openember_ui::details::take_change(ui.ctx()) {
+                        crate::node_details::cycle(row_overrides, &label);
+                        let _ = state;
+                    }
                 }
                 InfoTab::Stats => {
                     child.add_space(4.0);

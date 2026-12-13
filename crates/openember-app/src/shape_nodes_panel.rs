@@ -72,10 +72,14 @@ fn drag(
     speed: f32,
     range: std::ops::RangeInclusive<f32>,
 ) {
+    if !openember_ui::details::row_visible(ui, text) {
+        return;
+    }
     ui.horizontal(|ui| {
         label(ui, text);
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range));
+        openember_ui::details::chip(ui, text);
     });
 }
 

@@ -80,6 +80,15 @@ cargo test --workspace
 **Graph**
 - Node graph with typed ports. One Simulation node feeds one Render node, and
   the viewport updates as you type.
+- A node tree down the left side, grouped as Emit, Forces, Colliders, Sim,
+  Render and Output, and a search box above the canvas: type a name and the
+  first match is picked and framed.
+- Tools for fit to view (F), focus the selected node, back to 100%, randomize
+  seeds and the tree toggle. A minimap in the corner shows the whole graph and
+  the part you are looking at, and a click on it moves the view there.
+- The node details panel filters rows by name and can show only rows that hold
+  a keyframe (Ctrl+K). Each row ends in an override chip: `·` for none, `◆` for
+  the timeline and `▮` for pinned. A click moves it to the next state.
 - Click a node, edit it in the inspector. Keyable numbers take a key from the
   diamond or from a right-click on the number.
 - 55 graph presets and a library of 53 cards, from a candle flame to a plume
@@ -130,6 +139,10 @@ cargo test --workspace
 - PNG flipbook (sprite sheet)
 - EXR, linear HDR, the beauty pass alone or one file with every pass as a layer
 - VDB volume for other 3D tools
+
+![The node graph with the node tree on the left and the minimap in the corner](assets/screenshots/ui_graph_tree_minimap.png)
+
+![The node details panel with a name filter and the three override chips](assets/screenshots/ui_details_filters.png)
 
 ## Roadmap
 

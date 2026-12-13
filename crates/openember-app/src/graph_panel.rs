@@ -23,7 +23,11 @@ pub(crate) fn inspector(
         .show(ui, |ui| {
             ui.add_space(4.0);
             let id = *selected;
-            node_header(ui, document, id);
+            // A filter that is set hides the header too, so the rows it keeps
+            // start at the top of the panel.
+            if !openember_ui::details::filtering(ui.ctx()) {
+                node_header(ui, document, id);
+            }
             if let Some(id) = id {
                 force_changed |= crate::force_panel::force_panel(
                     ui,
@@ -168,6 +172,22 @@ pub(crate) fn inspector(
         });
     let _ = theme;
     force_changed || mesh_changed || shape_changed || mask_changed
+}
+
+/// The row labels the timeline holds a key on: the keyed paths mapped to the
+/// names the rows show, so the key filter and the rows agree.
+pub(crate) fn keyed_labels(document: &Document) -> Vec<String> {
+    let keyed = document.timeline.keyed_paths();
+    let mut labels = crate::node_details::keyed_labels(&crate::keyed_params::SIM, &keyed);
+    labels.extend(crate::node_details::keyed_labels(
+        &crate::keyed_params::EMITTER,
+        &keyed,
+    ));
+    labels.extend(crate::node_details::keyed_labels(
+        &crate::keyed_params::RENDER,
+        &keyed,
+    ));
+    labels
 }
 
 /// The selected node: its name, its type and its summary.

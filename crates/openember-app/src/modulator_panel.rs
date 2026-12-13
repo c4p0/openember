@@ -284,6 +284,9 @@ fn row(
     speed: f32,
     range: std::ops::RangeInclusive<f32>,
 ) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(label)
@@ -291,8 +294,11 @@ fn row(
                 .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
-        ui.add(egui::DragValue::new(value).speed(speed).range(range))
-            .changed()
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
     })
     .inner
 }

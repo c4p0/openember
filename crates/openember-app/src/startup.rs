@@ -41,6 +41,45 @@ impl State {
                 app.shortcuts.open = true;
                 app.shortcuts.query = "".to_string();
             }
+            ShotView::Tree => {
+                app.mode = ViewMode::Graph;
+                if std::env::var("OPENEMBER_PRESET").is_err()
+                    && let Err(error) = app.open_library_preset("vortex_plume")
+                {
+                    app.menu.message = Some(error);
+                }
+                app.graph_tree_open = true;
+                app.canvas_needs_fit = true;
+            }
+            ShotView::Filters => {
+                if std::env::var("OPENEMBER_PRESET").is_err()
+                    && let Err(error) = app.open_library_preset("vortex_plume")
+                {
+                    app.menu.message = Some(error);
+                }
+                // An emitter node is picked, so the rows under the filter are its
+                // own, and two of them carry an override state.
+                if let Some(node) = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .find(|node| matches!(node.kind, openember_graph::NodeKind::Emitter(_)))
+                {
+                    let id = node.id;
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
+                app.details_search = "e".to_string();
+                app.row_overrides.insert(
+                    "Rate (m/s)".to_string(),
+                    crate::node_details::Override::Timeline,
+                );
+                app.row_overrides.insert(
+                    "Temperature".to_string(),
+                    crate::node_details::Override::Pinned,
+                );
+            }
             ShotView::Menu => {
                 app.viewport_tab = crate::app::ViewportTab::Scene;
                 app.view_menu_open = true;
@@ -192,6 +231,15 @@ impl State {
             info_tab: crate::app::InfoTab::Properties,
             viewport_tab: crate::app::ViewportTab::Scene,
             view_menu_open: false,
+            graph_search: String::new(),
+            graph_tree_open: true,
+            graph_message: String::new(),
+            details_search: String::new(),
+            details_keys_only: false,
+            row_overrides: crate::node_details::States::new(),
+            graph_area: egui::Rect::NOTHING,
+            graph_search_focus: false,
+            details_search_focus: false,
             graph_rect: None,
         };
         if let Some(pass) = crate::viewport_bar::from_env() {

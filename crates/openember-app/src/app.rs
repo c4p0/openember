@@ -127,6 +127,24 @@ pub(crate) struct State {
     pub(crate) hover: Option<egui::Pos2>,
     /// True when the view menu is drawn open, for a headless shot.
     pub(crate) view_menu_open: bool,
+    /// Text of the node graph search box.
+    pub(crate) graph_search: String,
+    /// True while the node tree shows.
+    pub(crate) graph_tree_open: bool,
+    /// The line under the graph tools: what the last button did.
+    pub(crate) graph_message: String,
+    /// Text of the node details search box.
+    pub(crate) details_search: String,
+    /// True when the details panel shows only rows with a key.
+    pub(crate) details_keys_only: bool,
+    /// The override state of every row, by row label.
+    pub(crate) row_overrides: crate::node_details::States,
+    /// The graph canvas as it was drawn last, for the keys that need it.
+    pub(crate) graph_area: egui::Rect,
+    /// True for one frame, to put the cursor in the graph search box.
+    pub(crate) graph_search_focus: bool,
+    /// True for one frame, to put the cursor in the details search box.
+    pub(crate) details_search_focus: bool,
     /// The grid quality the artist picked, before the adaptive rule.
     pub(crate) picked_resolution: Resolution,
     /// Sprites drawn on the last frame.
@@ -238,6 +256,10 @@ pub(crate) enum ShotView {
     Menu,
     /// The Scene tab with the bounds, the shapes and the camera gizmo on.
     Overlays,
+    /// The node graph with the node tree and the minimap.
+    Tree,
+    /// The node details with a filter typed and two override states set.
+    Filters,
 }
 
 /// What one drawn frame asked the app to do.
