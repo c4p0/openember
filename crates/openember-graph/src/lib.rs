@@ -21,6 +21,7 @@ mod graph;
 pub mod layout;
 pub mod mask_keys;
 pub mod masks;
+pub mod midi;
 mod node;
 pub mod params;
 mod pin;
@@ -50,7 +51,10 @@ pub use params::{
 pub use params::{
     BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
 };
-pub use params::{CameraImportParams, MeshImportParams, MeshShape, VdbImportParams};
+pub use params::{
+    CameraImportParams, ChannelRoute, MeshImportParams, MeshShape, MidiImportParams, MidiTarget,
+    VdbImportParams,
+};
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
     ForceKind, ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind,

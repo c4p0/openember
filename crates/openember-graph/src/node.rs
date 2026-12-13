@@ -5,8 +5,8 @@ use std::fmt;
 use crate::params::{
     AmbientParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
     ColourAdjustParams, ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams,
-    GradientMapParams, GroundParams, MeshImportParams, ModulatorParams, ParticleParams,
-    PointLightParams, RemapParams, RenderParams, ShadeParams, ShapeBlendParams,
+    GradientMapParams, GroundParams, MeshImportParams, MidiImportParams, ModulatorParams,
+    ParticleParams, PointLightParams, RemapParams, RenderParams, ShadeParams, ShapeBlendParams,
     ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
     SkyboxParams, ToneCurveParams, TransformParams, VdbImportParams, VolumeMaskParams,
 };
@@ -94,6 +94,8 @@ pub enum NodeKind {
     VdbImport(VdbImportParams),
     /// A camera read from a small JSON file.
     CameraImport(CameraImportParams),
+    /// A MIDI file whose channels drive values over the timeline.
+    MidiImport(MidiImportParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -132,6 +134,7 @@ impl NodeKind {
             Self::MeshImport(_) => "Mesh Import",
             Self::VdbImport(_) => "VDB Import",
             Self::CameraImport(_) => "Camera Import",
+            Self::MidiImport(_) => "MIDI Import",
             Self::Render(_) => "Render",
         }
     }
@@ -184,6 +187,7 @@ impl NodeKind {
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
             Self::MeshImport(_) | Self::VdbImport(_) | Self::CameraImport(_) => &[],
+            Self::MidiImport(_) => &[],
             Self::Shape(_) => &[PinKind::Modulator],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -224,7 +228,7 @@ impl NodeKind {
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Collider],
             // A mesh can stand in as a solid and as an emitter surface.
             Self::MeshImport(_) => &[PinKind::Shape, PinKind::Collider],
-            Self::VdbImport(_) | Self::CameraImport(_) => &[PinKind::Scene],
+            Self::VdbImport(_) | Self::CameraImport(_) | Self::MidiImport(_) => &[PinKind::Scene],
             Self::VolumeMask(_) => &[PinKind::Mask],
             Self::Render(_) => &[],
         }
@@ -270,6 +274,7 @@ impl NodeKind {
             Self::MeshImport(MeshImportParams::default()),
             Self::VdbImport(VdbImportParams::default()),
             Self::CameraImport(CameraImportParams::default()),
+            Self::MidiImport(MidiImportParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -313,6 +318,7 @@ impl NodeKind {
             Self::MeshImport(params) => params.summary(),
             Self::VdbImport(params) => params.summary(),
             Self::CameraImport(params) => params.summary(),
+            Self::MidiImport(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

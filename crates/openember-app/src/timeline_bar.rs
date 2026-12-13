@@ -44,6 +44,7 @@ pub fn bar(
     playing: bool,
     state: &mut TimelineUi,
     selected: &[&'static str],
+    notes: &[(u32, u32, u8)],
 ) -> Vec<Action> {
     let mut actions = Vec::new();
     egui::Panel::bottom("openember_timeline")
@@ -104,7 +105,7 @@ pub fn bar(
                 }
             });
             ui.add_space(theme::SPACE_4);
-            if let Some(target) = track(ui, timeline, frame, selected) {
+            if let Some(target) = track(ui, timeline, frame, selected, notes) {
                 actions.push(Action::Seek(target));
             }
         });
@@ -114,7 +115,13 @@ pub fn bar(
 
 /// The scrub track: a rail with a playhead and a dot per key. Returns the
 /// frame under the pointer while it is dragged.
-fn track(ui: &mut Ui, timeline: &Timeline, frame: u64, selected: &[&'static str]) -> Option<u32> {
+fn track(
+    ui: &mut Ui,
+    timeline: &Timeline,
+    frame: u64,
+    selected: &[&'static str],
+    notes: &[(u32, u32, u8)],
+) -> Option<u32> {
     let width = ui.available_width().max(80.0);
     let height = theme::TRACK_HEIGHT + theme::SPACE_16;
     let (rect, response) =
@@ -144,6 +151,25 @@ fn track(ui: &mut Ui, timeline: &Timeline, frame: u64, selected: &[&'static str]
     );
     // One dot per key of the selected node; with nothing selected, one dot per
     // key in the scene, so the rail always says where the keys are.
+    // MIDI notes as blocks above the rail, so it is clear what lands where.
+    let block_top = rail.min.y - theme::SPACE_4 - 2.0;
+    for (start, end, channel) in notes {
+        let left = x_of(*start as f32);
+        let right = x_of(*end as f32).max(left + 2.0);
+        let block = Rect::from_min_max(
+            pos2(left, block_top - 3.0),
+            pos2(right.min(rail.max.x), block_top),
+        );
+        painter.rect_filled(block, 1.0, theme::NOTICE);
+        if *channel == 9 {
+            painter.rect_stroke(
+                block,
+                1.0,
+                Stroke::new(1.0, theme::ACCENT_DEEP),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
     for key in &timeline.keys {
         if !selected.is_empty() && !selected.contains(&key.path.as_str()) {
             continue;

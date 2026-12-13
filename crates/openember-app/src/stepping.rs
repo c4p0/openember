@@ -99,6 +99,18 @@ impl State {
             self.ui.frame as u32,
             &mut self.document.graph,
         );
+        // A routed MIDI channel writes its value last, so a drum hit is not
+        // overwritten by a key on the same frame.
+        let fps = self.document.timeline.fps;
+        if crate::midi_route::apply(
+            &mut self.document,
+            self.ui.frame as u32,
+            fps,
+            &mut self.ui.sim,
+            &mut self.graph_emitters,
+        ) {
+            self.refresh_forces();
+        }
     }
 
     /// Recompiles the forces so a keyed force reaches the solver.

@@ -59,6 +59,9 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         NodeKind::CameraImport(params) => {
             changed |= camera_import(ui, params);
         }
+        NodeKind::MidiImport(params) => {
+            changed |= midi_import(ui, params);
+        }
         _ => return false,
     }
     if let Some(name) = pinned {
@@ -369,6 +372,99 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams) -> bool {
         .size(theme::FONT_SMALL)
         .color(theme::FAINT),
     );
+    error_line(ui, &params.error);
+    changed
+}
+
+fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams) -> bool {
+    use openember_graph::MidiTarget;
+    section(ui, "MIDI Import", "♪ note timing read from a .mid file");
+    let mut changed = file_row(ui, "File", &mut params.path);
+    let tracks = if params.tracks.is_empty() {
+        "no track names".to_string()
+    } else {
+        params.tracks.join(", ")
+    };
+    ui.label(
+        RichText::new(format!(
+            "{} bpm · {} notes",
+            params.tempo.round(),
+            params.notes.len()
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    ui.label(
+        RichText::new(tracks)
+            .size(theme::FONT_SMALL)
+            .color(theme::MUTED),
+    );
+    ui.separator();
+    ui.label(
+        RichText::new("Channels")
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::MUTED),
+    );
+    let mut remove: Option<usize> = None;
+    for (index, route) in params.routes.iter_mut().enumerate() {
+        ui.horizontal(|ui| {
+            let mut channel = route.channel as f32;
+            if ui
+                .add(
+                    egui::DragValue::new(&mut channel)
+                        .speed(0.1)
+                        .range(0.0..=15.0),
+                )
+                .changed()
+            {
+                route.channel = channel.round().clamp(0.0, 15.0) as u8;
+                changed = true;
+            }
+            let mut target = route.target;
+            egui::ComboBox::from_id_salt(("midi_target", index))
+                .selected_text(target.label())
+                .width(110.0)
+                .show_ui(ui, |ui| {
+                    for choice in MidiTarget::ALL {
+                        if ui
+                            .selectable_label(choice == target, choice.label())
+                            .clicked()
+                        {
+                            target = choice;
+                        }
+                    }
+                });
+            if target != route.target {
+                route.target = target;
+                changed = true;
+            }
+            if ui.small_button("remove").clicked() {
+                remove = Some(index);
+            }
+        });
+        ui.horizontal(|ui| {
+            if row(ui, "Gain", &mut route.gain, 0.01, -100.0..=100.0) {
+                changed = true;
+            }
+            if row(ui, "Offset", &mut route.offset, 0.01, -100.0..=100.0) {
+                changed = true;
+            }
+        });
+    }
+    if let Some(index) = remove {
+        params.routes.remove(index);
+        changed = true;
+    }
+    if ui.button("Add channel").clicked() {
+        params.routes.push(openember_graph::ChannelRoute {
+            channel: 0,
+            target: MidiTarget::Fuel,
+            gain: 1.0,
+            offset: 0.0,
+        });
+        changed = true;
+    }
     error_line(ui, &params.error);
     changed
 }

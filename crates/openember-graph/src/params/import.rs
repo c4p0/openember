@@ -137,6 +137,171 @@ impl VdbImportParams {
     }
 }
 
+/// What a MIDI channel drives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MidiTarget {
+    /// The channel drives nothing.
+    #[default]
+    Off,
+    /// Emitter fuel.
+    Fuel,
+    /// Emitter rate multiplier.
+    Rate,
+    /// Emitter temperature.
+    Temperature,
+    /// Sim buoyancy.
+    Buoyancy,
+    /// Wind strength.
+    Wind,
+    /// Blur radius.
+    BlurRadius,
+    /// Light intensity.
+    LightIntensity,
+}
+
+impl MidiTarget {
+    /// Word used in the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Fuel => "fuel",
+            Self::Rate => "rate",
+            Self::Temperature => "temperature",
+            Self::Buoyancy => "buoyancy",
+            Self::Wind => "wind",
+            Self::BlurRadius => "blur radius",
+            Self::LightIntensity => "light intensity",
+        }
+    }
+
+    /// Every choice, in menu order.
+    pub const ALL: [MidiTarget; 8] = [
+        Self::Off,
+        Self::Fuel,
+        Self::Rate,
+        Self::Temperature,
+        Self::Buoyancy,
+        Self::Wind,
+        Self::BlurRadius,
+        Self::LightIntensity,
+    ];
+}
+
+/// One channel driving one value.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChannelRoute {
+    /// MIDI channel, 0 to 15. A drum track is usually 9.
+    pub channel: u8,
+    /// The value this channel drives.
+    pub target: MidiTarget,
+    /// How much one unit of velocity adds.
+    pub gain: f32,
+    /// What the value is when the channel is silent.
+    pub offset: f32,
+}
+
+impl Default for ChannelRoute {
+    fn default() -> Self {
+        Self {
+            channel: 0,
+            target: MidiTarget::Off,
+            gain: 1.0,
+            offset: 0.0,
+        }
+    }
+}
+
+/// A MIDI file, and what each of its channels drives.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MidiImportParams {
+    /// The file, relative to the working folder. `.mid` or a `.json` note list.
+    pub path: String,
+    /// One routing per channel that drives something.
+    pub routes: Vec<ChannelRoute>,
+    /// Beats per minute, once the file loads. Not saved.
+    #[serde(skip)]
+    pub tempo: f32,
+    /// Track names, once the file loads. Not saved.
+    #[serde(skip)]
+    pub tracks: Vec<String>,
+    /// Every note, in time order. Not saved.
+    #[serde(skip)]
+    pub notes: Vec<crate::midi::Note>,
+    /// Why the file could not be read, when it could not. Not saved.
+    #[serde(skip)]
+    pub error: Option<String>,
+}
+
+impl Default for MidiImportParams {
+    fn default() -> Self {
+        Self {
+            path: String::new(),
+            routes: vec![ChannelRoute {
+                channel: 9,
+                target: MidiTarget::Fuel,
+                gain: 3.0,
+                offset: 0.2,
+            }],
+            tempo: 0.0,
+            tracks: Vec::new(),
+            notes: Vec::new(),
+            error: None,
+        }
+    }
+}
+
+impl MidiImportParams {
+    /// True when the node should read a file.
+    pub fn active(&self) -> bool {
+        !self.path.trim().is_empty()
+    }
+
+    /// One line for the node chip.
+    pub fn summary(&self) -> String {
+        if !self.active() {
+            return "no file yet".to_string();
+        }
+        if self.error.is_some() {
+            return self.path.clone();
+        }
+        format!(
+            "{} bpm · {} notes · {} track(s)",
+            self.tempo.round(),
+            self.notes.len(),
+            self.tracks.len()
+        )
+    }
+
+    /// The routing for one channel, when it drives something.
+    pub fn route(&self, channel: u8) -> Option<ChannelRoute> {
+        self.routes
+            .iter()
+            .copied()
+            .find(|route| route.channel == channel && route.target != MidiTarget::Off)
+    }
+
+    /// The value a channel writes at a frame, with its gain and offset.
+    pub fn value_at(&self, channel: u8, frame: u32, fps: u32) -> Option<f32> {
+        let route = self.route(channel)?;
+        let velocity = self.file_velocity(channel, frame, fps);
+        Some(route.offset + velocity * route.gain)
+    }
+
+    /// The strongest note on a channel at a frame, 0 between notes.
+    pub fn file_velocity(&self, channel: u8, frame: u32, fps: u32) -> f32 {
+        let fps = fps.max(1) as f32;
+        let seconds = frame as f32 / fps;
+        self.notes
+            .iter()
+            .filter(|note| note.channel == channel)
+            .filter(|note| seconds + 1.0e-4 >= note.time && seconds < note.time + note.length)
+            .fold(0.0f32, |best, note| best.max(note.velocity))
+    }
+}
+
 /// A camera read from a small JSON file, so a shot from another tool matches.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

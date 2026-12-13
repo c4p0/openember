@@ -35,6 +35,7 @@ mod menu;
 mod mesh_gizmo;
 mod mesh_panel;
 mod mesh_root;
+mod midi_route;
 mod modulate;
 mod modulator_panel;
 mod paint;

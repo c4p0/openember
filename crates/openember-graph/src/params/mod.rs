@@ -30,7 +30,10 @@ pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceParams};
 pub use hole::{Hole, HoleKind};
-pub use import::{CameraImportParams, MeshImportParams, VdbImportParams};
+pub use import::{
+    CameraImportParams, ChannelRoute, MeshImportParams, MidiImportParams, MidiTarget,
+    VdbImportParams,
+};
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use modulator::{BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape};
 pub use particles::{ColourStop, ParticleParams};

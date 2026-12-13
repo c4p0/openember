@@ -361,6 +361,30 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     }
                 }
             }
+            NodeKind::MidiImport(params) => {
+                if !params.active() {
+                    params.tempo = 0.0;
+                    params.tracks.clear();
+                    params.notes.clear();
+                    params.error = None;
+                    continue;
+                }
+                let path = resolve(root, &params.path);
+                match openember_graph::midi::MidiFile::load(&path) {
+                    Ok(file) => {
+                        params.tempo = file.tempo;
+                        params.tracks = file.tracks.clone();
+                        params.notes = file.notes;
+                        params.error = None;
+                    }
+                    Err(error) => {
+                        params.tempo = 0.0;
+                        params.tracks.clear();
+                        params.notes.clear();
+                        params.error = Some(error);
+                    }
+                }
+            }
             NodeKind::CameraImport(params) => {
                 if !params.active() {
                     params.error = None;

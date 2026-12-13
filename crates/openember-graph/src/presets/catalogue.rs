@@ -20,7 +20,7 @@ pub struct PresetMeta {
 }
 
 /// Every preset in the library, sorted by title.
-pub const CATALOGUE: [PresetMeta; 52] = [
+pub const CATALOGUE: [PresetMeta; 53] = [
     PresetMeta {
         name: "box_jet",
         title: "Box Jet",
@@ -394,6 +394,14 @@ pub const CATALOGUE: [PresetMeta; 52] = [
         title: "Keyed Burst",
         description: "A plume that bursts from a keyed fuel, then thins out and stops.",
         tags: &["timeline", "keys", "emitter", "smoke"],
+        resolution: 128,
+        frames: 120,
+    },
+    PresetMeta {
+        name: "midi_pulse",
+        title: "MIDI Pulse",
+        description: "A plume whose fuel is pulsed by a drum channel in a MIDI file.",
+        tags: &["midi", "timeline", "emitter", "smoke"],
         resolution: 128,
         frames: 120,
     },

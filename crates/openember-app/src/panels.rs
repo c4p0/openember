@@ -52,6 +52,28 @@ impl State {
                 .unwrap_or(&[]),
             None => &[],
         };
+        let notes: Vec<(u32, u32, u8)> = document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match &node.kind {
+                openember_graph::NodeKind::MidiImport(params) if params.error.is_none() => {
+                    Some(params.notes.clone())
+                }
+                _ => None,
+            })
+            .map(|notes| {
+                let fps = document.timeline.fps.max(1) as f32;
+                notes
+                    .iter()
+                    .map(|note| {
+                        let start = (note.time * fps).round() as u32;
+                        let end = ((note.time + note.length) * fps).ceil() as u32;
+                        (start, end.max(start + 1), note.channel)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let timeline_actions = crate::timeline_bar::bar(
             ui,
             &mut document.timeline,
@@ -59,6 +81,7 @@ impl State {
             ui_state.playing,
             timeline_ui,
             keyed_paths,
+            &notes,
         );
         crate::curve_editor::window(
             ui,

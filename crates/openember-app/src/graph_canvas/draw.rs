@@ -240,6 +240,7 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
         openember_graph::NodeKind::MeshImport(_) => Some(("mesh", theme::NOTICE)),
         openember_graph::NodeKind::VdbImport(_) => Some(("vdb", theme::NOTICE)),
         openember_graph::NodeKind::CameraImport(_) => Some(("shot", theme::NOTICE)),
+        openember_graph::NodeKind::MidiImport(_) => Some(("midi", theme::NOTICE)),
         openember_graph::NodeKind::Remap(_) => Some(("remap", theme::NOTICE)),
         openember_graph::NodeKind::Transform(_) => Some(("xform", theme::NOTICE)),
         openember_graph::NodeKind::PointLight(_) => Some(("point", theme::NOTICE)),
