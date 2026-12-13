@@ -11,6 +11,7 @@
 
 mod collider;
 mod collider_layout;
+mod field_list;
 pub mod fields;
 mod force;
 mod force_layout;
@@ -33,6 +34,8 @@ use bytemuck::{Pod, Zeroable};
 use openember_core::{Grid, SimError, SimParams, Solver, Volume};
 
 use crate::GpuError;
+
+use field_list::FieldList;
 
 /// One workgroup covers 8x8x2 cells.
 const WORKGROUP: (u32, u32, u32) = (8, 8, 2);
@@ -99,33 +102,33 @@ struct GridUniform {
 }
 
 struct VelocityBuffers {
-    x: wgpu::Buffer,
-    y: wgpu::Buffer,
-    z: wgpu::Buffer,
+    x: FieldList,
+    y: FieldList,
+    z: FieldList,
 }
 
 struct ScalarBuffers {
-    density: wgpu::Buffer,
-    temperature: wgpu::Buffer,
-    fuel: wgpu::Buffer,
+    density: FieldList,
+    temperature: FieldList,
+    fuel: FieldList,
     /// The age of the smoke at each cell, in seconds.
-    age: wgpu::Buffer,
+    age: FieldList,
 }
 
 struct Level {
-    pressure: [wgpu::Buffer; 2],
-    rhs: wgpu::Buffer,
+    pressure: [FieldList; 2],
+    rhs: FieldList,
 }
 
 struct Buffers {
     velocity: [VelocityBuffers; 2],
     scalars: [ScalarBuffers; 2],
     levels: Vec<Level>,
-    divergence: wgpu::Buffer,
-    curl: [wgpu::Buffer; 3],
-    curl_magnitude: wgpu::Buffer,
-    grid_velocity: [wgpu::Buffer; 3],
-    noise: [wgpu::Buffer; 3],
+    divergence: FieldList,
+    curl: [FieldList; 3],
+    curl_magnitude: FieldList,
+    grid_velocity: [FieldList; 3],
+    noise: [FieldList; 3],
 }
 
 struct Layouts {
@@ -286,6 +289,13 @@ impl GpuSolver {
                 limit: device.limits().max_buffer_size,
             });
         }
+        // One field a cell. A field's slabs follow the device's own limits, not
+        // the smaller limit `with_limit` gives the mask, collider and inject
+        // buffers, and `FieldList` holds each slab under `slabs::SLAB_LIMIT`.
+        let field_limit = device
+            .limits()
+            .max_buffer_size
+            .min(device.limits().max_storage_buffer_binding_size);
 
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("solver uniforms"),
@@ -408,23 +418,23 @@ impl GpuSolver {
             .collect();
 
         let velocity = [
-            velocity_buffers(&device, "velocity A", bytes),
-            velocity_buffers(&device, "velocity B", bytes),
+            velocity_buffers(&device, "velocity A", cells as u64, field_limit),
+            velocity_buffers(&device, "velocity B", cells as u64, field_limit),
         ];
         let scalars = [
-            scalar_buffers(&device, "scalars A", bytes),
-            scalar_buffers(&device, "scalars B", bytes),
+            scalar_buffers(&device, "scalars A", cells as u64, field_limit),
+            scalar_buffers(&device, "scalars B", cells as u64, field_limit),
         ];
         let levels: Vec<Level> = level_dims
             .iter()
             .map(|dims| {
-                let level_bytes = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]) * 4;
+                let level_cells = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]);
                 Level {
                     pressure: [
-                        storage_buffer(&device, "level pressure A", level_bytes),
-                        storage_buffer(&device, "level pressure B", level_bytes),
+                        FieldList::new(&device, "level pressure A", level_cells, 4, field_limit),
+                        FieldList::new(&device, "level pressure B", level_cells, 4, field_limit),
                     ],
-                    rhs: storage_buffer(&device, "level rhs", level_bytes),
+                    rhs: FieldList::new(&device, "level rhs", level_cells, 4, field_limit),
                 }
             })
             .collect();
@@ -435,7 +445,7 @@ impl GpuSolver {
         let temperature_view =
             temperature_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let divergence = storage_buffer(&device, "divergence", bytes);
+        let divergence = FieldList::new(&device, "divergence", cells as u64, 4, field_limit);
         let max_speed_buffer = storage_buffer(&device, "max speed", 4);
         let max_speed_readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("max speed readback"),
@@ -444,20 +454,27 @@ impl GpuSolver {
             mapped_at_creation: false,
         });
         let curl = [
-            storage_buffer(&device, "curl x", bytes),
-            storage_buffer(&device, "curl y", bytes),
-            storage_buffer(&device, "curl z", bytes),
+            FieldList::new(&device, "curl x", cells as u64, 4, field_limit),
+            FieldList::new(&device, "curl y", cells as u64, 4, field_limit),
+            FieldList::new(&device, "curl z", cells as u64, 4, field_limit),
         ];
-        let curl_magnitude = storage_buffer(&device, "curl magnitude", bytes);
+        let curl_magnitude =
+            FieldList::new(&device, "curl magnitude", cells as u64, 4, field_limit);
         let grid_velocity = [
-            storage_buffer(&device, "grid velocity x", bytes),
-            storage_buffer(&device, "grid velocity y", bytes),
-            storage_buffer(&device, "grid velocity z", bytes),
+            FieldList::new(&device, "grid velocity x", cells as u64, 4, field_limit),
+            FieldList::new(&device, "grid velocity y", cells as u64, 4, field_limit),
+            FieldList::new(&device, "grid velocity z", cells as u64, 4, field_limit),
         ];
         let noise_buffers = [
-            storage_buffer(&device, "noise x", bytes),
-            storage_buffer(&device, "noise y", bytes),
-            storage_buffer(&device, "noise z", bytes),
+            FieldList::new(&device, "noise x", cells as u64, 4, field_limit),
+            FieldList::new(&device, "noise y", cells as u64, 4, field_limit),
+            FieldList::new(&device, "noise z", cells as u64, 4, field_limit),
+        ];
+        // The noise fields bound as a fixed three-buffer array by the emitter.
+        let noise_singles = [
+            noise_buffers[0].single().clone(),
+            noise_buffers[1].single().clone(),
+            noise_buffers[2].single().clone(),
         ];
         let buffers = Buffers {
             velocity,
@@ -1280,7 +1297,7 @@ impl GpuSolver {
                     &buffers.scalars[0].temperature,
                     &buffers.velocity[0].y,
                     &buffers.scalars[0].age,
-                    &buffers.noise,
+                    &noise_singles,
                     &buffers.noise[0],
                     &density_view,
                 ),
@@ -1291,7 +1308,7 @@ impl GpuSolver {
                     &buffers.scalars[1].temperature,
                     &buffers.velocity[1].y,
                     &buffers.scalars[1].age,
-                    &buffers.noise,
+                    &noise_singles,
                     &buffers.noise[0],
                     &density_view,
                 ),
@@ -2356,20 +2373,20 @@ fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     })
 }
 
-fn velocity_buffers(device: &wgpu::Device, label: &str, size: u64) -> VelocityBuffers {
+fn velocity_buffers(device: &wgpu::Device, label: &str, cells: u64, limit: u64) -> VelocityBuffers {
     VelocityBuffers {
-        x: storage_buffer(device, &format!("{label} x"), size),
-        y: storage_buffer(device, &format!("{label} y"), size),
-        z: storage_buffer(device, &format!("{label} z"), size),
+        x: FieldList::new(device, &format!("{label} x"), cells, 4, limit),
+        y: FieldList::new(device, &format!("{label} y"), cells, 4, limit),
+        z: FieldList::new(device, &format!("{label} z"), cells, 4, limit),
     }
 }
 
-fn scalar_buffers(device: &wgpu::Device, label: &str, size: u64) -> ScalarBuffers {
+fn scalar_buffers(device: &wgpu::Device, label: &str, cells: u64, limit: u64) -> ScalarBuffers {
     ScalarBuffers {
-        density: storage_buffer(device, &format!("{label} density"), size),
-        temperature: storage_buffer(device, &format!("{label} temperature"), size),
-        fuel: storage_buffer(device, &format!("{label} fuel"), size),
-        age: storage_buffer(device, &format!("{label} age"), size),
+        density: FieldList::new(device, &format!("{label} density"), cells, 4, limit),
+        temperature: FieldList::new(device, &format!("{label} temperature"), cells, 4, limit),
+        fuel: FieldList::new(device, &format!("{label} fuel"), cells, 4, limit),
+        age: FieldList::new(device, &format!("{label} age"), cells, 4, limit),
     }
 }
 
