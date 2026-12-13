@@ -4,8 +4,14 @@
 //! Simulation node gets a solver of its own, with only the emitters that link
 //! into it, so a Blend node can put two separate plumes side by side.
 
+use std::path::Path;
+
+use openember_core::Grid;
 use openember_gpu::GpuSolver;
-use openember_graph::{EmitterSource, Graph, NodeId, NodeKind, Pin, PinKind, PinRef};
+use openember_graph::{
+    CompiledForce, EmitterSource, Graph, MaskGrid, NodeId, NodeKind, Pin, PinKind, PinRef,
+    force_scale, mask_fields,
+};
 
 /// The emitters that feed a second Simulation node, compiled on their own.
 /// The graph's compiled list only walks the first Simulation node.
@@ -14,7 +20,40 @@ fn compiled_emitters(state: &State, sim: NodeId) -> Vec<EmitterSource> {
 }
 
 use crate::app::{AppError, State};
-use crate::graph_scene;
+use crate::graph_scene::{self, SolidField};
+
+/// The physics that belongs to the second Simulation node alone.
+///
+/// Forces, volume masks and colliders are read from the links into that node,
+/// so a force wired to one Simulation bends only that plume and a force wired
+/// to neither reaches neither solver.
+pub(crate) struct SecondPhysics {
+    /// Forces wired to the second node.
+    pub(crate) forces: Vec<CompiledForce>,
+    /// Per-cell volume masks of the second node.
+    pub(crate) masks: Vec<MaskGrid>,
+    /// Product of the force-channel masks.
+    pub(crate) force_scale: f32,
+    /// Solid masks of the second node's colliders.
+    pub(crate) colliders: Vec<SolidField>,
+}
+
+/// Compiles the second node's own physics. None when it cannot be read, which
+/// leaves the second solver with no forces rather than the first one's.
+fn physics_for(
+    graph: &Graph,
+    sim: NodeId,
+    root: Option<&Path>,
+    grid: Grid,
+) -> Option<SecondPhysics> {
+    let compiled = openember_graph::compile_for(graph, sim, root).ok()?;
+    Some(SecondPhysics {
+        masks: mask_fields(grid, &compiled.masks),
+        force_scale: force_scale(&compiled.masks),
+        colliders: graph_scene::load_colliders(grid, &compiled.colliders, root).ok()?,
+        forces: compiled.forces,
+    })
+}
 
 /// The second Simulation node, when the graph has two. The first one in the
 /// node order keeps the main solver.
@@ -65,6 +104,12 @@ impl State {
             return Ok(());
         };
         let emitters = compiled_emitters(self, sim);
+        self.second_physics = physics_for(
+            &self.document.graph,
+            sim,
+            self.document_path.as_deref(),
+            self.grid,
+        );
         self.second = Some(
             GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
                 .map_err(|error| AppError::Simulation(error.to_string()))?,
@@ -72,13 +117,16 @@ impl State {
         if emitters.is_empty() {
             return Ok(());
         }
+        let Some(physics) = self.second_physics.as_ref() else {
+            return Ok(());
+        };
         let scene = graph_scene::GraphScene {
             emitters: &emitters,
             timeline: &self.document.timeline,
-            forces: &self.graph_forces,
-            masks: &self.graph_mask_grids,
-            force_scale: self.graph_force_scale,
-            colliders: &self.graph_colliders,
+            forces: &physics.forces,
+            masks: &physics.masks,
+            force_scale: physics.force_scale,
+            colliders: &physics.colliders,
         };
         let seeded = self.second.as_mut().map(|solver| {
             graph_scene::seed(
@@ -95,6 +143,20 @@ impl State {
         }
     }
 
+    /// Recompiles the second node's physics after an edit or a keyed value.
+    pub(crate) fn refresh_second_physics(&mut self) {
+        let Some(sim) = second_simulation(&self.document.graph) else {
+            self.second_physics = None;
+            return;
+        };
+        self.second_physics = physics_for(
+            &self.document.graph,
+            sim,
+            self.document_path.as_deref(),
+            self.grid,
+        );
+    }
+
     /// Steps the second solver by one frame with the same clock and forces.
     pub(crate) fn step_second(&mut self) -> Result<(), AppError> {
         let Some(sim) = second_simulation(&self.document.graph) else {
@@ -108,15 +170,18 @@ impl State {
         if emitters.is_empty() {
             return Ok(());
         }
+        let Some(physics) = self.second_physics.as_ref() else {
+            return Ok(());
+        };
         let time = self.ui.elapsed as f32;
         let frame = self.ui.frame as f32;
         let scene = graph_scene::GraphScene {
             emitters: &emitters,
             timeline: &self.document.timeline,
-            forces: &self.graph_forces,
-            masks: &self.graph_mask_grids,
-            force_scale: self.graph_force_scale,
-            colliders: &self.graph_colliders,
+            forces: &physics.forces,
+            masks: &physics.masks,
+            force_scale: physics.force_scale,
+            colliders: &physics.colliders,
         };
         let stepped = self
             .second

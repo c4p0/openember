@@ -37,7 +37,8 @@ pub use camera::{
     CameraParams, FOCAL_MAX, FOCAL_MIN, PITCH_LIMIT, ZOOM_MAX, ZOOM_MIN, aim, orbit_direction,
 };
 pub use compile::{
-    CompiledForce, CompiledGraph, EmitterSource, compile, compile_with_root, emitters_for,
+    CompiledForce, CompiledGraph, CompiledSim, EmitterSource, compile, compile_for,
+    compile_with_root, emitters_for,
 };
 pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document};
 pub use graph::{Graph, Link};

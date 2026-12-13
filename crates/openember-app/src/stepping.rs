@@ -134,6 +134,9 @@ impl State {
         {
             self.graph_forces = compiled.forces;
         }
+        // The second Simulation node keeps its own force list, so a keyed force
+        // wired to it reaches that solver and not the first one.
+        self.refresh_second_physics();
     }
 
     /// Writes keyed collider values into the document and re-voxelises when any

@@ -229,7 +229,6 @@ pub struct VolumeRenderer {
     sprite_buffer: wgpu::Buffer,
     sprite_capacity: u32,
     sprite_count: u32,
-    sprite_style: [f32; 2],
     grid: Grid,
     camera_position: Vec3,
     camera_target: Vec3,
@@ -785,7 +784,6 @@ impl VolumeRenderer {
             sprite_buffer,
             sprite_capacity,
             sprite_count: 0,
-            sprite_style: [1.0, 0.5],
             hdr: None,
             samples: 0,
             look: LookSettings::legacy(),
@@ -794,16 +792,14 @@ impl VolumeRenderer {
 
     /// Sets the sprites the particle emitters draw this frame.
     ///
-    /// `style` is the roundness and the sharpness of the falloff, both 0 to 1.
+    /// Each sprite carries the roundness and sharpness of its own emitter.
     /// An empty list draws nothing.
     pub fn set_sprites(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         sprites: &[SpriteInstance],
-        style: [f32; 2],
     ) {
-        self.sprite_style = [style[0].clamp(0.0, 1.0), style[1].clamp(0.0, 1.0)];
         let count = sprites.len().min(65_535);
         self.sprite_count = count as u32;
         if count == 0 {
@@ -1946,8 +1942,8 @@ impl VolumeRenderer {
             // The volume's ramp scale, so a sprite reads the same ramp the smoke does.
             ramp: [self.look.ramp_scale.max(1.0e-4), 0.0, 0.0, 0.0],
             shape: [
-                self.sprite_style[0],
-                self.sprite_style[1],
+                0.0,
+                0.0,
                 nx.max(ny).max(nz) as f32,
                 self.look.ramp_source as f32,
             ],

@@ -68,6 +68,8 @@ pub(crate) struct State {
     pub(crate) solver: GpuSolver,
     /// The solver of a second Simulation node, when the graph has one.
     pub(crate) second: Option<GpuSolver>,
+    /// Forces, masks and colliders wired to the second Simulation node.
+    pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,
     pub(crate) ui: UiState,
     pub(crate) menu: MenuState,

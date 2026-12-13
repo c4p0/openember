@@ -15,19 +15,30 @@ pub struct SpriteInstance {
     pub life: f32,
     /// How much of the ramp colour it adds.
     pub brightness: f32,
-    /// Extra padding, so the instance is two `vec4`s on the GPU.
-    pub _pad: [f32; 2],
+    /// 0 is a square puff, 1 a round one. Read from the emitter that made it.
+    pub roundness: f32,
+    /// 0 is a soft puff, 1 a crisp edge.
+    pub sharpness: f32,
 }
 
 impl SpriteInstance {
-    /// An instance with the padding filled in.
-    pub fn new(position: [f32; 3], radius: f32, life: f32, brightness: f32) -> Self {
+    /// An instance, with the falloff of the emitter that made it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        position: [f32; 3],
+        radius: f32,
+        life: f32,
+        brightness: f32,
+        roundness: f32,
+        sharpness: f32,
+    ) -> Self {
         Self {
             position,
             radius: radius.max(0.0),
             life: life.clamp(0.0, 1.0),
             brightness: brightness.max(0.0),
-            _pad: [0.0; 2],
+            roundness: roundness.clamp(0.0, 1.0),
+            sharpness: sharpness.clamp(0.0, 1.0),
         }
     }
 
@@ -40,8 +51,8 @@ impl SpriteInstance {
             self.radius,
             self.life,
             self.brightness,
-            self._pad[0],
-            self._pad[1],
+            self.roundness,
+            self.sharpness,
         ]
     }
 }

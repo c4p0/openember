@@ -24,6 +24,7 @@ mod library_slabs;
 mod library_smoke;
 mod library_sparks;
 mod library_timeline;
+mod library_twin;
 mod library_volume;
 mod look;
 mod plume;
@@ -70,13 +71,14 @@ pub use library_smoke::{
 };
 pub use library_sparks::{embers_document, sparks_document};
 pub use library_timeline::keyed_burst_document;
+pub use library_twin::{twin_colliders_document, twin_wind_document};
 pub use library_volume::thin_haze_document;
 pub use look::{LOOK_PRESET_NAMES, look_fire_document, look_fire_legacy_document, look_preset};
 pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 58] = [
+pub const GRAPH_PRESET_NAMES: [&str; 60] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -135,6 +137,8 @@ pub const GRAPH_PRESET_NAMES: [&str; 58] = [
     "keyed_burst",
     "midi_pulse",
     "twin_plumes",
+    "twin_wind",
+    "twin_colliders",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -197,6 +201,8 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "keyed_burst" => Some(keyed_burst_document()),
         "midi_pulse" => Some(midi_pulse_document()),
         "twin_plumes" => Some(twin_plumes_document()),
+        "twin_wind" => Some(twin_wind_document()),
+        "twin_colliders" => Some(twin_colliders_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;

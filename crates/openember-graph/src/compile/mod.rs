@@ -98,6 +98,27 @@ pub struct CompiledGraph {
     pub resolution: u32,
 }
 
+/// The pieces of the graph that feed one Simulation node.
+///
+/// A graph with two Simulation nodes runs a solver for each, and each solver
+/// takes only the emitters, forces, colliders and masks wired into its own
+/// node. A force linked to neither node reaches neither solver.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompiledSim {
+    /// Frozen solver parameters.
+    pub params: SimParams,
+    /// Emitters, in node id order.
+    pub emitters: Vec<EmitterSource>,
+    /// Forces wired to this node, in node id order.
+    pub forces: Vec<CompiledForce>,
+    /// Colliders wired to this node, in node id order.
+    pub colliders: Vec<ColliderParams>,
+    /// Volume masks wired to this node, upstream masks first.
+    pub masks: Vec<CompiledMask>,
+    /// Cells along one axis of the grid.
+    pub resolution: u32,
+}
+
 /// Compiles the graph. One Simulation node is required.
 ///
 /// Mesh paths are read relative to the working folder.
@@ -129,6 +150,48 @@ pub fn compile_with_root(graph: &Graph, root: Option<&Path>) -> Result<CompiledG
         render,
         resolution: sim.grid_resolution,
     })
+}
+
+/// Compiles one Simulation node's own inputs.
+///
+/// This is the second solver's view of the graph: forces, colliders and masks
+/// come from the links into that node, and mesh solids follow that node's own
+/// Collider input. `compile` keeps its graph-wide mesh solids for the first
+/// solver, so an old scene solves exactly as it did before.
+pub fn compile_for(
+    graph: &Graph,
+    sim: NodeId,
+    root: Option<&Path>,
+) -> Result<CompiledSim, GraphError> {
+    graph.validate()?;
+    let node = graph.node(sim).ok_or(GraphError::NoSimulation)?;
+    let NodeKind::Simulation(params) = &node.kind else {
+        return Err(GraphError::NoSimulation);
+    };
+    let emitters = collect_emitters(graph, sim, root);
+    let forces = collect_forces(graph, sim);
+    let mut colliders = collect_colliders(graph, sim);
+    colliders.extend(mesh_solids_wired(graph, sim, root));
+    let masks = collect_masks(graph, sim);
+    Ok(CompiledSim {
+        params: params.to_sim_params(),
+        emitters,
+        forces,
+        colliders,
+        masks,
+        resolution: params.grid_resolution,
+    })
+}
+
+/// Mesh solids linked into a Simulation node's own Collider input.
+fn mesh_solids_wired(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<ColliderParams> {
+    let input = PinRef::new(sim, Pin::input(PinKind::Collider));
+    let wired: Vec<NodeId> = graph
+        .links_into(input)
+        .iter()
+        .map(|link| link.from.node)
+        .collect();
+    mesh_solids_in(graph, root, Some(&wired))
 }
 
 /// Every Emitter node that feeds `sim`, for a graph with more than one
@@ -397,8 +460,22 @@ fn shape_scale(shape: &ShapeParams) -> f32 {
 /// solid cell the same way for every collider, so the inside is marked rather
 /// than adding a new boundary rule.
 fn mesh_solids(graph: &Graph, root: Option<&Path>) -> Vec<ColliderParams> {
+    mesh_solids_in(graph, root, None)
+}
+
+/// Mesh solids of the graph, or of the listed nodes only.
+fn mesh_solids_in(
+    graph: &Graph,
+    root: Option<&Path>,
+    only: Option<&[NodeId]>,
+) -> Vec<ColliderParams> {
     let mut out = Vec::new();
     for node in graph.nodes() {
+        if let Some(only) = only
+            && !only.contains(&node.id)
+        {
+            continue;
+        }
         // A Shape node's mesh and a Mesh Import node are both solids, so a
         // mesh added as an import collides without a second node.
         let (mesh, base, scale) = match &node.kind {

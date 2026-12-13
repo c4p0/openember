@@ -125,6 +125,7 @@ impl State {
             renderer,
             solver,
             second: None,
+            second_physics: None,
             grid,
             applied_resolution: ui.resolution,
             applied_preset: ui.preset,

@@ -128,9 +128,8 @@ impl State {
                     &self.document.graph,
                     self.ui.frame as f32 * self.ui.sim.dt,
                 );
-                if let Some((list, style)) = sprites {
-                    self.renderer
-                        .set_sprites(&self.device, &self.queue, &list, style);
+                if let Some(list) = sprites {
+                    self.renderer.set_sprites(&self.device, &self.queue, &list);
                 } else {
                     self.renderer.clear_sprites();
                 }
@@ -375,5 +374,7 @@ impl State {
         {
             self.graph_colliders = fields;
         }
+        // The second solver's colliders follow the same edit.
+        self.refresh_second_physics();
     }
 }

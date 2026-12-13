@@ -27,6 +27,8 @@ struct VertexOut {
     @location(0) local: vec2<f32>,
     // Colour from the look ramp, then the brightness and the smoke in front.
     @location(1) colour: vec4<f32>,
+    // Roundness and sharpness of this sprite's emitter.
+    @location(2) style: vec2<f32>,
 };
 
 // Transmittance through the smoke between the eye and a point. Ten steps, so a
@@ -96,6 +98,8 @@ fn vs_main(
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;
     output.colour = vec4<f32>(colour, front);
+    // The falloff shape belongs to the emitter that made this sprite.
+    output.style = vec2<f32>(clamp(extra.z, 0.0, 1.0), clamp(extra.w, 0.0, 1.0));
     return output;
 }
 
@@ -103,8 +107,8 @@ fn vs_main(
 fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     // A round puff with a soft edge. Roundness squares the mask off, sharpness
     // tightens the falloff.
-    let round = clamp(sprites.shape.x, 0.0, 1.0);
-    let sharp = clamp(sprites.shape.y, 0.0, 1.0);
+    let round = input.style.x;
+    let sharp = input.style.y;
     let square = max(abs(input.local.x), abs(input.local.y));
     let circle = length(input.local);
     let radius = mix(square, circle, round);
