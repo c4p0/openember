@@ -131,6 +131,63 @@ pub(crate) struct State {
     pub(crate) particle_count: usize,
     /// The preset library window.
     pub(crate) library: LibraryState,
+    /// The panel splits of the window.
+    pub(crate) layout: crate::layout::Layout,
+    /// The tab of the node info panel.
+    pub(crate) info_tab: InfoTab,
+    /// The tab of the viewport.
+    pub(crate) viewport_tab: ViewportTab,
+    /// The rect the graph canvas had when it was last framed.
+    pub(crate) graph_rect: Option<egui::Rect>,
+}
+
+/// The tabs of the node info panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InfoTab {
+    /// The rows of the selected node and of the scene.
+    #[default]
+    Properties,
+    /// The measured frame figures.
+    Stats,
+}
+
+impl InfoTab {
+    /// Every tab, in the order of the row.
+    pub const ALL: [Self; 2] = [Self::Properties, Self::Stats];
+
+    /// The name on the tab.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Properties => "Properties",
+            Self::Stats => "Stats",
+        }
+    }
+}
+
+/// The tabs across the top of the viewport.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewportTab {
+    /// The scene as it is simulated.
+    #[default]
+    Scene,
+    /// The render view.
+    Render,
+    /// The export view.
+    Export,
+}
+
+impl ViewportTab {
+    /// Every tab, in the order of the row.
+    pub const ALL: [Self; 3] = [Self::Scene, Self::Render, Self::Export];
+
+    /// The name on the tab.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Scene => "Scene",
+            Self::Render => "Render",
+            Self::Export => "Export",
+        }
+    }
 }
 
 /// The device a frame paints with, with or without a window.
@@ -259,6 +316,8 @@ pub(crate) enum MenuAction {
     SavePreset,
     LoadPreset(&'static str),
     LoadGraphPreset(&'static str),
+    Undo,
+    Redo,
 }
 
 pub(crate) struct MenuState {

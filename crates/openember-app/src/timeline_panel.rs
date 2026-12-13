@@ -20,6 +20,8 @@ impl State {
                 crate::timeline_bar::Action::Curve => {
                     self.timeline_ui.curve_open = !self.timeline_ui.curve_open;
                 }
+                // The window handles this one before the actions arrive.
+                crate::timeline_bar::Action::Maximize => {}
             }
         }
     }

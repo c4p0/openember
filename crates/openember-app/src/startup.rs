@@ -128,6 +128,7 @@ impl State {
         );
         let library = LibraryState::default();
         let keys = crate::shortcuts::KeyMap::from_settings(&library.settings.keys);
+        let layout = crate::layout::Layout::from_settings(&library.settings.splits);
         let mut app = Self {
             last_key: None,
             window: None,
@@ -176,6 +177,10 @@ impl State {
             keys,
             shortcuts: crate::shortcuts::ShortcutsUi::default(),
             hover: None,
+            layout,
+            info_tab: crate::app::InfoTab::Properties,
+            viewport_tab: crate::app::ViewportTab::Scene,
+            graph_rect: None,
         };
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;

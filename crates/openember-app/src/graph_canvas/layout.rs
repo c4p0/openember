@@ -18,7 +18,7 @@ pub const PORT_SLOP: f32 = 5.0;
 /// Grid step of the snap and the dot grid.
 pub const GRID: f32 = 20.0;
 /// Zoom limits.
-pub const ZOOM_MIN: f32 = 0.4;
+pub const ZOOM_MIN: f32 = 0.2;
 pub const ZOOM_MAX: f32 = 2.5;
 
 /// Where the canvas is looking.

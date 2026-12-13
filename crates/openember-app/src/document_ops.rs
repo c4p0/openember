@@ -57,6 +57,16 @@ impl State {
                 self.apply_scene(scene)?;
                 Ok(format!("loaded preset {name}"))
             }
+            MenuAction::Undo => {
+                let changed = self.canvas.undo(&mut self.document);
+                self.graph_dirty |= changed;
+                Ok(if changed { "undo" } else { "nothing to undo" }.to_string())
+            }
+            MenuAction::Redo => {
+                let changed = self.canvas.redo(&mut self.document);
+                self.graph_dirty |= changed;
+                Ok(if changed { "redo" } else { "nothing to redo" }.to_string())
+            }
         }
     }
 

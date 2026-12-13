@@ -9,10 +9,10 @@ solver tuning and speed, which are years of work.
 Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he sent.
 
 ## A. UI layout (must match EmberGen)
-- [ ] Four panels: Node Graph (top left), Viewport (top right), Node Details (below graph), Timeline (bottom full width).
+- [x] Four panels: Node Graph (top left), Viewport (top right), Node Details (below graph), Timeline (bottom full width).
 - [ ] Each panel: drag the edge to resize, move icon to swap panels, fullscreen icon.
-- [ ] Menubar: File, Edit, License. Window controls at the right.
-- [ ] Status bar: VRAM used/total, GPU usage %, Sim time, Render time, UI framerate, particle count.
+- [x] Menubar: File, Edit, License. Window controls at the right.
+- [x] Status bar: VRAM used/total, GPU usage %, Sim time, Render time, UI framerate, particle count.
 - [ ] Viewport tabs: Scene, Render, Export, plus Camera and Preview.
 - [ ] Viewport view dropdown: Simulation (M), Unlit (U), Bounding Box (B), Shapes (H), Backplates (Shift+B), Masking, Manipulators (Shift+Q), Move/Rotate/Scale (8/9/10), Entity icons, Camera gizmo, Render Quality (Ctrl+1/2/3).
 - [ ] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.

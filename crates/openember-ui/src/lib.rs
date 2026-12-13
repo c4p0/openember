@@ -546,15 +546,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str, tips: &KeyTips
                     preset_menu(ui, state);
                     transport(ui, state, &mut output, tips);
                     ui.separator();
-
-                    simulation_group(ui, state);
-                    forces_group(ui, state);
-                    turbulence_group(ui, state);
-                    combustion_group(ui, state);
-                    fire_group(ui, state);
-                    advection_group(ui, state);
-                    projection_group(ui, state);
-                    render_group(ui, state);
+                    inspector(ui, state);
                     ui.separator();
                     ui.label(egui::RichText::new(format!("GPU: {adapter_name}")).small());
                     ui.label(
@@ -574,6 +566,29 @@ pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str, tips: &KeyTips
     output.viewport = viewport;
     camera(ui, state, viewport);
     output
+}
+
+/// The parameter rows of the node info panel: every group, in order.
+///
+/// No scroll area and no header here, so both the old side panel and the node
+/// info panel of the window can show the same rows.
+pub fn inspector(ui: &mut Ui, state: &mut UiState) {
+    simulation_group(ui, state);
+    forces_group(ui, state);
+    turbulence_group(ui, state);
+    combustion_group(ui, state);
+    fire_group(ui, state);
+    advection_group(ui, state);
+    projection_group(ui, state);
+    render_group(ui, state);
+}
+
+/// The scrollable body of the node info panel.
+pub fn node_info(ui: &mut Ui, state: &mut UiState) {
+    egui::ScrollArea::vertical()
+        .id_salt("openember_node_info")
+        .auto_shrink([false, false])
+        .show(ui, |ui| inspector(ui, state));
 }
 
 fn preset_menu(ui: &mut Ui, state: &mut UiState) {
@@ -675,10 +690,25 @@ fn timing_line(state: &UiState) -> String {
 }
 
 fn simulation_group(ui: &mut Ui, state: &mut UiState) {
-    let reset = group_header(ui, "Simulation");
-    drag_f32(ui, "dt (s)", &mut state.sim.dt, 0.0005, 0.001..=0.05);
+    let reset = group_header(ui, "Timing Control");
+    let defaults = SimParams::default();
+    drag_f32(
+        ui,
+        "dt (s)",
+        &mut state.sim.dt,
+        0.0005,
+        0.001..=0.05,
+        defaults.dt,
+    );
     state.touch("dt");
-    drag_u32(ui, "Substeps", &mut state.sim.substeps, 1.0, 1..=4);
+    drag_u32(
+        ui,
+        "Substeps",
+        &mut state.sim.substeps,
+        1.0,
+        1..=4,
+        defaults.substeps,
+    );
     state.touch("substeps");
     ui.checkbox(&mut state.sim.adaptive_substeps, "Adaptive (CFL)");
     state.touch("adaptive_substeps");
@@ -714,19 +744,47 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
 
 fn forces_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Forces");
-    drag_f32(ui, "Buoyancy", &mut state.sim.buoyancy, 0.02, -10.0..=10.0);
+    let defaults = SimParams::default();
+    drag_f32(
+        ui,
+        "Buoyancy",
+        &mut state.sim.buoyancy,
+        0.02,
+        -10.0..=10.0,
+        defaults.buoyancy,
+    );
     state.touch("buoyancy");
-    drag_f32(ui, "Vorticity", &mut state.sim.vorticity, 0.02, 0.0..=5.0);
+    drag_f32(
+        ui,
+        "Vorticity",
+        &mut state.sim.vorticity,
+        0.02,
+        0.0..=5.0,
+        defaults.vorticity,
+    );
     state.touch("vorticity");
-    for (axis, value) in ["x", "y", "z"]
-        .into_iter()
-        .zip(state.sim.gravity.iter_mut())
-    {
-        drag_f32(ui, &format!("Gravity {axis}"), value, 0.05, -20.0..=20.0);
+    let gravity_defaults = defaults.gravity;
+    for (index, axis) in ["x", "y", "z"].into_iter().enumerate() {
+        drag_f32(
+            ui,
+            &format!("Gravity {axis}"),
+            &mut state.sim.gravity[index],
+            0.05,
+            -20.0..=20.0,
+            gravity_defaults[index],
+        );
     }
     state.touch("gravity");
-    for (axis, value) in ["x", "y", "z"].into_iter().zip(state.sim.wind.iter_mut()) {
-        drag_f32(ui, &format!("Wind {axis}"), value, 0.02, -5.0..=5.0);
+    let wind_defaults = defaults.wind;
+    for (index, axis) in ["x", "y", "z"].into_iter().enumerate() {
+        drag_f32(
+            ui,
+            &format!("Wind {axis}"),
+            &mut state.sim.wind[index],
+            0.02,
+            -5.0..=5.0,
+            wind_defaults[index],
+        );
     }
     state.touch("wind");
     if reset {
@@ -741,7 +799,15 @@ fn forces_group(ui: &mut Ui, state: &mut UiState) {
 
 fn turbulence_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Turbulence");
-    drag_f32(ui, "Strength", &mut state.sim.turbulence, 0.02, 0.0..=10.0);
+    let defaults = SimParams::default();
+    drag_f32(
+        ui,
+        "Strength",
+        &mut state.sim.turbulence,
+        0.02,
+        0.0..=10.0,
+        defaults.turbulence,
+    );
     state.touch("turbulence");
     drag_u32(
         ui,
@@ -749,6 +815,7 @@ fn turbulence_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.turbulence_seed,
         1.0,
         0..=u32::MAX,
+        defaults.turbulence_seed,
     );
     state.touch("turbulence_seed");
     if reset {
@@ -761,15 +828,24 @@ fn turbulence_group(ui: &mut Ui, state: &mut UiState) {
 
 fn combustion_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Combustion and cooling");
+    let defaults = SimParams::default();
     drag_f32(
         ui,
         "Ignition",
         &mut state.sim.ignition_temperature,
         0.02,
         0.0..=10.0,
+        defaults.ignition_temperature,
     );
     state.touch("ignition_temperature");
-    drag_f32(ui, "Cooling", &mut state.sim.cooling, 0.02, 0.0..=5.0);
+    drag_f32(
+        ui,
+        "Cooling",
+        &mut state.sim.cooling,
+        0.02,
+        0.0..=5.0,
+        defaults.cooling,
+    );
     state.touch("cooling");
     drag_f32(
         ui,
@@ -777,6 +853,7 @@ fn combustion_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.ambient_temperature,
         0.02,
         -1.0..=5.0,
+        defaults.ambient_temperature,
     );
     state.touch("ambient_temperature");
     drag_f32(
@@ -785,6 +862,7 @@ fn combustion_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.density_dissipation,
         0.01,
         0.0..=5.0,
+        defaults.density_dissipation,
     );
     state.touch("density_dissipation");
     drag_f32(
@@ -793,6 +871,7 @@ fn combustion_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.velocity_damping,
         0.01,
         0.0..=5.0,
+        defaults.velocity_damping,
     );
     state.touch("velocity_damping");
     if reset {
@@ -808,7 +887,15 @@ fn combustion_group(ui: &mut Ui, state: &mut UiState) {
 
 fn fire_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Fire");
-    drag_u32(ui, "Burner holes", &mut state.sim.burner_holes, 0.2, 1..=12);
+    let preset = state.preset.params();
+    drag_u32(
+        ui,
+        "Burner holes",
+        &mut state.sim.burner_holes,
+        0.2,
+        1..=12,
+        preset.burner_holes,
+    );
     state.touch("burner_holes");
     drag_f32(
         ui,
@@ -816,6 +903,7 @@ fn fire_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.burner_spacing,
         0.005,
         0.05..=0.60,
+        preset.burner_spacing,
     );
     state.touch("burner_spacing");
     drag_f32(
@@ -824,6 +912,7 @@ fn fire_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.confinement,
         0.05,
         0.0..=10.0,
+        preset.confinement,
     );
     state.touch("confinement");
     if reset {
@@ -853,6 +942,7 @@ fn projection_group(ui: &mut Ui, state: &mut UiState) {
         &mut state.sim.pressure_iterations,
         1.0,
         1..=100,
+        SimParams::default().pressure_iterations,
     );
     state.touch("pressure_iterations");
     if reset {
@@ -862,12 +952,14 @@ fn projection_group(ui: &mut Ui, state: &mut UiState) {
 }
 
 fn render_group(ui: &mut Ui, state: &mut UiState) {
-    let reset = group_header(ui, "Render");
+    let reset = group_header(ui, "Color");
+    let defaults = state.preset.render();
     slider(
         ui,
         "Exposure (stops)",
         &mut state.render.exposure,
         -2.0..=4.0,
+        defaults.exposure,
     );
     state.touch("exposure");
     slider(
@@ -875,41 +967,75 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         "Focal length (mm)",
         &mut state.focal_length,
         24.0..=120.0,
+        50.0,
     );
     state.touch("focal_length");
-    slider(ui, "Aperture", &mut state.aperture, 0.0..=1.0);
+    slider(ui, "Aperture", &mut state.aperture, 0.0..=1.0, 0.5);
     state.touch("aperture");
     slider(
         ui,
         "Iso threshold",
         &mut state.render.iso_threshold,
         0.0..=1.0,
+        defaults.iso_threshold,
     );
     state.look.iso_threshold = state.render.iso_threshold;
     state.touch("iso_threshold");
-    slider(ui, "White point", &mut state.render.white_point, 1.0..=16.0);
+    slider(
+        ui,
+        "White point",
+        &mut state.render.white_point,
+        1.0..=16.0,
+        defaults.white_point,
+    );
     state.touch("white_point");
-    slider(ui, "Bloom", &mut state.render.bloom, 0.0..=0.6);
+    slider(
+        ui,
+        "Bloom",
+        &mut state.render.bloom,
+        0.0..=0.6,
+        defaults.bloom,
+    );
     state.touch("bloom");
     slider(
         ui,
         "Bloom threshold",
         &mut state.render.bloom_threshold,
         0.0..=4.0,
+        defaults.bloom_threshold,
     );
     state.touch("bloom_threshold");
-    slider(ui, "Smoke sigma", &mut state.render.smoke_sigma, 0.0..=20.0);
+    slider(
+        ui,
+        "Smoke sigma",
+        &mut state.render.smoke_sigma,
+        0.0..=20.0,
+        defaults.smoke_sigma,
+    );
     state.touch("smoke_sigma");
-    slider(ui, "Emission", &mut state.render.emission, 0.0..=4.0);
+    slider(
+        ui,
+        "Emission",
+        &mut state.render.emission,
+        0.0..=4.0,
+        defaults.emission,
+    );
     state.touch("emission");
     slider(
         ui,
         "Fire threshold",
         &mut state.render.fire_threshold,
         0.0..=5.0,
+        defaults.fire_threshold,
     );
     state.touch("fire_threshold");
-    slider(ui, "Detail", &mut state.render.detail, 0.5..=2.0);
+    slider(
+        ui,
+        "Detail",
+        &mut state.render.detail,
+        0.5..=2.0,
+        defaults.detail,
+    );
     state.touch("detail");
     let mut legacy = !state.look.enabled;
     if ui.checkbox(&mut legacy, "Legacy look").changed() {
@@ -984,26 +1110,135 @@ fn group_header(ui: &mut Ui, title: &str) -> bool {
     reset
 }
 
-fn drag_f32(ui: &mut Ui, label: &str, value: &mut f32, speed: f32, range: RangeInclusive<f32>) {
-    theme::row(ui, label, |ui| {
-        ui.add(egui::DragValue::new(value).speed(speed).range(range));
+/// One inspector row: the label, a small slider, a number field, and the
+/// reset and randomise icons.
+#[allow(clippy::too_many_arguments)]
+fn value_row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: RangeInclusive<f32>,
+    default: f32,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let width = ui.max_rect().width();
+        let label_width = (width * 0.22).clamp(70.0, 140.0);
+        ui.add_sized(
+            [label_width, 18.0],
+            egui::Label::new(
+                egui::RichText::new(label)
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            )
+            .truncate(),
+        );
+        let icons = 46.0;
+        let middle = (width - label_width - icons - 8.0).max(60.0);
+        let number = (middle * 0.34).clamp(44.0, 66.0);
+        let slider_width = (middle - number - 4.0).max(30.0);
+        ui.add_sized(
+            [slider_width, 18.0],
+            egui::Slider::new(value, range.clone()).show_value(false),
+        );
+        ui.add_sized(
+            [number, 18.0],
+            egui::DragValue::new(value)
+                .speed(speed)
+                .range(range.clone()),
+        );
+        if ui
+            .small_button("↺")
+            .on_hover_text("reset this value")
+            .clicked()
+        {
+            *value = default;
+        }
+        if ui
+            .small_button("⚄")
+            .on_hover_text("randomise this value")
+            .clicked()
+        {
+            *value = random_in(&range, label, ui);
+        }
     });
 }
 
-fn drag_u32(ui: &mut Ui, label: &str, value: &mut u32, speed: f32, range: RangeInclusive<u32>) {
-    theme::row(ui, label, |ui| {
-        ui.add(egui::DragValue::new(value).speed(speed).range(range));
+fn drag_f32(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: RangeInclusive<f32>,
+    default: f32,
+) {
+    value_row(ui, label, value, speed, range, default);
+}
+
+fn drag_u32(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut u32,
+    speed: f32,
+    range: RangeInclusive<u32>,
+    default: u32,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let width = ui.max_rect().width();
+        let label_width = (width * 0.22).clamp(70.0, 140.0);
+        ui.add_sized(
+            [label_width, 18.0],
+            egui::Label::new(
+                egui::RichText::new(label)
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            )
+            .truncate(),
+        );
+        ui.add(
+            egui::DragValue::new(value)
+                .speed(speed)
+                .range(range.clone()),
+        );
+        if ui
+            .small_button("↺")
+            .on_hover_text("reset this value")
+            .clicked()
+        {
+            *value = default;
+        }
+        if ui
+            .small_button("⚄")
+            .on_hover_text("randomise this value")
+            .clicked()
+        {
+            let span = range.end().saturating_sub(*range.start());
+            *value = *range.start() + (random_unit(label, ui) * span as f32) as u32;
+        }
     });
 }
 
-fn slider(ui: &mut Ui, label: &str, value: &mut f32, range: RangeInclusive<f32>) {
-    if theme::current(ui.ctx()).is_spectrum() {
-        theme::row(ui, label, |ui| {
-            ui.add(egui::Slider::new(value, range).show_value(true));
-        });
-    } else {
-        ui.add(egui::Slider::new(value, range).text(label));
+fn slider(ui: &mut Ui, label: &str, value: &mut f32, range: RangeInclusive<f32>, default: f32) {
+    value_row(ui, label, value, 0.01, range, default);
+}
+
+/// A number between 0 and 1, the same for one frame and one label.
+fn random_unit(label: &str, ui: &Ui) -> f32 {
+    let time = ui.input(|input| input.time);
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in label.bytes().chain(time.to_bits().to_ne_bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
+    ((hash >> 40) as f32) / 16_777_216.0
+}
+
+/// A random value inside a range.
+fn random_in(range: &RangeInclusive<f32>, label: &str, ui: &Ui) -> f32 {
+    let unit = random_unit(label, ui);
+    range.start() + unit * (range.end() - range.start())
 }
 
 fn thousands(value: u64) -> String {

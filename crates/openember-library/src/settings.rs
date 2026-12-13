@@ -28,6 +28,35 @@ pub struct Settings {
     /// Rebound shortcuts: command id to its key text, for example `undo` to
     /// `Ctrl+Z`. A command that is not here keeps its default key.
     pub keys: BTreeMap<String, String>,
+    /// The panel splits of the window.
+    pub splits: Splits,
+}
+
+/// The panel splits: how much of the window the panels take.
+///
+/// The two shares are fractions between 0 and 1. The timeline is a height in
+/// logical points. A saved value out of range is clamped when the window reads
+/// it, so a bad file never hides a panel.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Splits {
+    /// Share of the body width the node graph column takes.
+    pub graph: f32,
+    /// Share of the graph column height the node graph takes, the rest being
+    /// the node info.
+    pub top: f32,
+    /// Height of the timeline editor in logical points.
+    pub timeline: f32,
+}
+
+impl Default for Splits {
+    fn default() -> Self {
+        Self {
+            graph: 0.36,
+            top: 0.60,
+            timeline: 220.0,
+        }
+    }
 }
 
 /// How many recent files are kept.
