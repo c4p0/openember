@@ -2,6 +2,39 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.2.0] — 2026-12-13
+
+The window follows EmberGen now, every key is in one map, and each release ships
+built files for Windows, macOS and Linux.
+
+### Added
+
+- **Window and panels:** the EmberGen layout. Node Graph top left, Node Info
+  under it with Properties and Stats tabs, the viewport top right with Scene,
+  Render, Camera, Preview and Export tabs, the timeline editor across the
+  bottom and the status bar with VRAM, GPU, sim time, render time, UI fps and
+  particles. Three draggable dividers, a fullscreen handle on each panel, and
+  the panel sizes saved in the settings file.
+- **Hotkeys:** one key map for the whole app, with 40 commands and the EmberGen
+  bindings. A Shortcuts window lists every command with search, rebind, reset
+  one and reset all, and each button tip names the key that does the same thing.
+- **View menu:** a view button at the top left of the Scene tab. Simulation (M),
+  Unlit (U), Bounding box (B), Shapes (H), Backplates (Shift+B), Masking,
+  Manipulators (Shift+Q), the Move/Rotate/Scale row and the Low/Medium/High
+  quality row (Ctrl+1/2/3). The keys and the menu read the same key map. The
+  bounds, mask and shape outlines, the entity dots and the axis dots draw in the
+  render camera, and a click picks a node or a view axis.
+- **Releases:** a tag that starts with `v` now starts a release workflow. Three
+  runners build `openember-app` and upload a tarball or a zip with the binary,
+  the README, the licence and the changelog, plus a sha256 file next to it.
+  Assets are named `openember-vX.Y.Z-linux-x86_64.tar.gz`,
+  `openember-vX.Y.Z-windows-x86_64.zip` and `openember-vX.Y.Z-macos-arm64.zip`.
+
+### Changed
+
+- The pan keys moved from Ctrl+2/4/6/8 to Ctrl+Shift+2/4/6/8, because Ctrl+1 to
+  Ctrl+3 now pick the render quality, as EmberGen does.
+
 ## [0.1.0] — 2026-12-11
 
 OpenEmber is a desktop app for smoke, fire and explosions in a box. Change a

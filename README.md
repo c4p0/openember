@@ -1,5 +1,9 @@
 # OpenEmber
 
+[![Release](https://img.shields.io/github/v/release/opencodepers/openember?sort=semver&label=release)](https://github.com/opencodepers/openember/releases/latest)
+[![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
 **A free, open-source real-time smoke and fire simulator.** Shape a flame, watch
 it burn, export it.
 
@@ -11,9 +15,31 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.x. The core works: the node graph, a GPU
+> **Status:** early. Version 0.2.0. The core works: the node graph, a GPU
 > simulation, nine render passes, 55 presets and the exports. Expect things to
 > move. See [Roadmap](#roadmap).
+
+![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
+
+## Download
+
+Get the newest build from
+[Releases](https://github.com/opencodepers/openember/releases/latest).
+
+| File | Platform | What is in it |
+| --- | --- | --- |
+| `openember-vX.Y.Z-windows-x86_64.zip` | Windows 10 and 11, 64-bit | `openember.exe`, the README, the licence and the changelog |
+| `openember-vX.Y.Z-macos-arm64.zip` | macOS on Apple silicon | the `openember` binary, the README, the licence and the changelog |
+| `openember-vX.Y.Z-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
+
+Each file has a `.sha256` file next to it. To check a download, run
+`sha256sum openember-vX.Y.Z-linux-x86_64.tar.gz` and compare it with the hash
+in that file.
+
+Unpack the file, then run the `openember` binary. The app needs a GPU with
+Vulkan (Linux and Windows), Metal (macOS) or DX12 (Windows).
+
+No build for your system yet? Build it from source, below.
 
 ---
 
@@ -23,6 +49,31 @@ EmberGen is the standard for real-time fire, but it is paid and closed.
 OpenEmber aims to cover the parts most people use every day, in the open, with a
 graph you can read and change. It is not a clone. It is a smaller tool with the
 same habits.
+
+## Run from source
+
+You need a stable Rust toolchain, version 1.95 or newer.
+
+```sh
+git clone https://github.com/opencodepers/openember
+cd openember
+cargo run --release -p openember-app
+```
+
+On Linux, install the window and GPU packages first:
+
+```sh
+sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers \
+  libxkbcommon-dev libwayland-dev libx11-dev pkg-config
+```
+
+## Test
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+```
 
 ## Features
 
@@ -81,6 +132,9 @@ same habits.
 - VDB volume for other 3D tools
 
 ## Roadmap
+
+The plan to EmberGen parity is one checkbox per item in
+[docs/ROADMAP.md](docs/ROADMAP.md). The next large pieces:
 
 - [ ] Multi-emitter blending weights
 - [ ] Turbulence presets and a noise library
