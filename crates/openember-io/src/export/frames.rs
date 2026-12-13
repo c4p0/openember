@@ -85,6 +85,10 @@ pub struct Outcome {
     pub manifest: PathBuf,
     /// True when the caller stopped the run early.
     pub cancelled: bool,
+    /// Wall clock time of the run.
+    pub elapsed: Duration,
+    /// Bytes on disk for every file the run wrote.
+    pub bytes: u64,
 }
 
 impl Progress {

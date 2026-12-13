@@ -1,33 +1,24 @@
 //! The settings grid of the export inspector.
+//!
+//! One grid for every format. A row that only belongs to one format appears
+//! only while that format is chosen, so the panel never asks for a setting that
+//! the run will ignore.
 
 use egui::Ui;
 use openember_io::export::{ExportSettings, Format};
 use openember_render::Pass;
 
-pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
+/// Draws the settings. `sim_size` is the solver's grid size, offered as one of
+/// the resolution presets.
+pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32) {
     egui::Grid::new("export_grid")
         .num_columns(2)
         .spacing([8.0, 4.0])
         .show(ui, |ui| {
-            ui.label("Frames");
-            ui.horizontal(|ui| {
-                ui.add(egui::DragValue::new(&mut s.start).range(0..=9999));
-                ui.label("to");
-                ui.add(egui::DragValue::new(&mut s.end).range(0..=9999));
-                ui.label("step");
-                ui.add(egui::DragValue::new(&mut s.step).range(1..=120));
-            });
-            ui.end_row();
-            ui.label("Size");
-            ui.horizontal(|ui| {
-                for width in [512, 1024, 1920] {
-                    ui.selectable_value(&mut s.width, width, width.to_string());
-                }
-                ui.label("x");
-                for height in [720, 1080, 2160] {
-                    ui.selectable_value(&mut s.height, height, height.to_string());
-                }
-            });
+            resolution(ui, s, sim_size);
+            frames(ui, s);
+            ui.label("Frames / second");
+            ui.add(egui::DragValue::new(&mut s.fps).range(1..=240));
             ui.end_row();
             ui.label("Pass");
             egui::ComboBox::from_id_salt("export_pass")
@@ -42,16 +33,6 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                     }
                 });
             ui.end_row();
-            ui.label("Quality");
-            ui.horizontal(|ui| {
-                for quality in ["low", "high"] {
-                    ui.selectable_value(&mut s.quality, quality.to_string(), quality);
-                }
-            });
-            ui.end_row();
-            ui.label("Frames / second");
-            ui.add(egui::DragValue::new(&mut s.fps).range(1..=240));
-            ui.end_row();
             ui.label("Format");
             egui::ComboBox::from_id_salt("export_format")
                 .selected_text(s.format.label())
@@ -61,16 +42,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                     }
                 });
             ui.end_row();
-            if s.format == Format::Gif {
-                ui.label("");
-                ui.label("Loops forever, 256 colours, no dithering");
-                ui.end_row();
-            }
-            if s.format == Format::Mp4 {
-                ui.label("");
-                ui.label("MP4 needs ffmpeg on the PATH");
-                ui.end_row();
-            }
+            format_options(ui, s);
             ui.label("Pattern");
             ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
             ui.end_row();
@@ -86,15 +58,96 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings) {
                 ui.label(&s.name);
             });
             ui.end_row();
-            if s.format == Format::Flipbook {
-                ui.label("Flipbook");
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut s.columns).range(1..=32));
-                    ui.label("columns");
-                    ui.add(egui::DragValue::new(&mut s.rows).range(1..=32));
-                    ui.label("rows");
-                });
-                ui.end_row();
-            }
         });
+}
+
+/// The size, with the square presets and a free pair of numbers.
+fn resolution(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32) {
+    use crate::export_estimate::{SIZE_PRESETS, set_resolution};
+    ui.label("Resolution");
+    ui.horizontal(|ui| {
+        for size in SIZE_PRESETS {
+            let active = s.width == size && s.height == size;
+            if ui
+                .selectable_label(active, size.to_string())
+                .on_hover_text(format!("{size} by {size}"))
+                .clicked()
+            {
+                set_resolution(s, size);
+            }
+        }
+        let square = s.width == s.height;
+        if ui
+            .selectable_label(square && s.width == sim_size, format!("Sim {sim_size}"))
+            .on_hover_text("the solver's own grid size")
+            .clicked()
+        {
+            set_resolution(s, sim_size.max(2));
+        }
+    });
+    ui.end_row();
+    ui.label("");
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut s.width).range(1..=8192));
+        ui.label("x");
+        ui.add(egui::DragValue::new(&mut s.height).range(1..=8192));
+        ui.label(
+            egui::RichText::new(format!("{} frame(s)", s.frames()))
+                .size(openember_ui::theme::FONT_SMALL)
+                .color(openember_ui::theme::muted()),
+        );
+    });
+    ui.end_row();
+}
+
+/// The frame range and the step between written frames.
+fn frames(ui: &mut Ui, s: &mut ExportSettings) {
+    ui.label("Frames");
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut s.start).range(0..=9999));
+        ui.label("to");
+        ui.add(egui::DragValue::new(&mut s.end).range(0..=9999));
+        ui.label("step");
+        ui.add(egui::DragValue::new(&mut s.step).range(1..=120));
+    });
+    ui.end_row();
+}
+
+/// The rows that belong to one format only.
+fn format_options(ui: &mut Ui, s: &mut ExportSettings) {
+    match s.format {
+        Format::Flipbook => {
+            ui.label("Tiles");
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut s.columns).range(1..=32));
+                ui.label("columns");
+                ui.add(egui::DragValue::new(&mut s.rows).range(1..=32));
+                ui.label("rows");
+            });
+            ui.end_row();
+        }
+        Format::Gif | Format::Mp4 => {
+            ui.label("Quality");
+            ui.horizontal(|ui| {
+                for quality in ["low", "high"] {
+                    ui.selectable_value(&mut s.quality, quality.to_string(), quality);
+                }
+                if s.format == Format::Mp4 {
+                    ui.label("MP4 needs ffmpeg on the PATH");
+                }
+            });
+            ui.end_row();
+        }
+        Format::Exr | Format::ExrLayers => {
+            ui.label("Bits");
+            ui.horizontal(|ui| {
+                for depth in [16u32, 32] {
+                    let label = if depth == 16 { "16 bit" } else { "32 bit" };
+                    ui.selectable_value(&mut s.bit_depth, depth, label);
+                }
+            });
+            ui.end_row();
+        }
+        Format::Png | Format::Vdb => {}
+    }
 }

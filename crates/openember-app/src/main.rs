@@ -11,6 +11,7 @@ mod curve_editor;
 mod document_ops;
 mod emitter_panel;
 mod export_cli;
+mod export_estimate;
 mod export_fields;
 mod export_panel;
 mod export_run;

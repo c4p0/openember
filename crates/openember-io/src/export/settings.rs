@@ -68,6 +68,11 @@ impl Format {
         Self::Mp4,
     ];
 
+    /// True when the format writes an EXR file.
+    pub fn writes_exr(self) -> bool {
+        matches!(self, Self::Exr | Self::ExrLayers)
+    }
+
     /// True when the format writes one file for the whole run.
     pub fn joins_frames(self) -> bool {
         matches!(self, Self::Flipbook | Self::Gif | Self::Mp4)
@@ -107,6 +112,8 @@ pub struct ExportSettings {
     pub rows: u32,
     /// Fit the camera to the subject instead of the whole volume.
     pub fit_subject: bool,
+    /// Bits per channel of an EXR file: 16 or 32.
+    pub bit_depth: u32,
 }
 
 impl Default for ExportSettings {
@@ -127,6 +134,7 @@ impl Default for ExportSettings {
             columns: 4,
             rows: 4,
             fit_subject: false,
+            bit_depth: 32,
         }
     }
 }
@@ -169,6 +177,11 @@ impl ExportSettings {
         if self.format.joins_frames() && self.fps == 0 {
             return Err(ExportFailure::Settings(
                 "a frame rate of zero is not valid for this format".into(),
+            ));
+        }
+        if self.format.writes_exr() && !matches!(self.bit_depth, 16 | 32) {
+            return Err(ExportFailure::Settings(
+                "an EXR file is either 16 or 32 bits a channel".into(),
             ));
         }
         if self.format == Format::Flipbook && (self.columns == 0 || self.rows == 0) {

@@ -87,11 +87,20 @@ pub fn export(
     let manifest = Manifest::new(settings, &written, cancelled);
     manifest::write(&manifest_path, &manifest)?;
 
+    let elapsed = started.elapsed();
+    let mut bytes = 0u64;
+    for path in std::iter::once(&manifest_path).chain(files.iter()) {
+        if let Ok(meta) = std::fs::metadata(path) {
+            bytes += meta.len();
+        }
+    }
     Ok(Outcome {
         folder,
         files,
         manifest: manifest_path,
         cancelled,
+        elapsed,
+        bytes,
     })
 }
 

@@ -9,11 +9,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
-use egui::{RichText, Ui};
+use egui::{RichText, TextureHandle, Ui};
 use openember_graph::Document;
 use openember_io::export::{ExportSettings, Format, Outcome, Progress, export};
 
 use crate::export_source::SceneSource;
+use openember_io::export::FrameSource;
 
 enum Message {
     Progress(Progress),
@@ -39,6 +40,34 @@ pub struct ExportPanel {
     state: State,
     note: String,
     outcome: Option<Outcome>,
+    /// Cost of one frame at the last measured speed, in seconds.
+    last_frame_seconds: Option<f32>,
+    /// The frame the dry run last rendered, if any.
+    dry: DryRun,
+}
+
+/// What the dry run is doing.
+enum DryRun {
+    /// Nothing rendered yet.
+    Idle,
+    /// One frame is being rendered on a thread.
+    Running(Receiver<Result<Previewed, String>>),
+    /// One frame is in memory, as a thumbnail.
+    Ready {
+        texture: TextureHandle,
+        bytes: usize,
+        seconds: f32,
+    },
+    /// The render failed.
+    Failed(String),
+}
+
+/// One frame rendered to memory: its picture, size and the time it took.
+struct Previewed {
+    width: u32,
+    height: u32,
+    rgba8: Vec<u8>,
+    seconds: f32,
 }
 
 impl ExportPanel {
@@ -58,20 +87,30 @@ impl ExportPanel {
 
 impl Default for ExportPanel {
     fn default() -> Self {
-        let settings = ExportSettings {
+        let mut settings = ExportSettings {
             name: "plume".to_string(),
             folder: "assets/exports".into(),
             width: 512,
             height: 288,
             ..Default::default()
         };
+        // A headless capture can open the panel on one format.
+        let mut open = false;
+        if let Ok(name) = std::env::var("OPENEMBER_EXPORT")
+            && let Some(format) = Format::from_name(&name)
+        {
+            settings.format = format;
+            open = true;
+        }
         Self {
-            open: false,
+            open,
             settings,
             state: State::Idle,
             note: "The exporter runs the solver from frame 0 when the scene is not simulated yet."
                 .into(),
             outcome: None,
+            last_frame_seconds: None,
+            dry: DryRun::Idle,
         }
     }
 }
@@ -93,7 +132,8 @@ impl ExportPanel {
             .default_width(340.0)
             .show(ui.ctx(), |ui| {
                 let before = self.settings.format;
-                crate::export_fields::draw(ui, &mut self.settings);
+                let sim_size = simulation_size(document);
+                crate::export_fields::draw(ui, &mut self.settings, sim_size);
                 // One setting behind both: a change in the format combo writes
                 // the scene, and the row below is the saved value.
                 if self.settings.format != before
@@ -105,7 +145,12 @@ impl ExportPanel {
                     changed = true;
                 }
                 self.sync_format(document);
-                changed |= self.layers_row(ui, document);
+                // The pass choice only means something for an EXR file.
+                if matches!(self.settings.format, Format::Exr | Format::ExrLayers) {
+                    changed |= self.layers_row(ui, document);
+                }
+                self.estimate_row(ui, sim_size);
+                self.dry_row(ui, document);
                 ui.separator();
                 ui.label(RichText::new(&self.note).small());
                 ui.label(
@@ -121,6 +166,7 @@ impl ExportPanel {
                 ui.separator();
                 self.buttons(ui, document);
                 self.progress_row(ui);
+                self.result_rows(ui);
             });
         self.open = open;
         changed
@@ -273,9 +319,14 @@ impl ExportPanel {
         if let Some(result) = done {
             match result {
                 Ok(outcome) => {
+                    let written = outcome.files.len() as f32;
+                    if written > 0.0 {
+                        self.last_frame_seconds =
+                            Some(outcome.elapsed.as_secs_f32() / written.max(1.0));
+                    }
                     self.note = format!(
                         "Wrote {} file(s) to {}",
-                        outcome.files.len(),
+                        written as usize,
                         outcome.folder.display()
                     );
                     self.outcome = Some(outcome);
@@ -310,4 +361,172 @@ impl ExportPanel {
             .small(),
         );
     }
+}
+
+/// Simulator grid size of the scene, or the default 128 when there is none.
+fn simulation_size(document: &Document) -> u32 {
+    document
+        .graph
+        .simulation()
+        .and_then(|node| match &node.kind {
+            openember_graph::NodeKind::Simulation(params) => Some(params.grid_resolution),
+            _ => None,
+        })
+        .unwrap_or(128)
+}
+
+impl ExportPanel {
+    /// The estimate line: file size a frame, the total, the frames and the
+    /// time at the last measured speed.
+    fn estimate_row(&mut self, ui: &mut Ui, sim_size: u32) {
+        use crate::export_estimate::{estimate, size_text, time_text};
+        let estimate = estimate(&self.settings, sim_size, self.last_frame_seconds);
+        let when = if estimate.guessed {
+            "a guess until one frame has been rendered"
+        } else {
+            "at the last measured speed"
+        };
+        ui.label(
+            RichText::new(format!(
+                "About {} a frame, about {} in all for {} frame(s)",
+                size_text(estimate.bytes_per_frame),
+                size_text(estimate.total_bytes),
+                self.settings.frames()
+            ))
+            .small(),
+        );
+        ui.label(
+            RichText::new(format!(
+                "About {} of rendering {when}",
+                time_text(estimate.seconds)
+            ))
+            .small()
+            .color(openember_ui::theme::muted()),
+        );
+    }
+
+    /// The dry run: one frame at the chosen setting, in memory only.
+    fn dry_row(&mut self, ui: &mut Ui, document: &Document) {
+        self.poll_dry(ui);
+        ui.horizontal(|ui| {
+            let running = matches!(self.state, State::Running { .. })
+                || matches!(self.dry, DryRun::Running(_));
+            if ui
+                .add_enabled(!running, egui::Button::new("Dry run"))
+                .on_hover_text("render one frame to memory and look at it")
+                .clicked()
+            {
+                self.start_dry_run(document);
+            }
+            if matches!(self.dry, DryRun::Running(_)) {
+                ui.label(RichText::new("rendering one frame…").small());
+            }
+        });
+        match &self.dry {
+            DryRun::Ready {
+                texture,
+                bytes,
+                seconds,
+            } => {
+                let size = texture.resolution_vec2();
+                let scale = (260.0 / size.x).min(1.0);
+                ui.add(
+                    egui::Image::new((texture.id(), size * scale))
+                        .corner_radius(openember_ui::theme::RADIUS_PANEL),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "One frame, about {} in memory, {seconds:.1}s to render. Nothing was written.",
+                        crate::export_estimate::size_text(*bytes as u64)
+                    ))
+                    .small(),
+                );
+            }
+            DryRun::Failed(error) => {
+                ui.label(RichText::new(format!("Dry run failed: {error}")).small());
+            }
+            DryRun::Idle | DryRun::Running(_) => {}
+        }
+    }
+
+    /// Starts one frame on a thread, with the current settings.
+    fn start_dry_run(&mut self, document: &Document) {
+        let settings = self.settings.clone();
+        let document = document.clone();
+        let (sender, receiver) = channel();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let result = SceneSource::new(&document, &settings)
+                .and_then(|mut source| source.frame(settings.start).map_err(|e| e.to_string()))
+                .map(|frame| Previewed {
+                    width: frame.width,
+                    height: frame.height,
+                    rgba8: frame.rgba8,
+                    seconds: started.elapsed().as_secs_f32(),
+                });
+            let _ = sender.send(result);
+        });
+        self.dry = DryRun::Running(receiver);
+    }
+
+    /// Turns a finished dry run into a thumbnail.
+    fn poll_dry(&mut self, ui: &Ui) {
+        let DryRun::Running(receiver) = &self.dry else {
+            return;
+        };
+        let Ok(result) = receiver.try_recv() else {
+            return;
+        };
+        self.dry = match result {
+            Ok(previewed) => {
+                let image = egui::ColorImage::from_rgba_unmultiplied(
+                    [previewed.width as usize, previewed.height as usize],
+                    &previewed.rgba8,
+                );
+                let texture =
+                    ui.ctx()
+                        .load_texture("openember_dry_run", image, egui::TextureOptions::LINEAR);
+                DryRun::Ready {
+                    texture,
+                    bytes: previewed.rgba8.len(),
+                    seconds: previewed.seconds,
+                }
+            }
+            Err(error) => DryRun::Failed(error),
+        };
+    }
+
+    /// What a finished run really cost, and where it went.
+    fn result_rows(&mut self, ui: &mut Ui) {
+        let Some(outcome) = &self.outcome else {
+            return;
+        };
+        ui.label(
+            RichText::new(format!(
+                "Took {:.1}s, wrote {} in {} file(s)",
+                outcome.elapsed.as_secs_f32(),
+                crate::export_estimate::size_text(outcome.bytes),
+                outcome.files.len()
+            ))
+            .small(),
+        );
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(outcome.folder.display().to_string()).small());
+            if ui.button("Open folder").clicked() {
+                open_folder(&outcome.folder);
+            }
+        });
+    }
+}
+
+/// Opens a folder in the desktop's file manager. Errors are ignored: the run
+/// itself is what matters, and a headless machine has no file manager.
+pub fn open_folder(folder: &std::path::Path) {
+    #[cfg(target_os = "linux")]
+    let opener = "xdg-open";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(target_os = "windows")]
+    let opener = "explorer";
+    let _ = std::process::Command::new(opener).arg(folder).spawn();
 }

@@ -20,7 +20,13 @@ pub fn write_frame(
         Format::Png => write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?,
         Format::Exr => {
             let rgba = linear(frame);
-            exr::write_exr_rgba(path, frame.width, frame.height, &rgba)?;
+            exr::write_exr_rgba_with_depth(
+                path,
+                frame.width,
+                frame.height,
+                &rgba,
+                settings.bit_depth,
+            )?;
         }
         Format::ExrLayers => {
             let Some(layers) = frame.layers.as_ref() else {

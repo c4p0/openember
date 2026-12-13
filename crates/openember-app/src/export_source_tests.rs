@@ -214,3 +214,34 @@ fn the_export_at_frame_n_puts_the_shape_where_the_curve_says() {
     assert!(late[0] > placement[0] + 0.5, "the shape really moved");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn a_dry_run_renders_a_frame_and_writes_no_file() {
+    // One frame at the smallest grid a plume document allows, in memory only.
+    let folder = std::env::temp_dir().join(format!("openember-dry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let settings = ExportSettings {
+        start: 0,
+        end: 0,
+        width: 64,
+        height: 36,
+        folder: folder.clone(),
+        name: "dry".to_string(),
+        ..ExportSettings::default()
+    };
+    let document = presets::plume_document();
+    let Ok(mut source) = SceneSource::new(&document, &settings) else {
+        eprintln!("SKIP: no GPU");
+        return;
+    };
+    let frame = source.frame(0).expect("one frame");
+    assert_eq!((frame.width, frame.height), (64, 36));
+    assert_eq!(frame.rgba8.len(), 64 * 36 * 4);
+    let written: Vec<_> = std::fs::read_dir(&folder)
+        .expect("read the folder")
+        .filter_map(|entry| entry.ok())
+        .collect();
+    assert!(written.is_empty(), "a dry run writes nothing");
+    let _ = std::fs::remove_dir_all(&folder);
+}
