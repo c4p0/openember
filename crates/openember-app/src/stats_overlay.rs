@@ -16,6 +16,10 @@ pub struct Scene {
     pub particles: usize,
     /// Bytes the solver's fields take.
     pub gpu_bytes: u64,
+    /// How many slabs the grid was cut into.
+    pub slabs: u32,
+    /// The bytes one slab may hold.
+    pub slab_bytes: u64,
 }
 
 /// The adaptive line, empty when nothing was lowered and no mode is on.
@@ -45,12 +49,20 @@ pub fn note(adaptive: &Adaptive, grid: u32, picked: u32) -> String {
 
 /// The rows the chip shows.
 pub fn lines(stats: &Stats, adaptive: &Adaptive, scene: Scene) -> Vec<String> {
-    stats.lines(
+    let mut rows = stats.lines(
         scene.grid,
         scene.particles,
         scene.gpu_bytes,
         &note(adaptive, scene.grid, scene.picked),
-    )
+    );
+    if scene.slabs > 1 {
+        rows.push(format!(
+            "Grid in {} slabs of {} MB",
+            scene.slabs,
+            scene.slab_bytes / (1024 * 1024)
+        ));
+    }
+    rows
 }
 
 /// Draws the rows as a chip in the corner of the viewport.

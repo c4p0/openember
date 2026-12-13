@@ -19,6 +19,7 @@ mod inject_layout;
 mod mask;
 mod mask_layout;
 mod noise;
+pub mod slabs;
 
 pub use collider::ColliderField;
 pub use force::ForceSpec;
@@ -214,6 +215,10 @@ pub struct GpuSolver {
     bindings: BindGroups,
     force: force::ForcePass,
     inject: inject::InjectPass,
+    /// The largest storage buffer the device allows, capped by the slab limit.
+    buffer_limit: u64,
+    /// How the grid is cut into slabs for the inject source.
+    inject_plan: slabs::SlabPlan,
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
@@ -233,6 +238,19 @@ type StorageEntry = (u32, bool);
 impl GpuSolver {
     /// Builds the solver and every pipeline for `grid`.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue, grid: Grid) -> Result<Self, GpuError> {
+        Self::with_limit(device, queue, grid, None)
+    }
+
+    /// Builds a solver whose slabs are held under `limit` bytes.
+    ///
+    /// `new` passes none, so the device decides. The limit is capped by the
+    /// device's own buffer limit and by [`slabs::SLAB_LIMIT`].
+    pub fn with_limit(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        grid: Grid,
+        limit: Option<u64>,
+    ) -> Result<Self, GpuError> {
         if grid.size.contains(&0) {
             return Err(GpuError::Sim(SimError::EmptyGrid { size: grid.size }));
         }
@@ -1327,11 +1345,18 @@ impl GpuSolver {
             &temperature_view,
             &uniform_layout,
         );
+        let device_limit = device
+            .limits()
+            .max_storage_buffer_binding_size
+            .min(slabs::SLAB_LIMIT);
+        let buffer_limit = limit.unwrap_or(device_limit).min(device_limit);
+        let inject_plan = slabs::SlabPlan::new(cells as u64, 24, buffer_limit);
         let inject = inject::InjectPass::new(
             &device,
             &buffers.velocity,
             &buffers.scalars,
             bytes,
+            inject_plan.bytes(24).min(bytes * 6),
             &uniform_layout,
         );
         let collider = collider::ColliderPass::new(
@@ -1375,6 +1400,8 @@ impl GpuSolver {
             bindings,
             force,
             inject,
+            buffer_limit,
+            inject_plan,
             collider,
             mask,
             parity: false,
@@ -1386,6 +1413,16 @@ impl GpuSolver {
             host_z: zero.clone(),
             host_noise: [vec![0.0; cells], vec![0.0; cells], vec![0.0; cells]],
         })
+    }
+
+    /// The largest storage buffer the device allows, capped by the slab limit.
+    pub fn buffer_limit(&self) -> u64 {
+        self.buffer_limit
+    }
+
+    /// The plan that cuts the grid into slabs, and how many it found.
+    pub fn inject_plan(&self) -> slabs::SlabPlan {
+        self.inject_plan
     }
 
     /// The grid this solver was built for.

@@ -31,6 +31,8 @@ impl State {
                     picked: self.picked_resolution.size(),
                     particles: self.particle_count,
                     gpu_bytes: cells * 4 * 6,
+                    slabs: self.solver.inject_plan().count,
+                    slab_bytes: self.solver.inject_plan().bytes(24),
                 },
             )
         } else {

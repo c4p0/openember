@@ -26,6 +26,8 @@ pub(crate) struct InjectParts {
     pub(crate) groups: [wgpu::BindGroup; 2],
     /// Six values per cell: density, temperature, velocity x, y, z, weight.
     pub(crate) source: wgpu::Buffer,
+    /// Cells the source buffer holds, one slab's worth.
+    pub(crate) slab_cells: u64,
 }
 
 /// Builds the shader, the pipeline, the uniform and the groups.
@@ -34,8 +36,10 @@ pub(crate) fn build(
     velocity: &[VelocityBuffers; 2],
     scalars: &[ScalarBuffers; 2],
     bytes: u64,
+    source_bytes: u64,
     uniform_layout: &wgpu::BindGroupLayout,
 ) -> InjectParts {
+    let _ = bytes;
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("inject pass"),
         source: wgpu::ShaderSource::Wgsl(include_str!("inject.wgsl").into()),
@@ -68,7 +72,7 @@ pub(crate) fn build(
     });
     let source = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("inject source"),
-        size: bytes * 6,
+        size: source_bytes.max(24),
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
@@ -92,6 +96,7 @@ pub(crate) fn build(
         uniform_group,
         groups,
         source,
+        slab_cells: (source_bytes.max(24) / 24).max(1),
     }
 }
 

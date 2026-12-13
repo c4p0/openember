@@ -204,6 +204,17 @@ impl State {
             if let Err(error) = app.resize_grid() {
                 eprintln!("openember: cannot resize to {cells}: {error}");
             }
+            let plan = app.solver.inject_plan();
+            let size = app.solver.grid().size;
+            eprintln!(
+                "openember: GPU buffer limit {} MB, grid {}x{}x{} in {} slab(s) of at most {} MB",
+                app.solver.buffer_limit() / (1024 * 1024),
+                size[0],
+                size[1],
+                size[2],
+                plan.count,
+                plan.bytes(24) / (1024 * 1024)
+            );
         }
         // A capture can sweep a Shape across the box, so one still shows a
         // shape on the move. The keys are the same ones the timeline edits.
