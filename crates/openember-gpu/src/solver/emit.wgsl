@@ -30,8 +30,8 @@ struct Uniforms {
     origin_z: f32,
     origin_axis: f32,
     emit_radius: f32,
-    pad0: f32,
-    pad1: f32,
+    slab_start_z: u32,
+    slab_depth_z: u32,
     pad2: f32,
     pad3: f32,
     pad4: f32,
@@ -54,6 +54,24 @@ struct Uniforms {
 @group(1) @binding(6) var<storage, read> field_in: array<f32>;
 @group(1) @binding(8) var<storage, read_write> age: array<f32>;
 @group(1) @binding(7) var field_out: texture_storage_3d<r32float, write>;
+
+// Maps a global cell index to its address in the bound slab. A cell in the
+// two-cell halo at a seam is sent to the halo planes that follow the slab.
+// One slab holds the whole grid, so the index comes back unchanged.
+fn slab_address(global: u32) -> u32 {
+    let plane = u.nx * u.ny;
+    let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start_z && z < u.slab_start_z + depth) {
+        return (z - u.slab_start_z) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start_z) {
+        return body + (u.slab_start_z - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start_z - depth) * plane + in_plane;
+}
 
 fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
     var h = (x * 0x8da6b343u) ^ (y * 0xd8163841u) ^ (z * 0xcb1ab31fu) ^ (seed * 0x165667b1u);
@@ -134,5 +152,5 @@ fn field_to_texture(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    textureStore(field_out, gid, vec4<f32>(field_in[i], 0.0, 0.0, 0.0));
+    textureStore(field_out, gid, vec4<f32>(field_in[slab_address(i)], 0.0, 0.0, 0.0));
 }
