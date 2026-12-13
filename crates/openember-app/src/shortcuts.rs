@@ -59,6 +59,10 @@ pub enum Command {
     SearchDetails,
     KeyFilter,
     RandomSeeds,
+    // Palettes
+    OpenCommands,
+    OpenParameters,
+    OpenProjects,
     // Edit and app
     Undo,
     Redo,
@@ -107,7 +111,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 46] = [
+    pub const ALL: [Command; 49] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -148,6 +152,9 @@ impl Command {
         Self::SearchDetails,
         Self::KeyFilter,
         Self::RandomSeeds,
+        Self::OpenCommands,
+        Self::OpenParameters,
+        Self::OpenProjects,
         Self::Undo,
         Self::Redo,
         Self::RedoAlt,
@@ -199,6 +206,9 @@ impl Command {
             Self::SearchDetails => "search_details",
             Self::KeyFilter => "key_filter",
             Self::RandomSeeds => "random_seeds",
+            Self::OpenCommands => "command_palette",
+            Self::OpenParameters => "parameter_palette",
+            Self::OpenProjects => "project_palette",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
@@ -251,12 +261,69 @@ impl Command {
             Self::SearchDetails => "Search the node details",
             Self::KeyFilter => "Keyed rows only",
             Self::RandomSeeds => "Randomize seeds",
+            Self::OpenCommands => "Command palette",
+            Self::OpenParameters => "Parameter palette",
+            Self::OpenProjects => "Project palette",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (second key)",
             Self::Delete => "Delete",
             Self::DeleteBack => "Delete (Backspace)",
             Self::Quit => "Quit",
+        }
+    }
+
+    /// One line on what the command does, for the palette search and the row
+    /// under the name.
+    pub fn purpose(self) -> &'static str {
+        match self {
+            Self::PlayPause => "play or pause the simulation timeline",
+            Self::Reset => "jump back to frame zero",
+            Self::NextFrame => "step the simulation one frame",
+            Self::PrevKey => "jump to the previous keyframe",
+            Self::NextKey => "jump to the next keyframe",
+            Self::Loop => "loop the playback range",
+            Self::FramesSeconds => "switch the timeline between frames and seconds",
+            Self::Unlit => "draw the volume without lighting",
+            Self::SimulationView => "show the simulated density",
+            Self::BoundingBox => "show the bounds of the simulation",
+            Self::ShapesView => "show the shape outlines",
+            Self::Backplates => "show the backplate images",
+            Self::Manipulators => "show the transform gizmos",
+            Self::MoveTool => "switch to the move tool",
+            Self::RotateTool => "switch to the rotate tool",
+            Self::ScaleTool => "switch to the scale tool",
+            Self::QualityLow => "render at low quality",
+            Self::QualityMedium => "render at medium quality",
+            Self::QualityHigh => "render at high quality",
+            Self::FrameShape => "frame the active shape in the camera",
+            Self::Front => "look at the scene from the front",
+            Self::Right => "look at the scene from the right",
+            Self::Top => "look at the scene from the top",
+            Self::OrbitUp => "orbit the camera up",
+            Self::OrbitDown => "orbit the camera down",
+            Self::OrbitLeft => "orbit the camera left",
+            Self::OrbitRight => "orbit the camera right",
+            Self::PanUp => "pan the camera up",
+            Self::PanDown => "pan the camera down",
+            Self::PanLeft => "pan the camera left",
+            Self::PanRight => "pan the camera right",
+            Self::ZoomIn => "zoom the camera in",
+            Self::ZoomOut => "zoom the camera out",
+            Self::Roll => "roll the camera",
+            Self::FitGraph => "fit the node graph to the panel",
+            Self::SearchGraph => "put the cursor in the node graph search",
+            Self::ShowTree => "show or hide the node tree",
+            Self::SearchDetails => "put the cursor in the node details search",
+            Self::KeyFilter => "show only the keyed rows in the node details",
+            Self::RandomSeeds => "randomize the seeds of every node",
+            Self::OpenCommands => "search and run any command",
+            Self::OpenParameters => "search a parameter on any node",
+            Self::OpenProjects => "search and open a preset",
+            Self::Undo => "undo the last graph change",
+            Self::Redo | Self::RedoAlt => "redo the last graph change",
+            Self::Delete | Self::DeleteBack => "delete the selected nodes",
+            Self::Quit => "close OpenEmber",
         }
     }
 
@@ -303,6 +370,7 @@ impl Command {
             | Self::SearchDetails
             | Self::KeyFilter
             | Self::RandomSeeds => Section::Graph,
+            Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
             Self::Undo
             | Self::Redo
             | Self::RedoAlt
@@ -388,6 +456,15 @@ impl Command {
             Self::KeyFilter => ctrl(Key::K),
             Self::RandomSeeds => Binding {
                 key: Key::S,
+                ctrl: true,
+                shift: true,
+                alt: false,
+            },
+            // The three palettes use the EmberGen keys.
+            Self::OpenCommands => ctrl(Key::Enter),
+            Self::OpenParameters => ctrl(Key::P),
+            Self::OpenProjects => Binding {
+                key: Key::O,
                 ctrl: true,
                 shift: true,
                 alt: false,
@@ -943,6 +1020,9 @@ impl crate::app::State {
                 self.canvas.edited |= changed > 0;
                 self.canvas.status = format!("{changed} seed(s) changed");
             }
+            Command::OpenCommands => self.palette.open(crate::palette::Kind::Command),
+            Command::OpenParameters => self.palette.open(crate::palette::Kind::Parameter),
+            Command::OpenProjects => self.palette.open(crate::palette::Kind::Project),
             Command::Quit => self
                 .egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Close),

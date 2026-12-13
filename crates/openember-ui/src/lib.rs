@@ -1167,6 +1167,7 @@ fn value_row(
             *value = random_in(&range, label, ui);
         }
         details::chip(ui, label);
+        details::arrived(ui, label);
     });
 }
 

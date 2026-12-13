@@ -145,6 +145,10 @@ pub(crate) struct State {
     pub(crate) graph_search_focus: bool,
     /// True for one frame, to put the cursor in the details search box.
     pub(crate) details_search_focus: bool,
+    /// The command, parameter and project palettes.
+    pub(crate) palette: crate::palette::Palette,
+    /// The override states with the untracked value of every row.
+    pub(crate) tracker: crate::node_details::Tracker,
     /// The grid quality the artist picked, before the adaptive rule.
     pub(crate) picked_resolution: Resolution,
     /// Sprites drawn on the last frame.
@@ -260,6 +264,12 @@ pub(crate) enum ShotView {
     Tree,
     /// The node details with a filter typed and two override states set.
     Filters,
+    /// The command palette with a search typed.
+    Commands,
+    /// The parameter palette with a search typed.
+    Parameters,
+    /// The project palette with a search typed.
+    Projects,
 }
 
 /// What one drawn frame asked the app to do.
@@ -273,6 +283,8 @@ pub(crate) struct DrawOut {
     pub(crate) graph_changed: bool,
     /// True when a key was rebound or reset, so the settings file needs it.
     pub(crate) keys_changed: bool,
+    /// The row a palette picked this frame.
+    pub(crate) palette_action: Option<crate::palette::Action>,
 }
 
 /// What the central area shows.

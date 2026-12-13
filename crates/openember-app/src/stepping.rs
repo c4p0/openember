@@ -74,13 +74,18 @@ impl State {
     /// Writes every keyed value into the live values for the current frame.
     pub(crate) fn apply_keys(&mut self) {
         let timeline = self.document.timeline.clone();
-        crate::keyed_params::apply(
+        // The override state of a row decides what the timeline may write.
+        self.tracker.set_states(&self.row_overrides);
+        let mut tracker = std::mem::take(&mut self.tracker);
+        crate::keyed_params::apply_tracked(
             &timeline,
             self.ui.frame as u32,
+            &mut tracker,
             &mut self.ui.sim,
             &mut self.ui.render,
             &mut self.ui.look,
         );
+        self.tracker = tracker;
         self.apply_collider_keys(&timeline);
         if crate::keyed_params::apply_force_keys(
             &timeline,

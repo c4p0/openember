@@ -84,6 +84,17 @@ impl Override {
 /// The override state of every row, by row key.
 pub type States = BTreeMap<String, Override>;
 
+/// What a click on a row asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowAction {
+    /// The next override state.
+    Cycle,
+    /// Back to the default of the row.
+    Reset,
+    /// A new value inside the range of the row.
+    Randomize,
+}
+
 /// The filter of the panel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
@@ -120,8 +131,10 @@ struct Shared {
     /// The rows that hold a key, by label.
     keyed: Vec<String>,
     states: States,
-    /// The row the artist clicked this frame, and its new state.
-    changed: Option<(String, Override)>,
+    /// The row the artist clicked this frame, and what the click asked for.
+    action: Option<(String, RowAction)>,
+    /// A row the panel has to bring into view.
+    scroll: Option<String>,
 }
 
 fn store(ctx: &egui::Context) -> Shared {
@@ -138,25 +151,54 @@ pub fn set(ctx: &egui::Context, filter: Filter, keyed: &[String], states: &State
                 filter,
                 keyed: keyed.to_vec(),
                 states: states.clone(),
-                changed: None,
+                action: None,
+                scroll: None,
             },
         )
     });
 }
 
-/// The row the artist clicked this frame, if any.
-pub fn take_change(ctx: &egui::Context) -> Option<(String, Override)> {
+/// The row the artist clicked this frame, and what the click asked for.
+pub fn take_action(ctx: &egui::Context) -> Option<(String, RowAction)> {
     ctx.data_mut(|data| {
         let mut shared = data.get_temp::<Shared>(egui::Id::NULL).unwrap_or_default();
-        let changed = shared.changed.take();
+        let action = shared.action.take();
         data.insert_temp(egui::Id::NULL, shared);
-        changed
+        action
     })
 }
 
 /// The state of one row.
 pub fn state(ctx: &egui::Context, label: &str) -> Override {
     store(ctx).states.get(label).copied().unwrap_or_default()
+}
+
+/// Asks the panel to bring one row into view on the next frame. The parameter
+/// palette uses it after it picks a row.
+pub fn focus_row(ctx: &egui::Context, label: &str) {
+    ctx.data_mut(|data| {
+        let mut shared = data.get_temp::<Shared>(egui::Id::NULL).unwrap_or_default();
+        shared.scroll = Some(label.to_string());
+        data.insert_temp(egui::Id::NULL, shared);
+    });
+}
+
+/// Brings the row that was asked for into view. Every row calls it after it
+/// draws its value.
+pub fn arrived(ui: &Ui, label: &str) {
+    let pending = ui
+        .ctx()
+        .data(|data| data.get_temp::<Shared>(egui::Id::NULL))
+        .and_then(|shared| shared.scroll);
+    if pending.as_deref() != Some(label) {
+        return;
+    }
+    ui.scroll_to_rect(ui.min_rect(), Some(egui::Align::Center));
+    ui.ctx().data_mut(|data| {
+        let mut shared = data.get_temp::<Shared>(egui::Id::NULL).unwrap_or_default();
+        shared.scroll = None;
+        data.insert_temp(egui::Id::NULL, shared);
+    });
 }
 
 /// True when a row draws: it holds the query, and the key filter allows it.
@@ -173,20 +215,21 @@ pub fn filtering(ctx: &egui::Context) -> bool {
     !filter.query.trim().is_empty() || filter.keys_only
 }
 
-/// Takes a click on the row's chip and returns the new state.
-fn clicked(ui: &Ui, label: &str, state: Override) -> Option<Override> {
-    let next = state.next();
+/// Records a click on one row.
+fn note(ui: &Ui, label: &str, action: RowAction) {
     ui.ctx().data_mut(|data| {
         let mut shared = data.get_temp::<Shared>(egui::Id::NULL).unwrap_or_default();
-        if next == Override::None {
-            shared.states.remove(label);
-        } else {
-            shared.states.insert(label.to_string(), next);
+        if action == RowAction::Cycle {
+            let next = shared.states.get(label).copied().unwrap_or_default().next();
+            if next == Override::None {
+                shared.states.remove(label);
+            } else {
+                shared.states.insert(label.to_string(), next);
+            }
         }
-        shared.changed = Some((label.to_string(), next));
+        shared.action = Some((label.to_string(), action));
         data.insert_temp(egui::Id::NULL, shared);
     });
-    Some(next)
 }
 
 /// The small state chip at the end of a row. A click cycles the state.
@@ -213,8 +256,34 @@ pub fn chip(ui: &mut Ui, label: &str) {
         ))
         .clicked()
     {
-        clicked(ui, label, state);
+        note(ui, label, RowAction::Cycle);
     }
+    // The menu of the row: back to the default, or a new value in its range.
+    let menu = RichText::new("⋮")
+        .size(theme::FONT_SMALL)
+        .color(theme::faint());
+    let response = ui
+        .add(
+            egui::Button::new(menu)
+                .frame(false)
+                .min_size(egui::vec2(12.0, 18.0)),
+        )
+        .on_hover_text("reset this row, or randomize it inside its range");
+    response.context_menu(|ui| {
+        ui.label(
+            RichText::new(format!("{}: {}", label, state.label()))
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+        );
+        if ui.button("Reset to the default").clicked() {
+            note(ui, label, RowAction::Reset);
+            ui.close();
+        }
+        if ui.button("Randomize inside the range").clicked() {
+            note(ui, label, RowAction::Randomize);
+            ui.close();
+        }
+    });
 }
 
 #[cfg(test)]

@@ -62,10 +62,13 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "overlays" => ShotView::Overlays,
                     "tree" => ShotView::Tree,
                     "filters" => ShotView::Filters,
+                    "commands" => ShotView::Commands,
+                    "parameters" => ShotView::Parameters,
+                    "projects" => ShotView::Projects,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
-                             shortcuts, tip, menu, overlays, tree or filters"
+                             shortcuts, tip, menu, overlays, tree, filters, commands, parameters or projects"
                         );
                         return None;
                     }

@@ -65,6 +65,8 @@ impl State {
         let graph_area = &mut self.graph_area;
         let graph_search_focus = &mut self.graph_search_focus;
         let details_search_focus = &mut self.details_search_focus;
+        let palette = &mut self.palette;
+        let palette_keys = self.keys.clone();
         let shortcuts = &mut self.shortcuts;
         let mut shortcuts_open = shortcuts.open;
         let keys = &self.keys;
@@ -292,10 +294,16 @@ impl State {
                         selected_node,
                         ui_state,
                     );
-                    // A click on a row's chip moves that row's state on.
-                    if let Some((label, state)) = openember_ui::details::take_change(ui.ctx()) {
-                        crate::node_details::cycle(row_overrides, &label);
-                        let _ = state;
+                    // A click on a row's chip moves that row's state on, and a
+                    // pick in its menu resets the row or randomizes it.
+                    if let Some((label, action)) = openember_ui::details::take_action(ui.ctx()) {
+                        crate::node_details::apply_row(
+                            action,
+                            &label,
+                            row_overrides,
+                            document,
+                            ui_state,
+                        );
                     }
                 }
                 InfoTab::Stats => {
@@ -459,6 +467,16 @@ impl State {
         shortcuts.open |= shortcuts_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
         menu_dialog(ui.ctx(), menu);
+        // The palettes sit over everything else.
+        self.tracker.set_states(row_overrides);
+        let palette_action = crate::palette::window(
+            ui.ctx(),
+            palette,
+            &palette_keys,
+            &*document,
+            &library.library,
+            &library.settings,
+        );
         if layout_changed {
             self.save_layout();
         }
@@ -473,6 +491,40 @@ impl State {
             pass_changed,
             graph_changed: graph_changed || export_changed,
             keys_changed,
+            palette_action,
+        }
+    }
+
+    /// Does what a palette picked: runs a command, jumps to a row, or opens a
+    /// preset.
+    pub(crate) fn run_palette(&mut self, action: crate::palette::Action) {
+        use crate::palette::Action;
+        match action {
+            Action::Run(command) => self.run_shortcut(command),
+            Action::Jump { node, label } => {
+                self.mode = ViewMode::Graph;
+                self.canvas.selection = vec![node];
+                self.selected_node = Some(node);
+                self.info_tab = InfoTab::Properties;
+                self.details_search = label.clone();
+                self.details_keys_only = false;
+                self.details_search_focus = true;
+                openember_ui::details::focus_row(&self.egui_ctx, &label);
+                let name = self
+                    .document
+                    .graph
+                    .node(node)
+                    .map(|node| node.name.clone())
+                    .unwrap_or_default();
+                self.menu.message = Some(format!("{name}: {label}"));
+            }
+            Action::Preset(id) => match self.open_library_preset(&id) {
+                Ok(line) => {
+                    self.menu.message = Some(line);
+                    self.canvas_needs_fit = true;
+                }
+                Err(error) => self.palette.message = Some(error),
+            },
         }
     }
 
@@ -485,7 +537,11 @@ impl State {
             pass_changed,
             graph_changed,
             keys_changed,
+            palette_action,
         } = out;
+        if let Some(action) = palette_action {
+            self.run_palette(action);
+        }
         if keys_changed {
             self.save_keys();
         }

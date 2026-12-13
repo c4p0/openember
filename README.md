@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.2.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.3.0. The core works: the node graph, a GPU
 > simulation, nine render passes, 55 presets and the exports. Expect things to
 > move. See [Roadmap](#roadmap).
 
@@ -88,7 +88,15 @@ cargo test --workspace
   the part you are looking at, and a click on it moves the view there.
 - The node details panel filters rows by name and can show only rows that hold
   a keyframe (Ctrl+K). Each row ends in an override chip: `·` for none, `◆` for
-  the timeline and `▮` for pinned. A click moves it to the next state.
+  the timeline and `▮` for pinned. A click moves it to the next state, and the
+  state decides what the timeline may write: a pinned row keeps its value, a
+  timeline row follows its keys, and a row with no state goes back to the
+  untracked value. The `⋮` menu of a row resets it to its default or randomizes
+  it inside its range.
+- Three palettes: Ctrl+Return searches every command by name or by what it does
+  and shows the key beside each one, Ctrl+P searches every parameter of every
+  node and jumps to the row, and Ctrl+Shift+O searches the presets and opens
+  one. The arrow keys pick a row and Return runs it.
 - Click a node, edit it in the inspector. Keyable numbers take a key from the
   diamond or from a right-click on the number.
 - 55 graph presets and a library of 53 cards, from a candle flame to a plume
@@ -139,6 +147,12 @@ cargo test --workspace
 - PNG flipbook (sprite sheet)
 - EXR, linear HDR, the beauty pass alone or one file with every pass as a layer
 - VDB volume for other 3D tools
+
+![The command palette with a search and the key of each command at the right](assets/screenshots/ui_palette_commands.png)
+
+![The parameter palette, grouped by node](assets/screenshots/ui_palette_parameters.png)
+
+![The project palette, recent presets first, then the built in ones](assets/screenshots/ui_palette_projects.png)
 
 ![The node graph with the node tree on the left and the minimap in the corner](assets/screenshots/ui_graph_tree_minimap.png)
 

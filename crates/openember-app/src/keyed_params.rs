@@ -141,6 +141,50 @@ pub fn apply(
     look.bloom_threshold = render.bloom_threshold;
 }
 
+/// Writes the simulation and render keys into the live values, honouring the
+/// override state of every row.
+///
+/// A pinned row keeps the value it holds, a timeline row takes the keyed
+/// value, and a row with no state goes back to the untracked value it had when
+/// it was first seen. True when a value changed.
+pub fn apply_tracked(
+    timeline: &Timeline,
+    frame: u32,
+    tracker: &mut crate::node_details::Tracker,
+    sim: &mut SimParams,
+    render: &mut RenderKnobs,
+    look: &mut LookSettings,
+) -> bool {
+    let at = frame as f32;
+    let mut changed = false;
+    for (path, label) in SIM {
+        if let Some(field) = sim_field(sim, path) {
+            tracker.see(label, *field);
+            let value = tracker.value(label, timeline.value(path, at), *field);
+            if *field != value {
+                *field = value;
+                changed = true;
+            }
+        }
+    }
+    for (path, label) in RENDER {
+        if let Some(field) = render_field(render, path) {
+            tracker.see(label, *field);
+            let value = tracker.value(label, timeline.value(path, at), *field);
+            if *field != value {
+                *field = value;
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        look.exposure = render.exposure;
+        look.bloom = render.bloom;
+        look.bloom_threshold = render.bloom_threshold;
+    }
+    changed
+}
+
 /// Writes keyed emitter values onto the compiled emitters for one frame.
 ///
 /// The fuel and the rate multiply, so a rate key fades the source without
@@ -457,7 +501,11 @@ pub(crate) fn row(
     label: &str,
     field: &mut f32,
 ) -> bool {
-    let keyed = !timeline.keys_of(path).is_empty();
+    // A pinned row keeps its own value, so it stays editable and the timeline
+    // leaves it alone while it plays.
+    let pinned =
+        openember_ui::details::state(ui.ctx(), label) == openember_ui::details::Override::Pinned;
+    let keyed = !timeline.keys_of(path).is_empty() && !pinned;
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
@@ -585,6 +633,57 @@ pub fn force_key_rows(
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod tracked_tests {
+    use super::*;
+    use crate::node_details::{Override, States, Tracker};
+    use openember_graph::Timeline;
+
+    fn timeline() -> Timeline {
+        let mut timeline = Timeline::default();
+        timeline.set_key("render.bloom_strength", 0, 0.0);
+        timeline.set_key("render.bloom_strength", 40, 0.4);
+        timeline
+    }
+
+    fn bloom(tracker: &mut Tracker, timeline: &Timeline, frame: u32) -> f32 {
+        let mut sim = SimParams::default();
+        let mut render = RenderKnobs::default();
+        let mut look = LookSettings::default();
+        render.bloom = 0.2;
+        tracker.see("Bloom", render.bloom);
+        apply_tracked(timeline, frame, tracker, &mut sim, &mut render, &mut look);
+        render.bloom
+    }
+
+    #[test]
+    fn the_three_override_states_read_the_timeline_three_ways() {
+        let timeline = timeline();
+
+        // Pinned: the row holds its own value while the timeline plays.
+        let mut tracker = Tracker::default();
+        tracker.set_states(&States::from([("Bloom".to_string(), Override::Pinned)]));
+        assert!((bloom(&mut tracker, &timeline, 0) - 0.2).abs() < 1.0e-6);
+        assert!((bloom(&mut tracker, &timeline, 40) - 0.2).abs() < 1.0e-6);
+
+        // Timeline: the row follows the keys.
+        let mut tracker = Tracker::default();
+        tracker.set_states(&States::from([("Bloom".to_string(), Override::Timeline)]));
+        let first = bloom(&mut tracker, &timeline, 0);
+        let later = bloom(&mut tracker, &timeline, 40);
+        assert!(first.abs() < 1.0e-6, "frame 0 bloom {first}");
+        assert!((later - 0.4).abs() < 1.0e-5, "frame 40 bloom {later}");
+
+        // None: the row goes back to the untracked value it started with.
+        let mut tracker = Tracker::default();
+        tracker.set_states(&States::from([("Bloom".to_string(), Override::None)]));
+        let first = bloom(&mut tracker, &timeline, 0);
+        let later = bloom(&mut tracker, &timeline, 40);
+        assert!((first - 0.2).abs() < 1.0e-6, "{first}");
+        assert!((later - 0.2).abs() < 1.0e-6, "{later}");
+    }
 }
 
 #[cfg(test)]

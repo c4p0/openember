@@ -80,6 +80,24 @@ impl State {
                     crate::node_details::Override::Pinned,
                 );
             }
+            ShotView::Commands => {
+                app.palette.open(crate::palette::Kind::Command);
+                app.palette.query = "camera".to_string();
+                app.palette.picked = 1;
+            }
+            ShotView::Parameters => {
+                if std::env::var("OPENEMBER_PRESET").is_err()
+                    && let Err(error) = app.open_library_preset("vortex_plume")
+                {
+                    app.menu.message = Some(error);
+                }
+                app.palette.open(crate::palette::Kind::Parameter);
+                app.palette.query = "rate".to_string();
+            }
+            ShotView::Projects => {
+                app.palette.open(crate::palette::Kind::Project);
+                app.palette.query = "smoke".to_string();
+            }
             ShotView::Menu => {
                 app.viewport_tab = crate::app::ViewportTab::Scene;
                 app.view_menu_open = true;
@@ -240,6 +258,8 @@ impl State {
             graph_area: egui::Rect::NOTHING,
             graph_search_focus: false,
             details_search_focus: false,
+            palette: crate::palette::Palette::default(),
+            tracker: crate::node_details::Tracker::default(),
             graph_rect: None,
         };
         if let Some(pass) = crate::viewport_bar::from_env() {

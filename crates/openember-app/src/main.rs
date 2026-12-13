@@ -46,6 +46,7 @@ mod modulate;
 mod modulator_panel;
 mod node_details;
 mod paint;
+mod palette;
 mod panels;
 mod particle_panel;
 mod preset_source;

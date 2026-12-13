@@ -2,9 +2,10 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
-## [Unreleased]
+## [0.3.0] — 2026-12-13
 
-The node graph and the node details panel follow EmberGen 0.5.3.2.
+Three palettes, a row menu in the node details, and override states that drive
+the timeline. The node graph and the node details panel follow EmberGen 0.5.3.2.
 
 ### Added
 
@@ -20,7 +21,20 @@ The node graph and the node details panel follow EmberGen 0.5.3.2.
 - **Hotkeys:** a Node graph section in the key map with Fit graph to view (F),
   search the node graph (Ctrl+F), toggle the node tree (Ctrl+B), search the
   node details (Ctrl+Shift+F), keyed rows only (Ctrl+K) and randomize seeds
-  (Ctrl+Shift+S). The map now holds 46 commands.
+  (Ctrl+Shift+S). The map now holds 49 commands.
+- **Command palette (Ctrl+Return):** every command of the key map, searchable by
+  name, by section and by what it does. Each row shows its current key, the
+  arrow keys move the pick and Return runs it.
+- **Parameter palette (Ctrl+P):** every parameter of every node, grouped by
+  node. A pick selects the node and brings the row into view in the node
+  details panel.
+- **Project palette (Ctrl+Shift+O):** the presets of the library, the ones used
+  most first, with a search over the title, the tags and the description.
+- **Row menu:** the `⋮` at the end of a details row resets it to its default or
+  randomizes it inside its range.
+- **Override states drive the timeline:** a pinned row keeps its value while
+  the timeline plays, a timeline row follows its keys, and a row with no state
+  goes back to the untracked value it had.
 
 ## [0.2.0] — 2026-12-13
 

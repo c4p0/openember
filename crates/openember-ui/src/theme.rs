@@ -96,6 +96,8 @@ pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
             ui.label(label);
             add(ui);
             crate::details::chip(ui, label);
+            crate::details::arrived(ui, label);
+            crate::details::arrived(ui, label);
         });
     } else {
         ui.horizontal(|ui| {
@@ -103,6 +105,7 @@ pub fn row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
             ui.add_space(SPACE_8);
             add(ui);
             crate::details::chip(ui, label);
+            crate::details::arrived(ui, label);
         });
     }
 }

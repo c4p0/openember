@@ -16,7 +16,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Viewport tabs: Scene, Render, Export, plus Camera and Preview.
 - [x] Viewport view dropdown: Simulation (M), Unlit (U), Bounding Box (B), Shapes (H), Backplates (Shift+B, greyed: no backplate yet), Masking, Manipulators (Shift+Q), Move/Rotate/Scale (Shift+8/9/0), Entity icons, Camera gizmo, Render Quality (Ctrl+1/2/3).
 - [x] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.
-- [ ] Node Details: search, key filter, reset/randomize menu, parameter tabs, override state per row (none / timeline / pin). Search, key filter and the per-row override state are done and tested; the reset and randomize menu is still missing.
+- [x] Node Details: search, key filter, reset/randomize menu per row, override state per row (none / timeline / pin).
+- [ ] Node Details: parameter tabs (the rows are one list, not tabs yet).
 - [ ] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list.
 - [ ] Project Manager window with recent presets.
 
@@ -25,7 +26,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [ ] Viewport: Alt+LMB pan, Ctrl+LMB zoom, Shift+LMB tilt, MMB drag pan, wheel zoom. T frame active shape. Numpad 1/3/7 front/right/top, 2/4/6/8 orbit (+Ctrl pan), +/- zoom, 9 roll.
 - [ ] U unlit, M simulation, B bounding box, H shapes, Shift+B backplates, Shift+Q manipulators, 8/9/10 move/rotate/scale.
 - [x] Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Delete/Backspace delete, Ctrl+Q quit.
-- [ ] Ctrl+Return command palette, Ctrl+P parameter palette, Ctrl+Shift+O project palette, Ctrl+H create note.
+- [x] Ctrl+Return command palette, Ctrl+P parameter palette, Ctrl+Shift+O project palette.
+- [ ] Ctrl+H create note.
 - [ ] Node toggle with Shift+click; multi-select with Shift+LMB.
 - [x] Shortcuts window in Preferences: search, rebind, reset one, reset all.
 
@@ -37,7 +39,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Preset library with thumbnails.
 - [x] Node graph tree and minimap.
 - [x] Parameter search and override states (name filter, keyed filter, none / timeline / pinned chip on each row).
-- [ ] Command, parameter and project palettes.
+- [x] Command, parameter and project palettes.
+- [x] Override states drive the timeline: pinned holds its value, timeline follows the keys, none returns to the untracked value.
 - [ ] EmberGen-style dropdowns per pass (Combined, Motion Vector, Six Point, Data).
 - [ ] Particles node and particle view.
 - [ ] Import node for OBJ/VDB.
