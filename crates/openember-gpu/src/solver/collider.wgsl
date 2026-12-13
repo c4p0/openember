@@ -17,6 +17,10 @@ struct Uniforms {
     axis: vec4<f32>,
     // x bounce, y friction, z kill on contact, w gravity.
     feel: vec4<f32>,
+    slab_start: u32,
+    slab_depth: u32,
+    pad0: u32,
+    pad1: u32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -30,6 +34,24 @@ struct Uniforms {
 
 /// Downward speed one collider pass adds per unit of the gravity row.
 const GRAVITY_PER_PASS: f32 = 0.02;
+
+
+/// Where a global cell sits in the bound slab, or in the two-cell halo at a
+/// seam. A slab depth of zero means the whole grid is bound.
+fn cell_address(global: u32) -> u32 {
+    let plane = u.nx * u.ny;
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start && z < u.slab_start + depth) {
+        return (z - u.slab_start) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start) {
+        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+}
 
 fn is_solid(x: i32, y: i32, z: i32) -> bool {
     if (x < 0 || y < 0 || z < 0) {
@@ -50,23 +72,23 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     if (solid[i] > 0.5) {
         if (u.one_way == 0u) {
-            vx[i] = 0.0;
-            vy[i] = 0.0;
-            vz[i] = 0.0;
-            rho[i] = 0.0;
-            temp[i] = 0.0;
+            vx[cell_address(i)] = 0.0;
+            vy[cell_address(i)] = 0.0;
+            vz[cell_address(i)] = 0.0;
+            rho[cell_address(i)] = 0.0;
+            temp[cell_address(i)] = 0.0;
             return;
         }
         let n = normalize(u.axis.xyz);
-        let v = vec3<f32>(vx[i], vy[i], vz[i]);
+        let v = vec3<f32>(vx[cell_address(i)], vy[cell_address(i)], vz[cell_address(i)]);
         let along = dot(v, n);
         if (along > 0.0) {
             let rest = v - n * along;
-            vx[i] = rest.x;
-            vy[i] = rest.y;
-            vz[i] = rest.z;
-            rho[i] = 0.0;
-            temp[i] = 0.0;
+            vx[cell_address(i)] = rest.x;
+            vy[cell_address(i)] = rest.y;
+            vz[cell_address(i)] = rest.z;
+            rho[cell_address(i)] = 0.0;
+            temp[cell_address(i)] = 0.0;
         }
         return;
     }
@@ -93,7 +115,7 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let bounce = clamp(u.feel.x, 0.0, 1.0);
     let keep = 1.0 - clamp(u.feel.y, 0.0, 1.0);
-    var v = vec3<f32>(vx[i], vy[i], vz[i]);
+    var v = vec3<f32>(vx[cell_address(i)], vy[cell_address(i)], vz[cell_address(i)]);
     // Stop penetration, but let gas reach the wall: the solid cell clears what
     // enters it on the next pass, so the boundary cell must keep the incoming
     // normal flow. A bounce above zero reflects it instead.
@@ -112,11 +134,11 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (u.feel.w > 0.0) {
         v.y = v.y - u.feel.w * GRAVITY_PER_PASS;
     }
-    vx[i] = v.x;
-    vy[i] = v.y;
-    vz[i] = v.z;
+    vx[cell_address(i)] = v.x;
+    vy[cell_address(i)] = v.y;
+    vz[cell_address(i)] = v.z;
     if (u.feel.z > 0.5) {
-        rho[i] = 0.0;
-        temp[i] = 0.0;
+        rho[cell_address(i)] = 0.0;
+        temp[cell_address(i)] = 0.0;
     }
 }

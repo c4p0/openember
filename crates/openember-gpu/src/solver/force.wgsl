@@ -46,6 +46,10 @@ struct ForceInfo {
 struct Uniforms {
     grid: GridInfo,
     force: ForceInfo,
+    slab_start: u32,
+    slab_depth: u32,
+    pad0: u32,
+    pad1: u32,
 };
 
 const MASK_DENSITY: u32 = 1u;
@@ -63,6 +67,24 @@ const MASK_VZ: u32 = 16u;
 @group(1) @binding(16) var<storage, read_write> temp: array<f32>;
 @group(1) @binding(34) var density_tex: texture_3d<f32>;
 @group(1) @binding(35) var temperature_tex: texture_3d<f32>;
+
+
+/// Where a global cell sits in the bound slab, or in the two-cell halo at a
+/// seam. A slab depth of zero means the whole grid is bound.
+fn cell_address(global: u32) -> u32 {
+    let plane = u.grid.nx * u.grid.ny;
+    let depth = select(u.grid.nz, u.slab_depth, u.slab_depth > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start && z < u.slab_start + depth) {
+        return (z - u.slab_start) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start) {
+        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+}
 
 fn has_bit(mask: u32, bit: u32) -> bool {
     return (mask & bit) != 0u;
@@ -304,7 +326,7 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.grid.nx * (gid.y + u.grid.ny * gid.z);
     let size = vec3<f32>(f32(u.grid.nx), f32(u.grid.ny), f32(u.grid.nz));
     let point = (vec3<f32>(gid) + vec3<f32>(0.5) - size * 0.5) * f.cell;
-    var v = vec3<f32>(vx[i], vy[i], vz[i]);
+    var v = vec3<f32>(vx[cell_address(i)], vy[cell_address(i)], vz[cell_address(i)]);
 
     if (f.kind == 3u) {
         // Drag: damp the velocity inside the box, never add to it.
@@ -312,13 +334,13 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
         let damp = 1.0 / (1.0 + max(f.strength, 0.0) * f.dt * weight);
         v = v * damp;
         if (has_bit(f.mask, MASK_VX)) {
-            vx[i] = v.x;
+            vx[cell_address(i)] = v.x;
         }
         if (has_bit(f.mask, MASK_VY)) {
-            vy[i] = v.y;
+            vy[cell_address(i)] = v.y;
         }
         if (has_bit(f.mask, MASK_VZ)) {
-            vz[i] = v.z;
+            vz[cell_address(i)] = v.z;
         }
         return;
     }
@@ -330,15 +352,15 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (has_bit(f.mask, MASK_VX)) {
         v.x = v.x + a.x;
-        vx[i] = v.x;
+        vx[cell_address(i)] = v.x;
     }
     if (has_bit(f.mask, MASK_VY)) {
         v.y = v.y + a.y;
-        vy[i] = v.y;
+        vy[cell_address(i)] = v.y;
     }
     if (has_bit(f.mask, MASK_VZ)) {
         v.z = v.z + a.z;
-        vz[i] = v.z;
+        vz[cell_address(i)] = v.z;
     }
 
     // The force carries the scalars even when it touches no velocity channel.
@@ -346,10 +368,10 @@ fn apply_force(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (push.w > 0.0) {
         let back = vec3<f32>(gid) - push.xyz;
         if (has_bit(f.mask, MASK_DENSITY)) {
-            rho[i] = mix(rho[i], sample_scalar(density_tex, back), push.w);
+            rho[cell_address(i)] = mix(rho[cell_address(i)], sample_scalar(density_tex, back), push.w);
         }
         if (has_bit(f.mask, MASK_TEMPERATURE)) {
-            temp[i] = mix(temp[i], sample_scalar(temperature_tex, back), push.w);
+            temp[cell_address(i)] = mix(temp[cell_address(i)], sample_scalar(temperature_tex, back), push.w);
         }
     }
 }

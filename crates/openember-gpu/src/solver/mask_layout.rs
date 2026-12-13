@@ -15,6 +15,10 @@ pub(crate) struct MaskUniforms {
     pub(crate) ny: u32,
     pub(crate) nz: u32,
     pub(crate) channels: u32,
+    pub(crate) slab_start: u32,
+    pub(crate) slab_depth: u32,
+    pub(crate) pad0: u32,
+    pub(crate) pad1: u32,
 }
 
 /// Masks one command buffer can run.

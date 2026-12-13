@@ -125,6 +125,10 @@ impl GpuSolver {
                 pad: 0,
                 min: [min[0], min[1], min[2] + z, 0],
                 size: [size[0], size[1], depth, 0],
+                slab_start: 0,
+                slab_depth: 0,
+                pad0: 0,
+                pad1: 0,
             };
             self.queue
                 .write_buffer(&self.inject.parts.uniform, 0, bytemuck::bytes_of(&uniforms));

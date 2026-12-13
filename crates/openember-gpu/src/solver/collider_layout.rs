@@ -18,6 +18,10 @@ pub(crate) struct ColliderUniforms {
     pub(crate) axis: [f32; 4],
     /// x bounce, y friction, z kill on contact, w unused.
     pub(crate) feel: [f32; 4],
+    pub(crate) slab_start: u32,
+    pub(crate) slab_depth: u32,
+    pub(crate) pad0: u32,
+    pub(crate) pad1: u32,
 }
 
 /// Colliders one command buffer can run.

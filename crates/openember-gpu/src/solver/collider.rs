@@ -118,6 +118,10 @@ impl GpuSolver {
                     if field.kill_on_contact { 1.0 } else { 0.0 },
                     field.gravity.max(0.0),
                 ],
+                slab_start: 0,
+                slab_depth: 0,
+                pad0: 0,
+                pad1: 0,
             };
             self.queue.write_buffer(
                 &self.collider.parts.uniforms[slot],

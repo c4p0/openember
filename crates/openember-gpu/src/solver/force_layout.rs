@@ -42,6 +42,10 @@ pub(crate) struct ForceUniforms {
     region_centre: [f32; 4],
     region_size: [f32; 4],
     region_axis: [f32; 4],
+    slab_start: u32,
+    slab_depth: u32,
+    pad3: u32,
+    pad4: u32,
 }
 
 impl ForceUniforms {
@@ -78,6 +82,10 @@ impl ForceUniforms {
             region_centre: spec.region_centre,
             region_size: spec.region_size,
             region_axis: spec.region_axis,
+            slab_start: 0,
+            slab_depth: 0,
+            pad3: 0,
+            pad4: 0,
         }
     }
 }

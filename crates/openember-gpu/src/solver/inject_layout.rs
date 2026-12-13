@@ -16,6 +16,10 @@ pub(crate) struct InjectUniforms {
     pub(crate) pad: u32,
     pub(crate) min: [u32; 4],
     pub(crate) size: [u32; 4],
+    pub(crate) slab_start: u32,
+    pub(crate) slab_depth: u32,
+    pub(crate) pad0: u32,
+    pub(crate) pad1: u32,
 }
 
 /// Everything the injection dispatch needs.

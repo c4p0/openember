@@ -125,3 +125,52 @@ fn the_three_passes_keep_the_density_of_the_unsplit_path() {
         "the density sum moved from {expected} to {sum}"
     );
 }
+
+#[test]
+fn the_run_keeps_its_density_and_velocity_sums() {
+    if std::env::var("OPENEMBER_SKIP_GPU").is_ok() {
+        println!("SKIP: no GPU asked for");
+        return;
+    }
+    let Some(gpu) = openember_gpu::headless().ok() else {
+        println!("SKIP: no GPU");
+        return;
+    };
+    let size = 32u32;
+    let grid = Grid {
+        size: [size, size, size],
+        cell_size: 0.05,
+    };
+    let mut solver =
+        openember_gpu::GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid).expect("solver");
+    let mut volume = seeded();
+    let params = SimParams {
+        substeps: 1,
+        adaptive_substeps: false,
+        dt: 1.0 / 60.0,
+        pressure_iterations: 4,
+        ..SimParams::default()
+    };
+    for _ in 0..12 {
+        solver.step(&mut volume, &params).expect("step");
+    }
+    let mut density = 0.0f32;
+    for value in &volume.density {
+        density += value;
+    }
+    let mut velocity = 0.0f32;
+    for cell in &volume.velocity {
+        velocity += cell[0] + cell[1] + cell[2];
+    }
+    // The sums of the same seeded run before the forces, masks, inject,
+    // collider and multigrid transfers read through their slab helper.
+    println!("seed sums: density {density} velocity {velocity}");
+    assert!(
+        (density - 2392.1367).abs() < 1.0e-2,
+        "the density sum moved to {density}"
+    );
+    assert!(
+        (velocity + 44307.55).abs() < 1.0e-1,
+        "the velocity sum moved to {velocity}"
+    );
+}

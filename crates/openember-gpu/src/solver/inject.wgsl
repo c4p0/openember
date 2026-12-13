@@ -12,6 +12,10 @@ struct Uniforms {
     pad: u32,
     min: vec4<u32>,
     size: vec4<u32>,
+    slab_start: u32,
+    slab_depth: u32,
+    pad0: u32,
+    pad1: u32,
 };
 
 /// Values per cell in the source buffer.
@@ -26,6 +30,24 @@ const STRIDE: u32 = 6u;
 @group(1) @binding(16) var<storage, read_write> temp: array<f32>;
 @group(1) @binding(36) var<storage, read> source: array<f32>;
 
+
+/// Where a global cell sits in the bound slab, or in the two-cell halo at a
+/// seam. A slab depth of zero means the whole grid is bound.
+fn cell_address(global: u32) -> u32 {
+    let plane = u.nx * u.ny;
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start && z < u.slab_start + depth) {
+        return (z - u.slab_start) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start) {
+        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+}
+
 @compute @workgroup_size(8, 8, 2)
 fn inject_fields(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.size.x || gid.y >= u.size.y || gid.z >= u.size.z) {
@@ -36,9 +58,9 @@ fn inject_fields(@builtin(global_invocation_id) gid: vec3<u32>) {
     let s = (gid.x + u.size.x * (gid.y + u.size.y * gid.z)) * STRIDE;
 
     let w = clamp(source[s + 5u], 0.0, 1.0);
-    rho[i] = mix(rho[i], source[s], w);
-    temp[i] = mix(temp[i], source[s + 1u], w);
-    vx[i] = mix(vx[i], source[s + 2u], w);
-    vy[i] = mix(vy[i], source[s + 3u], w);
-    vz[i] = mix(vz[i], source[s + 4u], w);
+    rho[cell_address(i)] = mix(rho[cell_address(i)], source[s], w);
+    temp[cell_address(i)] = mix(temp[cell_address(i)], source[s + 1u], w);
+    vx[cell_address(i)] = mix(vx[cell_address(i)], source[s + 2u], w);
+    vy[cell_address(i)] = mix(vy[cell_address(i)], source[s + 3u], w);
+    vz[cell_address(i)] = mix(vz[cell_address(i)], source[s + 4u], w);
 }

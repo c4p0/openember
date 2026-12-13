@@ -76,6 +76,10 @@ impl GpuSolver {
                 ny,
                 nz,
                 channels: field.channels,
+                slab_start: 0,
+                slab_depth: 0,
+                pad0: 0,
+                pad1: 0,
             };
             self.queue.write_buffer(
                 &self.mask.parts.uniforms[ran],
