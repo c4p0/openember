@@ -45,6 +45,22 @@ impl SlabPlan {
         (start, length)
     }
 
+    /// Plans whole planes into slabs, so a slab is always a run of planes.
+    ///
+    /// A field is read plane by plane along z, so a slab that stopped part way
+    /// through a plane would need a half plane of halo. Rounding down to whole
+    /// planes keeps every slab a clean run, and never goes over `limit` bytes.
+    pub fn for_planes(planes: u64, plane_cells: u64, bytes_per_cell: u64, limit: u64) -> Self {
+        let limit = if limit == 0 { SLAB_LIMIT } else { limit };
+        let per_slab_cells = (limit / bytes_per_cell.max(1)).max(1);
+        let planes_per_slab = (per_slab_cells / plane_cells.max(1)).max(1);
+        let count = planes.div_ceil(planes_per_slab).max(1);
+        Self {
+            cells_per_slab: planes_per_slab * plane_cells.max(1),
+            count: u32::try_from(count).unwrap_or(u32::MAX),
+        }
+    }
+
     /// The bytes one full slab takes.
     pub fn bytes(&self, bytes_per_cell: u64) -> u64 {
         self.cells_per_slab.saturating_mul(bytes_per_cell)

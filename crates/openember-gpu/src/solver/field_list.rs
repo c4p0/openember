@@ -17,6 +17,8 @@ pub struct FieldList {
     #[allow(dead_code)]
     plan: SlabPlan,
     buffers: Vec<wgpu::Buffer>,
+    /// Cells in one z plane, so a slab can carry its halo planes.
+    plane: u64,
 }
 
 #[allow(dead_code)]
@@ -25,13 +27,14 @@ impl FieldList {
     ///
     /// The limit is held under [`SLAB_LIMIT`] too, so a device that allows
     /// more still gets slabs of a sane size.
-    pub fn plan(cells: u64, bytes_per_cell: u64, limit: u64) -> SlabPlan {
+    pub fn plan(cells: u64, bytes_per_cell: u64, limit: u64, plane: u64) -> SlabPlan {
         let limit = if limit == 0 {
             SLAB_LIMIT
         } else {
             limit.min(SLAB_LIMIT)
         };
-        SlabPlan::new(cells, bytes_per_cell, limit)
+        let plane_cells = plane.max(1);
+        SlabPlan::for_planes(cells / plane_cells, plane_cells, bytes_per_cell, limit)
     }
 
     /// Creates one buffer for each slab of the field.
@@ -41,8 +44,10 @@ impl FieldList {
         cells: u64,
         bytes_per_cell: u64,
         limit: u64,
+        plane: u64,
     ) -> Self {
-        let plan = Self::plan(cells, bytes_per_cell, limit);
+        let plane_cells = plane.max(1);
+        let plan = Self::plan(cells, bytes_per_cell, limit, plane_cells);
         let mut buffers = Vec::with_capacity(plan.count as usize);
         for index in 0..plan.count {
             let (_, length) = plan.range(index, cells);
@@ -51,16 +56,41 @@ impl FieldList {
             } else {
                 label.to_string()
             };
+            let block = length + 2 * plane_cells;
             buffers.push(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(&suffix),
-                size: (length * bytes_per_cell).max(4),
+                size: (block * bytes_per_cell).max(4),
                 usage: wgpu::BufferUsages::STORAGE
                     | wgpu::BufferUsages::COPY_SRC
                     | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
         }
-        Self { plan, buffers }
+        Self {
+            plan,
+            buffers,
+            plane: plane_cells,
+        }
+    }
+
+    /// Cells in one z plane.
+    pub fn plane(&self) -> u64 {
+        self.plane
+    }
+
+    /// The buffer of one slab, in order along z.
+    pub fn slab(&self, index: u32) -> &wgpu::Buffer {
+        &self.buffers[(index as usize).min(self.buffers.len() - 1)]
+    }
+
+    /// Where a slab's low halo plane starts, in cells.
+    pub fn low_halo(&self, index: u32, cells: u64) -> u64 {
+        self.plan.range(index, cells).1
+    }
+
+    /// Where a slab's high halo plane starts, in cells.
+    pub fn high_halo(&self, index: u32, cells: u64) -> u64 {
+        self.low_halo(index, cells) + self.plane
     }
 
     /// The plan the list was built from.
@@ -112,7 +142,7 @@ mod tests {
 
     #[test]
     fn a_planned_field_list_has_one_slab_at_32_cubed() {
-        let plan = FieldList::plan(cells(32), 4, DEVICE_LIMIT);
+        let plan = FieldList::plan(cells(32), 4, DEVICE_LIMIT, cells(32) / 32);
         assert_eq!(plan.count, 1, "32³ fits one slab, got {}", plan.count);
         assert_eq!(plan.range(0, cells(32)).1, cells(32));
     }
@@ -120,7 +150,7 @@ mod tests {
     #[test]
     fn a_planned_field_list_splits_at_512_cubed() {
         // The device limit is smaller than SLAB_LIMIT on this machine.
-        let plan = FieldList::plan(cells(512), 4, DEVICE_LIMIT);
+        let plan = FieldList::plan(cells(512), 4, DEVICE_LIMIT, cells(512) / 512);
         assert!(plan.count > 1, "512³ needs more than one slab");
         for index in 0..plan.count {
             let (_, length) = plan.range(index, cells(512));

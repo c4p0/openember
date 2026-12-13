@@ -177,10 +177,6 @@ struct Pipelines {
 }
 
 struct BindGroups {
-    advect_velocity: [wgpu::BindGroup; 2],
-    advect_scalars: [wgpu::BindGroup; 2],
-    advect_fuel: [wgpu::BindGroup; 2],
-    advect_age: [wgpu::BindGroup; 2],
     boundaries: [wgpu::BindGroup; 2],
     forces: [wgpu::BindGroup; 2],
     curl: [wgpu::BindGroup; 2],
@@ -199,6 +195,14 @@ struct BindGroups {
     field_temperature: [wgpu::BindGroup; 2],
     field_age: [wgpu::BindGroup; 2],
     max_speed: [wgpu::BindGroup; 2],
+}
+
+/// The layouts the advection bind groups are built from, one a slab.
+struct AdvectLayouts {
+    velocity: wgpu::BindGroupLayout,
+    scalars: wgpu::BindGroupLayout,
+    fuel: wgpu::BindGroupLayout,
+    age: wgpu::BindGroupLayout,
 }
 
 /// The GPU Eulerian solver.
@@ -234,6 +238,12 @@ pub struct GpuSolver {
     inject_plan: slabs::SlabPlan,
     /// How every field is cut into slabs, and the limit each slab is held to.
     field_plans: fields::GridFields,
+    /// Advection runs once a slab: its runs, its uniforms and uniform groups.
+    advect_runs: Vec<slab_pass::SlabRun>,
+    advect_uniforms: Vec<wgpu::Buffer>,
+    advect_groups: Vec<wgpu::BindGroup>,
+    /// The layouts the per-slab advection bind groups are built from.
+    advect_layouts: AdvectLayouts,
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
@@ -266,6 +276,29 @@ impl GpuSolver {
         grid: Grid,
         limit: Option<u64>,
     ) -> Result<Self, GpuError> {
+        Self::build(device, queue, grid, limit, None)
+    }
+
+    /// Builds a solver whose fields are cut into slabs under `field_limit`
+    /// bytes, whatever the device allows. A test uses it to force a seam.
+    pub fn with_field_limit(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        grid: Grid,
+        field_limit: u64,
+    ) -> Result<Self, GpuError> {
+        Self::build(device, queue, grid, None, Some(field_limit))
+    }
+
+    /// Builds the solver. `limit` sizes the inject, mask and collider buffers;
+    /// `field_limit` sizes the slabs of the fields themselves.
+    fn build(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        grid: Grid,
+        limit: Option<u64>,
+        field_limit_override: Option<u64>,
+    ) -> Result<Self, GpuError> {
         if grid.size.contains(&0) {
             return Err(GpuError::Sim(SimError::EmptyGrid { size: grid.size }));
         }
@@ -293,10 +326,16 @@ impl GpuSolver {
         // One field a cell. A field's slabs follow the device's own limits, not
         // the smaller limit `with_limit` gives the mask, collider and inject
         // buffers, and `FieldList` holds each slab under `slabs::SLAB_LIMIT`.
-        let field_limit = device
+        let mut field_limit = device
             .limits()
             .max_buffer_size
             .min(device.limits().max_storage_buffer_binding_size);
+        if let Some(forced) = field_limit_override {
+            field_limit = field_limit.min(forced.max(4096));
+        }
+        // A slab is a run of z planes, so every slab but the last is whole.
+        let field_plane = u64::from(grid.size[0]) * u64::from(grid.size[1]);
+        let _ = field_plane;
 
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("solver uniforms"),
@@ -419,23 +458,57 @@ impl GpuSolver {
             .collect();
 
         let velocity = [
-            velocity_buffers(&device, "velocity A", cells as u64, field_limit),
-            velocity_buffers(&device, "velocity B", cells as u64, field_limit),
+            velocity_buffers(
+                &device,
+                "velocity A",
+                cells as u64,
+                field_limit,
+                field_plane,
+            ),
+            velocity_buffers(
+                &device,
+                "velocity B",
+                cells as u64,
+                field_limit,
+                field_plane,
+            ),
         ];
         let scalars = [
-            scalar_buffers(&device, "scalars A", cells as u64, field_limit),
-            scalar_buffers(&device, "scalars B", cells as u64, field_limit),
+            scalar_buffers(&device, "scalars A", cells as u64, field_limit, field_plane),
+            scalar_buffers(&device, "scalars B", cells as u64, field_limit, field_plane),
         ];
         let levels: Vec<Level> = level_dims
             .iter()
             .map(|dims| {
                 let level_cells = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]);
+                let level_plane = u64::from(dims[0]) * u64::from(dims[1]);
                 Level {
                     pressure: [
-                        FieldList::new(&device, "level pressure A", level_cells, 4, field_limit),
-                        FieldList::new(&device, "level pressure B", level_cells, 4, field_limit),
+                        FieldList::new(
+                            &device,
+                            "level pressure A",
+                            level_cells,
+                            4,
+                            field_limit,
+                            level_plane,
+                        ),
+                        FieldList::new(
+                            &device,
+                            "level pressure B",
+                            level_cells,
+                            4,
+                            field_limit,
+                            level_plane,
+                        ),
                     ],
-                    rhs: FieldList::new(&device, "level rhs", level_cells, 4, field_limit),
+                    rhs: FieldList::new(
+                        &device,
+                        "level rhs",
+                        level_cells,
+                        4,
+                        field_limit,
+                        level_plane,
+                    ),
                 }
             })
             .collect();
@@ -446,7 +519,14 @@ impl GpuSolver {
         let temperature_view =
             temperature_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let divergence = FieldList::new(&device, "divergence", cells as u64, 4, field_limit);
+        let divergence = FieldList::new(
+            &device,
+            "divergence",
+            cells as u64,
+            4,
+            field_limit,
+            field_plane,
+        );
         let max_speed_buffer = storage_buffer(&device, "max speed", 4);
         let max_speed_readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("max speed readback"),
@@ -455,21 +535,69 @@ impl GpuSolver {
             mapped_at_creation: false,
         });
         let curl = [
-            FieldList::new(&device, "curl x", cells as u64, 4, field_limit),
-            FieldList::new(&device, "curl y", cells as u64, 4, field_limit),
-            FieldList::new(&device, "curl z", cells as u64, 4, field_limit),
+            FieldList::new(&device, "curl x", cells as u64, 4, field_limit, field_plane),
+            FieldList::new(&device, "curl y", cells as u64, 4, field_limit, field_plane),
+            FieldList::new(&device, "curl z", cells as u64, 4, field_limit, field_plane),
         ];
-        let curl_magnitude =
-            FieldList::new(&device, "curl magnitude", cells as u64, 4, field_limit);
+        let curl_magnitude = FieldList::new(
+            &device,
+            "curl magnitude",
+            cells as u64,
+            4,
+            field_limit,
+            field_plane,
+        );
         let grid_velocity = [
-            FieldList::new(&device, "grid velocity x", cells as u64, 4, field_limit),
-            FieldList::new(&device, "grid velocity y", cells as u64, 4, field_limit),
-            FieldList::new(&device, "grid velocity z", cells as u64, 4, field_limit),
+            FieldList::new(
+                &device,
+                "grid velocity x",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
+            FieldList::new(
+                &device,
+                "grid velocity y",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
+            FieldList::new(
+                &device,
+                "grid velocity z",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
         ];
         let noise_buffers = [
-            FieldList::new(&device, "noise x", cells as u64, 4, field_limit),
-            FieldList::new(&device, "noise y", cells as u64, 4, field_limit),
-            FieldList::new(&device, "noise z", cells as u64, 4, field_limit),
+            FieldList::new(
+                &device,
+                "noise x",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
+            FieldList::new(
+                &device,
+                "noise y",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
+            FieldList::new(
+                &device,
+                "noise z",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
         ];
         // The noise fields bound as a fixed three-buffer array by the emitter.
         let noise_singles = [
@@ -855,111 +983,43 @@ impl GpuSolver {
             return Err(GpuError::Shader(error.to_string()));
         }
 
+        // Advection runs once a slab. Each slab gets its own uniform, holding
+        // its first plane and its depth, and its own bind groups, built when
+        // the pass is recorded from the layouts kept here.
+        let advect_layouts = AdvectLayouts {
+            velocity: layouts.advect_velocity.clone(),
+            scalars: layouts.advect_scalars.clone(),
+            fuel: layouts.advect_fuel.clone(),
+            age: layouts.advect_age.clone(),
+        };
+        let advect_runs =
+            slab_pass::plane_runs(&buffers.velocity[0].x.slabs(), grid.size, cells as u64);
+        let advect_uniforms: Vec<wgpu::Buffer> = advect_runs
+            .iter()
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("advect slab uniform"),
+                    size: std::mem::size_of::<Uniforms>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        let advect_groups: Vec<wgpu::BindGroup> = advect_uniforms
+            .iter()
+            .map(|buffer| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("advect slab uniform group"),
+                    layout: &uniform_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buffer.as_entire_binding(),
+                    }],
+                })
+            })
+            .collect();
+
         let bindings = BindGroups {
-            advect_velocity: [
-                bind_group(
-                    &device,
-                    &layouts.advect_velocity,
-                    &[
-                        (0, &buffers.velocity[0].x),
-                        (1, &buffers.velocity[0].y),
-                        (2, &buffers.velocity[0].z),
-                        (3, &buffers.velocity[1].x),
-                        (4, &buffers.velocity[1].y),
-                        (5, &buffers.velocity[1].z),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.advect_velocity,
-                    &[
-                        (0, &buffers.velocity[1].x),
-                        (1, &buffers.velocity[1].y),
-                        (2, &buffers.velocity[1].z),
-                        (3, &buffers.velocity[0].x),
-                        (4, &buffers.velocity[0].y),
-                        (5, &buffers.velocity[0].z),
-                    ],
-                ),
-            ],
-            advect_scalars: [
-                bind_group(
-                    &device,
-                    &layouts.advect_scalars,
-                    &[
-                        (0, &buffers.velocity[0].x),
-                        (1, &buffers.velocity[0].y),
-                        (2, &buffers.velocity[0].z),
-                        (6, &buffers.scalars[0].density),
-                        (7, &buffers.scalars[1].density),
-                        (8, &buffers.scalars[0].temperature),
-                        (9, &buffers.scalars[1].temperature),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.advect_scalars,
-                    &[
-                        (0, &buffers.velocity[1].x),
-                        (1, &buffers.velocity[1].y),
-                        (2, &buffers.velocity[1].z),
-                        (6, &buffers.scalars[1].density),
-                        (7, &buffers.scalars[0].density),
-                        (8, &buffers.scalars[1].temperature),
-                        (9, &buffers.scalars[0].temperature),
-                    ],
-                ),
-            ],
-            advect_age: [
-                bind_group(
-                    &device,
-                    &layouts.advect_age,
-                    &[
-                        (0, &buffers.velocity[0].x),
-                        (1, &buffers.velocity[0].y),
-                        (2, &buffers.velocity[0].z),
-                        (36, &buffers.scalars[0].density),
-                        (34, &buffers.scalars[0].age),
-                        (35, &buffers.scalars[1].age),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.advect_age,
-                    &[
-                        (0, &buffers.velocity[1].x),
-                        (1, &buffers.velocity[1].y),
-                        (2, &buffers.velocity[1].z),
-                        (36, &buffers.scalars[1].density),
-                        (34, &buffers.scalars[1].age),
-                        (35, &buffers.scalars[0].age),
-                    ],
-                ),
-            ],
-            advect_fuel: [
-                bind_group(
-                    &device,
-                    &layouts.advect_fuel,
-                    &[
-                        (0, &buffers.velocity[0].x),
-                        (1, &buffers.velocity[0].y),
-                        (2, &buffers.velocity[0].z),
-                        (10, &buffers.scalars[0].fuel),
-                        (11, &buffers.scalars[1].fuel),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.advect_fuel,
-                    &[
-                        (0, &buffers.velocity[1].x),
-                        (1, &buffers.velocity[1].y),
-                        (2, &buffers.velocity[1].z),
-                        (10, &buffers.scalars[1].fuel),
-                        (11, &buffers.scalars[0].fuel),
-                    ],
-                ),
-            ],
             boundaries: [
                 bind_group(
                     &device,
@@ -1440,6 +1500,10 @@ impl GpuSolver {
             buffer_limit,
             inject_plan,
             field_plans,
+            advect_runs,
+            advect_uniforms,
+            advect_groups,
+            advect_layouts,
             collider,
             mask,
             parity: false,
@@ -1469,6 +1533,11 @@ impl GpuSolver {
     /// are still bound whole, so this reports the plan the tiling will use.
     pub fn field_plans(&self) -> &fields::GridFields {
         &self.field_plans
+    }
+
+    /// How many slabs the fields are cut into. One means one buffer a field.
+    pub fn field_slabs(&self) -> u32 {
+        self.advect_runs.len() as u32
     }
 
     /// The grid this solver was built for.
@@ -1655,11 +1724,10 @@ impl GpuSolver {
                 found: fuel.len(),
             });
         }
-        let bytes = bytemuck::cast_slice(fuel);
-        self.queue
-            .write_buffer(&self.buffers.scalars[0].fuel, 0, bytes);
-        self.queue
-            .write_buffer(&self.buffers.scalars[1].fuel, 0, bytes);
+        let cells = self.cells as u64;
+        for parity in 0..2 {
+            write_field(&self.queue, &self.buffers.scalars[parity].fuel, cells, fuel);
+        }
         Ok(())
     }
 
@@ -1706,41 +1774,28 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("volume readback copy"),
             });
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.velocity[current].x,
-            0,
-            &staging,
-            0,
-            field_bytes,
-        );
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.velocity[current].y,
-            0,
-            &staging,
-            field_bytes,
-            field_bytes,
-        );
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.velocity[current].z,
-            0,
-            &staging,
-            field_bytes * 2,
-            field_bytes,
-        );
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.scalars[current].density,
-            0,
-            &staging,
-            field_bytes * 3,
-            field_bytes,
-        );
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.scalars[current].temperature,
-            0,
-            &staging,
-            field_bytes * 4,
-            field_bytes,
-        );
+        let plan = self.buffers.scalars[current].density.slabs();
+        let cell_count = self.cells as u64;
+        for index in 0..plan.count {
+            let (start, length) = plan.range(index, cell_count);
+            let offset = start * 4;
+            let bytes = length * 4;
+            for (field, layer) in [
+                (&self.buffers.velocity[current].x, 0u64),
+                (&self.buffers.velocity[current].y, 1),
+                (&self.buffers.velocity[current].z, 2),
+                (&self.buffers.scalars[current].density, 3),
+                (&self.buffers.scalars[current].temperature, 4),
+            ] {
+                encoder.copy_buffer_to_buffer(
+                    field.slab(index),
+                    0,
+                    &staging,
+                    layer * field_bytes + offset,
+                    bytes,
+                );
+            }
+        }
         let index = self.queue.submit(Some(encoder.finish()));
 
         let slice = staging.slice(..);
@@ -1910,6 +1965,207 @@ impl GpuSolver {
         Ok(())
     }
 
+    /// Records the four advection passes once for each slab.
+    ///
+    /// Each slab is advected with its own uniform, its own bind groups and the
+    /// two halo planes it reads across a seam, so a field cut into slabs is
+    /// advected slab by slab instead of as one buffer.
+    fn encode_advect(&self, encoder: &mut wgpu::CommandEncoder) {
+        let source = self.parity as usize;
+        let target = 1 - source;
+        for run in &self.advect_runs {
+            self.encode_advect_halo(encoder, source, run);
+            let groups = self.advect_bind_groups(source, target, run.index);
+            let uniform = &self.advect_groups[run.index as usize];
+            for (pipeline, group) in [
+                (&self.pipelines.advect_velocity, &groups[0]),
+                (&self.pipelines.advect_scalars, &groups[1]),
+                (&self.pipelines.advect_fuel, &groups[2]),
+                (&self.pipelines.advect_age, &groups[3]),
+            ] {
+                self.run_with(encoder, pipeline, uniform, group);
+            }
+        }
+    }
+
+    /// The bind groups of one slab, built from the layouts kept for this pass.
+    fn advect_bind_groups(&self, source: usize, target: usize, slab: u32) -> [wgpu::BindGroup; 4] {
+        let velocity_src = &self.buffers.velocity[source];
+        let velocity_dst = &self.buffers.velocity[target];
+        let scalars_src = &self.buffers.scalars[source];
+        let scalars_dst = &self.buffers.scalars[target];
+        let make = |layout: &wgpu::BindGroupLayout, entries: &[(u32, &wgpu::Buffer)]| {
+            bind_group(&self.device, layout, entries)
+        };
+        [
+            make(
+                &self.advect_layouts.velocity,
+                &[
+                    (0, velocity_src.x.slab(slab)),
+                    (1, velocity_src.y.slab(slab)),
+                    (2, velocity_src.z.slab(slab)),
+                    (3, velocity_dst.x.slab(slab)),
+                    (4, velocity_dst.y.slab(slab)),
+                    (5, velocity_dst.z.slab(slab)),
+                ],
+            ),
+            make(
+                &self.advect_layouts.scalars,
+                &[
+                    (0, velocity_src.x.slab(slab)),
+                    (1, velocity_src.y.slab(slab)),
+                    (2, velocity_src.z.slab(slab)),
+                    (6, scalars_src.density.slab(slab)),
+                    (7, scalars_dst.density.slab(slab)),
+                    (8, scalars_src.temperature.slab(slab)),
+                    (9, scalars_dst.temperature.slab(slab)),
+                ],
+            ),
+            make(
+                &self.advect_layouts.fuel,
+                &[
+                    (0, velocity_src.x.slab(slab)),
+                    (1, velocity_src.y.slab(slab)),
+                    (2, velocity_src.z.slab(slab)),
+                    (10, scalars_src.fuel.slab(slab)),
+                    (11, scalars_dst.fuel.slab(slab)),
+                ],
+            ),
+            make(
+                &self.advect_layouts.age,
+                &[
+                    (0, velocity_src.x.slab(slab)),
+                    (1, velocity_src.y.slab(slab)),
+                    (2, velocity_src.z.slab(slab)),
+                    (36, scalars_src.density.slab(slab)),
+                    (34, scalars_src.age.slab(slab)),
+                    (35, scalars_dst.age.slab(slab)),
+                ],
+            ),
+        ]
+    }
+
+    /// Copies the halo planes a slab reads from the slabs on either side.
+    fn encode_advect_halo(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        source: usize,
+        run: &slab_pass::SlabRun,
+    ) {
+        let velocity = &self.buffers.velocity[source];
+        let scalars = &self.buffers.scalars[source];
+        for field in [
+            &velocity.x,
+            &velocity.y,
+            &velocity.z,
+            &scalars.density,
+            &scalars.temperature,
+            &scalars.fuel,
+            &scalars.age,
+        ] {
+            self.encode_field_halo(encoder, field, run);
+        }
+    }
+
+    /// Copies one field's halo planes into one slab.
+    ///
+    /// The low halo is the last plane of the slab before it, and the high halo
+    /// is the first plane of the slab after it. At the ends of the grid the
+    /// slab's own edge plane is copied instead, which is what the sampler
+    /// clamps a neighbour to anyway.
+    fn encode_field_halo(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        field: &field_list::FieldList,
+        run: &slab_pass::SlabRun,
+    ) {
+        let plane = field.plane();
+        let plane_bytes = plane * 4;
+        let body = u64::from(run.depth) * plane;
+        let target = field.slab(run.index);
+        // The plane below the slab is the last plane of the slab before it.
+        // At the top of the grid there is no neighbour, and the sampler clamps
+        // to the edge, so the halo is left as it is.
+        if let Some(previous) = run.index.checked_sub(1) {
+            let depth = u64::from(self.advect_runs[previous as usize].depth);
+            let source = field.slab(previous);
+            if !std::ptr::eq(source, target) && depth > 0 {
+                encoder.copy_buffer_to_buffer(
+                    source,
+                    (depth - 1) * plane * 4,
+                    target,
+                    body * 4,
+                    plane_bytes,
+                );
+            }
+        }
+        // The plane above the slab is the first plane of the slab after it.
+        let next = run.index + 1;
+        if (next as usize) < self.advect_runs.len() {
+            let source = field.slab(next);
+            if !std::ptr::eq(source, target) {
+                encoder.copy_buffer_to_buffer(source, 0, target, (body + plane) * 4, plane_bytes);
+            }
+        }
+    }
+
+    /// Runs a pass with a chosen uniform group, for a slab's own bounds.
+    fn run_with(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::ComputePipeline,
+        uniform_group: &wgpu::BindGroup,
+        bind_group: &wgpu::BindGroup,
+    ) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: None,
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, uniform_group, &[]);
+        pass.set_bind_group(1, bind_group, &[]);
+        pass.dispatch_workgroups(
+            self.grid.size[0].div_ceil(WORKGROUP.0),
+            self.grid.size[1].div_ceil(WORKGROUP.1),
+            self.grid.size[2].div_ceil(WORKGROUP.2),
+        );
+    }
+
+    /// Uploads a volume into the live fields, with no stepping or readback.
+    ///
+    /// The slices must hold one value a cell.
+    pub fn load_volume(&mut self, vol: &Volume) -> Result<(), SimError> {
+        let cells = self.cells as usize;
+        for found in [vol.density.len(), vol.temperature.len(), vol.velocity.len()] {
+            if found != cells {
+                return Err(SimError::DimensionMismatch {
+                    expected: cells,
+                    found,
+                });
+            }
+        }
+        self.upload_volume(vol);
+        Ok(())
+    }
+
+    /// Runs the advection passes once and flips the parity.
+    ///
+    /// A test uses it to compare a slab split against a whole field for this
+    /// pass alone, without the passes that are still bound whole.
+    pub fn advect_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, p.substeps.max(1));
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("advection only"),
+            });
+        self.encode_advect(&mut encoder);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.parity = !self.parity;
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
+
     fn prepare(&mut self, p: &SimParams, steps: u32) {
         let sub_dt = p.dt / steps as f32;
         let k = sub_dt / self.grid.cell_size;
@@ -1957,6 +2213,13 @@ impl GpuSolver {
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
+        for (run, buffer) in self.advect_runs.iter().zip(&self.advect_uniforms) {
+            let mut slab = uniforms;
+            slab.slab_start_z = run.z_start;
+            slab.slab_depth_z = run.depth;
+            self.queue
+                .write_buffer(buffer, 0, bytemuck::bytes_of(&slab));
+        }
 
         if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
             noise::build(
@@ -1990,21 +2253,14 @@ impl GpuSolver {
             self.host_z[i] = vol.velocity[i][2];
         }
         let current = self.parity as usize;
+        let cells = self.cells as u64;
         let velocity = &self.buffers.velocity[current];
-        self.queue
-            .write_buffer(&velocity.x, 0, bytemuck::cast_slice(&self.host_x));
-        self.queue
-            .write_buffer(&velocity.y, 0, bytemuck::cast_slice(&self.host_y));
-        self.queue
-            .write_buffer(&velocity.z, 0, bytemuck::cast_slice(&self.host_z));
+        write_field(&self.queue, &velocity.x, cells, &self.host_x);
+        write_field(&self.queue, &velocity.y, cells, &self.host_y);
+        write_field(&self.queue, &velocity.z, cells, &self.host_z);
         let scalars = &self.buffers.scalars[current];
-        self.queue
-            .write_buffer(&scalars.density, 0, bytemuck::cast_slice(&vol.density));
-        self.queue.write_buffer(
-            &scalars.temperature,
-            0,
-            bytemuck::cast_slice(&vol.temperature),
-        );
+        write_field(&self.queue, &scalars.density, cells, &vol.density);
+        write_field(&self.queue, &scalars.temperature, cells, &vol.temperature);
     }
 
     fn encode_sanitize(&self, encoder: &mut wgpu::CommandEncoder) {
@@ -2016,27 +2272,7 @@ impl GpuSolver {
     }
 
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
-        let current = self.parity as usize;
-        self.run(
-            encoder,
-            &self.pipelines.advect_velocity,
-            &self.bindings.advect_velocity[current],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.advect_scalars,
-            &self.bindings.advect_scalars[current],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.advect_fuel,
-            &self.bindings.advect_fuel[current],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.advect_age,
-            &self.bindings.advect_age[current],
-        );
+        self.encode_advect(encoder);
         self.parity = !self.parity;
         let current = self.parity as usize;
 
@@ -2085,14 +2321,21 @@ impl GpuSolver {
             &self.pipelines.divergence,
             &self.bindings.divergence[current],
         );
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.divergence,
-            0,
-            &self.buffers.levels[0].rhs,
-            0,
-            u64::from(self.cells) * 4,
-        );
-        encoder.clear_buffer(&self.buffers.levels[0].pressure[0], 0, None);
+        let plan = self.buffers.divergence.slabs();
+        let cells = u64::from(self.cells);
+        for index in 0..plan.count {
+            let (_, length) = plan.range(index, cells);
+            encoder.copy_buffer_to_buffer(
+                self.buffers.divergence.slab(index),
+                0,
+                self.buffers.levels[0].rhs.slab(index),
+                0,
+                length * 4,
+            );
+        }
+        for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
+            encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+        }
         self.encode_vcycle(encoder, 0);
         self.run(
             encoder,
@@ -2374,20 +2617,39 @@ fn storage_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer
     })
 }
 
-fn velocity_buffers(device: &wgpu::Device, label: &str, cells: u64, limit: u64) -> VelocityBuffers {
+fn velocity_buffers(
+    device: &wgpu::Device,
+    label: &str,
+    cells: u64,
+    limit: u64,
+    plane: u64,
+) -> VelocityBuffers {
     VelocityBuffers {
-        x: FieldList::new(device, &format!("{label} x"), cells, 4, limit),
-        y: FieldList::new(device, &format!("{label} y"), cells, 4, limit),
-        z: FieldList::new(device, &format!("{label} z"), cells, 4, limit),
+        x: FieldList::new(device, &format!("{label} x"), cells, 4, limit, plane),
+        y: FieldList::new(device, &format!("{label} y"), cells, 4, limit, plane),
+        z: FieldList::new(device, &format!("{label} z"), cells, 4, limit, plane),
     }
 }
 
-fn scalar_buffers(device: &wgpu::Device, label: &str, cells: u64, limit: u64) -> ScalarBuffers {
+fn scalar_buffers(
+    device: &wgpu::Device,
+    label: &str,
+    cells: u64,
+    limit: u64,
+    plane: u64,
+) -> ScalarBuffers {
     ScalarBuffers {
-        density: FieldList::new(device, &format!("{label} density"), cells, 4, limit),
-        temperature: FieldList::new(device, &format!("{label} temperature"), cells, 4, limit),
-        fuel: FieldList::new(device, &format!("{label} fuel"), cells, 4, limit),
-        age: FieldList::new(device, &format!("{label} age"), cells, 4, limit),
+        density: FieldList::new(device, &format!("{label} density"), cells, 4, limit, plane),
+        temperature: FieldList::new(
+            device,
+            &format!("{label} temperature"),
+            cells,
+            4,
+            limit,
+            plane,
+        ),
+        fuel: FieldList::new(device, &format!("{label} fuel"), cells, 4, limit, plane),
+        age: FieldList::new(device, &format!("{label} age"), cells, 4, limit, plane),
     }
 }
 
@@ -2413,6 +2675,17 @@ fn storage_layout(
         label: Some(label),
         entries: &entries,
     })
+}
+
+/// Writes one host field into every slab of a field list.
+fn write_field(queue: &wgpu::Queue, field: &field_list::FieldList, cells: u64, host: &[f32]) {
+    let plan = field.slabs();
+    for index in 0..plan.count {
+        let (start, length) = plan.range(index, cells);
+        let from = start as usize;
+        let to = (start + length) as usize;
+        queue.write_buffer(field.slab(index), 0, bytemuck::cast_slice(&host[from..to]));
+    }
 }
 
 fn bind_group(

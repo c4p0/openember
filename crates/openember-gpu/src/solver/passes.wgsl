@@ -178,6 +178,13 @@ fn slab_address(global: u32) -> u32 {
     return body + plane + (z - u.slab_start_z - depth) * plane + in_plane;
 }
 
+// True when a plane belongs to the slab this dispatch was handed. A grid in
+// one slab covers every plane, so the test is always true for it.
+fn in_slab(z: u32) -> bool {
+    let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
+    return z >= u.slab_start_z && z < u.slab_start_z + depth;
+}
+
 fn min8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
     return min(min(min(a, b), min(c, d)), min(min(e, f), min(g, h)));
 }
@@ -411,7 +418,7 @@ fn sample_velocity_limited(p: vec3<f32>) -> BoundedVec {
 
 @compute @workgroup_size(8, 8, 2)
 fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -436,7 +443,7 @@ fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -460,7 +467,7 @@ fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -482,7 +489,7 @@ fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
 // at the storage buffer limit on some devices.
 @compute @workgroup_size(8, 8, 2)
 fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
