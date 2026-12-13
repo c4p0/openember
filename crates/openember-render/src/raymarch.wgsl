@@ -73,22 +73,81 @@ fn volume_uvw(position: vec3<f32>) -> vec3<f32> {
         / (camera.bounds_max.xyz - camera.bounds_min.xyz);
 }
 
+// The raw density at a point in the volume's own space.
+fn read_density(point: vec3<f32>) -> f32 {
+    return textureSampleLevel(density_volume, volume_sampler, volume_uvw(point), 0.0).r;
+}
+
+// The raw temperature at a point in the volume's own space.
+fn read_temperature(point: vec3<f32>) -> f32 {
+    return textureSampleLevel(temperature_volume, volume_sampler, volume_uvw(point), 0.0).r;
+}
+
+// The density after the processing nodes: the transform moves the sample, the
+// blur spreads it over a few cells, and the remap cuts the thin end away.
 fn sample_density(position: vec3<f32>) -> f32 {
-    return textureSampleLevel(
-        density_volume,
-        volume_sampler,
-        volume_uvw(position),
-        0.0,
-    ).r;
+    let point = look_volume_point(position);
+    return look_remap(density_at(point));
 }
 
 fn sample_temperature(position: vec3<f32>) -> f32 {
-    return textureSampleLevel(
-        temperature_volume,
-        volume_sampler,
-        volume_uvw(position),
-        0.0,
-    ).r;
+    let point = look_volume_point(position);
+    return blurred_temperature(point);
+}
+
+// One pass of a star blur over six neighbours, widened by each pass.
+fn density_at(point: vec3<f32>) -> f32 {
+    if (!look_blur_on()) {
+        return read_density(point);
+    }
+    let reach = look.blur.x * camera.grid_size.w;
+    let passes = clamp(look.blur.y, 1.0, 3.0);
+    var total = read_density(point);
+    var weight = 1.0;
+    for (var ring = 1; ring <= 3; ring = ring + 1) {
+        if (f32(ring) > passes) {
+            break;
+        }
+        let step = reach * f32(ring);
+        let share = 0.5 / f32(ring);
+        weight = weight + share * 6.0;
+        total = total + share * (
+            read_density(point + vec3<f32>(step, 0.0, 0.0))
+            + read_density(point - vec3<f32>(step, 0.0, 0.0))
+            + read_density(point + vec3<f32>(0.0, step, 0.0))
+            + read_density(point - vec3<f32>(0.0, step, 0.0))
+            + read_density(point + vec3<f32>(0.0, 0.0, step))
+            + read_density(point - vec3<f32>(0.0, 0.0, step))
+        );
+    }
+    return total / weight;
+}
+
+fn blurred_temperature(point: vec3<f32>) -> f32 {
+    if (!look_blur_on()) {
+        return read_temperature(point);
+    }
+    let reach = look.blur.x * camera.grid_size.w;
+    let passes = clamp(look.blur.y, 1.0, 3.0);
+    var total = read_temperature(point);
+    var weight = 1.0;
+    for (var ring = 1; ring <= 3; ring = ring + 1) {
+        if (f32(ring) > passes) {
+            break;
+        }
+        let step = reach * f32(ring);
+        let share = 0.5 / f32(ring);
+        weight = weight + share * 6.0;
+        total = total + share * (
+            read_temperature(point + vec3<f32>(step, 0.0, 0.0))
+            + read_temperature(point - vec3<f32>(step, 0.0, 0.0))
+            + read_temperature(point + vec3<f32>(0.0, step, 0.0))
+            + read_temperature(point - vec3<f32>(0.0, step, 0.0))
+            + read_temperature(point + vec3<f32>(0.0, 0.0, step))
+            + read_temperature(point - vec3<f32>(0.0, 0.0, step))
+        );
+    }
+    return total / weight;
 }
 
 // Nearest cell of an auxiliary texture, loaded without a sampler.

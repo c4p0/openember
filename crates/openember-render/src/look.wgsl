@@ -41,7 +41,62 @@ struct Look {
     shade: vec4<f32>,
     // jitter on, unused, unused, unused
     shade_extra: vec4<f32>,
+    // blur radius in cells, blur passes, blur on, unused
+    blur: vec4<f32>,
+    // remap low, remap high, remap curve, remap clamp
+    remap: vec4<f32>,
+    // volume position, transform on
+    xform_pos: vec4<f32>,
+    // volume rotation in radians, unused
+    xform_rot: vec4<f32>,
+    // volume scale, unused
+    xform_scale: vec4<f32>,
 };
+
+// True when a Blur node is wired.
+fn look_blur_on() -> bool {
+    return look.blur.z > 0.5 && look.blur.x > 0.0;
+}
+
+// True when a Remap node is wired.
+fn look_remap_on() -> bool {
+    return look.remap.w > 0.5;
+}
+
+// The density after the remap: below the low level it goes to zero, at the
+// high level it stays as it is, and the curve leans towards the dense end.
+fn look_remap(density: f32) -> f32 {
+    if (!look_remap_on()) {
+        return density;
+    }
+    let span = max(look.remap.y - look.remap.x, 1.0e-4);
+    var value = (density - look.remap.x) / span;
+    if (look.blur.w > 0.5) {
+        value = clamp(value, 0.0, 1.0);
+    }
+    return pow(max(value, 0.0), max(look.remap.z, 0.05));
+}
+
+// The point in the volume's own space, after the transform is undone.
+fn look_volume_point(position: vec3<f32>) -> vec3<f32> {
+    if (look.xform_pos.w <= 0.5) {
+        return position;
+    }
+    var point = (position - look.xform_pos.xyz) / look.xform_scale.xyz;
+    let turn = look.xform_rot.xyz;
+    // Undo the turn in the reverse order it was applied.
+    var out = point;
+    let cz = cos(-turn.z);
+    let sz = sin(-turn.z);
+    out = vec3<f32>(out.x * cz - out.y * sz, out.x * sz + out.y * cz, out.z);
+    let cy = cos(-turn.y);
+    let sy = sin(-turn.y);
+    out = vec3<f32>(out.x * cy + out.z * sy, out.y, -out.x * sy + out.z * cy);
+    let cx = cos(-turn.x);
+    let sx = sin(-turn.x);
+    out = vec3<f32>(out.x, out.y * cx - out.z * sx, out.y * sx + out.z * cx);
+    return out;
+}
 
 // True when a Volume Shade node is wired.
 fn look_shade_on() -> bool {

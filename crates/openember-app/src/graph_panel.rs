@@ -117,6 +117,9 @@ pub(crate) fn graph_panel(
                                 | Some(openember_graph::NodeKind::Skybox(_))
                                 | Some(openember_graph::NodeKind::Ground(_))
                                 | Some(openember_graph::NodeKind::VolumeShade(_))
+                                | Some(openember_graph::NodeKind::Blur(_))
+                                | Some(openember_graph::NodeKind::Remap(_))
+                                | Some(openember_graph::NodeKind::Transform(_))
                         )
                     {
                         shape_changed |= crate::scene_panel::panel(ui, &mut document.graph, id);

@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 116;
+pub const LOOK_FLOATS: usize = 136;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,6 +141,30 @@ pub struct LookSettings {
     pub shade_jitter: u32,
     /// Set when a Volume Shade node is wired.
     pub shade_on: u32,
+    /// Set when a Blur node is wired.
+    pub blur_on: u32,
+    /// How far one blur sample reaches, in cells.
+    pub blur_radius: f32,
+    /// How many widening blur passes run.
+    pub blur_passes: u32,
+    /// Set when a Remap node is wired.
+    pub remap_on: u32,
+    /// Density below this goes to zero.
+    pub remap_low: f32,
+    /// Density at or above this stays as it is.
+    pub remap_high: f32,
+    /// How hard the ramp leans towards the dense end.
+    pub remap_curve: f32,
+    /// Set when the remapped density stops at one.
+    pub remap_clamp: u32,
+    /// Set when a Transform node is wired.
+    pub xform_on: u32,
+    /// Where the volume sits, in metres.
+    pub xform_position: [f32; 3],
+    /// How far the volume turns about each axis, in radians.
+    pub xform_rotation: [f32; 3],
+    /// How much the volume grows about each axis.
+    pub xform_scale: [f32; 3],
 }
 
 impl Default for LookSettings {
@@ -206,6 +230,18 @@ impl LookSettings {
             shade_steps: 0,
             shade_jitter: 1,
             shade_on: 0,
+            blur_on: 0,
+            blur_radius: 2.0,
+            blur_passes: 2,
+            remap_on: 0,
+            remap_low: 0.02,
+            remap_high: 1.0,
+            remap_curve: 1.0,
+            remap_clamp: 1,
+            xform_on: 0,
+            xform_position: [0.0; 3],
+            xform_rotation: [0.0; 3],
+            xform_scale: [1.0; 3],
         }
     }
 
@@ -265,6 +301,18 @@ impl LookSettings {
             shade_steps: 0,
             shade_jitter: 1,
             shade_on: 0,
+            blur_on: 0,
+            blur_radius: 2.0,
+            blur_passes: 2,
+            remap_on: 0,
+            remap_low: 0.02,
+            remap_high: 1.0,
+            remap_curve: 1.0,
+            remap_clamp: 1,
+            xform_on: 0,
+            xform_position: [0.0; 3],
+            xform_rotation: [0.0; 3],
+            xform_scale: [1.0; 3],
         }
     }
 
@@ -332,6 +380,25 @@ impl LookSettings {
         out[110] = self.shade_emission.max(0.0);
         out[111] = f32::from(u8::from(self.shade_on > 0));
         out[112] = f32::from(u8::from(self.shade_jitter > 0));
+        // Volume processing: the blur, then the remap, then the transform.
+        out[116] = self.blur_radius.max(0.0);
+        out[117] = self.blur_passes.min(3) as f32;
+        out[118] = f32::from(u8::from(self.blur_on > 0));
+        out[120] = self.remap_low;
+        out[121] = self.remap_high;
+        out[122] = self.remap_curve.max(0.05);
+        out[123] = f32::from(u8::from(self.remap_clamp > 0));
+        out[119] = f32::from(u8::from(self.remap_on > 0));
+        out[124] = self.xform_position[0];
+        out[125] = self.xform_position[1];
+        out[126] = self.xform_position[2];
+        out[127] = f32::from(u8::from(self.xform_on > 0));
+        out[128] = self.xform_rotation[0];
+        out[129] = self.xform_rotation[1];
+        out[130] = self.xform_rotation[2];
+        out[132] = self.xform_scale[0];
+        out[133] = self.xform_scale[1];
+        out[134] = self.xform_scale[2];
         out
     }
 }

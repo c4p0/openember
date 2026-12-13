@@ -3,11 +3,12 @@
 use std::fmt;
 
 use crate::params::{
-    AmbientParams, CameraNodeParams, ColliderParams, ColourAdjustParams, ColourRampParams,
-    DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams, GroundParams,
-    ModulatorParams, ParticleParams, PointLightParams, RenderParams, ShadeParams, ShapeBlendParams,
-    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
-    SkyboxParams, ToneCurveParams, VolumeMaskParams,
+    AmbientParams, BlurParams, CameraNodeParams, ColliderParams, ColourAdjustParams,
+    ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams,
+    GroundParams, ModulatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
+    ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
+    ShapeTransformParams, SimulationParams, SkyboxParams, ToneCurveParams, TransformParams,
+    VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -81,6 +82,12 @@ pub enum NodeKind {
     Ground(GroundParams),
     /// The colour and quality of the smoke.
     VolumeShade(ShadeParams),
+    /// A soft blur over the density and the temperature.
+    Blur(BlurParams),
+    /// A stretch of the density between two levels.
+    Remap(RemapParams),
+    /// A move, a turn and a scale of the whole volume.
+    Transform(TransformParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -113,6 +120,9 @@ impl NodeKind {
             Self::Skybox(_) => "Skybox",
             Self::Ground(_) => "Ground",
             Self::VolumeShade(_) => "Volume Shade",
+            Self::Blur(_) => "Blur",
+            Self::Remap(_) => "Remap",
+            Self::Transform(_) => "Transform",
             Self::Render(_) => "Render",
         }
     }
@@ -134,7 +144,16 @@ impl NodeKind {
                 PinKind::Mask,
                 PinKind::Modulator,
             ],
-            Self::Render(_) => &[PinKind::Simulation, PinKind::Colour, PinKind::Scene],
+            Self::Render(_) => &[
+                PinKind::Simulation,
+                PinKind::Volume,
+                PinKind::Colour,
+                PinKind::Scene,
+            ],
+            // The processing nodes sit between the solver and the render.
+            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) => {
+                &[PinKind::Simulation, PinKind::Volume]
+            }
             Self::PointLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
@@ -180,6 +199,7 @@ impl NodeKind {
             | Self::Skybox(_)
             | Self::Ground(_)
             | Self::VolumeShade(_) => &[PinKind::Scene],
+            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) => &[PinKind::Volume],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -231,6 +251,9 @@ impl NodeKind {
             Self::Skybox(SkyboxParams::default()),
             Self::Ground(GroundParams::default()),
             Self::VolumeShade(ShadeParams::default()),
+            Self::Blur(BlurParams::default()),
+            Self::Remap(RemapParams::default()),
+            Self::Transform(TransformParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -268,6 +291,9 @@ impl NodeKind {
             Self::Skybox(params) => params.summary(),
             Self::Ground(params) => params.summary(),
             Self::VolumeShade(params) => params.summary(),
+            Self::Blur(params) => params.summary(),
+            Self::Remap(params) => params.summary(),
+            Self::Transform(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

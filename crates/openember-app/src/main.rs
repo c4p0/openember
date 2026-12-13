@@ -54,6 +54,7 @@ mod timeline_seek;
 mod timing;
 mod ui_shot;
 mod viewport_bar;
+mod volume_ops;
 mod window;
 
 use std::process::ExitCode;

@@ -256,6 +256,53 @@ impl State {
                 eprintln!("openember: cannot reload the shading: {error}");
             }
         }
+        // A capture can set the blur on the Blur node, so one scene shows the
+        // volume with and without it. Zero turns the blur off.
+        if let Ok(text) = std::env::var("OPENEMBER_BLUR")
+            && let Ok(radius) = text.parse::<f32>()
+        {
+            let ids: Vec<_> = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .map(|node| node.id)
+                .collect();
+            for id in ids {
+                let Some(node) = app.document.graph.node_mut(id) else {
+                    continue;
+                };
+                if let openember_graph::NodeKind::Blur(blur) = &mut node.kind {
+                    blur.radius = radius.max(0.0);
+                    blur.passes = 1;
+                }
+            }
+            if let Err(error) = app.apply_graph() {
+                eprintln!("openember: cannot reload the blur: {error}");
+            }
+        }
+        // A capture can turn the march jitter off, so a still shows the bands
+        // of a low step count without the noise that hides them.
+        if std::env::var("OPENEMBER_JITTER").is_ok_and(|value| value == "0") {
+            let ids: Vec<_> = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .map(|node| node.id)
+                .collect();
+            for id in ids {
+                let Some(node) = app.document.graph.node_mut(id) else {
+                    continue;
+                };
+                if let openember_graph::NodeKind::VolumeShade(shade) = &mut node.kind {
+                    shade.jitter = false;
+                }
+            }
+            if let Err(error) = app.apply_graph() {
+                eprintln!("openember: cannot reload the jitter: {error}");
+            }
+        }
         // A capture can force the sky's three stops and take the floor away, so
         // the shot shows which stop sits where in the frame.
         if std::env::var("OPENEMBER_SKY_BANDS").is_ok() {

@@ -1,10 +1,11 @@
-//! The scene inspector: lights, the camera lens and the tone curve.
+//! The node inspector: the scene nodes and the volume processing nodes.
 
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
-    AmbientParams, CameraNodeParams, DirectionalLightParams, Graph, GroundParams, NodeId, NodeKind,
-    PointLightParams, ShadeParams, SkyboxParams, ToneCurveParams,
+    AmbientParams, BlurParams, CameraNodeParams, DirectionalLightParams, Graph, GroundParams,
+    NodeId, NodeKind, PointLightParams, RemapParams, ShadeParams, SkyboxParams, ToneCurveParams,
+    TransformParams,
 };
 use openember_ui::theme;
 
@@ -39,6 +40,15 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::VolumeShade(params) => {
             changed |= shade(ui, id, params);
+        }
+        NodeKind::Blur(params) => {
+            changed |= blur(ui, params);
+        }
+        NodeKind::Remap(params) => {
+            changed |= remap(ui, params);
+        }
+        NodeKind::Transform(params) => {
+            changed |= transform(ui, params);
         }
         _ => return false,
     }
@@ -210,6 +220,57 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams) -> bool {
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.jitter, "").changed();
     });
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+    changed
+}
+
+fn blur(ui: &mut Ui, params: &mut BlurParams) -> bool {
+    section(ui, "Blur", "◌ softens the density and the temperature");
+    let mut changed = row(ui, "Radius (cells)", &mut params.radius, 0.1, 0.0..=16.0);
+    let mut passes = params.passes as f32;
+    if row(ui, "Passes", &mut passes, 1.0, 1.0..=3.0) {
+        params.passes = passes.round().clamp(1.0, 3.0) as u32;
+        changed = true;
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+    changed
+}
+
+fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
+    section(ui, "Remap", "◑ cuts the thin end of the density");
+    let mut changed = row(ui, "Density low", &mut params.low, 0.005, 0.0..=4.0);
+    changed |= row(ui, "Density high", &mut params.high, 0.01, 0.01..=8.0);
+    changed |= row(ui, "Curve", &mut params.curve, 0.01, 0.05..=6.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Clamp")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.checkbox(&mut params.clamp, "").changed();
+    });
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+    changed
+}
+
+fn transform(ui: &mut Ui, params: &mut TransformParams) -> bool {
+    section(ui, "Transform", "⟳ moves the whole volume in the box");
+    let mut changed = xyz_rows(ui, "Position", &mut params.position, 0.02);
+    changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);
+    changed |= xyz_rows(ui, "Scale", &mut params.scale, 0.01);
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)

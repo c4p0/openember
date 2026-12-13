@@ -47,6 +47,9 @@ pub use params::{
     TonePreset,
 };
 pub use params::{
+    BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
+};
+pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
     ForceKind, ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind,
     MaskShape, Quality, RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
@@ -54,7 +57,6 @@ pub use params::{
 pub use params::{
     ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
 };
-pub use params::{GroundParams, ShadeParams, SkyboxParams};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};

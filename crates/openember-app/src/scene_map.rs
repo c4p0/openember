@@ -83,9 +83,12 @@ pub fn lens(graph: &Graph) -> Option<CameraNodeParams> {
 /// Writes the wired scene into `look`, so the next frame draws it. True when a
 /// scene node changed the look.
 pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
+    // The volume processing chain runs before the scene, so every caller that
+    // draws a frame gets it.
+    let mut changed = crate::volume_ops::apply(graph, look);
     let scene = scene_of(graph);
     if scene.is_empty() {
-        return false;
+        return changed;
     }
     if !scene.points.is_empty() {
         for slot in look.lights.iter_mut() {
@@ -148,7 +151,9 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
         let straight = tone.preset == TonePreset::Linear && tone.contrast == 1.0;
         look.curve_on = u32::from(tone.strength > 0.0 && !straight);
     }
-    true
+    // Any wired scene node counts as a change, as it did before.
+    changed = true;
+    changed
 }
 
 #[cfg(test)]

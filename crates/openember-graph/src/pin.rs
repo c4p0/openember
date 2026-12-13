@@ -42,6 +42,8 @@ pub enum PinKind {
     Mask,
     /// A solved volume.
     Simulation,
+    /// A solved volume after the processing nodes.
+    Volume,
     /// A number that moves over the timeline.
     Modulator,
     /// A colour ramp that colours the render.
@@ -60,6 +62,7 @@ impl PinKind {
             Self::Collider => "collider",
             Self::Mask => "mask",
             Self::Simulation => "simulation",
+            Self::Volume => "volume",
             Self::Modulator => "modulator",
             Self::Colour => "colour",
             Self::Scene => "scene",
