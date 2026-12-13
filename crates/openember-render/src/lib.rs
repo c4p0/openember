@@ -5,7 +5,7 @@
 //! tone maps the result through an ACES fit. A snapshot can be rendered offscreen
 //! to a PNG, so stills work on a machine without a window.
 
-mod aux;
+mod aux_fields;
 mod blend;
 mod blue_noise;
 mod buffer;
@@ -201,7 +201,7 @@ pub struct VolumeRenderer {
     blur_y: wgpu::Buffer,
     uniform: wgpu::Buffer,
     volume_layout: wgpu::BindGroupLayout,
-    aux: aux::AuxFields,
+    aux: aux_fields::AuxFields,
     volume_bind_group_dirty: bool,
     /// The Scene view switches: density scale, then unlit mode.
     view: [f32; 2],
@@ -646,7 +646,7 @@ impl VolumeRenderer {
             view_formats: &[],
         });
         let shadow_view = dummy_shadow.create_view(&wgpu::TextureViewDescriptor::default());
-        let aux = aux::AuxFields::new(device);
+        let aux = aux_fields::AuxFields::new(device);
         let volume_bind_group = make_volume_bind_group(
             device,
             &volume_layout,

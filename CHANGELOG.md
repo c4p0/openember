@@ -34,6 +34,9 @@ built files for Windows, macOS and Linux.
 
 - The pan keys moved from Ctrl+2/4/6/8 to Ctrl+Shift+2/4/6/8, because Ctrl+1 to
   Ctrl+3 now pick the render quality, as EmberGen does.
+- Renamed `crates/openember-render/src/aux.rs` to `aux_fields.rs`. Windows cannot
+  check out a file called `aux`: the name is a reserved device there, so the
+  Windows build stopped at checkout.
 
 ## [0.1.0] — 2026-12-11
 
