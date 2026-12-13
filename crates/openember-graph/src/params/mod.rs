@@ -12,6 +12,7 @@ pub mod modulator;
 mod particles;
 mod quality;
 mod render;
+mod scene;
 mod shape;
 mod shape_nodes;
 mod simulation;
@@ -30,6 +31,10 @@ pub use modulator::{BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape
 pub use particles::{ColourStop, ParticleParams};
 pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
+pub use scene::{
+    AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
+    TonePreset,
+};
 pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams, ShapeSource};
 pub use shape_nodes::{
     BlendMode, ShapeBlend, ShapeBlendParams, ShapeModifierParams, ShapeNoise, ShapeNoiseParams,

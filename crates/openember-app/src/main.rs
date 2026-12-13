@@ -42,6 +42,8 @@ mod particle_panel;
 mod preset_source;
 mod save_preset;
 mod scene;
+mod scene_map;
+mod scene_panel;
 mod shape_nodes_panel;
 mod startup;
 mod stepping;

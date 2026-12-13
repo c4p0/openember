@@ -1,0 +1,336 @@
+//! Scene nodes: lights, the camera lens and the tone curve.
+
+use serde::{Deserialize, Serialize};
+
+/// One point light inside the volume.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PointLightParams {
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Radius of the glow in metres.
+    pub radius: f32,
+    /// How fast the glow falls off, 1 is a soft edge, 4 is tight.
+    pub falloff: f32,
+    /// Centre in metres from the box centre.
+    pub position: [f32; 3],
+}
+
+impl Default for PointLightParams {
+    fn default() -> Self {
+        Self {
+            color: [1.0, 0.78, 0.52],
+            intensity: 1.2,
+            radius: 0.55,
+            falloff: 2.0,
+            position: [0.45, -0.30, 0.35],
+        }
+    }
+}
+
+impl PointLightParams {
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "point r {:.2}, {:.2} at [{:.2}, {:.2}, {:.2}]",
+            self.radius, self.intensity, self.position[0], self.position[1], self.position[2]
+        )
+    }
+}
+
+/// A light from one direction, as far away as the box.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DirectionalLightParams {
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Turn around the up axis, in degrees.
+    pub azimuth: f32,
+    /// Angle above the ground, in degrees.
+    pub elevation: f32,
+}
+
+impl Default for DirectionalLightParams {
+    fn default() -> Self {
+        Self {
+            color: [1.0, 0.96, 0.90],
+            intensity: 1.05,
+            azimuth: -52.0,
+            elevation: 55.0,
+        }
+    }
+}
+
+impl DirectionalLightParams {
+    /// The direction the light travels, as a unit vector. The key light of the
+    /// look sits at about -52 degrees and 55 degrees up.
+    pub fn direction(&self) -> [f32; 3] {
+        let azimuth = self.azimuth.to_radians();
+        let elevation = self.elevation.clamp(-90.0, 90.0).to_radians();
+        let horizontal = elevation.cos();
+        let x = azimuth.sin() * horizontal;
+        let z = azimuth.cos() * horizontal;
+        let y = elevation.sin();
+        let length = (x * x + y * y + z * z).sqrt().max(1.0e-4);
+        [x / length, y / length, z / length]
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "key {:.2}, azimuth {:.0}°, elevation {:.0}°",
+            self.intensity, self.azimuth, self.elevation
+        )
+    }
+}
+
+/// Light that comes from every side at once.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AmbientParams {
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+}
+
+impl Default for AmbientParams {
+    fn default() -> Self {
+        Self {
+            color: [0.66, 0.70, 0.78],
+            intensity: 0.14,
+        }
+    }
+}
+
+impl AmbientParams {
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!("ambient {:.2}", self.intensity)
+    }
+}
+
+/// The lens the viewport and the export look through.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CameraNodeParams {
+    /// Focal length in millimetres. A long lens narrows the view.
+    pub focal_length: f32,
+    /// Sensor width in millimetres.
+    pub sensor: f32,
+    /// Aperture as an f-stop number. A small number blurs more.
+    pub aperture: f32,
+    /// Distance that stays sharp, in metres.
+    pub focus_distance: f32,
+    /// Exposure in stops.
+    pub exposure: f32,
+    /// Off when the viewport keeps its own framing.
+    pub enabled: bool,
+}
+
+impl Default for CameraNodeParams {
+    fn default() -> Self {
+        Self {
+            focal_length: 50.0,
+            sensor: 36.0,
+            aperture: 2.8,
+            focus_distance: 4.0,
+            exposure: 0.0,
+            enabled: true,
+        }
+    }
+}
+
+impl CameraNodeParams {
+    /// The field of view across the sensor, in degrees.
+    pub fn fov_degrees(&self) -> f32 {
+        let focal = self.focal_length.max(1.0);
+        let sensor = self.sensor.max(1.0);
+        let half = (sensor / (2.0 * focal)).atan();
+        (2.0 * half).to_degrees().clamp(2.0, 150.0)
+    }
+
+    /// How far back the camera stands so the volume keeps its size in frame.
+    /// A long lens sees less, so the eye moves back and the view flattens.
+    pub fn distance_scale(&self) -> f32 {
+        let half = self.fov_degrees().to_radians() * 0.5;
+        // The viewport's own field of view is 42 degrees.
+        let base = 21.0f32.to_radians().tan();
+        (base / half.tan().max(1.0e-4)).clamp(0.05, 20.0)
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} mm, f{:.1}, {:.0}° fov, focus {:.2} m",
+            self.focal_length as i32,
+            self.aperture,
+            self.fov_degrees(),
+            self.focus_distance
+        )
+    }
+}
+
+/// The tone curve a document can ship.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TonePreset {
+    /// A straight line: no curve.
+    Linear,
+    /// The filmic shoulder.
+    #[default]
+    Filmic,
+    /// The ACES fit.
+    Aces,
+}
+
+impl TonePreset {
+    /// The three presets, in the order the dropdown lists them.
+    pub const ALL: [Self; 3] = [Self::Linear, Self::Filmic, Self::Aces];
+
+    /// Name used in the UI and in the scene file.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::Filmic => "filmic",
+            Self::Aces => "aces",
+        }
+    }
+
+    /// The preset for a name, `filmic` when the name is not known.
+    pub fn from_name(name: &str) -> Self {
+        match name {
+            "linear" => Self::Linear,
+            "aces" => Self::Aces,
+            _ => Self::Filmic,
+        }
+    }
+
+    /// Name shown in the dropdown.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Linear => "Linear",
+            Self::Filmic => "Filmic",
+            Self::Aces => "ACES",
+        }
+    }
+
+    /// Code the renderer uses, 0 linear, 1 filmic, 2 aces.
+    pub fn code(&self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::Filmic => 1,
+            Self::Aces => 2,
+        }
+    }
+
+    /// The four control points of the preset, `[x, y]` in 0 to 1.
+    pub fn points(&self) -> [[f32; 2]; 4] {
+        match self {
+            Self::Linear => [
+                [0.0, 0.0],
+                [1.0 / 3.0, 1.0 / 3.0],
+                [2.0 / 3.0, 2.0 / 3.0],
+                [1.0, 1.0],
+            ],
+            Self::Filmic => [[0.0, 0.0], [0.25, 0.34], [0.60, 0.78], [1.0, 1.0]],
+            Self::Aces => [[0.0, 0.0], [0.25, 0.30], [0.60, 0.72], [1.0, 1.0]],
+        }
+    }
+}
+
+/// A four point curve, plus the exposure, contrast and gamma around it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToneCurveParams {
+    /// The preset the points started from.
+    pub preset: TonePreset,
+    /// Control points, `[x, y]` in 0 to 1. The ends are held at 0 and 1 in x.
+    pub points: [[f32; 2]; 4],
+    /// Exposure in stops, applied before the curve.
+    pub exposure: f32,
+    /// Contrast around the middle grey, 1 keeps it.
+    pub contrast: f32,
+    /// Gamma after the curve.
+    pub gamma: f32,
+    /// How much of the curve is applied, 0 turns it off.
+    pub strength: f32,
+}
+
+impl Default for ToneCurveParams {
+    fn default() -> Self {
+        let preset = TonePreset::Filmic;
+        Self {
+            preset,
+            points: preset.points(),
+            exposure: 0.0,
+            contrast: 1.0,
+            gamma: 2.2,
+            strength: 1.0,
+        }
+    }
+}
+
+impl ToneCurveParams {
+    /// A preset with its points filled in.
+    pub fn from_preset(preset: TonePreset) -> Self {
+        Self {
+            preset,
+            points: preset.points(),
+            ..Self::default()
+        }
+    }
+
+    /// The curve at `x`, straight between the points, held at the ends.
+    pub fn sample(&self, x: f32) -> f32 {
+        let points = self.sorted();
+        let x = x.clamp(0.0, 1.0);
+        if x <= points[0][0] {
+            return points[0][1];
+        }
+        for pair in points.windows(2) {
+            let (low, high) = (pair[0], pair[1]);
+            if x >= low[0] && x <= high[0] {
+                let span = high[0] - low[0];
+                if span <= 0.0 {
+                    return high[1];
+                }
+                let t = (x - low[0]) / span;
+                return low[1] + (high[1] - low[1]) * t;
+            }
+        }
+        points[3][1]
+    }
+
+    /// The points in x order, held in 0 to 1.
+    pub fn sorted(&self) -> [[f32; 2]; 4] {
+        let mut points = self.points;
+        for point in &mut points {
+            point[0] = point[0].clamp(0.0, 1.0);
+            point[1] = point[1].clamp(0.0, 1.0);
+        }
+        points.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        points
+    }
+
+    /// True when the curve changes nothing.
+    pub fn is_identity(&self) -> bool {
+        self.strength <= 0.0
+            || (self.exposure == 0.0 && self.contrast == 1.0 && self.preset == TonePreset::Linear)
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "{}, exp {:+.2}, contrast {:.2}, gamma {:.2}",
+            self.preset.name(),
+            self.exposure,
+            self.contrast,
+            self.gamma
+        )
+    }
+}

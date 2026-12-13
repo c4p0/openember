@@ -109,6 +109,18 @@ pub(crate) fn graph_panel(
                     if let Some(id) = id
                         && matches!(
                             document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::PointLight(_))
+                                | Some(openember_graph::NodeKind::DirectionalLight(_))
+                                | Some(openember_graph::NodeKind::Ambient(_))
+                                | Some(openember_graph::NodeKind::Camera(_))
+                                | Some(openember_graph::NodeKind::ToneCurve(_))
+                        )
+                    {
+                        shape_changed |= crate::scene_panel::panel(ui, &mut document.graph, id);
+                    }
+                    if let Some(id) = id
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
                             Some(openember_graph::NodeKind::ParticleEmitter(_))
                         )
                     {

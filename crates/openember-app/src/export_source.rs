@@ -35,6 +35,8 @@ pub struct SceneSource {
     force_scale: f32,
     colliders: Vec<SolidField>,
     look: LookSettings,
+    /// Field of view of the eye across the frame, from the Camera node.
+    fov: f32,
     render: RenderSettings,
     /// The viewport knobs the keys write into.
     render_knobs: openember_ui::RenderKnobs,
@@ -77,12 +79,22 @@ impl SceneSource {
             VolumeRenderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8UnormSrgb)
                 .map_err(|error| error.to_string())?;
         let mut look = crate::look_map::look_from(&compiled.render);
+        crate::scene_map::apply(&document.graph, &mut look);
         crate::colour_map::apply_document(&document.graph, &mut look);
+        let fov = crate::scene_map::lens(&document.graph)
+            .map(|camera| camera.fov_degrees())
+            .unwrap_or(42.0);
         let pass = pass_for(&settings.pass);
         look.pass = pass.id();
         look.quality = 1;
+        let scene = crate::scene_map::scene_of(&document.graph);
+        let exposure = match (&scene.tone, &scene.camera) {
+            (Some(tone), _) => tone.exposure,
+            (None, Some(camera)) => camera.exposure,
+            _ => compiled.render.exposure,
+        };
         let render = RenderSettings {
-            exposure: compiled.render.exposure,
+            exposure,
             white_point: 8.0,
             bloom: compiled.render.bloom_strength,
             bloom_threshold: compiled.render.bloom_threshold,
@@ -107,6 +119,7 @@ impl SceneSource {
             force_scale: force_scale(&compiled.masks),
             colliders,
             look,
+            fov,
             render,
             render_knobs: openember_ui::RenderKnobs {
                 exposure: compiled.render.exposure,
@@ -197,6 +210,7 @@ impl SceneSource {
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
+        self.renderer.set_fov_degrees(self.fov);
         self.renderer.set_pass(self.pass);
         // A multi-layer run renders every pass from the CPU volume, so the
         // beauty pass uses the same upload and the camera stays put.
@@ -318,6 +332,7 @@ impl SceneSource {
         // Leave the renderer on the pass the run asked for.
         self.look.pass = self.pass.id();
         self.renderer.set_look(self.look);
+        self.renderer.set_fov_degrees(self.fov);
         self.renderer.set_pass(self.pass);
         Ok(layers)
     }

@@ -20,7 +20,7 @@ pub struct PresetMeta {
 }
 
 /// Every preset in the library, sorted by title.
-pub const CATALOGUE: [PresetMeta; 47] = [
+pub const CATALOGUE: [PresetMeta; 48] = [
     PresetMeta {
         name: "box_jet",
         title: "Box Jet",
@@ -364,6 +364,14 @@ pub const CATALOGUE: [PresetMeta; 47] = [
         tags: &["smoke", "collider", "sphere", "fast"],
         resolution: 128,
         frames: 91,
+    },
+    PresetMeta {
+        name: "single_light",
+        title: "Single Light",
+        description: "A plume lit by one warm lamp low on the left, through a 70 mm lens.",
+        tags: &["light", "camera", "tone", "smoke"],
+        resolution: 128,
+        frames: 120,
     },
     PresetMeta {
         name: "colour_fade",

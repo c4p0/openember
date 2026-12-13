@@ -197,6 +197,7 @@ pub struct VolumeRenderer {
     camera_target: Vec3,
     orbit_yaw: f32,
     orbit_pitch: f32,
+    fov_degrees: f32,
     hdr: Option<HdrTarget>,
     samples: u32,
     look: LookSettings,
@@ -502,7 +503,7 @@ impl VolumeRenderer {
         });
         let tonemap_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tonemap params"),
-            size: 48,
+            size: 80,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -636,6 +637,7 @@ impl VolumeRenderer {
             camera_target: Vec3::new(0.5, 0.5, 0.5),
             orbit_yaw: 0.0,
             orbit_pitch: 0.0,
+            fov_degrees: FIELD_OF_VIEW_DEGREES,
             hdr: None,
             samples: 0,
             look: LookSettings::legacy(),
@@ -646,6 +648,17 @@ impl VolumeRenderer {
     /// the old look, exactly as before.
     pub fn set_look(&mut self, look: LookSettings) {
         self.look = look;
+    }
+
+    /// The field of view of the eye across the frame, in degrees. A long lens
+    /// gives a small angle, which flattens the view.
+    pub fn set_fov_degrees(&mut self, degrees: f32) {
+        self.fov_degrees = degrees.clamp(2.0, 150.0);
+    }
+
+    /// The field of view the next frame will use.
+    pub fn fov_degrees(&self) -> f32 {
+        self.fov_degrees
     }
 
     /// The look the next frame will draw.
@@ -901,9 +914,17 @@ impl VolumeRenderer {
             },
             look.quality as f32,
             look.pass as f32,
+            look.contrast.max(0.0),
+            f32::from(u8::from(look.curve_on > 0)),
             0.0,
-            0.0,
-            0.0,
+            look.curve[0][0],
+            look.curve[0][1],
+            look.curve[1][0],
+            look.curve[1][1],
+            look.curve[2][0],
+            look.curve[2][1],
+            look.curve[3][0],
+            look.curve[3][1],
         ];
         queue.write_buffer(&self.tonemap_params, 0, bytemuck::bytes_of(&tonemap));
         let threshold = if look.enabled {
@@ -1448,7 +1469,7 @@ impl VolumeRenderer {
         let eye = self.camera_target + rotation.transform_vector3(offset);
         let view = Mat4::look_at_rh(eye, self.camera_target, Vec3::Y);
         let projection = Mat4::perspective_rh(
-            FIELD_OF_VIEW_DEGREES.to_radians(),
+            self.fov_degrees.clamp(2.0, 150.0).to_radians(),
             aspect,
             NEAR_PLANE,
             FAR_PLANE,
@@ -1461,7 +1482,16 @@ impl VolumeRenderer {
             (ny as f32 - 0.5) * cell,
             (nz as f32 - 0.5) * cell,
         );
-        let light = Vec3::new(-0.45, 1.0, 0.35).normalize();
+        let key = Vec3::new(
+            self.look.key_direction[0],
+            self.look.key_direction[1],
+            self.look.key_direction[2],
+        );
+        let light = if key.length_squared() > 1.0e-6 {
+            key.normalize()
+        } else {
+            Vec3::new(-0.45, 1.0, 0.35).normalize()
+        };
         let uniform = CameraUniform {
             inverse_view_projection: (projection * view).inverse().to_cols_array_2d(),
             camera_position: [eye.x, eye.y, eye.z, 1.0],
@@ -1480,7 +1510,12 @@ impl VolumeRenderer {
                 settings.emission,
                 settings.fire_threshold,
             ],
-            misc: [frame as f32, 0.14, 1.05, seed as f32],
+            misc: [
+                frame as f32,
+                self.look.ambient.max(0.0),
+                self.look.key_intensity.max(0.0),
+                seed as f32,
+            ],
             quality: look::primary_steps(&self.look, settings.detail, paused),
             look: [
                 settings.white_point.max(0.1),

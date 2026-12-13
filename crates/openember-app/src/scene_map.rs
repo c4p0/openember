@@ -1,0 +1,272 @@
+//! Turns the scene nodes wired into the Render node into the renderer's look.
+
+use openember_graph::{
+    AmbientParams, CameraNodeParams, Direction, DirectionalLightParams, Graph, NodeKind, PinKind,
+    PointLightParams, ToneCurveParams, TonePreset,
+};
+use openember_render::{LookLight, LookSettings};
+
+/// The scene nodes that are wired into the render.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    /// Point lights, in wiring order. At most [`MAX_LIGHTS`] are used.
+    pub points: Vec<PointLightParams>,
+    /// The key light, if a directional light is wired.
+    pub key: Option<DirectionalLightParams>,
+    /// The ambient light, if one is wired.
+    pub ambient: Option<AmbientParams>,
+    /// The camera lens, if a camera is wired.
+    pub camera: Option<CameraNodeParams>,
+    /// The tone curve, if one is wired.
+    pub tone: Option<ToneCurveParams>,
+}
+
+impl Scene {
+    /// True when nothing is wired, so the look keeps its own values.
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+            && self.key.is_none()
+            && self.ambient.is_none()
+            && self.camera.is_none()
+            && self.tone.is_none()
+    }
+}
+
+/// Every scene node wired into the render, in the order they were wired.
+pub fn scene_of(graph: &Graph) -> Scene {
+    let Some(render) = graph.nodes().iter().find_map(|node| match &node.kind {
+        NodeKind::Render(_) => Some(node.id),
+        _ => None,
+    }) else {
+        return Scene::default();
+    };
+    let mut scene = Scene::default();
+    for link in graph.links() {
+        if link.to.node != render
+            || link.to.pin.kind != PinKind::Scene
+            || link.to.pin.direction != Direction::Input
+        {
+            continue;
+        }
+        let Some(node) = graph.node(link.from.node) else {
+            continue;
+        };
+        match &node.kind {
+            NodeKind::PointLight(params) => scene.points.push(params.clone()),
+            NodeKind::DirectionalLight(params) => scene.key = Some(params.clone()),
+            NodeKind::Ambient(params) => scene.ambient = Some(params.clone()),
+            NodeKind::Camera(params) => scene.camera = Some(params.clone()),
+            NodeKind::ToneCurve(params) => scene.tone = Some(params.clone()),
+            _ => {}
+        }
+    }
+    scene
+}
+
+/// The lens wired into the render, if there is one.
+pub fn lens(graph: &Graph) -> Option<CameraNodeParams> {
+    scene_of(graph).camera.filter(|camera| camera.enabled)
+}
+
+/// Writes the wired scene into `look`, so the next frame draws it. True when a
+/// scene node changed the look.
+pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
+    let scene = scene_of(graph);
+    if scene.is_empty() {
+        return false;
+    }
+    if !scene.points.is_empty() {
+        for slot in look.lights.iter_mut() {
+            *slot = LookLight::OFF;
+        }
+        for (slot, light) in look.lights.iter_mut().zip(scene.points.iter()) {
+            let tightness = (2.0f32 / light.falloff.max(0.2)).clamp(0.25, 4.0);
+            *slot = LookLight {
+                position: light.position,
+                radius: light.radius.max(0.0) * tightness,
+                color: light.color,
+                strength: light.intensity.max(0.0),
+            };
+        }
+    }
+    if let Some(key) = &scene.key {
+        look.key_direction = key.direction();
+        look.key_intensity = key.intensity.max(0.0);
+    }
+    if let Some(ambient) = &scene.ambient {
+        look.ambient = ambient.intensity.max(0.0);
+    }
+    if let Some(camera) = &scene.camera {
+        look.exposure = camera.exposure;
+    }
+    if let Some(tone) = &scene.tone {
+        look.tonemap =
+            u32::from(tone.preset != TonePreset::Aces && tone.preset != TonePreset::Linear);
+        look.exposure = tone.exposure;
+        look.gamma = tone.gamma.max(0.1);
+        look.contrast = tone.contrast.max(0.0);
+        look.curve = tone.sorted();
+        let straight = tone.preset == TonePreset::Linear && tone.contrast == 1.0;
+        look.curve_on = u32::from(tone.strength > 0.0 && !straight);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openember_graph::{NodeId, Pin, PinRef, ToneCurveParams};
+
+    fn render_graph() -> (Graph, NodeId) {
+        let mut graph = Graph::default();
+        graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("a simulation");
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .expect("a render");
+        (graph, render)
+    }
+
+    fn wire(graph: &mut Graph, node: NodeId, render: NodeId) {
+        graph
+            .add_link(
+                PinRef::new(node, Pin::output(PinKind::Scene)),
+                PinRef::new(render, Pin::input(PinKind::Scene)),
+            )
+            .expect("a scene link");
+    }
+
+    #[test]
+    fn a_render_with_no_scene_nodes_keeps_the_look() {
+        let (graph, _) = render_graph();
+        let mut look = LookSettings::fire();
+        let before = look;
+        assert!(!apply(&graph, &mut look));
+        assert_eq!(look, before);
+    }
+
+    #[test]
+    fn a_point_light_lands_in_the_look() {
+        let (mut graph, render) = render_graph();
+        let light = graph
+            .add_node(NodeKind::PointLight(PointLightParams {
+                color: [0.2, 0.4, 1.0],
+                intensity: 1.5,
+                radius: 0.4,
+                falloff: 2.0,
+                position: [0.5, -0.2, 0.3],
+            }))
+            .expect("a light");
+        wire(&mut graph, light, render);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, &mut look));
+        let slot = look.lights[0];
+        assert!((slot.strength - 1.5).abs() < 1.0e-6);
+        assert!((slot.radius - 0.4).abs() < 1.0e-6);
+        assert_eq!(slot.color, [0.2, 0.4, 1.0]);
+    }
+
+    #[test]
+    fn two_lights_fill_two_slots_and_a_move_changes_the_slot() {
+        let (mut graph, render) = render_graph();
+        let first = graph
+            .add_node(NodeKind::PointLight(PointLightParams::default()))
+            .expect("a light");
+        wire(&mut graph, first, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        let before = look.lights[0].position;
+        let moved = PointLightParams {
+            position: [0.9, 0.1, -0.4],
+            ..PointLightParams::default()
+        };
+        if let Some(node) = graph.node_mut(first) {
+            node.kind = NodeKind::PointLight(moved);
+        }
+        apply(&graph, &mut look);
+        assert_ne!(look.lights[0].position, before);
+
+        let second = graph
+            .add_node(NodeKind::PointLight(PointLightParams {
+                intensity: 2.5,
+                ..PointLightParams::default()
+            }))
+            .expect("a second light");
+        wire(&mut graph, second, render);
+        apply(&graph, &mut look);
+        assert!((look.lights[1].strength - 2.5).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_directional_light_turns_the_key() {
+        let (mut graph, render) = render_graph();
+        let key = graph
+            .add_node(NodeKind::DirectionalLight(DirectionalLightParams {
+                azimuth: 90.0,
+                elevation: 0.0,
+                intensity: 2.0,
+                ..DirectionalLightParams::default()
+            }))
+            .expect("a key light");
+        wire(&mut graph, key, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert!((look.key_direction[0] - 1.0).abs() < 1.0e-4);
+        assert!(look.key_direction[1].abs() < 1.0e-4);
+        assert!((look.key_intensity - 2.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn ambient_sets_the_light_from_every_side() {
+        let (mut graph, render) = render_graph();
+        let ambient = graph
+            .add_node(NodeKind::Ambient(AmbientParams {
+                intensity: 0.4,
+                ..AmbientParams::default()
+            }))
+            .expect("ambient");
+        wire(&mut graph, ambient, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert!((look.ambient - 0.4).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_tone_curve_sets_the_points_and_the_gamma() {
+        let (mut graph, render) = render_graph();
+        let tone = graph
+            .add_node(NodeKind::ToneCurve(ToneCurveParams {
+                gamma: 1.8,
+                contrast: 1.2,
+                exposure: 0.5,
+                ..ToneCurveParams::from_preset(TonePreset::Aces)
+            }))
+            .expect("a tone curve");
+        wire(&mut graph, tone, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert_eq!(look.curve_on, 1);
+        assert!((look.gamma - 1.8).abs() < 1.0e-6);
+        assert!((look.contrast - 1.2).abs() < 1.0e-6);
+        assert!((look.exposure - 0.5).abs() < 1.0e-6);
+        assert_eq!(look.curve, TonePreset::Aces.points());
+    }
+
+    #[test]
+    fn a_camera_wires_a_lens() {
+        let (mut graph, render) = render_graph();
+        let camera = graph
+            .add_node(NodeKind::Camera(CameraNodeParams {
+                focal_length: 100.0,
+                ..CameraNodeParams::default()
+            }))
+            .expect("a camera");
+        wire(&mut graph, camera, render);
+        let lens = lens(&graph).expect("a lens");
+        assert!((lens.focal_length - 100.0).abs() < 1.0e-6);
+        // A long lens sees a narrower angle than the default 50 mm.
+        assert!(lens.fov_degrees() < CameraNodeParams::default().fov_degrees());
+        assert!(lens.distance_scale() > 1.0);
+    }
+}

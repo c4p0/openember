@@ -3,9 +3,10 @@
 use std::fmt;
 
 use crate::params::{
-    ColliderParams, ColourAdjustParams, ColourRampParams, EmitterParams, ForceParams,
-    GradientMapParams, ModulatorParams, ParticleParams, RenderParams, ShapeBlendParams,
-    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
+    AmbientParams, CameraNodeParams, ColliderParams, ColourAdjustParams, ColourRampParams,
+    DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams, ModulatorParams,
+    ParticleParams, PointLightParams, RenderParams, ShapeBlendParams, ShapeModifierParams,
+    ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams, ToneCurveParams,
     VolumeMaskParams,
 };
 use crate::pin::PinKind;
@@ -64,6 +65,16 @@ pub enum NodeKind {
     GradientMap(GradientMapParams),
     /// Turns the hue, saturation, brightness and contrast of the look.
     ColourAdjust(ColourAdjustParams),
+    /// A light inside the volume.
+    PointLight(PointLightParams),
+    /// A light from one direction.
+    DirectionalLight(DirectionalLightParams),
+    /// Light from every side.
+    Ambient(AmbientParams),
+    /// The lens the viewport and the export look through.
+    Camera(CameraNodeParams),
+    /// The tone curve of the image.
+    ToneCurve(ToneCurveParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -88,6 +99,11 @@ impl NodeKind {
             Self::ColourRamp(_) => "Colour Ramp",
             Self::GradientMap(_) => "Gradient Map",
             Self::ColourAdjust(_) => "Colour Adjust",
+            Self::PointLight(_) => "Point Light",
+            Self::DirectionalLight(_) => "Directional Light",
+            Self::Ambient(_) => "Ambient",
+            Self::Camera(_) => "Camera",
+            Self::ToneCurve(_) => "Tone Curve",
             Self::Render(_) => "Render",
         }
     }
@@ -109,7 +125,12 @@ impl NodeKind {
                 PinKind::Mask,
                 PinKind::Modulator,
             ],
-            Self::Render(_) => &[PinKind::Simulation, PinKind::Colour],
+            Self::Render(_) => &[PinKind::Simulation, PinKind::Colour, PinKind::Scene],
+            Self::PointLight(_)
+            | Self::DirectionalLight(_)
+            | Self::Ambient(_)
+            | Self::Camera(_)
+            | Self::ToneCurve(_) => &[PinKind::Scene],
             Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
                 &[PinKind::Colour]
             }
@@ -139,6 +160,11 @@ impl NodeKind {
             Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
                 &[PinKind::Colour]
             }
+            Self::PointLight(_)
+            | Self::DirectionalLight(_)
+            | Self::Ambient(_)
+            | Self::Camera(_)
+            | Self::ToneCurve(_) => &[PinKind::Scene],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -182,6 +208,11 @@ impl NodeKind {
             Self::ColourRamp(ColourRampParams::default()),
             Self::GradientMap(GradientMapParams::default()),
             Self::ColourAdjust(ColourAdjustParams::default()),
+            Self::PointLight(PointLightParams::default()),
+            Self::DirectionalLight(DirectionalLightParams::default()),
+            Self::Ambient(AmbientParams::default()),
+            Self::Camera(CameraNodeParams::default()),
+            Self::ToneCurve(ToneCurveParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -211,6 +242,11 @@ impl NodeKind {
             Self::ColourRamp(params) => params.summary(),
             Self::GradientMap(params) => params.summary(),
             Self::ColourAdjust(params) => params.summary(),
+            Self::PointLight(params) => params.summary(),
+            Self::DirectionalLight(params) => params.summary(),
+            Self::Ambient(params) => params.summary(),
+            Self::Camera(params) => params.summary(),
+            Self::ToneCurve(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

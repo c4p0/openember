@@ -72,6 +72,7 @@ impl State {
         let compiled =
             crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;
         let mut look = crate::look_map::look_from(&compiled.render);
+        crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         self.ui.look = look;
         self.graph_masks = compiled.masks.clone();
@@ -122,6 +123,7 @@ impl State {
         self.ui.focal_length = camera.focal_length;
         self.ui.aperture = camera.aperture;
         let mut look = crate::look_map::look_from(&compiled.render);
+        crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         self.ui.look = look;
         self.graph_masks = compiled.masks.clone();

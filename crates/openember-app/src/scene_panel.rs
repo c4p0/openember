@@ -1,0 +1,322 @@
+//! The scene inspector: lights, the camera lens and the tone curve.
+
+use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
+use openember_graph::params::TonePreset;
+use openember_graph::{
+    AmbientParams, CameraNodeParams, DirectionalLightParams, Graph, NodeId, NodeKind,
+    PointLightParams, ToneCurveParams,
+};
+use openember_ui::theme;
+
+/// Draws the rows for a scene node. True when something changed.
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+    let pinned = target_name(graph, id);
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    let mut changed = false;
+    match &mut node.kind {
+        NodeKind::PointLight(params) => {
+            changed |= point_light(ui, id, params);
+        }
+        NodeKind::DirectionalLight(params) => {
+            changed |= directional(ui, id, params);
+        }
+        NodeKind::Ambient(params) => {
+            changed |= ambient(ui, id, params);
+        }
+        NodeKind::Camera(params) => {
+            changed |= camera(ui, id, params);
+        }
+        NodeKind::ToneCurve(params) => {
+            changed |= tone(ui, id, params);
+        }
+        _ => return false,
+    }
+    if let Some(name) = pinned {
+        ui.label(
+            RichText::new(format!("Wired into: {name}"))
+                .size(theme::FONT_SMALL)
+                .color(theme::MUTED),
+        );
+    } else {
+        ui.label(
+            RichText::new("Wire the Scene output into the Render's Scene input.")
+                .size(theme::FONT_SMALL)
+                .color(theme::FAINT),
+        );
+    }
+    changed
+}
+
+fn point_light(ui: &mut Ui, id: NodeId, params: &mut PointLightParams) -> bool {
+    section(ui, "Point Light", "✦ a lamp inside the volume");
+    let mut changed = colour_row(ui, id, &mut params.color);
+    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
+    changed |= row(ui, "Radius (m)", &mut params.radius, 0.01, 0.02..=4.0);
+    changed |= row(ui, "Falloff", &mut params.falloff, 0.01, 0.2..=8.0);
+    changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+    changed
+}
+
+fn directional(ui: &mut Ui, id: NodeId, params: &mut DirectionalLightParams) -> bool {
+    section(ui, "Directional Light", "✦ a key light from one side");
+    let mut changed = colour_row(ui, id, &mut params.color);
+    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
+    changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
+    changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -90.0..=90.0);
+    let direction = params.direction();
+    ui.label(
+        RichText::new(format!(
+            "travels [{:.2}, {:.2}, {:.2}]",
+            direction[0], direction[1], direction[2]
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    changed
+}
+
+fn ambient(ui: &mut Ui, id: NodeId, params: &mut AmbientParams) -> bool {
+    section(ui, "Ambient", "✦ light from every side");
+    let mut changed = colour_row(ui, id, &mut params.color);
+    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=4.0);
+    changed
+}
+
+fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams) -> bool {
+    section(ui, "Camera", "◎ the lens the viewport and the export use");
+    let mut changed = row(
+        ui,
+        "Focal length (mm)",
+        &mut params.focal_length,
+        1.0,
+        8.0..=300.0,
+    );
+    changed |= row(ui, "Sensor (mm)", &mut params.sensor, 0.5, 4.0..=70.0);
+    changed |= row(ui, "Aperture (f)", &mut params.aperture, 0.1, 0.7..=32.0);
+    changed |= row(
+        ui,
+        "Focus (m)",
+        &mut params.focus_distance,
+        0.05,
+        0.1..=50.0,
+    );
+    changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Use this lens")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.checkbox(&mut params.enabled, "").changed();
+    });
+    ui.label(
+        RichText::new(format!(
+            "{:.0}° across the frame, f/{:.1}",
+            params.fov_degrees(),
+            params.aperture
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    changed
+}
+
+fn tone(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
+    section(
+        ui,
+        "Tone Curve",
+        "◐ the curve every pass and export goes through",
+    );
+    let mut changed = preset_row(ui, id, params);
+    changed |= curve_widget(ui, id, params);
+    changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+    changed |= row(ui, "Contrast", &mut params.contrast, 0.01, 0.2..=3.0);
+    changed |= row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+    changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=1.0);
+    changed
+}
+
+fn preset_row(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Preset")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("tone_preset", id.to_string()))
+            .selected_text(params.preset.label())
+            .width(110.0)
+            .show_ui(ui, |ui| {
+                for each in TonePreset::ALL {
+                    if ui
+                        .selectable_label(params.preset == each, each.label())
+                        .clicked()
+                    {
+                        params.preset = each;
+                        params.points = each.points();
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// The curve plot. Each of the four points can be dragged.
+fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
+    let mut changed = false;
+    let width = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 120.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+    let at = |point: [f32; 2]| {
+        pos2(
+            rect.min.x + 8.0 + point[0] * (rect.width() - 16.0),
+            rect.max.y - 8.0 - point[1] * (rect.height() - 16.0),
+        )
+    };
+    // The straight line, for comparison.
+    painter.line_segment(
+        [at([0.0, 0.0]), at([1.0, 1.0])],
+        Stroke::new(1.0, theme::LINE),
+    );
+    let points = params.sorted();
+    let line: Vec<_> = (0..=24)
+        .map(|step| {
+            let x = step as f32 / 24.0;
+            at([x, params.sample(x)])
+        })
+        .collect();
+    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::ACCENT)));
+    for (index, point) in points.iter().enumerate() {
+        let centre = at(*point);
+        let hit = egui::Rect::from_center_size(centre, egui::vec2(14.0, 14.0));
+        let response = ui.interact(
+            hit,
+            ui.scope_id().with(("tone_point", id.0, index)),
+            Sense::drag(),
+        );
+        if response.dragged()
+            && let Some(pointer) = ui.ctx().pointer_interact_pos()
+        {
+            let x = ((pointer.x - rect.min.x - 8.0) / (rect.width() - 16.0)).clamp(0.0, 1.0);
+            let y = ((rect.max.y - 8.0 - pointer.y) / (rect.height() - 16.0)).clamp(0.0, 1.0);
+            // The two ends only move up and down, so the curve always spans 0..1.
+            let next = if index == 0 {
+                [0.0, y]
+            } else if index == points.len() - 1 {
+                [1.0, y]
+            } else {
+                [x, y]
+            };
+            params.points[index] = next;
+            // The preset no longer describes the curve once a point is moved.
+            changed = true;
+        }
+        painter.circle(
+            centre,
+            4.5,
+            Color32::from_rgb(10, 12, 16),
+            Stroke::new(1.6, theme::TEXT),
+        );
+    }
+    ui.label(
+        RichText::new("Drag a point. The ends move up and down only.")
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+    changed
+}
+
+fn colour_row(ui: &mut Ui, id: NodeId, color: &mut [f32; 3]) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Colour")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.color_edit_button_rgb(color).changed();
+        let _ = id;
+    });
+    changed
+}
+
+fn xyz_rows(ui: &mut Ui, label: &str, value: &mut [f32; 3], speed: f32) -> bool {
+    let mut changed = false;
+    for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{label} {name}"))
+                    .size(theme::FONT_LABEL)
+                    .color(theme::MUTED),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui
+                .add(
+                    egui::DragValue::new(&mut value[axis])
+                        .speed(speed)
+                        .range(-4.0..=4.0),
+                )
+                .changed();
+        });
+    }
+    changed
+}
+
+/// Name of the node this scene node feeds, if any.
+fn target_name(graph: &Graph, id: NodeId) -> Option<String> {
+    graph
+        .links()
+        .iter()
+        .find(|link| link.from.node == id)
+        .and_then(|link| graph.node(link.to.node))
+        .map(|node| node.name.clone())
+}
+
+fn section(ui: &mut Ui, title: &str, hint: &str) {
+    ui.separator();
+    ui.label(
+        RichText::new(title)
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::MUTED),
+    );
+    ui.label(
+        RichText::new(hint)
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+}
+
+fn row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        ui.add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed()
+    })
+    .inner
+}

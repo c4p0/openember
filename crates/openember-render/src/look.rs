@@ -7,6 +7,9 @@
 /// How many point lights the look uses.
 pub const MAX_LIGHTS: usize = 4;
 
+/// The key light the look ships with: from the upper left, in front.
+pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
+
 /// How many ramp control points fit in the uniform block.
 pub const RAMP_POINTS: usize = 4;
 
@@ -84,6 +87,18 @@ pub struct LookSettings {
     /// Multiplier from a 0 to 1 channel to the ramp's own scale. `1.0` keeps
     /// the ramp in kelvin, `1000.0` puts it on a 0 to 1 channel.
     pub ramp_scale: f32,
+    /// Direction the key light travels, normalised by the renderer.
+    pub key_direction: [f32; 3],
+    /// Brightness of the key light.
+    pub key_intensity: f32,
+    /// Brightness of the light that comes from every side.
+    pub ambient: f32,
+    /// Tone curve control points, `[x, y]` in 0 to 1, in x order.
+    pub curve: [[f32; 2]; 4],
+    /// Zero turns the tone curve off.
+    pub curve_on: u32,
+    /// Contrast around the middle grey, applied after the tone curve.
+    pub contrast: f32,
 }
 
 impl Default for LookSettings {
@@ -117,6 +132,17 @@ impl LookSettings {
             shade_gain: 1.4,
             ramp_source: 0,
             ramp_scale: 1.0,
+            key_direction: DEFAULT_KEY,
+            key_intensity: 1.05,
+            ambient: 0.14,
+            curve: [
+                [0.0, 0.0],
+                [1.0 / 3.0, 1.0 / 3.0],
+                [2.0 / 3.0, 2.0 / 3.0],
+                [1.0, 1.0],
+            ],
+            curve_on: 0,
+            contrast: 1.0,
         }
     }
 
@@ -144,6 +170,17 @@ impl LookSettings {
             shade_gain: 1.4,
             ramp_source: 0,
             ramp_scale: 1.0,
+            key_direction: DEFAULT_KEY,
+            key_intensity: 1.05,
+            ambient: 0.14,
+            curve: [
+                [0.0, 0.0],
+                [1.0 / 3.0, 1.0 / 3.0],
+                [2.0 / 3.0, 2.0 / 3.0],
+                [1.0, 1.0],
+            ],
+            curve_on: 0,
+            contrast: 1.0,
         }
     }
 

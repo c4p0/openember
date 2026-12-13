@@ -10,8 +10,12 @@ struct Params {
     value: vec4<f32>,
     // gamma, focus distance, blur amount, quality (0 low, 1 high)
     extra: vec4<f32>,
-    // pass id, unused, unused, unused
+    // pass id, contrast, curve on, unused
     stage: vec4<f32>,
+    // first two curve points, (x0, y0, x1, y1)
+    curve_a: vec4<f32>,
+    // last two curve points, (x2, y2, x3, y3)
+    curve_b: vec4<f32>,
 };
 
 @group(0) @binding(4) var<uniform> params: Params;
@@ -66,6 +70,31 @@ fn filmic(color: vec3<f32>) -> vec3<f32> {
         vec3<f32>(0.0),
         vec3<f32>(1.0),
     );
+}
+
+// The four point tone curve, straight between the points and held at the ends.
+fn tone_curve(x: f32) -> f32 {
+    var points = array<vec2<f32>, 4>(
+        params.curve_a.xy,
+        params.curve_a.zw,
+        params.curve_b.xy,
+        params.curve_b.zw,
+    );
+    let at = clamp(x, 0.0, 1.0);
+    if (at <= points[0].x) {
+        return points[0].y;
+    }
+    for (var i = 1u; i < 4u; i = i + 1u) {
+        if (at <= points[i].x) {
+            let span = points[i].x - points[i - 1u].x;
+            if (span <= 0.0) {
+                return points[i].y;
+            }
+            let t = (at - points[i - 1u].x) / span;
+            return mix(points[i - 1u].y, points[i].y, t);
+        }
+    }
+    return points[3].y;
 }
 
 // 4x4 Bayer matrix, used to hide banding in the dark gradient.
@@ -124,6 +153,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var mapped = aces_fitted(color) / aces_fitted(vec3<f32>(1.0));
     if (params.value.w > 0.5) {
         mapped = filmic(color);
+    }
+    // Contrast around the middle grey, then the four point curve.
+    if (params.stage.y != 1.0) {
+        mapped = clamp((mapped - vec3<f32>(0.5)) * params.stage.y + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if (params.stage.z > 0.5) {
+        mapped = vec3<f32>(tone_curve(mapped.r), tone_curve(mapped.g), tone_curve(mapped.b));
     }
     // The target is sRGB, so gamma 2.2 is the identity here.
     let exponent = max(params.extra.x, 0.1) / 2.2;

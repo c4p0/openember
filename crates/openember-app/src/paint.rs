@@ -17,9 +17,9 @@ impl State {
         // The colour nodes wired into the Render node colour this frame, so a
         // ramp edit shows without reloading the scene.
         let mut look = self.ui.look;
-        if crate::colour_map::apply_document(&self.document.graph, &mut look) {
-            self.ui.look = look;
-        }
+        crate::scene_map::apply(&self.document.graph, &mut look);
+        crate::colour_map::apply_document(&self.document.graph, &mut look);
+        self.ui.look = look;
         let pixels_per_point = self.egui_ctx.pixels_per_point();
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.size[0], self.size[1]],
@@ -131,10 +131,15 @@ impl State {
                 self.ui.look.velocity_scale = 4.0;
                 self.ui.look.pressure_scale = scale;
             }
+            // A Camera node drives the lens: its angle sets the field of view and
+            // its length sets how far back the eye stands, so a long lens is flat
+            // and a wide lens shows depth.
+            let scene = crate::scene_map::scene_of(&self.document.graph);
+            let lens = scene.camera.clone().filter(|camera| camera.enabled);
             let key = RenderKey::new(&self.ui, self.grid);
             let reset = needs_reset(self.last_key.as_ref(), &key);
             let paused = !self.ui.playing;
-            let settings = RenderSettings {
+            let mut settings = RenderSettings {
                 exposure: self.ui.render.exposure,
                 white_point: self.ui.render.white_point,
                 bloom: self.ui.render.bloom,
@@ -142,7 +147,11 @@ impl State {
                 smoke_sigma: self.ui.render.smoke_sigma,
                 emission: self.ui.render.emission,
                 fire_threshold: self.ui.render.fire_threshold,
-                zoom: self.ui.zoom,
+                zoom: self.ui.zoom
+                    * lens
+                        .as_ref()
+                        .map(|camera| camera.distance_scale())
+                        .unwrap_or(1.0),
                 detail: self.ui.render.detail,
                 solid: match self.ui.preset {
                     ScenePreset::Candle => 1,
@@ -150,10 +159,32 @@ impl State {
                     _ => 0,
                 },
             };
+            // Exposure comes from the tone curve first, then the camera, then
+            // the Render node, so the node the scene was built with wins.
+            if let Some(tone) = &scene.tone {
+                settings.exposure = tone.exposure;
+            } else if let Some(camera) = &lens {
+                settings.exposure = camera.exposure;
+            }
             let distance = crate::camera::distance(self.grid, self.ui.zoom);
             let mut look = self.ui.look;
-            let (focus, strength) =
-                crate::camera::dof(distance, self.ui.focal_length, self.ui.aperture);
+            self.renderer.set_fov_degrees(
+                lens.as_ref()
+                    .map(|camera| camera.fov_degrees())
+                    .unwrap_or(42.0),
+            );
+            let (focus, strength) = match &lens {
+                Some(camera) => (
+                    camera.focus_distance.max(0.1),
+                    crate::camera::dof(
+                        distance,
+                        camera.focal_length,
+                        2.0 / camera.aperture.max(0.7),
+                    )
+                    .1,
+                ),
+                None => crate::camera::dof(distance, self.ui.focal_length, self.ui.aperture),
+            };
             look.dof_focus = focus;
             look.dof_strength = strength;
             self.document.camera = crate::camera::saved_camera(
