@@ -128,6 +128,7 @@ impl State {
                     &self.document.graph,
                     self.ui.frame as f32 * self.ui.sim.dt,
                 );
+                self.particle_count = sprites.as_ref().map(|list| list.len()).unwrap_or(0);
                 if let Some(list) = sprites {
                     self.renderer.set_sprites(&self.device, &self.queue, &list);
                 } else {
@@ -180,7 +181,7 @@ impl State {
                         .as_ref()
                         .map(|camera| camera.distance_scale())
                         .unwrap_or(1.0),
-                detail: self.ui.render.detail,
+                detail: self.ui.render.detail * crate::stats::detail_scale(self.adaptive.notch()),
                 solid: match self.ui.preset {
                     ScenePreset::Candle => 1,
                     ScenePreset::Chimney => 2,
@@ -225,8 +226,13 @@ impl State {
                 self.grid,
                 self.document.camera.target,
             );
+            // Everything up to here is volume work: the uploads, the blend and
+            // the sprite list. The render call below is timed on its own.
+            let volume_started = std::time::Instant::now();
             self.renderer.set_look(look);
             self.renderer.set_camera_target(self.document.camera.target);
+            let volume_ms = volume_started.elapsed().as_secs_f32() * 1000.0;
+            let render_started = std::time::Instant::now();
             accumulated = self.renderer.render(
                 &self.device,
                 &self.queue,
@@ -245,6 +251,9 @@ impl State {
                 reset,
                 paused,
             );
+            let render_ms = render_started.elapsed().as_secs_f32() * 1000.0;
+            self.stats
+                .record(self.timing.mean_step_ms(), volume_ms, render_ms);
             self.ui.samples = accumulated;
             self.last_key = Some(key);
         } else {

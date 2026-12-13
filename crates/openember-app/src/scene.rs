@@ -82,6 +82,33 @@ impl State {
             .map_err(|error| AppError::Simulation(error.to_string()))
     }
 
+    /// Applies the adaptive notch: the renderer quality and the sim grid step
+    /// down the ladder together, and back up when the rule recovers.
+    pub(crate) fn apply_quality_notch(&mut self) {
+        let ladder = openember_ui::Resolution::ALL;
+        let picked = ladder
+            .iter()
+            .position(|item| *item == self.picked_resolution)
+            .unwrap_or(ladder.len() - 1);
+        let taken = usize::from(crate::stats::TOP_NOTCH - self.adaptive.notch());
+        let mut wanted = ladder[picked.saturating_sub(taken)];
+        // A big grid never steps under 256 cubed: the small presets are there
+        // to be picked, not to be forced on someone who asked for a big box.
+        if ladder[picked].size() >= 256 && wanted.size() < 256 {
+            wanted = ladder
+                .iter()
+                .copied()
+                .find(|item| item.size() == 256)
+                .unwrap_or(wanted);
+        }
+        if wanted != self.ui.resolution {
+            self.ui.resolution = wanted;
+            if self.resize_grid().is_ok() {
+                self.applied_resolution = wanted;
+            }
+        }
+    }
+
     pub(crate) fn resize_grid(&mut self) -> Result<(), AppError> {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)

@@ -52,6 +52,9 @@ mod second_solver;
 mod shape_nodes_panel;
 mod sprite_map;
 mod startup;
+mod stats;
+mod stats_overlay;
+mod stats_run;
 mod stepping;
 mod subject_fit;
 mod timeline_bar;
@@ -85,6 +88,15 @@ fn main() -> ExitCode {
             }
             Err(error) => {
                 eprintln!("openember: ui shot failed: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    if let Some(frames) = stats_run::parse(&args) {
+        return match stats_run::run(frames) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("openember: stats run failed: {error}");
                 ExitCode::FAILURE
             }
         };

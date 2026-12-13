@@ -22,6 +22,8 @@ pub(crate) fn seed(
             Resolution::Preview => 20,
             Resolution::Large => 10,
             Resolution::Final => 3,
+            // A big grid is slow to seed, so one step is enough to show smoke.
+            Resolution::Double | Resolution::Quad | Resolution::Heavy | Resolution::Max => 1,
         },
         ScenePreset::Explosion => 8,
         ScenePreset::Candle | ScenePreset::Chimney => 3,

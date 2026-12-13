@@ -113,6 +113,16 @@ pub(crate) struct State {
     pub(crate) timeline_ui: crate::timeline_bar::TimelineUi,
     /// Rolling step and frame timings.
     pub(crate) timing: crate::timing::Timing,
+    /// The frame figures the stats overlay shows.
+    pub(crate) stats: crate::stats::Stats,
+    /// The adaptive quality rule.
+    pub(crate) adaptive: crate::stats::Adaptive,
+    /// True while the stats overlay is on.
+    pub(crate) show_stats: bool,
+    /// The grid quality the artist picked, before the adaptive rule.
+    pub(crate) picked_resolution: Resolution,
+    /// Sprites drawn on the last frame.
+    pub(crate) particle_count: usize,
     /// The preset library window.
     pub(crate) library: LibraryState,
 }

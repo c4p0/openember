@@ -118,6 +118,12 @@ impl State {
         for id in &textures_delta.free {
             self.egui_renderer.free_texture(id);
         }
+        let frame_ms = self.timing.tick_frame();
+        self.stats.finish_frame(frame_ms);
+        let adjust = self.adaptive.update(frame_ms);
+        if adjust != crate::stats::Adjust::Hold {
+            self.apply_quality_notch();
+        }
         if self.ui.playing || accumulating {
             self.request_redraw();
         }

@@ -13,15 +13,6 @@ impl State {
             let input = self.raw_input();
             self.run_frame(input)?;
         }
-        let input = self.raw_input();
-        let (full, ui_output) = self.run_frame(input)?;
-        let egui::FullOutput {
-            textures_delta,
-            shapes,
-            ..
-        } = full;
-        let pixels_per_point = self.egui_ctx.pixels_per_point();
-        let paint_jobs = self.egui_ctx.tessellate(shapes, pixels_per_point);
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui shot target"),
             size: wgpu::Extent3d {
@@ -44,6 +35,44 @@ impl State {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // One frame painted and waited on, so the stats chip in the saved frame
+        // shows measured figures instead of zeros.
+        let started = std::time::Instant::now();
+        let warm_input = self.raw_input();
+        let (warm_full, warm_out) = self.run_frame(warm_input)?;
+        let warm_jobs = self
+            .egui_ctx
+            .tessellate(warm_full.shapes, self.egui_ctx.pixels_per_point());
+        for id in &warm_full.textures_delta.free {
+            self.egui_renderer.free_texture(id);
+        }
+        let mut warm_encoder =
+            self.device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("ui shot warm"),
+                });
+        let (warm_buffers, _) = self.paint(&mut warm_encoder, &view, &warm_out, &warm_jobs)?;
+        let warm_index = self.queue.submit(
+            warm_buffers
+                .into_iter()
+                .chain(std::iter::once(warm_encoder.finish())),
+        );
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: Some(warm_index),
+            timeout: None,
+        });
+        self.stats
+            .finish_frame(started.elapsed().as_secs_f32() * 1000.0);
+        // The frame that is saved, with the chip reading those figures.
+        let saved_input = self.raw_input();
+        let (full, ui_output) = self.run_frame(saved_input)?;
+        let egui::FullOutput {
+            textures_delta,
+            shapes,
+            ..
+        } = full;
+        let pixels_per_point = self.egui_ctx.pixels_per_point();
+        let paint_jobs = self.egui_ctx.tessellate(shapes, pixels_per_point);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

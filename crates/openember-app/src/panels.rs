@@ -19,6 +19,23 @@ impl State {
         let needs_fit = std::mem::take(&mut self.canvas_needs_fit);
         let fit_request = &mut self.canvas_needs_fit;
         let mut pass_changed = false;
+        // The stats rows are built before the fields are borrowed one by one,
+        // so the chip can draw in this pass and a capture shows it too.
+        let stats_rows: Vec<String> = if self.show_stats {
+            let cells = self.grid.cell_count() as u64;
+            crate::stats_overlay::lines(
+                &self.stats,
+                &self.adaptive,
+                crate::stats_overlay::Scene {
+                    grid: self.grid.size[0],
+                    picked: self.picked_resolution.size(),
+                    particles: self.particle_count,
+                    gpu_bytes: cells * 4 * 6,
+                },
+            )
+        } else {
+            Vec::new()
+        };
         let timeline_ui = &mut self.timeline_ui;
         let library = &mut self.library;
         egui::Panel::top("openember_menu").show(ui, |ui| {
@@ -94,6 +111,12 @@ impl State {
         if *mode == ViewMode::Viewport {
             pass_changed = crate::viewport_bar::bar(ui, ui_output.viewport, pass);
             crate::viewport_bar::corner(ui, ui_output.viewport, *pass, "");
+            if ui.input(|input| input.key_pressed(egui::Key::F1)) {
+                self.show_stats = !self.show_stats;
+            }
+            if !stats_rows.is_empty() {
+                crate::stats_overlay::chip(ui, ui_output.viewport, &stats_rows);
+            }
             if crate::viewport_bar::library_button(ui, ui_output.viewport) {
                 library.open = true;
             }

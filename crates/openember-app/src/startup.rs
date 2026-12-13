@@ -78,6 +78,7 @@ impl State {
     pub(crate) fn assemble(parts: Parts) -> Result<Self, AppError> {
         let parts_frame = parts.frame;
         let mut ui = UiState::default();
+        let picked_resolution = ui.resolution;
         if parts.device.limits().max_texture_dimension_3d < 128 {
             ui.resolution = Resolution::Preview;
         }
@@ -149,6 +150,11 @@ impl State {
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             timing: crate::timing::Timing::default(),
+            stats: crate::stats::Stats::default(),
+            adaptive: crate::stats::Adaptive::default(),
+            show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
+            picked_resolution,
+            particle_count: 0,
             library: LibraryState::default(),
         };
         if let Some(pass) = crate::viewport_bar::from_env() {
@@ -186,6 +192,17 @@ impl State {
             app.ui.sim.substeps = quality.substeps();
             if let Err(error) = app.resize_grid() {
                 eprintln!("openember: cannot resize for {name}: {error}");
+            }
+        }
+        // A capture can run a bigger box, for timings and for stills.
+        if let Ok(text) = std::env::var("OPENEMBER_GRID")
+            && let Ok(cells) = text.trim().parse::<u32>()
+            && let Some(resolution) = Resolution::of_size(cells)
+        {
+            app.ui.resolution = resolution;
+            app.picked_resolution = resolution;
+            if let Err(error) = app.resize_grid() {
+                eprintln!("openember: cannot resize to {cells}: {error}");
             }
         }
         // A capture can sweep a Shape across the box, so one still shows a

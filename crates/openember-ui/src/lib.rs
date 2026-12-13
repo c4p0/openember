@@ -43,16 +43,28 @@ pub enum Resolution {
     Large,
     /// 128^3 cells.
     Final,
+    /// 256^3 cells.
+    Double,
+    /// 512^3 cells.
+    Quad,
+    /// 768^3 cells.
+    Heavy,
+    /// 1024^3 cells.
+    Max,
 }
 
 impl Resolution {
     /// Every preset in menu order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 9] = [
         Self::Draft,
         Self::Small,
         Self::Preview,
         Self::Large,
         Self::Final,
+        Self::Double,
+        Self::Quad,
+        Self::Heavy,
+        Self::Max,
     ];
 
     /// Cells along one axis.
@@ -63,6 +75,10 @@ impl Resolution {
             Self::Preview => 64,
             Self::Large => 96,
             Self::Final => 128,
+            Self::Double => 256,
+            Self::Quad => 512,
+            Self::Heavy => 768,
+            Self::Max => 1024,
         }
     }
 
@@ -74,6 +90,10 @@ impl Resolution {
             Self::Preview => "Preview",
             Self::Large => "Large",
             Self::Final => "Final",
+            Self::Double => "Double",
+            Self::Quad => "Quad",
+            Self::Heavy => "Heavy",
+            Self::Max => "Max",
         }
     }
 
