@@ -33,7 +33,12 @@ fn panel_builds_a_widget_for_every_sim_param() {
     };
     let mut output = None;
     let mut result = context.run_ui(input, |ui| {
-        output = Some(show(ui, &mut state, "headless test adapter"));
+        output = Some(show(
+            ui,
+            &mut state,
+            "headless test adapter",
+            &openember_ui::KeyTips::default(),
+        ));
     });
     result.textures_delta.clear();
 
@@ -74,7 +79,12 @@ fn a_top_menu_bar_keeps_the_viewport_below_it() {
         egui::Panel::top("menu").show(ui, |ui| {
             ui.label("File");
         });
-        output = Some(show(ui, &mut state, "headless test adapter"));
+        output = Some(show(
+            ui,
+            &mut state,
+            "headless test adapter",
+            &openember_ui::KeyTips::default(),
+        ));
     });
     result.textures_delta.clear();
     let output = output.expect("the panel did not run");

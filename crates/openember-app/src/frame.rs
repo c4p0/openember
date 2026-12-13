@@ -9,11 +9,18 @@ impl State {
         if let (Some(winit), Some(window)) = (self.egui_winit.as_mut(), self.window.as_ref()) {
             return winit.take_egui_input(window);
         }
+        // A headless shot can hold the pointer over a button, so its hover tip
+        // is drawn in the picture.
+        let events = match self.hover {
+            Some(pos) => vec![egui::Event::PointerMoved(pos)],
+            None => Vec::new(),
+        };
         egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(self.size[0] as f32, self.size[1] as f32),
             )),
+            events,
             max_texture_side: Some(8192),
             ..Default::default()
         }

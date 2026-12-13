@@ -11,7 +11,7 @@ pub mod theme_style;
 
 use std::ops::RangeInclusive;
 
-use egui::{Key, Rect, Sense, Ui};
+use egui::{Rect, Sense, Ui};
 use openember_core::{Grid, SimParams};
 
 /// Width of the side panel in logical points.
@@ -501,18 +501,22 @@ impl Default for UiOutput {
     }
 }
 
+/// Keys to show on the transport buttons, filled from the app's key map, so a
+/// button names the key that does the same thing.
+#[derive(Clone, Debug, Default)]
+pub struct KeyTips {
+    /// Tip of the play and pause button.
+    pub play: String,
+    /// Tip of the step button.
+    pub step: String,
+}
+
 /// Draws the panel and handles the viewport camera.
-pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str) -> UiOutput {
+///
+/// Keys are owned by the app's one key map, so this function reads none.
+pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str, tips: &KeyTips) -> UiOutput {
     state.touched.clear();
     let mut output = UiOutput::default();
-
-    let typing = ui.ctx().egui_wants_keyboard_input();
-    if !typing {
-        // Space, the arrows, Home and End belong to the timeline bar.
-        if ui.input(|input| input.key_pressed(Key::R)) {
-            state.reset_view();
-        }
-    }
 
     let screen = ui.available_rect_before_wrap();
     let margin = theme::SPACE_8 as i8;
@@ -540,7 +544,7 @@ pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str) -> UiOutput {
                     ui.separator();
 
                     preset_menu(ui, state);
-                    transport(ui, state, &mut output);
+                    transport(ui, state, &mut output, tips);
                     ui.separator();
 
                     simulation_group(ui, state);
@@ -554,7 +558,10 @@ pub fn show(ui: &mut Ui, state: &mut UiState, adapter_name: &str) -> UiOutput {
                     ui.separator();
                     ui.label(egui::RichText::new(format!("GPU: {adapter_name}")).small());
                     ui.label(
-                        egui::RichText::new("Space: play/pause · →: step · R: reset view").small(),
+                        egui::RichText::new(
+                            "Space play · Z next frame · R reset · Settings ▸ Shortcuts",
+                        )
+                        .small(),
                     );
                     ui.add_space(6.0);
                 });
@@ -591,13 +598,23 @@ fn preset_menu(ui: &mut Ui, state: &mut UiState) {
     ui.add_space(4.0);
 }
 
-fn transport(ui: &mut Ui, state: &mut UiState, output: &mut UiOutput) {
+fn transport(ui: &mut Ui, state: &mut UiState, output: &mut UiOutput, tips: &KeyTips) {
     ui.horizontal(|ui| {
         let label = if state.playing { "Pause" } else { "Play" };
-        if ui.button(label).clicked() {
+        let play = if tips.play.is_empty() {
+            "start or stop the simulation".to_string()
+        } else {
+            tips.play.clone()
+        };
+        if ui.button(label).on_hover_text(play).clicked() {
             state.playing = !state.playing;
         }
-        if ui.button("Step").clicked() {
+        let step = if tips.step.is_empty() {
+            "one frame".to_string()
+        } else {
+            tips.step.clone()
+        };
+        if ui.button("Step").on_hover_text(step).clicked() {
             output.step = true;
         }
     });
@@ -920,19 +937,20 @@ fn camera(ui: &mut Ui, state: &mut UiState, viewport: Rect) {
         egui::Id::unique("openember_viewport"),
         Sense::drag(),
     );
-    if response.dragged() {
+    // The left button alone orbits. Alt pans, Ctrl zooms and Shift tilts, and
+    // those three live in the app so they can move the camera target too.
+    let plain = ui.input(|input| {
+        !input.modifiers.alt
+            && !input.modifiers.ctrl
+            && !input.modifiers.command
+            && !input.modifiers.shift
+    });
+    if response.dragged() && plain {
         let delta = response.drag_delta();
         state.yaw -= delta.x * 0.006;
         state.pitch = (state.pitch - delta.y * 0.006).clamp(-1.2, 1.2);
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         ui.ctx().request_repaint();
-    }
-    if response.hovered() {
-        let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            state.zoom = (state.zoom * (-scroll * 0.0015).exp()).clamp(0.4, 4.0);
-            ui.ctx().request_repaint();
-        }
     }
 }
 

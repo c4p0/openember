@@ -223,27 +223,53 @@ pub fn pan_target(target: [f32; 3], drag: egui::Vec2, yaw: f32, extent: f32) -> 
 }
 
 impl crate::app::State {
-    /// Middle drag or shift+left drag moves the camera target.
-    pub(crate) fn pan_camera(&mut self, viewport: egui::Rect) {
-        let (middle, delta, shift, primary, hover) = self.egui_ctx.input(|input| {
+    /// The mouse controls of the viewport, in EmberGen's mapping.
+    ///
+    /// Alt with the left button pans, Ctrl zooms, Shift tilts, the middle
+    /// button pans, and the wheel zooms. The left button alone orbits the view,
+    /// which `openember_ui::camera` records when no modifier is held.
+    pub(crate) fn view_controls(&mut self, viewport: egui::Rect) {
+        let (middle, primary, delta, modifiers, hover, scroll) = self.egui_ctx.input(|input| {
             (
                 input.pointer.button_down(egui::PointerButton::Middle),
-                input.pointer.delta(),
-                input.modifiers.shift,
                 input.pointer.button_down(egui::PointerButton::Primary),
+                input.pointer.delta(),
+                input.modifiers,
                 input.pointer.hover_pos().unwrap_or_default(),
+                input.smooth_scroll_delta.y,
             )
         });
-        if !(middle || (shift && primary)) || !viewport.contains(hover) {
+        if !viewport.contains(hover) {
             return;
         }
-        let extent = self.grid.cell_size * self.grid.size[0] as f32;
-        self.document.camera.target = pan_target(
-            self.document.camera.target,
-            egui::vec2(delta.x, delta.y),
-            self.ui.yaw,
-            extent,
-        );
+        if scroll != 0.0 {
+            self.zoom_by((-scroll * 0.0015).exp());
+        }
+        let alt = modifiers.alt;
+        let ctrl = modifiers.ctrl || modifiers.command;
+        let shift = modifiers.shift;
+        if middle || (alt && primary) {
+            let extent = self.grid.cell_size * self.grid.size[0] as f32;
+            self.document.camera.target = pan_target(
+                self.document.camera.target,
+                egui::vec2(delta.x, delta.y),
+                self.ui.yaw,
+                extent,
+            );
+        } else if ctrl && primary {
+            self.zoom_by((delta.y * 0.005).exp());
+        } else if shift && primary {
+            // A tilt: up and down turns the view over the horizon.
+            self.ui.pitch = (self.ui.pitch - delta.y * 0.006).clamp(-1.2, 1.2);
+        }
+        self.egui_ctx.request_repaint();
+    }
+
+    /// Multiplies the camera distance, held in the same range as the wheel.
+    pub(crate) fn zoom_by(&mut self, factor: f32) {
+        if factor.is_finite() {
+            self.ui.zoom = (self.ui.zoom * factor).clamp(0.4, 4.0);
+        }
     }
 }
 

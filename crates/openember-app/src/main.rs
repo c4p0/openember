@@ -50,6 +50,7 @@ mod scene_map;
 mod scene_panel;
 mod second_solver;
 mod shape_nodes_panel;
+mod shortcuts;
 mod sprite_map;
 mod startup;
 mod stats;

@@ -56,7 +56,7 @@ impl State {
         );
         if draw_scene {
             self.drag_colliders(points);
-            self.pan_camera(points);
+            self.view_controls(points);
         }
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
         if draw_scene {

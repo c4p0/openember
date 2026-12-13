@@ -25,6 +25,9 @@ pub struct Settings {
     pub uses: BTreeMap<String, u32>,
     /// The last opened scenes, newest first.
     pub recent: Vec<RecentFile>,
+    /// Rebound shortcuts: command id to its key text, for example `undo` to
+    /// `Ctrl+Z`. A command that is not here keeps its default key.
+    pub keys: BTreeMap<String, String>,
 }
 
 /// How many recent files are kept.

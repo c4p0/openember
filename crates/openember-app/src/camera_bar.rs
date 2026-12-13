@@ -12,11 +12,19 @@ pub struct CameraAsk {
     pub view: Option<ViewButton>,
     /// The preview orbit was switched on or off.
     pub orbit: Option<bool>,
+    /// The frame button was pressed.
+    pub frame: bool,
 }
 
 /// Draws the row of view buttons under the pass bar, at the viewport's
 /// top-left, and the auto-orbit toggle beside it.
-pub fn bar(ui: &mut Ui, viewport: Rect, orbit_on: bool) -> CameraAsk {
+pub fn bar(
+    ui: &mut Ui,
+    viewport: Rect,
+    orbit_on: bool,
+    keys: &crate::shortcuts::KeyMap,
+) -> CameraAsk {
+    use crate::shortcuts::{Command, tip};
     let mut ask = CameraAsk::default();
     let area = Area::new(egui::Id::unique("openember_camera_bar"))
         .order(Order::Middle)
@@ -35,7 +43,23 @@ pub fn bar(ui: &mut Ui, viewport: Rect, orbit_on: bool) -> CameraAsk {
                         let label = RichText::new(button.label())
                             .size(theme::FONT_SMALL)
                             .color(theme::muted());
-                        if ui.add(egui::Button::new(label).frame(false)).clicked() {
+                        let command = match button {
+                            ViewButton::Front => Some(Command::Front),
+                            ViewButton::Right => Some(Command::Right),
+                            ViewButton::Top => Some(Command::Top),
+                            ViewButton::FrameVolume => Some(Command::FrameShape),
+                            ViewButton::Perspective | ViewButton::Back | ViewButton::Left => None,
+                        };
+                        let response = ui.add(egui::Button::new(label).frame(false));
+                        let response = match command {
+                            Some(command) => response.on_hover_text(tip(
+                                keys,
+                                command,
+                                &format!("{} view", button.label()),
+                            )),
+                            None => response,
+                        };
+                        if response.clicked() {
                             ask.view = Some(button);
                         }
                     }

@@ -1,0 +1,1109 @@
+//! One keyboard map for the whole app, with the EmberGen bindings.
+//!
+//! Every command in [`Command`] has a default key, and [`KeyMap`] keeps the
+//! binding of each one, so a rebound key is used by every part of the app that
+//! asks this map. The map is saved with the app settings: one line a rebound
+//! command, written as key text, for example `undo = Ctrl+Z`.
+//!
+//! The viewport mouse controls live in `camera::view_controls`, and the
+//! Shortcuts window is [`window`].
+
+use std::collections::BTreeMap;
+
+use egui::Key;
+
+/// One thing a key can ask the app to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Command {
+    // Timeline
+    PlayPause,
+    Reset,
+    NextFrame,
+    PrevKey,
+    NextKey,
+    Loop,
+    FramesSeconds,
+    // Viewport views
+    Unlit,
+    SimulationView,
+    BoundingBox,
+    ShapesView,
+    Backplates,
+    Manipulators,
+    MoveTool,
+    RotateTool,
+    ScaleTool,
+    // Camera
+    FrameShape,
+    Front,
+    Right,
+    Top,
+    OrbitUp,
+    OrbitDown,
+    OrbitLeft,
+    OrbitRight,
+    PanUp,
+    PanDown,
+    PanLeft,
+    PanRight,
+    ZoomIn,
+    ZoomOut,
+    Roll,
+    // Edit and app
+    Undo,
+    Redo,
+    RedoAlt,
+    Delete,
+    DeleteBack,
+    Quit,
+}
+
+/// A group of commands, in the order the Shortcuts window lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    /// Transport and the timeline.
+    Timeline,
+    /// What the viewport shows.
+    Viewport,
+    /// The camera.
+    Camera,
+    /// Editing and the app.
+    Edit,
+}
+
+impl Section {
+    /// The sections in display order.
+    pub const ALL: [Section; 4] = [Self::Timeline, Self::Viewport, Self::Camera, Self::Edit];
+
+    /// The heading of the section.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Timeline => "Timeline",
+            Self::Viewport => "Viewport",
+            Self::Camera => "Camera",
+            Self::Edit => "Edit",
+        }
+    }
+}
+
+impl Command {
+    /// Every command, in list order.
+    pub const ALL: [Command; 37] = [
+        Self::PlayPause,
+        Self::Reset,
+        Self::NextFrame,
+        Self::PrevKey,
+        Self::NextKey,
+        Self::Loop,
+        Self::FramesSeconds,
+        Self::Unlit,
+        Self::SimulationView,
+        Self::BoundingBox,
+        Self::ShapesView,
+        Self::Backplates,
+        Self::Manipulators,
+        Self::MoveTool,
+        Self::RotateTool,
+        Self::ScaleTool,
+        Self::FrameShape,
+        Self::Front,
+        Self::Right,
+        Self::Top,
+        Self::OrbitUp,
+        Self::OrbitDown,
+        Self::OrbitLeft,
+        Self::OrbitRight,
+        Self::PanUp,
+        Self::PanDown,
+        Self::PanLeft,
+        Self::PanRight,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::Roll,
+        Self::Undo,
+        Self::Redo,
+        Self::RedoAlt,
+        Self::Delete,
+        Self::DeleteBack,
+        Self::Quit,
+    ];
+
+    /// The name the command is saved under. It never changes.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::PlayPause => "play_pause",
+            Self::Reset => "reset",
+            Self::NextFrame => "next_frame",
+            Self::PrevKey => "prev_key",
+            Self::NextKey => "next_key",
+            Self::Loop => "loop",
+            Self::FramesSeconds => "frames_seconds",
+            Self::Unlit => "unlit",
+            Self::SimulationView => "simulation_view",
+            Self::BoundingBox => "bounding_box",
+            Self::ShapesView => "shapes",
+            Self::Backplates => "backplates",
+            Self::Manipulators => "manipulators",
+            Self::MoveTool => "move_tool",
+            Self::RotateTool => "rotate_tool",
+            Self::ScaleTool => "scale_tool",
+            Self::FrameShape => "frame_shape",
+            Self::Front => "front_view",
+            Self::Right => "right_view",
+            Self::Top => "top_view",
+            Self::OrbitUp => "orbit_up",
+            Self::OrbitDown => "orbit_down",
+            Self::OrbitLeft => "orbit_left",
+            Self::OrbitRight => "orbit_right",
+            Self::PanUp => "pan_up",
+            Self::PanDown => "pan_down",
+            Self::PanLeft => "pan_left",
+            Self::PanRight => "pan_right",
+            Self::ZoomIn => "zoom_in",
+            Self::ZoomOut => "zoom_out",
+            Self::Roll => "roll",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
+            Self::RedoAlt => "redo_alt",
+            Self::Delete => "delete",
+            Self::DeleteBack => "delete_back",
+            Self::Quit => "quit",
+        }
+    }
+
+    /// The command name in the Shortcuts window, in EmberGen's wording.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PlayPause => "Play / Pause",
+            Self::Reset => "Reset",
+            Self::NextFrame => "Next frame",
+            Self::PrevKey => "Previous key",
+            Self::NextKey => "Next key",
+            Self::Loop => "Toggle loop",
+            Self::FramesSeconds => "Frames / seconds",
+            Self::Unlit => "Unlit",
+            Self::SimulationView => "Simulation",
+            Self::BoundingBox => "Bounding box",
+            Self::ShapesView => "Shapes",
+            Self::Backplates => "Backplates",
+            Self::Manipulators => "Manipulators",
+            Self::MoveTool => "Move",
+            Self::RotateTool => "Rotate",
+            Self::ScaleTool => "Scale",
+            Self::FrameShape => "Frame active shape",
+            Self::Front => "Front view",
+            Self::Right => "Right view",
+            Self::Top => "Top view",
+            Self::OrbitUp => "Orbit up",
+            Self::OrbitDown => "Orbit down",
+            Self::OrbitLeft => "Orbit left",
+            Self::OrbitRight => "Orbit right",
+            Self::PanUp => "Pan up",
+            Self::PanDown => "Pan down",
+            Self::PanLeft => "Pan left",
+            Self::PanRight => "Pan right",
+            Self::ZoomIn => "Zoom in",
+            Self::ZoomOut => "Zoom out",
+            Self::Roll => "Roll",
+            Self::Undo => "Undo",
+            Self::Redo => "Redo",
+            Self::RedoAlt => "Redo (second key)",
+            Self::Delete => "Delete",
+            Self::DeleteBack => "Delete (Backspace)",
+            Self::Quit => "Quit",
+        }
+    }
+
+    /// The section the command is listed under.
+    pub fn section(self) -> Section {
+        match self {
+            Self::PlayPause
+            | Self::Reset
+            | Self::NextFrame
+            | Self::PrevKey
+            | Self::NextKey
+            | Self::Loop
+            | Self::FramesSeconds => Section::Timeline,
+            Self::Unlit
+            | Self::SimulationView
+            | Self::BoundingBox
+            | Self::ShapesView
+            | Self::Backplates
+            | Self::Manipulators
+            | Self::MoveTool
+            | Self::RotateTool
+            | Self::ScaleTool => Section::Viewport,
+            Self::FrameShape
+            | Self::Front
+            | Self::Right
+            | Self::Top
+            | Self::OrbitUp
+            | Self::OrbitDown
+            | Self::OrbitLeft
+            | Self::OrbitRight
+            | Self::PanUp
+            | Self::PanDown
+            | Self::PanLeft
+            | Self::PanRight
+            | Self::ZoomIn
+            | Self::ZoomOut
+            | Self::Roll => Section::Camera,
+            Self::Undo
+            | Self::Redo
+            | Self::RedoAlt
+            | Self::Delete
+            | Self::DeleteBack
+            | Self::Quit => Section::Edit,
+        }
+    }
+
+    /// The EmberGen key of the command.
+    pub fn default_binding(self) -> Binding {
+        let plain = |key| Binding {
+            key,
+            ctrl: false,
+            shift: false,
+            alt: false,
+        };
+        let ctrl = |key| Binding {
+            ctrl: true,
+            ..plain(key)
+        };
+        let shift = |key| Binding {
+            shift: true,
+            ..plain(key)
+        };
+        match self {
+            Self::PlayPause => plain(Key::Space),
+            Self::Reset => plain(Key::R),
+            Self::NextFrame => plain(Key::Z),
+            Self::PrevKey => plain(Key::ArrowLeft),
+            Self::NextKey => plain(Key::ArrowRight),
+            Self::Loop => plain(Key::L),
+            Self::FramesSeconds => shift(Key::F),
+            Self::Unlit => plain(Key::U),
+            Self::SimulationView => plain(Key::M),
+            Self::BoundingBox => plain(Key::B),
+            Self::ShapesView => plain(Key::H),
+            Self::Backplates => shift(Key::B),
+            Self::Manipulators => shift(Key::Q),
+            // egui reads the number row and the numpad as the same key, so the
+            // three transform tools take Shift and the numpad block keeps 1 to
+            // 9 for the camera, as EmberGen does.
+            Self::MoveTool => shift(Key::Num8),
+            Self::RotateTool => shift(Key::Num9),
+            Self::ScaleTool => shift(Key::Num0),
+            Self::FrameShape => plain(Key::T),
+            Self::Front => plain(Key::Num1),
+            Self::Right => plain(Key::Num3),
+            Self::Top => plain(Key::Num7),
+            Self::OrbitUp => plain(Key::Num8),
+            Self::OrbitDown => plain(Key::Num2),
+            Self::OrbitLeft => plain(Key::Num4),
+            Self::OrbitRight => plain(Key::Num6),
+            Self::PanUp => ctrl(Key::Num8),
+            Self::PanDown => ctrl(Key::Num2),
+            Self::PanLeft => ctrl(Key::Num4),
+            Self::PanRight => ctrl(Key::Num6),
+            Self::ZoomIn => plain(Key::Plus),
+            Self::ZoomOut => plain(Key::Minus),
+            Self::Roll => plain(Key::Num9),
+            Self::Undo => ctrl(Key::Z),
+            Self::Redo => ctrl(Key::Y),
+            Self::RedoAlt => Binding {
+                key: Key::Z,
+                ctrl: true,
+                shift: true,
+                alt: false,
+            },
+            Self::Delete => plain(Key::Delete),
+            Self::DeleteBack => plain(Key::Backspace),
+            Self::Quit => ctrl(Key::Q),
+        }
+    }
+}
+
+/// One key with the modifiers it needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Binding {
+    /// The key itself.
+    pub key: Key,
+    /// Ctrl, or Command on a Mac.
+    pub ctrl: bool,
+    /// Shift.
+    pub shift: bool,
+    /// Alt.
+    pub alt: bool,
+}
+
+impl Binding {
+    /// The binding as text, for example `Ctrl+Shift+Z`.
+    pub fn label(self) -> String {
+        let mut text = String::new();
+        if self.ctrl {
+            text.push_str("Ctrl+");
+        }
+        if self.shift {
+            text.push_str("Shift+");
+        }
+        if self.alt {
+            text.push_str("Alt+");
+        }
+        text.push_str(key_label(self.key));
+        text
+    }
+}
+
+/// Every key the settings file can name, with its text.
+const NAMED_KEYS: &[(Key, &str)] = &[
+    (Key::Space, "Space"),
+    (Key::Enter, "Enter"),
+    (Key::Tab, "Tab"),
+    (Key::Escape, "Escape"),
+    (Key::Backspace, "Backspace"),
+    (Key::Delete, "Delete"),
+    (Key::Insert, "Insert"),
+    (Key::Home, "Home"),
+    (Key::End, "End"),
+    (Key::PageUp, "PageUp"),
+    (Key::PageDown, "PageDown"),
+    (Key::ArrowUp, "Up"),
+    (Key::ArrowDown, "Down"),
+    (Key::ArrowLeft, "Left"),
+    (Key::ArrowRight, "Right"),
+    (Key::Num0, "0"),
+    (Key::Num1, "1"),
+    (Key::Num2, "2"),
+    (Key::Num3, "3"),
+    (Key::Num4, "4"),
+    (Key::Num5, "5"),
+    (Key::Num6, "6"),
+    (Key::Num7, "7"),
+    (Key::Num8, "8"),
+    (Key::Num9, "9"),
+    (Key::Plus, "+"),
+    (Key::Minus, "-"),
+    (Key::Equals, "="),
+    (Key::Period, "."),
+    (Key::Comma, ","),
+    (Key::Slash, "/"),
+    (Key::Backslash, "\\"),
+    (Key::Colon, ":"),
+    (Key::Semicolon, ";"),
+    (Key::Quote, "'"),
+    (Key::OpenBracket, "["),
+    (Key::CloseBracket, "]"),
+    (Key::Backtick, "`"),
+    (Key::A, "A"),
+    (Key::B, "B"),
+    (Key::C, "C"),
+    (Key::D, "D"),
+    (Key::E, "E"),
+    (Key::F, "F"),
+    (Key::G, "G"),
+    (Key::H, "H"),
+    (Key::I, "I"),
+    (Key::J, "J"),
+    (Key::K, "K"),
+    (Key::L, "L"),
+    (Key::M, "M"),
+    (Key::N, "N"),
+    (Key::O, "O"),
+    (Key::P, "P"),
+    (Key::Q, "Q"),
+    (Key::R, "R"),
+    (Key::S, "S"),
+    (Key::T, "T"),
+    (Key::U, "U"),
+    (Key::V, "V"),
+    (Key::W, "W"),
+    (Key::X, "X"),
+    (Key::Y, "Y"),
+    (Key::Z, "Z"),
+    (Key::F1, "F1"),
+    (Key::F2, "F2"),
+    (Key::F3, "F3"),
+    (Key::F4, "F4"),
+    (Key::F5, "F5"),
+    (Key::F6, "F6"),
+    (Key::F7, "F7"),
+    (Key::F8, "F8"),
+    (Key::F9, "F9"),
+    (Key::F10, "F10"),
+    (Key::F11, "F11"),
+    (Key::F12, "F12"),
+];
+
+/// The name of a key in a tip or in the settings file.
+pub fn key_label(key: Key) -> &'static str {
+    NAMED_KEYS
+        .iter()
+        .find(|(named, _)| *named == key)
+        .map(|(_, text)| *text)
+        .unwrap_or("Key")
+}
+
+/// A key from the text in the settings file.
+fn key_from_label(text: &str) -> Option<Key> {
+    NAMED_KEYS
+        .iter()
+        .find(|(_, name)| name.eq_ignore_ascii_case(text))
+        .map(|(key, _)| *key)
+}
+
+/// Text like `Ctrl+Shift+Z` to a binding.
+pub fn parse_binding(text: &str) -> Option<Binding> {
+    let mut binding = Binding {
+        key: Key::Space,
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
+    let mut rest = text.trim();
+    loop {
+        if let Some((head, tail)) = rest.split_once('+') {
+            if tail.is_empty() {
+                // A trailing `+` is the plus key itself.
+                binding.key = Key::Plus;
+                return Some(binding);
+            }
+            match head.trim().to_ascii_lowercase().as_str() {
+                "ctrl" | "control" | "cmd" | "command" => binding.ctrl = true,
+                "shift" => binding.shift = true,
+                "alt" | "option" => binding.alt = true,
+                _ => return None,
+            }
+            rest = tail;
+            continue;
+        }
+        binding.key = key_from_label(rest)?;
+        return Some(binding);
+    }
+}
+
+/// One row of the map: a command and the key it answers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Row {
+    /// What the key does.
+    pub command: Command,
+    /// The key itself.
+    pub binding: Binding,
+}
+
+/// The key of every command, with the EmberGen defaults until someone rebinds
+/// one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyMap {
+    rows: Vec<Row>,
+}
+
+impl Default for KeyMap {
+    fn default() -> Self {
+        Self {
+            rows: Command::ALL
+                .iter()
+                .map(|command| Row {
+                    command: *command,
+                    binding: command.default_binding(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl KeyMap {
+    /// Every row, in command order. The tests read it; the window draws the
+    /// commands in their own order.
+    #[cfg(test)]
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The key a command answers to.
+    pub fn binding(&self, command: Command) -> Option<Binding> {
+        self.rows
+            .iter()
+            .find(|row| row.command == command)
+            .map(|row| row.binding)
+    }
+
+    /// The command a binding runs, if any.
+    #[cfg(test)]
+    pub fn command_for(&self, binding: Binding) -> Option<Command> {
+        self.rows
+            .iter()
+            .find(|row| row.binding == binding)
+            .map(|row| row.command)
+    }
+
+    /// Gives a command a new key. When another command already holds it, the
+    /// two swap, so no command is left without a key.
+    pub fn set(&mut self, command: Command, binding: Binding) {
+        let Some(index) = self.rows.iter().position(|row| row.command == command) else {
+            return;
+        };
+        let previous = self.rows[index].binding;
+        if let Some(other) = self.rows.iter().position(|row| row.binding == binding) {
+            self.rows[other].binding = previous;
+        }
+        self.rows[index].binding = binding;
+    }
+
+    /// Puts one command back on its EmberGen key.
+    pub fn reset(&mut self, command: Command) {
+        self.set(command, command.default_binding());
+    }
+
+    /// Puts every command back on its EmberGen key.
+    pub fn reset_all(&mut self) {
+        *self = Self::default();
+    }
+
+    /// True when the map is the EmberGen default.
+    #[cfg(test)]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The commands whose key was pressed this frame.
+    pub fn pressed(&self, ctx: &egui::Context) -> Vec<Command> {
+        let mut commands = Vec::new();
+        ctx.input(|input| {
+            let ctrl = input.modifiers.ctrl || input.modifiers.command;
+            let shift = input.modifiers.shift;
+            let alt = input.modifiers.alt;
+            for row in &self.rows {
+                if (row.binding.ctrl == ctrl
+                    && row.binding.shift == shift
+                    && row.binding.alt == alt)
+                    && input.key_pressed(row.binding.key)
+                {
+                    commands.push(row.command);
+                }
+            }
+        });
+        commands
+    }
+
+    /// The lines the settings file keeps: command id to key text. Only the
+    /// commands that differ from the EmberGen default are written.
+    pub fn to_settings(&self) -> BTreeMap<String, String> {
+        self.rows
+            .iter()
+            .filter(|row| row.binding != row.command.default_binding())
+            .map(|row| (row.command.id().to_string(), row.binding.label()))
+            .collect()
+    }
+
+    /// Reads the saved lines over the defaults. An unknown command or a key
+    /// this build cannot name keeps the default.
+    pub fn from_settings(saved: &BTreeMap<String, String>) -> Self {
+        let mut map = Self::default();
+        for (id, text) in saved {
+            let Some(command) = Command::ALL
+                .iter()
+                .find(|command| command.id() == id)
+                .copied()
+            else {
+                continue;
+            };
+            if let Some(binding) = parse_binding(text) {
+                map.set(command, binding);
+            }
+        }
+        map
+    }
+}
+
+/// The hover text of a button: what it does and the key that does it too.
+pub fn tip(keys: &KeyMap, command: Command, action: &str) -> String {
+    match keys.binding(command) {
+        Some(binding) => format!("{action}  ({})", binding.label()),
+        None => action.to_string(),
+    }
+}
+
+/// What the Shortcuts window keeps between frames.
+#[derive(Default)]
+pub struct ShortcutsUi {
+    /// True while the window is shown.
+    pub open: bool,
+    /// The search text.
+    pub query: String,
+    /// The command waiting for a new key.
+    pub capture: Option<Command>,
+}
+
+/// Draws the Shortcuts window. Returns true when a key changed.
+pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -> bool {
+    let mut changed = false;
+    let mut open = state.open;
+    egui::Window::new("Shortcuts")
+        .open(&mut open)
+        .default_size([560.0, 640.0])
+        .resizable(true)
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.query)
+                        .hint_text("search commands")
+                        .desired_width(260.0),
+                );
+                if ui.button("Reset all to defaults").clicked() {
+                    keys.reset_all();
+                    changed = true;
+                }
+            });
+            if state.capture.is_some() {
+                ui.label(
+                    egui::RichText::new("Press a key for the command, or Escape to cancel")
+                        .color(openember_ui::theme::accent()),
+                );
+            }
+            let query = state.query.to_lowercase();
+            let list_height = (ui.available_height() - 8.0).max(120.0);
+            egui::ScrollArea::vertical()
+                .max_height(list_height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for section in Section::ALL {
+                        let rows: Vec<Command> = Command::ALL
+                            .iter()
+                            .copied()
+                            .filter(|command| command.section() == section)
+                            .filter(|command| {
+                                query.is_empty()
+                                    || command.label().to_lowercase().contains(&query)
+                                    || keys.binding(*command).is_some_and(|binding| {
+                                        binding.label().to_lowercase().contains(&query)
+                                    })
+                            })
+                            .collect();
+                        if rows.is_empty() {
+                            continue;
+                        }
+                        ui.add_space(6.0);
+                        ui.label(
+                            egui::RichText::new(section.label().to_uppercase())
+                                .size(openember_ui::theme::FONT_LABEL)
+                                .strong()
+                                .color(openember_ui::theme::muted()),
+                        );
+                        for command in rows {
+                            ui.horizontal(|ui| {
+                                // A fixed column, so every key sits in line.
+                                let (label_rect, _) = ui.allocate_exact_size(
+                                    egui::vec2(230.0, 20.0),
+                                    egui::Sense::hover(),
+                                );
+                                ui.painter().text(
+                                    label_rect.left_center(),
+                                    egui::Align2::LEFT_CENTER,
+                                    command.label(),
+                                    egui::TextStyle::Body.resolve(ui.style()),
+                                    openember_ui::theme::text(),
+                                );
+                                let text = if state.capture == Some(command) {
+                                    "press a key…".to_string()
+                                } else {
+                                    keys.binding(command)
+                                        .map(|binding| binding.label())
+                                        .unwrap_or_else(|| "unset".to_string())
+                                };
+                                if ui
+                                    .add_sized([120.0, 20.0], egui::Button::new(text))
+                                    .on_hover_text("click, then press the new key")
+                                    .clicked()
+                                {
+                                    state.capture = Some(command);
+                                }
+                                if ui.small_button("Reset").clicked() {
+                                    keys.reset(command);
+                                    state.capture = None;
+                                    changed = true;
+                                }
+                            });
+                        }
+                    }
+                });
+        });
+    state.open = open;
+    if let Some(command) = state.capture {
+        if let Some(binding) = captured_binding(ctx) {
+            keys.set(command, binding);
+            state.capture = None;
+            changed = true;
+        } else if ctx.input(|input| input.key_pressed(Key::Escape)) {
+            state.capture = None;
+        }
+    }
+    changed
+}
+
+/// The key the user pressed while the window waits for one.
+fn captured_binding(ctx: &egui::Context) -> Option<Binding> {
+    let mut found = None;
+    ctx.input(|input| {
+        for event in &input.events {
+            if let egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            {
+                found = Some(Binding {
+                    key: *key,
+                    ctrl: modifiers.ctrl || modifiers.command,
+                    shift: modifiers.shift,
+                    alt: modifiers.alt,
+                });
+            }
+        }
+    });
+    found
+}
+
+impl crate::app::State {
+    /// Runs the commands of the keys pressed this frame. Every key of the app
+    /// comes through here, so a rebound key works everywhere at once.
+    pub(crate) fn handle_shortcuts(&mut self) {
+        if self.shortcuts.capture.is_some() || self.egui_ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let commands = self.keys.pressed(&self.egui_ctx);
+        for command in commands {
+            self.run_shortcut(command);
+        }
+    }
+
+    /// Writes the key map into the settings file.
+    pub(crate) fn save_keys(&mut self) {
+        self.library.settings.keys = self.keys.to_settings();
+        self.library.save_settings();
+    }
+
+    fn run_shortcut(&mut self, command: Command) {
+        match command {
+            Command::PlayPause => self.ui.playing = !self.ui.playing,
+            Command::Reset => self.seek(0),
+            Command::NextFrame => {
+                if let Err(error) = self.step_once() {
+                    self.menu.message = Some(error.to_string());
+                }
+            }
+            Command::PrevKey => self.jump_key(false),
+            Command::NextKey => self.jump_key(true),
+            Command::Loop => self.document.timeline.looping = !self.document.timeline.looping,
+            Command::FramesSeconds => {
+                self.timeline_ui.show_seconds = !self.timeline_ui.show_seconds;
+            }
+            Command::Undo => {
+                let changed = self.canvas.undo(&mut self.document);
+                self.canvas.status = if changed {
+                    "undo".into()
+                } else {
+                    "nothing to undo".into()
+                };
+                self.canvas.edited |= changed;
+                self.graph_dirty |= changed;
+            }
+            Command::Redo | Command::RedoAlt => {
+                let changed = self.canvas.redo(&mut self.document);
+                self.canvas.status = if changed {
+                    "redo".into()
+                } else {
+                    "nothing to redo".into()
+                };
+                self.canvas.edited |= changed;
+                self.graph_dirty |= changed;
+            }
+            Command::Delete | Command::DeleteBack => {
+                if self.mode == crate::app::ViewMode::Graph {
+                    crate::graph_canvas::keys::delete_selection(
+                        &mut self.canvas,
+                        &mut self.document,
+                    );
+                    self.graph_dirty |= self.canvas.edited;
+                } else {
+                    self.menu.message = Some("delete works on the node graph".into());
+                }
+            }
+            Command::Quit => self
+                .egui_ctx
+                .send_viewport_cmd(egui::ViewportCommand::Close),
+            Command::FrameShape => {
+                self.ui.zoom = crate::camera::frame_zoom(self.grid, 16.0 / 9.0);
+            }
+            Command::Front | Command::Right | Command::Top => {
+                let button = match command {
+                    Command::Front => crate::camera::ViewButton::Front,
+                    Command::Right => crate::camera::ViewButton::Right,
+                    _ => crate::camera::ViewButton::Top,
+                };
+                let (yaw, pitch, zoom) = crate::camera::view(button, self.grid, 16.0 / 9.0);
+                self.ui.yaw = yaw;
+                self.ui.pitch = pitch;
+                self.ui.zoom = zoom;
+            }
+            Command::OrbitUp => self.ui.pitch = (self.ui.pitch + 0.08).clamp(-1.2, 1.2),
+            Command::OrbitDown => self.ui.pitch = (self.ui.pitch - 0.08).clamp(-1.2, 1.2),
+            Command::OrbitLeft => self.ui.yaw -= 0.08,
+            Command::OrbitRight => self.ui.yaw += 0.08,
+            Command::PanUp => self.pan_step(0.0, 40.0),
+            Command::PanDown => self.pan_step(0.0, -40.0),
+            Command::PanLeft => self.pan_step(-40.0, 0.0),
+            Command::PanRight => self.pan_step(40.0, 0.0),
+            Command::ZoomIn => self.zoom_by(0.9),
+            Command::ZoomOut => self.zoom_by(1.1),
+            Command::Roll => {
+                self.menu.message = Some("roll is not built yet".into());
+            }
+            Command::Unlit => self.not_built("the unlit view"),
+            Command::SimulationView => self.not_built("the simulation view"),
+            Command::BoundingBox => self.not_built("the bounding box"),
+            Command::ShapesView => self.not_built("the shape view"),
+            Command::Backplates => self.not_built("backplates"),
+            Command::Manipulators => self.not_built("the manipulators"),
+            Command::MoveTool => self.not_built("the move tool"),
+            Command::RotateTool => self.not_built("the rotate tool"),
+            Command::ScaleTool => self.not_built("the scale tool"),
+        }
+    }
+
+    /// Says, in the menu line, that a command has no feature behind it yet.
+    fn not_built(&mut self, what: &str) {
+        self.menu.message = Some(format!("{what} is not built yet"));
+    }
+
+    /// Moves the camera target by a step of the numpad pan keys.
+    fn pan_step(&mut self, dx: f32, dy: f32) {
+        let extent = self.grid.cell_size * self.grid.size[0] as f32;
+        self.document.camera.target = crate::camera::pan_target(
+            self.document.camera.target,
+            egui::vec2(dx, dy),
+            self.ui.yaw,
+            extent,
+        );
+    }
+
+    /// Moves to the key before or after the playhead, or one frame when the
+    /// timeline has no key on that side.
+    fn jump_key(&mut self, forward: bool) {
+        let mut frames: Vec<u32> = self
+            .document
+            .timeline
+            .keys
+            .iter()
+            .map(|key| key.frame)
+            .collect();
+        frames.sort_unstable();
+        frames.dedup();
+        let here = self.ui.frame as u32;
+        let target = if forward {
+            frames.into_iter().find(|frame| *frame > here)
+        } else {
+            frames.into_iter().rev().find(|frame| *frame < here)
+        };
+        match target {
+            Some(frame) => self.seek(frame),
+            None => {
+                let step = if forward { 1 } else { -1 };
+                self.seek(here.saturating_add_signed(step));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_has_a_binding_that_points_back_at_it() {
+        let keys = KeyMap::default();
+        for command in Command::ALL {
+            let binding = keys
+                .binding(command)
+                .unwrap_or_else(|| panic!("{} has no key", command.label()));
+            assert_eq!(
+                keys.command_for(binding),
+                Some(command),
+                "{} at {}",
+                command.label(),
+                binding.label()
+            );
+        }
+    }
+
+    #[test]
+    fn no_two_commands_share_a_binding() {
+        let keys = KeyMap::default();
+        let mut seen: BTreeMap<String, Command> = BTreeMap::new();
+        for row in keys.rows() {
+            let text = row.binding.label();
+            if let Some(other) = seen.insert(text.clone(), row.command) {
+                panic!(
+                    "{} and {} both answer to {text}",
+                    other.label(),
+                    row.command.label()
+                );
+            }
+        }
+        assert_eq!(seen.len(), Command::ALL.len());
+    }
+
+    #[test]
+    fn every_binding_is_written_and_read_back_as_text() {
+        let keys = KeyMap::default();
+        for row in keys.rows() {
+            let text = row.binding.label();
+            let back = parse_binding(&text).unwrap_or_else(|| panic!("cannot read {text}"));
+            assert_eq!(back, row.binding, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_map_survives_a_save_and_a_load() {
+        let mut keys = KeyMap::default();
+        keys.set(
+            Command::PlayPause,
+            parse_binding("Ctrl+Space").expect("a key"),
+        );
+        keys.set(
+            Command::Front,
+            Binding {
+                key: Key::F2,
+                ctrl: false,
+                shift: false,
+                alt: false,
+            },
+        );
+        let saved = keys.to_settings();
+        let back = KeyMap::from_settings(&saved);
+        assert_eq!(keys, back, "the rebound map comes back as it went out");
+        assert_eq!(
+            back.binding(Command::PlayPause),
+            parse_binding("Ctrl+Space"),
+            "the play key is the rebound one"
+        );
+        assert_eq!(
+            back.binding(Command::Front).map(|binding| binding.label()),
+            Some("F2".to_string())
+        );
+
+        // A file that names a command this build does not know, and a key it
+        // cannot read, keeps the defaults.
+        let mut odd = BTreeMap::new();
+        odd.insert("does_not_exist".to_string(), "Ctrl+Alt+X".to_string());
+        odd.insert(Command::Undo.id().to_string(), "NonsenseKey".to_string());
+        assert_eq!(KeyMap::from_settings(&odd), KeyMap::default());
+        // A file written before the key map existed has no key lines at all.
+        let mut old = openember_library::Settings::default();
+        old.keys.clear();
+        assert_eq!(KeyMap::from_settings(&old.keys), KeyMap::default());
+    }
+
+    #[test]
+    fn the_key_map_survives_the_settings_file() {
+        let mut keys = KeyMap::default();
+        keys.set(Command::Quit, parse_binding("Ctrl+Alt+Q").expect("a key"));
+        keys.set(Command::Top, parse_binding("Ctrl+7").expect("a key"));
+        let settings = openember_library::Settings {
+            keys: keys.to_settings(),
+            ..Default::default()
+        };
+        let path = std::env::temp_dir().join(format!(
+            "openember-keys-{}-{:?}.json",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        settings.save(&path).expect("the settings file is written");
+        let back = openember_library::Settings::load(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            KeyMap::from_settings(&back.keys),
+            keys,
+            "the rebound keys come back from the file"
+        );
+    }
+
+    #[test]
+    fn a_rebound_key_swaps_with_the_command_that_held_it() {
+        let mut keys = KeyMap::default();
+        keys.set(Command::MoveTool, Command::PlayPause.default_binding());
+        assert_eq!(
+            keys.binding(Command::MoveTool),
+            Some(Command::PlayPause.default_binding())
+        );
+        assert_eq!(
+            keys.binding(Command::PlayPause),
+            Some(Command::MoveTool.default_binding()),
+            "the two commands swap, so none is left without a key"
+        );
+        assert_eq!(keys.to_settings().len(), 2, "both swaps are saved");
+    }
+
+    #[test]
+    fn the_embergen_keys_are_the_defaults() {
+        let keys = KeyMap::default();
+        for (command, text) in [
+            (Command::PlayPause, "Space"),
+            (Command::Reset, "R"),
+            (Command::NextFrame, "Z"),
+            (Command::PrevKey, "Left"),
+            (Command::NextKey, "Right"),
+            (Command::Loop, "L"),
+            (Command::FramesSeconds, "Shift+F"),
+            (Command::Unlit, "U"),
+            (Command::SimulationView, "M"),
+            (Command::BoundingBox, "B"),
+            (Command::ShapesView, "H"),
+            (Command::Backplates, "Shift+B"),
+            (Command::Manipulators, "Shift+Q"),
+            (Command::FrameShape, "T"),
+            (Command::Front, "1"),
+            (Command::Right, "3"),
+            (Command::Top, "7"),
+            (Command::OrbitUp, "8"),
+            (Command::OrbitDown, "2"),
+            (Command::OrbitLeft, "4"),
+            (Command::OrbitRight, "6"),
+            (Command::PanUp, "Ctrl+8"),
+            (Command::ZoomIn, "+"),
+            (Command::ZoomOut, "-"),
+            (Command::Roll, "9"),
+            (Command::Undo, "Ctrl+Z"),
+            (Command::Redo, "Ctrl+Y"),
+            (Command::RedoAlt, "Ctrl+Shift+Z"),
+            (Command::Delete, "Delete"),
+            (Command::DeleteBack, "Backspace"),
+            (Command::Quit, "Ctrl+Q"),
+        ] {
+            assert_eq!(
+                keys.binding(command).map(|binding| binding.label()),
+                Some(text.to_string()),
+                "{}",
+                command.label()
+            );
+        }
+    }
+
+    #[test]
+    fn resetting_one_command_leaves_the_others_alone() {
+        let mut keys = KeyMap::default();
+        keys.set(Command::Loop, parse_binding("Ctrl+L").expect("a key"));
+        keys.reset(Command::Loop);
+        assert_eq!(keys, KeyMap::default());
+        assert!(keys.is_default());
+    }
+
+    #[test]
+    fn a_tip_names_the_key() {
+        let keys = KeyMap::default();
+        assert_eq!(
+            tip(&keys, Command::PlayPause, "play the timeline"),
+            "play the timeline  (Space)"
+        );
+    }
+}

@@ -119,6 +119,12 @@ pub(crate) struct State {
     pub(crate) adaptive: crate::stats::Adaptive,
     /// True while the stats overlay is on.
     pub(crate) show_stats: bool,
+    /// One key map for the whole app, with the EmberGen bindings.
+    pub(crate) keys: crate::shortcuts::KeyMap,
+    /// The Shortcuts window.
+    pub(crate) shortcuts: crate::shortcuts::ShortcutsUi,
+    /// Where the pointer is, for a headless shot that shows a hover tip.
+    pub(crate) hover: Option<egui::Pos2>,
     /// The grid quality the artist picked, before the adaptive rule.
     pub(crate) picked_resolution: Resolution,
     /// Sprites drawn on the last frame.
@@ -148,6 +154,10 @@ pub(crate) enum ShotView {
     Graph,
     /// The preset library window.
     Library,
+    /// The Shortcuts window, open on its list.
+    Shortcuts,
+    /// The viewport with the pointer over a button that has a key.
+    Tip,
 }
 
 /// What one drawn frame asked the app to do.
@@ -159,6 +169,8 @@ pub(crate) struct DrawOut {
     pub(crate) pass_changed: bool,
     /// True when the right panel edited the graph this frame.
     pub(crate) graph_changed: bool,
+    /// True when a key was rebound or reset, so the settings file needs it.
+    pub(crate) keys_changed: bool,
 }
 
 /// What the central area shows.

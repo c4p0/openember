@@ -6,7 +6,14 @@ use openember_io::PRESET_NAMES;
 
 use crate::app::{DialogKind, MenuState};
 
-pub(crate) fn menu_bar(ui: &mut Ui, menu: &mut MenuState, library_open: &mut bool) {
+pub(crate) fn menu_bar(
+    ui: &mut Ui,
+    menu: &mut MenuState,
+    library_open: &mut bool,
+    shortcuts_open: &mut bool,
+    keys: &crate::shortcuts::KeyMap,
+) {
+    use crate::shortcuts::{Command, tip};
     ui.horizontal(|ui| {
         ui.menu_button("File", |ui| {
             if ui.button("Save scene…").clicked() {
@@ -26,8 +33,18 @@ pub(crate) fn menu_bar(ui: &mut Ui, menu: &mut MenuState, library_open: &mut boo
                 ui.close();
             }
             ui.separator();
-            if ui.button("Quit").clicked() {
+            if ui
+                .button("Quit")
+                .on_hover_text(tip(keys, Command::Quit, "quit OpenEmber"))
+                .clicked()
+            {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        });
+        ui.menu_button("Settings", |ui| {
+            if ui.button("Shortcuts…").clicked() {
+                *shortcuts_open = true;
+                ui.close();
             }
         });
         ui.menu_button("Presets", |ui| {

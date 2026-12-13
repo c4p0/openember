@@ -33,8 +33,8 @@ impl Default for Options {
     }
 }
 
-/// Reads `--ui-shot <path> [--size <w>x<h>] [--view viewport|graph|library]
-/// [--frame <n>]`.
+/// Reads `--ui-shot <path> [--size <w>x<h>]
+/// [--view viewport|graph|library|shortcuts|tip] [--frame <n>]`.
 /// None when the arguments do not ask for a shot.
 pub fn parse(args: &[String]) -> Option<Options> {
     let mut options = Options::default();
@@ -56,9 +56,12 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "viewport" => ShotView::Viewport,
                     "graph" => ShotView::Graph,
                     "library" => ShotView::Library,
+                    "shortcuts" => ShotView::Shortcuts,
+                    "tip" => ShotView::Tip,
                     other => {
                         eprintln!(
-                            "openember: unknown view {other}, use viewport, graph or library"
+                            "openember: unknown view {other}, use viewport, graph, library, \
+                             shortcuts or tip"
                         );
                         return None;
                     }

@@ -13,6 +13,9 @@ pub struct TimelineUi {
     pub scrubbing: Option<u32>,
     /// Seconds the last seek took, when it was slow.
     pub last_seek: Option<f32>,
+    /// True when the timeline shows seconds instead of frames, which Shift+F
+    /// switches.
+    pub show_seconds: bool,
 }
 
 /// One thing the user asked the timeline to do.
@@ -36,6 +39,14 @@ pub enum Action {
     Curve,
 }
 
+/// What the scrub track marks besides the playhead.
+pub struct Rail<'a> {
+    /// Keyed paths of the selected node, or empty for every key in the scene.
+    pub selected: &'a [&'static str],
+    /// MIDI notes as (start frame, end frame, channel).
+    pub notes: &'a [(u32, u32, u8)],
+}
+
 /// Draws the bar and returns what the user asked for.
 pub fn bar(
     ui: &mut Ui,
@@ -43,9 +54,12 @@ pub fn bar(
     frame: u64,
     playing: bool,
     state: &mut TimelineUi,
-    selected: &[&'static str],
-    notes: &[(u32, u32, u8)],
+    rail: Rail<'_>,
+    keys: &crate::shortcuts::KeyMap,
 ) -> Vec<Action> {
+    let selected = rail.selected;
+    let notes = rail.notes;
+    use crate::shortcuts::{Command, tip};
     let mut actions = Vec::new();
     egui::Panel::bottom("openember_timeline")
         .exact_size(theme::TIMELINE_BAR_HEIGHT)
@@ -53,17 +67,29 @@ pub fn bar(
         .show(ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button("|<").on_hover_text("jump to start").clicked() {
+                if ui
+                    .button("|<")
+                    .on_hover_text(tip(keys, Command::Reset, "jump to start"))
+                    .clicked()
+                {
                     actions.push(Action::Start);
                 }
                 if ui.button("<").on_hover_text("step back").clicked() {
                     actions.push(Action::Step(-1));
                 }
                 let label = if playing { "Pause" } else { "Play" };
-                if ui.button(label).clicked() {
+                if ui
+                    .button(label)
+                    .on_hover_text(tip(keys, Command::PlayPause, "play or pause"))
+                    .clicked()
+                {
                     actions.push(if playing { Action::Pause } else { Action::Play });
                 }
-                if ui.button(">").on_hover_text("step forward").clicked() {
+                if ui
+                    .button(">")
+                    .on_hover_text(tip(keys, Command::NextFrame, "next frame"))
+                    .clicked()
+                {
                     actions.push(Action::Step(1));
                 }
                 if ui.button(">|").on_hover_text("jump to end").clicked() {
@@ -74,14 +100,33 @@ pub fn bar(
                 } else {
                     "Loop off"
                 };
-                if ui.selectable_label(timeline.looping, loop_label).clicked() {
+                if ui
+                    .selectable_label(timeline.looping, loop_label)
+                    .on_hover_text(tip(keys, Command::Loop, "loop the timeline"))
+                    .clicked()
+                {
                     actions.push(Action::Loop(!timeline.looping));
                 }
+                let clock = if state.show_seconds {
+                    let fps = timeline.fps.max(1) as f32;
+                    format!(
+                        "{:.2} / {:.2} s",
+                        frame as f32 / fps,
+                        timeline.end as f32 / fps
+                    )
+                } else {
+                    format!("{} / {}", frame, timeline.frame_count())
+                };
                 ui.label(
-                    RichText::new(format!("{} / {}", frame, timeline.frame_count()))
+                    RichText::new(clock)
                         .size(theme::FONT_SMALL)
                         .color(theme::text()),
-                );
+                )
+                .on_hover_text(tip(
+                    keys,
+                    Command::FramesSeconds,
+                    "frames or seconds",
+                ));
                 ui.label(
                     RichText::new(format!("{} fps", timeline.fps))
                         .size(theme::FONT_SMALL)
@@ -109,7 +154,7 @@ pub fn bar(
                 actions.push(Action::Seek(target));
             }
         });
-    keys(ui, &mut actions);
+    stepper_keys(ui, &mut actions);
     actions
 }
 
@@ -215,21 +260,12 @@ fn track(
     None
 }
 
-/// Space plays, the arrows step, Home and End jump.
-fn keys(ui: &Ui, actions: &mut Vec<Action>) {
+/// Home and End jump. Every other key is in the app's one key map.
+fn stepper_keys(ui: &Ui, actions: &mut Vec<Action>) {
     if ui.ctx().egui_wants_keyboard_input() {
         return;
     }
     ui.input(|input| {
-        if input.key_pressed(Key::Space) {
-            actions.push(Action::Play);
-        }
-        if input.key_pressed(Key::ArrowLeft) {
-            actions.push(Action::Step(-1));
-        }
-        if input.key_pressed(Key::ArrowRight) {
-            actions.push(Action::Step(1));
-        }
         if input.key_pressed(Key::Home) {
             actions.push(Action::Start);
         }

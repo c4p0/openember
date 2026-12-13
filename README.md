@@ -90,6 +90,7 @@ same habits.
 
 ## Documentation
 
+- [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
 - [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook and scene JSON.

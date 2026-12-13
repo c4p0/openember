@@ -40,9 +40,12 @@ impl State {
         };
         let timeline_ui = &mut self.timeline_ui;
         let library = &mut self.library;
+        let shortcuts = &mut self.shortcuts;
+        let mut shortcuts_open = shortcuts.open;
+        let keys = &self.keys;
         egui::Panel::top("openember_menu").show(ui, |ui| {
             ui.horizontal(|ui| {
-                menu_bar(ui, menu, &mut library.open);
+                menu_bar(ui, menu, &mut library.open, &mut shortcuts_open, keys);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .selectable_label(*mode == ViewMode::Graph, "Graph")
@@ -99,8 +102,11 @@ impl State {
             ui_state.frame,
             ui_state.playing,
             timeline_ui,
-            keyed_paths,
-            &notes,
+            crate::timeline_bar::Rail {
+                selected: keyed_paths,
+                notes: &notes,
+            },
+            &self.keys,
         );
         crate::curve_editor::window(
             ui,
@@ -109,7 +115,19 @@ impl State {
             ui_state.frame as u32,
         );
         let force_changed = graph_panel(ui, document, theme, selected_node, ui_state);
-        let ui_output = openember_ui::show(ui, ui_state, &adapter_name);
+        let tips = openember_ui::KeyTips {
+            play: crate::shortcuts::tip(
+                &self.keys,
+                crate::shortcuts::Command::PlayPause,
+                "play or pause",
+            ),
+            step: crate::shortcuts::tip(
+                &self.keys,
+                crate::shortcuts::Command::NextFrame,
+                "next frame",
+            ),
+        };
+        let ui_output = openember_ui::show(ui, ui_state, &adapter_name, &tips);
         if *mode == ViewMode::Viewport {
             pass_changed = crate::viewport_bar::bar(ui, ui_output.viewport, pass);
             crate::viewport_bar::corner(ui, ui_output.viewport, *pass, "");
@@ -124,7 +142,10 @@ impl State {
             }
             let viewport = ui_output.viewport;
             let aspect = (viewport.width() / viewport.height().max(1.0)).max(0.1);
-            let ask = crate::camera_bar::bar(ui, viewport, ui_state.auto_orbit);
+            let ask = crate::camera_bar::bar(ui, viewport, ui_state.auto_orbit, &self.keys);
+            if ask.frame {
+                ui_state.zoom = crate::camera::frame_zoom(self.grid, aspect);
+            }
             if let Some(orbit) = ask.orbit {
                 ui_state.auto_orbit = orbit;
             }
@@ -148,6 +169,8 @@ impl State {
         }
         let export_changed = export.show(ui, document);
         let library_actions = crate::library_view::window(ui, library);
+        shortcuts.open |= shortcuts_open;
+        let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
         menu_dialog(ui.ctx(), menu);
         DrawOut {
             ui_output,
@@ -155,6 +178,7 @@ impl State {
             library_actions,
             pass_changed,
             graph_changed: force_changed || export_changed,
+            keys_changed,
         }
     }
 
@@ -166,7 +190,11 @@ impl State {
             library_actions,
             pass_changed,
             graph_changed,
+            keys_changed,
         } = out;
+        if keys_changed {
+            self.save_keys();
+        }
         if pass_changed {
             self.document.graph.set_render_pass(self.pass.name());
         }
@@ -182,6 +210,8 @@ impl State {
                 Err(message) => message,
             });
         }
+
+        self.handle_shortcuts();
 
         if self.mode == ViewMode::Viewport && self.graph_dirty {
             // Back from the canvas: rebuild the solver from the edited graph.

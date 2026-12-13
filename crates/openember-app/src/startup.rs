@@ -37,6 +37,21 @@ impl State {
                 app.canvas_needs_fit = true;
             }
             ShotView::Library => app.library.open = true,
+            ShotView::Shortcuts => {
+                app.shortcuts.open = true;
+                app.shortcuts.query = "".to_string();
+            }
+            ShotView::Tip => {
+                // The pointer sits on the Play button of the timeline, whose
+                // tip names Space. The tip shows at once, and the coordinates
+                // suit the 1440x900 shot.
+                app.hover = Some(egui::pos2(224.0, 854.0));
+                for theme in [egui::Theme::Dark, egui::Theme::Light] {
+                    app.egui_ctx.style_mut_of(theme, |style| {
+                        style.interaction.tooltip_delay = 0.0;
+                    });
+                }
+            }
         }
         Ok(app)
     }
@@ -111,6 +126,8 @@ impl State {
             parts.format,
             egui_wgpu::RendererOptions::default(),
         );
+        let library = LibraryState::default();
+        let keys = crate::shortcuts::KeyMap::from_settings(&library.settings.keys);
         let mut app = Self {
             last_key: None,
             window: None,
@@ -155,7 +172,10 @@ impl State {
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
             picked_resolution,
             particle_count: 0,
-            library: LibraryState::default(),
+            library,
+            keys,
+            shortcuts: crate::shortcuts::ShortcutsUi::default(),
+            hover: None,
         };
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;
