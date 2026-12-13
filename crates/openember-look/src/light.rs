@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The solver and the shader hold at most this many lights.
-pub const MAX_LIGHTS: usize = 4;
+pub const MAX_LIGHTS: usize = 8;
 
 /// One point light in the volume, in metres from the box centre.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

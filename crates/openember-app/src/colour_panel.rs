@@ -26,7 +26,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
                     params.channel.name()
                 ))
                 .size(theme::FONT_SMALL)
-                .color(theme::FAINT),
+                .color(theme::faint()),
             );
         }
         NodeKind::GradientMap(params) => {
@@ -36,7 +36,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
                 ui.label(
                     RichText::new("Invert")
                         .size(theme::FONT_LABEL)
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                 );
                 ui.add_space(theme::SPACE_8);
                 changed |= ui.checkbox(&mut params.invert, "").changed();
@@ -44,7 +44,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
             ui.label(
                 RichText::new("Wire a Colour Ramp in, then this node into the Render.")
                     .size(theme::FONT_SMALL)
-                    .color(theme::FAINT),
+                    .color(theme::faint()),
             );
         }
         NodeKind::ColourAdjust(params) => {
@@ -62,7 +62,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
                 ui.label(
                     RichText::new("No change on this setting.")
                         .size(theme::FONT_SMALL)
-                        .color(theme::FAINT),
+                        .color(theme::faint()),
                 );
             }
         }
@@ -72,13 +72,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         ui.label(
             RichText::new(format!("Wired into: {name}"))
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     } else {
         ui.label(
             RichText::new("Wire the Colour output into the Render's Colour input.")
                 .size(theme::FONT_SMALL)
-                .color(theme::FAINT),
+                .color(theme::faint()),
         );
     }
     changed
@@ -91,7 +91,7 @@ fn ramp_bar(ui: &mut Ui, id: NodeId, params: &mut ColourRampParams) -> bool {
     let width = ui.available_width().max(120.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_filled(rect, 3.0, theme::surface_2());
     let slices = 48;
     for slice in 0..slices {
         let t0 = slice as f32 / slices as f32;
@@ -112,7 +112,7 @@ fn ramp_bar(ui: &mut Ui, id: NodeId, params: &mut ColourRampParams) -> bool {
     painter.rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     // Markers below the bar, one per stop, dragged to move the stop.
@@ -145,7 +145,7 @@ fn ramp_bar(ui: &mut Ui, id: NodeId, params: &mut ColourRampParams) -> bool {
             pos2(x, handle - 8.0),
             5.0,
             fill,
-            Stroke::new(1.0, theme::TEXT.gamma_multiply(0.7)),
+            Stroke::new(1.0, theme::text().gamma_multiply(0.7)),
         );
     }
     ui.add_space(6.0);
@@ -174,7 +174,7 @@ fn stop_rows(ui: &mut Ui, id: NodeId, params: &mut ColourRampParams) -> bool {
             ui.label(
                 RichText::new(format!("Stop {}", index + 1))
                     .size(theme::FONT_LABEL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
             ui.add_space(theme::SPACE_8);
             changed |= ui
@@ -210,7 +210,7 @@ fn channel_row(ui: &mut Ui, id: NodeId, channel: &mut RampChannel) -> bool {
         ui.label(
             RichText::new("Reads")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("colour_channel", id.to_string()))
@@ -247,12 +247,12 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -267,7 +267,7 @@ fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range))

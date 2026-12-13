@@ -19,7 +19,7 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
                 ui.label(
                     RichText::new("No keys yet. Use the diamond next to a parameter.")
                         .size(12.0)
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                 );
                 return;
             }
@@ -28,7 +28,7 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
                     "drag a key to move it · click a key to change linear, smooth or step · right-click to delete",
                 )
                 .size(11.0)
-                .color(theme::MUTED),
+                .color(theme::muted()),
             );
             for path in paths {
                 row(ui, timeline, &path, frame);
@@ -46,13 +46,13 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
         ui.label(
             RichText::new(path)
                 .size(12.0)
-                .color(theme::TEXT)
+                .color(theme::text())
                 .monospace(),
         );
         ui.label(
             RichText::new(format!("{low:.2} .. {high:.2}"))
                 .size(11.0)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     });
     let width = ui.available_width().max(120.0);
@@ -62,7 +62,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
         pos2(rect.min.x + 4.0, rect.center().y),
         pos2(rect.max.x - 4.0, rect.center().y),
     );
-    painter.line_segment([track.min, track.max], Stroke::new(1.0, theme::LINE));
+    painter.line_segment([track.min, track.max], Stroke::new(1.0, theme::line()));
     let start = timeline.start;
     let span_frames = timeline.end.saturating_sub(start).max(1) as f32;
     let x_of = |value: f32| track.min.x + (value - start as f32) / span_frames * track.width();
@@ -70,7 +70,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
     let head = x_of(frame as f32);
     painter.line_segment(
         [pos2(head, rect.min.y), pos2(head, rect.max.y)],
-        Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
+        Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
     );
     // The curve itself: one sample every few points, so a linear, a smooth and
     // a step reach read as the shape they make.
@@ -86,7 +86,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
     if line.len() > 1 {
         painter.add(egui::Shape::line(
             line,
-            Stroke::new(1.5, theme::ACCENT.gamma_multiply(0.8)),
+            Stroke::new(1.5, theme::accent().gamma_multiply(0.8)),
         ));
     }
     for key in keys {
@@ -98,8 +98,8 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
                 pos2(at.x, at.y + 4.0),
                 pos2(at.x - 4.0, at.y),
             ],
-            theme::ACCENT,
-            Stroke::new(1.0, theme::BG),
+            theme::accent(),
+            Stroke::new(1.0, theme::bg()),
         );
         painter.add(diamond);
         painter.text(
@@ -107,7 +107,7 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
             Align2::LEFT_BOTTOM,
             key.interpolation.label(),
             FontId::proportional(10.0),
-            theme::MUTED,
+            theme::muted(),
         );
         let hit = egui::Rect::from_center_size(at, egui::vec2(14.0, 14.0));
         let response = ui.interact(

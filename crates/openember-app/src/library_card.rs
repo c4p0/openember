@@ -35,13 +35,13 @@ pub fn card(
     let mut action = None;
     let size = Vec2::new(CARD_WIDTH, CARD_HEIGHT);
     let frame = egui::Frame::new()
-        .fill(theme::SURFACE_2)
+        .fill(theme::surface_2())
         .stroke(Stroke::new(
             if is_open { 2.0 } else { 1.0 },
             if is_open {
-                theme::ACCENT
+                theme::accent()
             } else {
-                theme::CARD_EDGE
+                theme::card_edge()
             },
         ))
         .corner_radius(theme::RADIUS_PANEL)
@@ -57,23 +57,23 @@ pub fn card(
                         texture.id(),
                         rect,
                         egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                        theme::TEXT,
+                        theme::text(),
                     );
                     ui.painter().rect_stroke(
                         rect,
                         theme::RADIUS_CONTROL,
-                        Stroke::new(1.0, theme::CARD_EDGE),
+                        Stroke::new(1.0, theme::card_edge()),
                         egui::StrokeKind::Inside,
                     );
                 }
                 None => {
-                    ui.painter().rect_filled(rect, 3.0, theme::BG);
+                    ui.painter().rect_filled(rect, 3.0, theme::bg());
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
                         &preset.title,
                         egui::FontId::proportional(theme::FONT_SMALL),
-                        theme::MUTED,
+                        theme::muted(),
                     );
                 }
             }
@@ -82,31 +82,31 @@ pub fn card(
                 ui.label(
                     RichText::new(&preset.title)
                         .size(theme::FONT_SMALL)
-                        .color(theme::TEXT)
+                        .color(theme::text())
                         .strong(),
                 );
                 if is_open {
                     ui.label(
                         RichText::new("open")
                             .size(theme::FONT_SMALL)
-                            .color(theme::ACCENT),
+                            .color(theme::accent()),
                     );
                 }
             });
             ui.label(
                 RichText::new(one_line(&preset.description, 34))
                     .size(theme::FONT_SMALL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
             ui.label(
                 RichText::new(preset.tags.join(" · "))
                     .size(theme::FONT_SMALL)
-                    .color(theme::FAINT),
+                    .color(theme::faint()),
             );
             ui.label(
                 RichText::new(format!("{}³ · {} frames", preset.resolution, preset.frames))
                     .size(theme::FONT_SMALL)
-                    .color(theme::FAINT),
+                    .color(theme::faint()),
             );
             ui.horizontal(|ui| {
                 if theme::primary_button(ui, "Open").clicked() {
@@ -116,7 +116,7 @@ pub fn card(
                     action = Some(CardAction::Duplicate(preset.id.clone()));
                 }
                 let star = if preset.favourite {
-                    RichText::new("fav").color(theme::ACCENT)
+                    RichText::new("fav").color(theme::accent())
                 } else {
                     RichText::new("fav")
                 };

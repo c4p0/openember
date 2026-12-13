@@ -3,14 +3,14 @@
 use openember_look::{Background, BlackbodyRamp, Bloom, Light, Look, clamp_lights, glow, grade};
 
 #[test]
-fn lights_clamp_at_four_and_fall_off() {
-    let lights: Vec<Light> = (0..5)
+fn lights_clamp_at_eight_and_fall_off() {
+    let lights: Vec<Light> = (0..9)
         .map(|index| Light {
             position: [index as f32, 0.0, 0.0],
             ..Light::default()
         })
         .collect();
-    assert_eq!(clamp_lights(&lights).len(), 4);
+    assert_eq!(clamp_lights(&lights).len(), 8);
 
     let one = [Light {
         position: [0.0; 3],

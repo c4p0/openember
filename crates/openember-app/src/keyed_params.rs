@@ -364,7 +364,7 @@ pub fn panel(
         RichText::new("Keyframes")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     for (path, label) in SIM {
         if let Some(field) = sim_field(sim, path) {
@@ -401,12 +401,12 @@ pub fn shape_key_rows(
         RichText::new("Shape")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new("◇ keys placement, scale and gain on the timeline")
             .size(theme::FONT_SMALL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     let mut changed = false;
     for (path, label) in openember_graph::shape_keys::SHAPE {
@@ -438,7 +438,7 @@ pub fn collider_panel(
         RichText::new("Collider keys")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     let mut changed = false;
     for (path, label) in COLLIDER {
@@ -463,7 +463,7 @@ pub(crate) fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         let shown = timeline.value(path, frame as f32).unwrap_or(*field);
         let value = if keyed {
@@ -488,7 +488,7 @@ pub(crate) fn row(
             ui.label(
                 RichText::new(format!("{label}: {:.3}", shown))
                     .size(theme::FONT_SMALL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
         });
         if let Some(add) = request {

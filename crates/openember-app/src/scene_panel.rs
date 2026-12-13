@@ -68,13 +68,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         ui.label(
             RichText::new(format!("Wired into: {name}"))
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     } else {
         ui.label(
             RichText::new("Wire the Scene output into the Render's Scene input.")
                 .size(theme::FONT_SMALL)
-                .color(theme::FAINT),
+                .color(theme::faint()),
         );
     }
     changed
@@ -103,7 +103,7 @@ fn directional(ui: &mut Ui, id: NodeId, params: &mut DirectionalLightParams) -> 
             direction[0], direction[1], direction[2]
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     changed
 }
@@ -138,7 +138,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams) -> bool {
         ui.label(
             RichText::new("Use this lens")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.enabled, "").changed();
@@ -150,7 +150,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams) -> bool {
             params.aperture
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     changed
 }
@@ -198,7 +198,7 @@ fn ground(ui: &mut Ui, id: NodeId, params: &mut GroundParams) -> bool {
         ui.label(
             RichText::new("Receive shadows")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.receive_shadows, "").changed();
@@ -227,7 +227,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams) -> bool {
         ui.label(
             RichText::new("Jitter")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.jitter, "").changed();
@@ -235,7 +235,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams) -> bool {
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -251,7 +251,7 @@ fn blur(ui: &mut Ui, params: &mut BlurParams) -> bool {
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -265,7 +265,7 @@ fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
         ui.label(
             RichText::new("Clamp")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.checkbox(&mut params.clamp, "").changed();
@@ -273,7 +273,7 @@ fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -283,7 +283,7 @@ fn file_row(ui: &mut Ui, label: &str, value: &mut String) -> bool {
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::TextEdit::singleline(value).desired_width(190.0))
@@ -299,7 +299,7 @@ fn error_line(ui: &mut Ui, error: &Option<String>) -> bool {
     ui.label(
         RichText::new(text)
             .size(theme::FONT_SMALL)
-            .color(theme::DANGER),
+            .color(theme::danger()),
     );
     false
 }
@@ -340,7 +340,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams) -> bool {
             params.triangles, extent[0], extent[1], extent[2]
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     ui.label(
         RichText::new(if params.mesh.mode == openember_graph::MeshMode::Collide {
@@ -349,7 +349,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams) -> bool {
             "Wired as a surface: density spawns on its faces"
         })
         .size(theme::FONT_SMALL)
-        .color(theme::MUTED),
+        .color(theme::muted()),
     );
     let _ = id;
     error_line(ui, &params.error);
@@ -370,7 +370,7 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams) -> bool {
             params.maximum
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     error_line(ui, &params.error);
     changed
@@ -392,19 +392,19 @@ fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams) -> b
             params.notes.len()
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     ui.label(
         RichText::new(tracks)
             .size(theme::FONT_SMALL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.separator();
     ui.label(
         RichText::new("Channels")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     let mut remove: Option<usize> = None;
     for (index, route) in params.routes.iter_mut().enumerate() {
@@ -478,7 +478,7 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams) -> bool {
             params.position[0], params.position[1], params.position[2]
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     ui.label(
         RichText::new(format!(
@@ -486,7 +486,7 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams) -> bool {
             params.target[0], params.target[1], params.target[2], params.field_of_view
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     error_line(ui, &params.error);
     changed
@@ -500,7 +500,7 @@ fn transform(ui: &mut Ui, params: &mut TransformParams) -> bool {
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -529,7 +529,7 @@ fn sky_bar(ui: &mut Ui, params: &SkyboxParams) {
     painter.rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
 }
@@ -540,7 +540,7 @@ fn preset_row(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
         ui.label(
             RichText::new("Preset")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("tone_preset", id.to_string()))
@@ -568,11 +568,11 @@ fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
     let width = ui.available_width().max(120.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 120.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_filled(rect, 3.0, theme::surface_2());
     painter.rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     let at = |point: [f32; 2]| {
@@ -584,7 +584,7 @@ fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
     // The straight line, for comparison.
     painter.line_segment(
         [at([0.0, 0.0]), at([1.0, 1.0])],
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
     );
     let points = params.sorted();
     let line: Vec<_> = (0..=24)
@@ -593,7 +593,7 @@ fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
             at([x, params.sample(x)])
         })
         .collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::ACCENT)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::accent())));
     for (index, point) in points.iter().enumerate() {
         let centre = at(*point);
         let hit = egui::Rect::from_center_size(centre, egui::vec2(14.0, 14.0));
@@ -623,13 +623,13 @@ fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
             centre,
             4.5,
             Color32::from_rgb(10, 12, 16),
-            Stroke::new(1.6, theme::TEXT),
+            Stroke::new(1.6, theme::text()),
         );
     }
     ui.label(
         RichText::new("Drag a point. The ends move up and down only.")
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -640,7 +640,7 @@ fn colour_row_named(ui: &mut Ui, name: &str, color: &mut [f32; 3]) -> bool {
         ui.label(
             RichText::new(name)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.color_edit_button_rgb(color).changed();
@@ -654,7 +654,7 @@ fn colour_row(ui: &mut Ui, id: NodeId, color: &mut [f32; 3]) -> bool {
         ui.label(
             RichText::new("Colour")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui.color_edit_button_rgb(color).changed();
@@ -670,7 +670,7 @@ fn xyz_rows(ui: &mut Ui, label: &str, value: &mut [f32; 3], speed: f32) -> bool 
             ui.label(
                 RichText::new(format!("{label} {name}"))
                     .size(theme::FONT_LABEL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
             ui.add_space(theme::SPACE_8);
             changed |= ui
@@ -701,12 +701,12 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -721,7 +721,7 @@ fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range))

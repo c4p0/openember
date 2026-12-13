@@ -48,11 +48,34 @@ pub(crate) fn menu_bar(ui: &mut Ui, menu: &mut MenuState, library_open: &mut boo
         if ui.button("Library").clicked() {
             *library_open = true;
         }
+        ui.separator();
+        theme_toggle(ui);
         if let Some(message) = &menu.message {
             ui.separator();
             ui.label(message);
         }
     });
+}
+
+/// The light theme switch. It starts off, so the app opens dark.
+fn theme_toggle(ui: &mut Ui) {
+    use openember_ui::theme;
+    let mut light = theme::light_mode();
+    if ui
+        .checkbox(&mut light, "Light")
+        .on_hover_text("Switch the interface between the dark and light palettes")
+        .changed()
+    {
+        theme::set_light_mode(light);
+        let context = ui.ctx();
+        context.set_theme(if light {
+            egui::ThemePreference::Light
+        } else {
+            egui::ThemePreference::Dark
+        });
+        context.set_style_of(egui::Theme::Light, theme::light_style());
+        context.request_repaint();
+    }
 }
 
 pub(crate) fn menu_dialog(context: &egui::Context, menu: &mut MenuState) {

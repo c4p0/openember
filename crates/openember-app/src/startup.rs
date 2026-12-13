@@ -93,11 +93,18 @@ impl State {
         ui.elapsed = steps as f64 * ui.sim.dt as f64;
         let renderer = VolumeRenderer::new(&parts.device, &parts.queue, parts.format)?;
         let egui_ctx = egui::Context::default();
+        openember_ui::fonts::install(&egui_ctx);
         let theme = openember_ui::theme::Theme::from_env();
         theme.set_current(&egui_ctx);
-        egui_ctx.set_theme(egui::ThemePreference::Dark);
+        let light = std::env::var("OPENEMBER_LIGHT").is_ok();
+        openember_ui::theme::set_light_mode(light);
+        egui_ctx.set_theme(if light {
+            egui::ThemePreference::Light
+        } else {
+            egui::ThemePreference::Dark
+        });
         egui_ctx.set_style_of(egui::Theme::Dark, theme.style());
-        egui_ctx.set_style_of(egui::Theme::Light, theme.style());
+        egui_ctx.set_style_of(egui::Theme::Light, openember_ui::theme::light_style());
         let egui_renderer = egui_wgpu::Renderer::new(
             &parts.device,
             parts.format,

@@ -98,7 +98,7 @@ pub(crate) fn jobs(
         return Vec::new();
     }
     let (_eye, view) = frame_camera(grid, yaw, pitch, zoom);
-    let stroke = Stroke::new(1.0, theme::ACCENT);
+    let stroke = Stroke::new(1.0, theme::accent());
     let mut lines = Vec::new();
     let mut drawn = 0;
     for mesh in &meshes {

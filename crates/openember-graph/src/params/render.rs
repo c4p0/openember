@@ -39,7 +39,7 @@ impl LightParams {
 }
 
 /// How many lights the look uses.
-pub const MAX_LIGHTS: usize = 4;
+pub const MAX_LIGHTS: usize = 8;
 
 /// Look settings that belong to the Render node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

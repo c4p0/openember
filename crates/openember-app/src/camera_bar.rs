@@ -24,8 +24,8 @@ pub fn bar(ui: &mut Ui, viewport: Rect, orbit_on: bool) -> CameraAsk {
         .constrain_to(viewport);
     area.show(ui.ctx(), |ui| {
         egui::Frame::new()
-            .fill(theme::OVERLAY)
-            .stroke(Stroke::new(1.0, theme::LINE))
+            .fill(theme::overlay())
+            .stroke(Stroke::new(1.0, theme::line()))
             .corner_radius(theme::RADIUS_PANEL)
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
@@ -34,7 +34,7 @@ pub fn bar(ui: &mut Ui, viewport: Rect, orbit_on: bool) -> CameraAsk {
                     for button in ViewButton::ALL {
                         let label = RichText::new(button.label())
                             .size(theme::FONT_SMALL)
-                            .color(theme::MUTED);
+                            .color(theme::muted());
                         if ui.add(egui::Button::new(label).frame(false)).clicked() {
                             ask.view = Some(button);
                         }
@@ -43,9 +43,9 @@ pub fn bar(ui: &mut Ui, viewport: Rect, orbit_on: bool) -> CameraAsk {
                     let label = RichText::new("Orbit")
                         .size(theme::FONT_SMALL)
                         .color(if orbit_on {
-                            theme::ACCENT
+                            theme::accent()
                         } else {
-                            theme::MUTED
+                            theme::muted()
                         });
                     if ui
                         .selectable_label(orbit_on, label)

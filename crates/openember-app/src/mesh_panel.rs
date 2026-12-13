@@ -25,10 +25,10 @@ pub(crate) fn mesh_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         RichText::new("Mesh")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Mode").color(theme::MUTED));
+        ui.label(RichText::new("Mode").color(theme::muted()));
         for mode in [MeshMode::Emit, MeshMode::Collide] {
             if ui
                 .selectable_label(mesh.mode == mode, mode.label())
@@ -40,7 +40,7 @@ pub(crate) fn mesh_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Path").color(theme::MUTED));
+        ui.label(RichText::new("Path").color(theme::muted()));
         if ui
             .add(TextEdit::singleline(&mut mesh.path).desired_width(170.0))
             .changed()
@@ -69,7 +69,7 @@ pub(crate) fn mesh_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
                 "solid: the inside is blocked"
             })
             .size(theme::FONT_SMALL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
         );
     });
     // The file check is direct, so the line shows the moment a path is wrong.
@@ -78,13 +78,13 @@ pub(crate) fn mesh_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         ui.label(
             RichText::new(format!("mesh not found: {}", mesh.path))
                 .size(theme::FONT_SMALL)
-                .color(theme::NOTICE),
+                .color(theme::notice()),
         );
     } else if let Some(error) = error {
         ui.label(
             RichText::new(error)
                 .size(theme::FONT_SMALL)
-                .color(theme::NOTICE),
+                .color(theme::notice()),
         );
     }
     changed
@@ -99,7 +99,7 @@ fn row(
 ) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::MUTED));
+        ui.label(RichText::new(label).color(theme::muted()));
         changed = ui
             .add(
                 DragValue::new(value)
@@ -114,7 +114,7 @@ fn row(
 fn float(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).color(theme::MUTED));
+        ui.label(RichText::new(label).color(theme::muted()));
         changed = ui.add(DragValue::new(value).speed(0.01)).changed();
     });
     changed

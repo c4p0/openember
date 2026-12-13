@@ -115,7 +115,7 @@ pub(crate) fn jobs(
     };
     let rect = view.rect;
     let (_eye, view) = frame_camera(view.grid, view.yaw, view.pitch, view.zoom);
-    let stroke = Stroke::new(1.5, theme::POSITIVE);
+    let stroke = Stroke::new(1.5, theme::positive());
     let mut shapes = Vec::new();
     for line in &lines {
         let points: Vec<_> = line

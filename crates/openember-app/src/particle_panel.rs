@@ -28,7 +28,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         ui.label(
             RichText::new("Count")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         changed |= ui
@@ -51,14 +51,14 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
     ui.label(
         RichText::new("Size over life")
             .size(theme::FONT_LABEL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     changed |= curve(ui, &mut params.size_over_life);
     ui.separator();
     ui.label(
         RichText::new("Colour over life")
             .size(theme::FONT_LABEL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     changed |= ramp(ui, params);
     changed
@@ -69,11 +69,11 @@ fn curve(ui: &mut Ui, points: &mut [f32; 4]) -> bool {
     let width = ui.available_width().max(120.0);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 54.0), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_filled(rect, 3.0, theme::surface_2());
     painter.rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     let top = 1.5;
@@ -98,10 +98,10 @@ fn curve(ui: &mut Ui, points: &mut [f32; 4]) -> bool {
     let line: Vec<_> = (0..4).map(|i| pos2(x_of(i), y_of(points[i]))).collect();
     painter.add(egui::Shape::line(
         line.clone(),
-        Stroke::new(1.5, theme::ACCENT),
+        Stroke::new(1.5, theme::accent()),
     ));
     for point in &line {
-        painter.circle_filled(*point, 3.5, theme::TEXT);
+        painter.circle_filled(*point, 3.5, theme::text());
     }
     changed
 }
@@ -134,7 +134,7 @@ fn ramp(ui: &mut Ui, params: &mut ParticleParams) -> bool {
     painter.rect_stroke(
         bar,
         2.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     for stop in &stops {
@@ -145,7 +145,7 @@ fn ramp(ui: &mut Ui, params: &mut ParticleParams) -> bool {
                 pos2(x - 4.0, bar.max.y + 7.0),
                 pos2(x + 4.0, bar.max.y + 7.0),
             ],
-            theme::TEXT,
+            theme::text(),
             Stroke::NONE,
         ));
     }
@@ -203,12 +203,12 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -223,7 +223,7 @@ fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range))

@@ -48,12 +48,12 @@ fn header(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -61,7 +61,7 @@ fn label(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
             .size(theme::FONT_LABEL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
 }
 
@@ -158,7 +158,7 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams) -> bool {
     ui.label(
         RichText::new("Size is in metres; rotation is in degrees, about x, then y, then z.")
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed |= true;
     changed
@@ -224,7 +224,7 @@ fn modifier_rows(ui: &mut Ui, params: &mut ShapeModifierParams) -> bool {
     ui.label(
         RichText::new("Sharpen raises the falloff curve: 1 keeps it, 3 makes the edge crisp.")
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     ui.checkbox(&mut params.clip_on, "Clip a region");
     if params.clip_on {

@@ -28,13 +28,13 @@ pub(crate) fn force_panel(
         RichText::new("Force")
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Kind")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt(("force_kind", id.to_string()))
             .selected_text(params.kind.label())
@@ -109,7 +109,7 @@ pub(crate) fn force_panel(
         ui.label(
             RichText::new("Falloff curve")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt(("force_falloff", id.to_string()))
             .selected_text(params.falloff_mode.label())
@@ -139,7 +139,7 @@ fn count(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add(egui::DragValue::new(value).range(1..=64)).changed()
     })
@@ -152,7 +152,7 @@ fn number(ui: &mut Ui, label: &str, value: &mut f32) -> bool {
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         changed = ui.add(egui::DragValue::new(value).speed(0.01)).changed();
     });

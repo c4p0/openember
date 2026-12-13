@@ -4,7 +4,7 @@
 //! The layout does not change: only colour, type, spacing, radius, control
 //! shape and states. Every colour comes from [`crate::meridian`].
 
-use egui::{Id, RichText, Stroke, Ui, vec2};
+use egui::{Color32, Id, RichText, Stroke, Ui, vec2};
 
 use crate::theme_style::{legacy, meridian_dark, spectrum_dark};
 
@@ -141,4 +141,145 @@ pub fn section_header(ui: &mut Ui, title: &str) {
         ui.painter()
             .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, LINE));
     }
+}
+
+/// True when the window draws the light Meridian palette.
+static LIGHT_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when the light palette is on. The app starts dark.
+pub fn light_mode() -> bool {
+    LIGHT_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Switches between the dark palette and the light one.
+pub fn set_light_mode(on: bool) {
+    LIGHT_MODE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn pick(dark: Color32, light: Color32) -> Color32 {
+    if light_mode() { light } else { dark }
+}
+
+/// Page background.
+pub fn bg() -> Color32 {
+    pick(BG, Color32::from_rgb(0xF1, 0xF1, 0xF3))
+}
+
+/// A panel surface.
+pub fn surface() -> Color32 {
+    pick(SURFACE, Color32::from_rgb(0xFF, 0xFF, 0xFF))
+}
+
+/// A raised surface.
+pub fn surface_2() -> Color32 {
+    pick(SURFACE_2, Color32::from_rgb(0xF9, 0xF9, 0xFA))
+}
+
+/// A sunken surface.
+pub fn surface_3() -> Color32 {
+    pick(SURFACE_3, Color32::from_rgb(0xEC, 0xEC, 0xEF))
+}
+
+/// A hairline.
+pub fn line() -> Color32 {
+    pick(LINE, Color32::from_rgb(0xE0, 0xE0, 0xE5))
+}
+
+/// Body text.
+pub fn text() -> Color32 {
+    pick(TEXT, Color32::from_rgb(0x1A, 0x1A, 0x1C))
+}
+
+/// Secondary text.
+pub fn muted() -> Color32 {
+    pick(MUTED, Color32::from_rgb(0x5A, 0x5A, 0x62))
+}
+
+/// Quiet text and marks.
+pub fn faint() -> Color32 {
+    pick(FAINT, Color32::from_rgb(0x84, 0x84, 0x8C))
+}
+
+/// Accent marks. The ember red reads the same on both palettes.
+pub fn accent() -> Color32 {
+    ACCENT
+}
+
+/// A deep accent mark.
+pub fn accent_deep() -> Color32 {
+    ACCENT_DEEP
+}
+
+/// A notice mark.
+pub fn notice() -> Color32 {
+    NOTICE
+}
+
+/// A positive mark.
+pub fn positive() -> Color32 {
+    POSITIVE
+}
+
+/// A negative mark.
+pub fn negative() -> Color32 {
+    NEGATIVE
+}
+
+/// A danger mark.
+pub fn danger() -> Color32 {
+    DANGER
+}
+
+/// A card edge.
+pub fn card_edge() -> Color32 {
+    pick(CARD_EDGE, Color32::from_rgb(0xD6, 0xD6, 0xDC))
+}
+
+/// A dim overlay.
+pub fn overlay() -> Color32 {
+    OVERLAY
+}
+
+/// An idle wire.
+pub fn wire() -> Color32 {
+    pick(WIRE, Color32::from_rgb(0xB4, 0xB4, 0xBC))
+}
+
+/// A live wire.
+pub fn wire_active() -> Color32 {
+    WIRE_ACTIVE
+}
+
+/// The timeline track.
+pub fn track() -> Color32 {
+    pick(TRACK, Color32::from_rgb(0xE6, 0xE6, 0xEA))
+}
+
+/// The filled part of a track.
+pub fn track_fill() -> Color32 {
+    TRACK_FILL
+}
+
+/// The playhead.
+pub fn playhead() -> Color32 {
+    PLAYHEAD
+}
+
+/// A drop shadow.
+pub fn shadow_color() -> Color32 {
+    pick(SHADOW_COLOR, Color32::from_rgb(0x9A, 0x9A, 0xA4))
+}
+
+/// The Meridian style with the light palette.
+pub fn light_style() -> egui::Style {
+    let mut style = meridian_dark();
+    style.visuals = egui::Visuals::light();
+    style.visuals.panel_fill = bg();
+    style.visuals.window_fill = surface();
+    style.visuals.extreme_bg_color = surface_2();
+    style.visuals.faint_bg_color = surface_2();
+    style.visuals.override_text_color = Some(text());
+    style.visuals.window_stroke = Stroke::new(1.0, line());
+    style.visuals.selection.bg_fill = accent().gamma_multiply(0.35);
+    style
 }

@@ -26,11 +26,17 @@ pub enum Overlay {
 }
 
 /// Card fill: Basis neutral-1000.
-const CARD_FILL: Color32 = openember_ui::theme::SURFACE_2;
+fn card_fill() -> Color32 {
+    openember_ui::theme::surface_2()
+}
 /// Card title bar: Basis neutral-900, one step above the body.
-const CARD_HEADER: Color32 = openember_ui::theme::SURFACE_3;
+fn card_header() -> Color32 {
+    openember_ui::theme::surface_3()
+}
 /// Card border: Basis neutral-900.
-const CARD_BORDER: Color32 = openember_ui::theme::LINE;
+fn card_border() -> Color32 {
+    openember_ui::theme::line()
+}
 
 /// The selection and drag marks one frame draws.
 pub struct Marks<'a> {
@@ -53,7 +59,7 @@ pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) 
         overlay,
     } = marks;
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme::BG);
+    painter.rect_filled(rect, 0.0, theme::bg());
     shade::grid(&painter, rect, view);
     for link in graph.links() {
         let Some((from, to)) = links::ends(graph, *link, view, rect) else {
@@ -77,7 +83,7 @@ pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) 
         let color = if valid {
             layout::port_color(kind)
         } else {
-            theme::NEGATIVE
+            theme::negative()
         };
         shade::curve(&painter, from, to, Stroke::new(3.0, color));
     }
@@ -91,16 +97,16 @@ pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) 
             let ring = if valid {
                 layout::port_color(kind)
             } else {
-                theme::NEGATIVE
+                theme::negative()
             };
             painter.circle_stroke(to, 6.0, Stroke::new(2.0, ring));
         }
         Some(Overlay::Box(box_rect)) => {
-            painter.rect_filled(box_rect, 0.0, theme::ACCENT.gamma_multiply(0.12));
+            painter.rect_filled(box_rect, 0.0, theme::accent().gamma_multiply(0.12));
             painter.rect_stroke(
                 box_rect,
                 0.0,
-                Stroke::new(1.0, theme::ACCENT),
+                Stroke::new(1.0, theme::accent()),
                 StrokeKind::Inside,
             );
         }
@@ -120,9 +126,9 @@ pub fn card(
     let screen = map(view, rect, &card);
     let painter = &painter.with_clip_rect(screen.rect);
     let border = if selected {
-        Stroke::new(2.0, theme::ACCENT)
+        Stroke::new(2.0, theme::accent())
     } else {
-        Stroke::new(1.0, CARD_BORDER)
+        Stroke::new(1.0, card_border())
     };
     let (dy, _, alpha) = theme::SHADOW_1;
     let shadow = Rect::from_min_max(
@@ -132,15 +138,15 @@ pub fn card(
     painter.rect_filled(
         shadow,
         corner(),
-        theme::SHADOW_COLOR.gamma_multiply(alpha as f32 / 255.0),
+        theme::shadow_color().gamma_multiply(alpha as f32 / 255.0),
     );
-    painter.rect_filled(screen.rect, corner(), CARD_FILL);
+    painter.rect_filled(screen.rect, corner(), card_fill());
     painter.rect_stroke(screen.rect, corner(), border, StrokeKind::Inside);
-    painter.rect_filled(screen.header, corner(), CARD_HEADER);
+    painter.rect_filled(screen.header, corner(), card_header());
     painter.hline(
         screen.header.x_range(),
         screen.header.max.y,
-        Stroke::new(1.0, CARD_BORDER),
+        Stroke::new(1.0, card_border()),
     );
     // The chip sits at the right of the header, so the title gets what is
     // left and is shortened with an ellipsis rather than run under the chip.
@@ -148,7 +154,7 @@ pub fn card(
         let galley = painter.layout_no_wrap(
             kind.to_string(),
             FontId::proportional(theme::FONT_SMALL),
-            theme::TEXT,
+            theme::text(),
         );
         let size = galley.size() + vec2(theme::SPACE_4, 2.0) * 2.0;
         (kind, size)
@@ -166,7 +172,7 @@ pub fn card(
         Align2::LEFT_CENTER,
         title,
         FontId::proportional(theme::FONT_LABEL),
-        theme::TEXT,
+        theme::text(),
     );
     if let Some((kind, tint)) = kind_chip(node) {
         let galley = painter.layout_no_wrap(
@@ -182,7 +188,7 @@ pub fn card(
             size,
         );
         let round = egui::CornerRadius::same(theme::RADIUS_CHIP);
-        painter.rect_filled(chip, round, CARD_FILL);
+        painter.rect_filled(chip, round, card_fill());
         painter.rect_stroke(
             chip,
             round,
@@ -194,10 +200,10 @@ pub fn card(
     let summary = painter.layout(
         node.kind.summary().to_string(),
         FontId::proportional(theme::FONT_SMALL),
-        theme::MUTED,
+        theme::muted(),
         screen.body.width(),
     );
-    painter.galley(screen.body.left_top(), summary, theme::MUTED);
+    painter.galley(screen.body.left_top(), summary, theme::muted());
     for (kind, at) in &screen.inputs {
         port(painter, *at, *kind);
         painter.text(
@@ -205,7 +211,7 @@ pub fn card(
             Align2::LEFT_CENTER,
             kind.label(),
             FontId::proportional(theme::FONT_SMALL),
-            theme::TEXT,
+            theme::text(),
         );
     }
     for (kind, at) in &screen.outputs {
@@ -215,7 +221,7 @@ pub fn card(
             Align2::RIGHT_CENTER,
             kind.label(),
             FontId::proportional(theme::FONT_SMALL),
-            theme::TEXT,
+            theme::text(),
         );
     }
     let _ = &card;
@@ -227,35 +233,37 @@ pub fn card(
 /// is told apart from the other cards at a glance.
 fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     match &node.kind {
-        openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::NOTICE)),
-        openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::POSITIVE)),
-        openember_graph::NodeKind::Emitter(_) => Some(("emitter", theme::NOTICE)),
-        openember_graph::NodeKind::ParticleEmitter(_) => Some(("puffs", theme::NOTICE)),
-        openember_graph::NodeKind::CylinderCollider(_) => Some(("cylinder", theme::NOTICE)),
-        openember_graph::NodeKind::Modulator(params) => Some((params.kind.label(), theme::NOTICE)),
-        openember_graph::NodeKind::Skybox(_) => Some(("sky", theme::NOTICE)),
-        openember_graph::NodeKind::Ground(_) => Some(("ground", theme::NOTICE)),
-        openember_graph::NodeKind::VolumeShade(_) => Some(("shade", theme::NOTICE)),
-        openember_graph::NodeKind::Blur(_) => Some(("blur", theme::NOTICE)),
-        openember_graph::NodeKind::MeshImport(_) => Some(("mesh", theme::NOTICE)),
-        openember_graph::NodeKind::VdbImport(_) => Some(("vdb", theme::NOTICE)),
-        openember_graph::NodeKind::CameraImport(_) => Some(("shot", theme::NOTICE)),
-        openember_graph::NodeKind::MidiImport(_) => Some(("midi", theme::NOTICE)),
-        openember_graph::NodeKind::Remap(_) => Some(("remap", theme::NOTICE)),
-        openember_graph::NodeKind::Transform(_) => Some(("xform", theme::NOTICE)),
-        openember_graph::NodeKind::PointLight(_) => Some(("point", theme::NOTICE)),
-        openember_graph::NodeKind::DirectionalLight(_) => Some(("key", theme::NOTICE)),
-        openember_graph::NodeKind::Ambient(_) => Some(("ambient", theme::NOTICE)),
-        openember_graph::NodeKind::Camera(_) => Some(("camera", theme::NOTICE)),
-        openember_graph::NodeKind::ToneCurve(_) => Some(("tone", theme::NOTICE)),
-        openember_graph::NodeKind::ColourRamp(_) => Some(("ramp", theme::NOTICE)),
-        openember_graph::NodeKind::GradientMap(_) => Some(("map", theme::NOTICE)),
-        openember_graph::NodeKind::ColourAdjust(_) => Some(("adjust", theme::NOTICE)),
-        openember_graph::NodeKind::Shape(params) => Some((params.kind.label(), theme::NOTICE)),
-        openember_graph::NodeKind::ShapeTransform(_) => Some(("transform", theme::NOTICE)),
-        openember_graph::NodeKind::ShapeBlend(_) => Some(("blend", theme::NOTICE)),
-        openember_graph::NodeKind::ShapeModifier(_) => Some(("modifier", theme::NOTICE)),
-        openember_graph::NodeKind::ShapeNoise(_) => Some(("noise", theme::NOTICE)),
+        openember_graph::NodeKind::Force(params) => Some((params.kind.label(), theme::notice())),
+        openember_graph::NodeKind::VolumeMask(_) => Some(("mask", theme::positive())),
+        openember_graph::NodeKind::Emitter(_) => Some(("emitter", theme::notice())),
+        openember_graph::NodeKind::ParticleEmitter(_) => Some(("puffs", theme::notice())),
+        openember_graph::NodeKind::CylinderCollider(_) => Some(("cylinder", theme::notice())),
+        openember_graph::NodeKind::Modulator(params) => {
+            Some((params.kind.label(), theme::notice()))
+        }
+        openember_graph::NodeKind::Skybox(_) => Some(("sky", theme::notice())),
+        openember_graph::NodeKind::Ground(_) => Some(("ground", theme::notice())),
+        openember_graph::NodeKind::VolumeShade(_) => Some(("shade", theme::notice())),
+        openember_graph::NodeKind::Blur(_) => Some(("blur", theme::notice())),
+        openember_graph::NodeKind::MeshImport(_) => Some(("mesh", theme::notice())),
+        openember_graph::NodeKind::VdbImport(_) => Some(("vdb", theme::notice())),
+        openember_graph::NodeKind::CameraImport(_) => Some(("shot", theme::notice())),
+        openember_graph::NodeKind::MidiImport(_) => Some(("midi", theme::notice())),
+        openember_graph::NodeKind::Remap(_) => Some(("remap", theme::notice())),
+        openember_graph::NodeKind::Transform(_) => Some(("xform", theme::notice())),
+        openember_graph::NodeKind::PointLight(_) => Some(("point", theme::notice())),
+        openember_graph::NodeKind::DirectionalLight(_) => Some(("key", theme::notice())),
+        openember_graph::NodeKind::Ambient(_) => Some(("ambient", theme::notice())),
+        openember_graph::NodeKind::Camera(_) => Some(("camera", theme::notice())),
+        openember_graph::NodeKind::ToneCurve(_) => Some(("tone", theme::notice())),
+        openember_graph::NodeKind::ColourRamp(_) => Some(("ramp", theme::notice())),
+        openember_graph::NodeKind::GradientMap(_) => Some(("map", theme::notice())),
+        openember_graph::NodeKind::ColourAdjust(_) => Some(("adjust", theme::notice())),
+        openember_graph::NodeKind::Shape(params) => Some((params.kind.label(), theme::notice())),
+        openember_graph::NodeKind::ShapeTransform(_) => Some(("transform", theme::notice())),
+        openember_graph::NodeKind::ShapeBlend(_) => Some(("blend", theme::notice())),
+        openember_graph::NodeKind::ShapeModifier(_) => Some(("modifier", theme::notice())),
+        openember_graph::NodeKind::ShapeNoise(_) => Some(("noise", theme::notice())),
         _ => None,
     }
 }
@@ -267,7 +275,7 @@ fn elided(painter: &Painter, text: &str, font: FontId, room: f32) -> String {
     }
     let fits = |candidate: &str| {
         painter
-            .layout_no_wrap(candidate.to_string(), font.clone(), theme::TEXT)
+            .layout_no_wrap(candidate.to_string(), font.clone(), theme::text())
             .size()
             .x
             <= room
@@ -295,7 +303,7 @@ fn card_title(node: &openember_graph::Node) -> String {
 /// A port dot in its channel colour.
 pub fn port(painter: &Painter, at: Pos2, kind: openember_graph::PinKind) {
     painter.circle_filled(at, PORT_R, layout::port_color(kind));
-    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::BG));
+    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::bg()));
 }
 
 /// Maps a card from graph space to screen space.
@@ -334,6 +342,6 @@ pub fn status(painter: &Painter, rect: Rect, text: &str) {
         Align2::LEFT_BOTTOM,
         text,
         FontId::proportional(12.0),
-        theme::MUTED,
+        theme::muted(),
     );
 }

@@ -80,12 +80,12 @@ pub fn bar(
                 ui.label(
                     RichText::new(format!("{} / {}", frame, timeline.frame_count()))
                         .size(theme::FONT_SMALL)
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
                 ui.label(
                     RichText::new(format!("{} fps", timeline.fps))
                         .size(theme::FONT_SMALL)
-                        .color(theme::MUTED),
+                        .color(theme::muted()),
                 );
                 if ui.button("Curves").clicked() {
                     actions.push(Action::Curve);
@@ -94,13 +94,13 @@ pub fn bar(
                     ui.label(
                         RichText::new(format!("solving to frame {target}"))
                             .size(theme::FONT_SMALL)
-                            .color(theme::ACCENT),
+                            .color(theme::accent()),
                     );
                 } else if let Some(seconds) = state.last_seek {
                     ui.label(
                         RichText::new(format!("last scrub {seconds:.1}s"))
                             .size(theme::FONT_SMALL)
-                            .color(theme::MUTED),
+                            .color(theme::muted()),
                     );
                 }
             });
@@ -140,13 +140,13 @@ fn track(
     let head = x_of(frame as f32);
     // The rail is light enough to see against the bar (4.5:1), and the part
     // already played is lighter still.
-    painter.rect_filled(rail, radius, theme::TRACK);
+    painter.rect_filled(rail, radius, theme::track());
     let done = Rect::from_min_max(rail.min, pos2(head, rail.max.y));
-    painter.rect_filled(done, radius, theme::TRACK_FILL);
+    painter.rect_filled(done, radius, theme::track_fill());
     painter.rect_stroke(
         rail,
         radius,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     // One dot per key of the selected node; with nothing selected, one dot per
@@ -160,12 +160,12 @@ fn track(
             pos2(left, block_top - 3.0),
             pos2(right.min(rail.max.x), block_top),
         );
-        painter.rect_filled(block, 1.0, theme::NOTICE);
+        painter.rect_filled(block, 1.0, theme::notice());
         if *channel == 9 {
             painter.rect_stroke(
                 block,
                 1.0,
-                Stroke::new(1.0, theme::ACCENT_DEEP),
+                Stroke::new(1.0, theme::accent_deep()),
                 egui::StrokeKind::Inside,
             );
         }
@@ -175,14 +175,18 @@ fn track(
             continue;
         }
         let x = x_of(key.frame as f32);
-        painter.circle_filled(pos2(x, rail.center().y), theme::SPACE_4, theme::ACCENT_DEEP);
+        painter.circle_filled(
+            pos2(x, rail.center().y),
+            theme::SPACE_4,
+            theme::accent_deep(),
+        );
     }
     painter.line_segment(
         [
             pos2(head, rail.min.y - theme::SPACE_4),
             pos2(head, rail.max.y + theme::SPACE_4),
         ],
-        Stroke::new(theme::PLAYHEAD_WIDTH * 1.5, theme::PLAYHEAD),
+        Stroke::new(theme::PLAYHEAD_WIDTH * 1.5, theme::playhead()),
     );
     let label = |text: String, at: Pos2, align: Align2| {
         painter.text(
@@ -190,7 +194,7 @@ fn track(
             align,
             text,
             FontId::proportional(theme::FONT_SMALL),
-            theme::MUTED,
+            theme::muted(),
         );
     };
     label(

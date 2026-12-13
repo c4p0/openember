@@ -5,7 +5,7 @@
 //! test can check the maths without a device.
 
 /// How many point lights the look uses.
-pub const MAX_LIGHTS: usize = 4;
+pub const MAX_LIGHTS: usize = 8;
 
 /// The key light the look ships with: from the upper left, in front.
 pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 136;
+pub const LOOK_FLOATS: usize = 168;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -335,70 +335,70 @@ impl LookSettings {
             let base = 20 + index * 4;
             out[base..base + 3].copy_from_slice(&light.position);
             out[base + 3] = light.radius.max(0.0);
-            let color = 36 + index * 4;
+            let color = 20 + MAX_LIGHTS * 4 + index * 4;
             out[color..color + 3].copy_from_slice(&light.color);
             out[color + 3] = light.strength.max(0.0);
         }
         for (index, point) in self.ramp.iter().enumerate() {
-            let base = 52 + index * 4;
+            let base = 84 + index * 4;
             out[base..base + 4].copy_from_slice(point);
         }
         // Pass id and the two data-pass scales, the last `vec4`.
-        out[68] = self.pass as f32;
-        out[69] = self.velocity_scale;
-        out[70] = self.pressure_scale.max(1.0e-4);
+        out[100] = self.pass as f32;
+        out[101] = self.velocity_scale;
+        out[102] = self.pressure_scale.max(1.0e-4);
         // Isosurface threshold and shaded gain, the last `vec4`.
-        out[72] = self.iso_threshold.clamp(0.001, 4.0);
-        out[73] = self.shade_gain.max(0.1);
+        out[104] = self.iso_threshold.clamp(0.001, 4.0);
+        out[105] = self.shade_gain.max(0.1);
         // What the ramp reads along, and the scale it is sampled on.
-        out[74] = self.ramp_source as f32;
-        out[75] = self.ramp_scale.max(1.0e-4);
+        out[106] = self.ramp_source as f32;
+        out[107] = self.ramp_scale.max(1.0e-4);
         // Key and ambient light, colour and strength.
-        out[76..79].copy_from_slice(&self.key_color);
-        out[79] = self.key_intensity;
-        out[80..83].copy_from_slice(&self.ambient_color);
-        out[83] = self.ambient;
+        out[108..111].copy_from_slice(&self.key_color);
+        out[111] = self.key_intensity;
+        out[112..115].copy_from_slice(&self.ambient_color);
+        out[115] = self.ambient;
         // Sky: three stops, then strength, grain and stars.
-        out[84..87].copy_from_slice(&self.sky_top);
-        out[87] = self.sky_strength;
-        out[88..91].copy_from_slice(&self.sky_horizon);
-        out[91] = self.sky_noise;
-        out[92..95].copy_from_slice(&self.sky_bottom);
-        out[95] = self.sky_stars;
+        out[116..119].copy_from_slice(&self.sky_top);
+        out[119] = self.sky_strength;
+        out[120..123].copy_from_slice(&self.sky_horizon);
+        out[123] = self.sky_noise;
+        out[124..127].copy_from_slice(&self.sky_bottom);
+        out[127] = self.sky_stars;
         // Ground: on, height, roughness, soft edge, then colour and shadows.
-        out[96] = f32::from(u8::from(self.ground_on > 0));
-        out[97] = self.ground_height;
-        out[98] = self.ground_roughness;
-        out[99] = self.ground_soft;
-        out[100..103].copy_from_slice(&self.ground_color);
-        out[103] = f32::from(u8::from(self.ground_shadows > 0));
+        out[128] = f32::from(u8::from(self.ground_on > 0));
+        out[129] = self.ground_height;
+        out[130] = self.ground_roughness;
+        out[131] = self.ground_soft;
+        out[132..135].copy_from_slice(&self.ground_color);
+        out[135] = f32::from(u8::from(self.ground_shadows > 0));
         // Volume shade: albedo and steps, then the strengths and the switch.
-        out[104..107].copy_from_slice(&self.shade_albedo);
-        out[107] = self.shade_steps.min(512) as f32;
-        out[108] = self.shade_scatter.max(0.0);
-        out[109] = self.shade_shadow.clamp(0.0, 1.0);
-        out[110] = self.shade_emission.max(0.0);
-        out[111] = f32::from(u8::from(self.shade_on > 0));
-        out[112] = f32::from(u8::from(self.shade_jitter > 0));
+        out[136..139].copy_from_slice(&self.shade_albedo);
+        out[139] = self.shade_steps.min(512) as f32;
+        out[140] = self.shade_scatter.max(0.0);
+        out[141] = self.shade_shadow.clamp(0.0, 1.0);
+        out[142] = self.shade_emission.max(0.0);
+        out[143] = f32::from(u8::from(self.shade_on > 0));
+        out[144] = f32::from(u8::from(self.shade_jitter > 0));
         // Volume processing: the blur, then the remap, then the transform.
-        out[116] = self.blur_radius.max(0.0);
-        out[117] = self.blur_passes.min(3) as f32;
-        out[118] = f32::from(u8::from(self.blur_on > 0));
-        out[120] = self.remap_low;
-        out[121] = self.remap_high;
-        out[122] = self.remap_curve.max(0.05);
-        out[123] = f32::from(u8::from(self.remap_clamp > 0));
-        out[119] = f32::from(u8::from(self.remap_on > 0));
-        out[124] = self.xform_position[0];
-        out[125] = self.xform_position[1];
-        out[126] = self.xform_position[2];
-        out[127] = f32::from(u8::from(self.xform_on > 0));
-        out[128] = self.xform_rotation[0];
-        out[129] = self.xform_rotation[1];
-        out[130] = self.xform_rotation[2];
-        out[132] = self.xform_scale[0];
-        out[133] = self.xform_scale[1];
-        out[134] = self.xform_scale[2];
+        out[148] = self.blur_radius.max(0.0);
+        out[149] = self.blur_passes.min(3) as f32;
+        out[150] = f32::from(u8::from(self.blur_on > 0));
+        out[152] = self.remap_low;
+        out[153] = self.remap_high;
+        out[154] = self.remap_curve.max(0.05);
+        out[155] = f32::from(u8::from(self.remap_clamp > 0));
+        out[151] = f32::from(u8::from(self.remap_on > 0));
+        out[156] = self.xform_position[0];
+        out[157] = self.xform_position[1];
+        out[158] = self.xform_position[2];
+        out[159] = f32::from(u8::from(self.xform_on > 0));
+        out[160] = self.xform_rotation[0];
+        out[161] = self.xform_rotation[1];
+        out[162] = self.xform_rotation[2];
+        out[164] = self.xform_scale[0];
+        out[165] = self.xform_scale[1];
+        out[166] = self.xform_scale[2];
         out
     }
 }

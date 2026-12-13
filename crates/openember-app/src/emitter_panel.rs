@@ -54,7 +54,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         egui::Label::new(
             RichText::new(format!("Pushed by: {}", pinned.forces.join(", ")))
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         )
         .wrap(),
     );
@@ -62,14 +62,14 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         egui::Label::new(
             RichText::new(format!("Cut by: {}", pinned.masks.join(", ")))
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         )
         .wrap(),
     );
     ui.label(
         RichText::new("These two act on this emitter alone; the Simulation keeps its own.")
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
     changed
 }
@@ -81,7 +81,7 @@ fn mask_rows(ui: &mut Ui, params: &mut EmitterParams) -> bool {
         ui.label(
             RichText::new("Region")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt("emitter_region")
@@ -152,12 +152,12 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -172,7 +172,7 @@ fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range))

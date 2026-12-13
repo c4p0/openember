@@ -173,8 +173,8 @@ pub fn port_color(kind: PinKind) -> egui::Color32 {
     use openember_ui::theme;
     match kind {
         // The volume channel carries the accent; every other port is neutral.
-        PinKind::Simulation => theme::ACCENT,
-        _ => theme::MUTED,
+        PinKind::Simulation => theme::accent(),
+        _ => theme::muted(),
     }
 }
 

@@ -54,14 +54,15 @@ fn two_lights_survive_a_save_and_a_load() {
 }
 
 #[test]
-fn five_lights_are_clamped_to_four() {
+fn nine_lights_are_clamped_to_eight() {
     let render = RenderParams {
-        lights: vec![light(0.0), light(0.1), light(0.2), light(0.3), light(0.4)],
+        lights: (0..9).map(|index| light(index as f32 * 0.1)).collect(),
         ..RenderParams::default()
     };
     let used = render.used_lights();
-    assert_eq!(used.len(), 4);
+    assert_eq!(used.len(), 8);
     assert_eq!(used[3].position[0], 0.3);
+    assert_eq!(used[7].position[0], 0.7);
 }
 
 #[test]

@@ -72,7 +72,7 @@ mod tests {
     }
 
     #[test]
-    fn lights_reach_the_look_and_stop_at_four() {
+    fn lights_reach_the_look_and_stop_at_eight() {
         let light = openember_graph::params::LightParams {
             position: [0.0, 0.2, 0.0],
             radius: 0.7,
@@ -80,13 +80,13 @@ mod tests {
             strength: 3.0,
         };
         let params = RenderParams {
-            lights: vec![light; 6],
+            lights: vec![light; 10],
             ..RenderParams::default()
         };
         let look = look_from(&params);
         let packed = look.pack();
         assert_eq!(packed[23], 0.7, "radius of the first light");
-        assert_eq!(packed[39], 3.0, "strength of the first light");
-        assert_eq!(look.lights.len(), 4);
+        assert_eq!(packed[55], 3.0, "strength of the first light");
+        assert_eq!(look.lights.len(), 8);
     }
 }

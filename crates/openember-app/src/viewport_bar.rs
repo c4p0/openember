@@ -15,8 +15,8 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
         .constrain_to(viewport);
     area.show(ui.ctx(), |ui| {
         egui::Frame::new()
-            .fill(theme::OVERLAY)
-            .stroke(Stroke::new(1.0, theme::LINE))
+            .fill(theme::overlay())
+            .stroke(Stroke::new(1.0, theme::line()))
             .corner_radius(theme::RADIUS_PANEL)
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
@@ -24,9 +24,13 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for option in Pass::ALL {
                         let active = *pass == option;
-                        let label = RichText::new(option.label())
-                            .size(theme::FONT_SMALL)
-                            .color(if active { theme::TEXT } else { theme::MUTED });
+                        let label = RichText::new(option.label()).size(theme::FONT_SMALL).color(
+                            if active {
+                                theme::text()
+                            } else {
+                                theme::muted()
+                            },
+                        );
                         let button = ui.selectable_label(active, label);
                         let button = if option == Pass::Pressure {
                             button.on_hover_text("pressure field of the projection solve")
@@ -58,7 +62,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
         Align2::RIGHT_TOP,
         pass.label(),
         FontId::proportional(13.0),
-        theme::TEXT,
+        theme::text(),
     );
     let sub = match pass {
         Pass::Beauty => "graded look",
@@ -76,7 +80,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
         Align2::RIGHT_TOP,
         sub,
         FontId::proportional(11.0),
-        theme::MUTED,
+        theme::muted(),
     );
     if !note.is_empty() {
         painter.text(
@@ -84,7 +88,7 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
             Align2::LEFT_BOTTOM,
             note,
             FontId::proportional(11.0),
-            theme::MUTED,
+            theme::muted(),
         );
     }
 }
@@ -105,8 +109,8 @@ pub fn library_button(ui: &mut Ui, viewport: Rect) -> bool {
         .constrain_to(viewport);
     area.show(ui.ctx(), |ui| {
         egui::Frame::new()
-            .fill(theme::OVERLAY)
-            .stroke(Stroke::new(1.0, theme::LINE))
+            .fill(theme::overlay())
+            .stroke(Stroke::new(1.0, theme::line()))
             .corner_radius(theme::RADIUS_PANEL)
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {

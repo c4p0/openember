@@ -44,12 +44,12 @@ fn the_look_reaches_the_uniform_block() {
     assert_eq!(packed[9], 0.4, "blur");
     assert_eq!(&packed[20..23], &[0.1, 0.2, 0.3], "light position");
     assert_eq!(packed[23], 0.6, "light radius");
-    assert_eq!(packed[39], 2.0, "light strength");
-    assert_eq!(packed[72], 0.42, "isosurface threshold");
-    assert_eq!(packed[73], 3.0, "shaded gain");
-    assert_eq!(&packed[52..56], &[300.0, 0.020, 0.020, 0.024], "ramp point");
+    assert_eq!(packed[55], 2.0, "light strength");
+    assert_eq!(packed[104], 0.42, "isosurface threshold");
+    assert_eq!(packed[105], 3.0, "shaded gain");
+    assert_eq!(&packed[84..88], &[300.0, 0.020, 0.020, 0.024], "ramp point");
     // The last vec4 carries the pass id and the two data-pass scales.
-    assert_eq!(&packed[68..72], &[4.0, 2.5, 0.5, 0.0], "pass info");
+    assert_eq!(&packed[100..104], &[4.0, 2.5, 0.5, 0.0], "pass info");
 }
 
 #[test]
@@ -187,4 +187,31 @@ fn the_shade_node_sets_the_march_length() {
         auto,
         "no node leaves the quality steps alone"
     );
+}
+
+#[test]
+fn eight_lights_reach_the_shader_block() {
+    use openember_render::{LookLight, LookSettings, MAX_LIGHTS};
+    assert_eq!(MAX_LIGHTS, 8);
+    let mut look = LookSettings::default();
+    for (index, slot) in look.lights.iter_mut().enumerate() {
+        *slot = LookLight {
+            position: [index as f32, 0.0, 0.0],
+            radius: 1.0,
+            color: [1.0, 0.0, 0.0],
+            strength: index as f32 + 1.0,
+        };
+    }
+    let packed = look.pack();
+    // The light block starts at vec4 5: eight positions, then eight colours.
+    for index in 0..MAX_LIGHTS {
+        assert!(
+            (packed[20 + index * 4] - index as f32).abs() < 1.0e-6,
+            "position {index}"
+        );
+        assert!(
+            (packed[20 + MAX_LIGHTS * 4 + index * 4 + 3] - (index as f32 + 1.0)).abs() < 1.0e-6,
+            "strength {index}"
+        );
+    }
 }

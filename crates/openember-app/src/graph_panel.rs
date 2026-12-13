@@ -27,8 +27,8 @@ pub(crate) fn graph_panel(
         .resizable(false)
         .frame(
             egui::Frame::new()
-                .fill(theme::SURFACE)
-                .stroke(egui::Stroke::new(1.0, theme::LINE))
+                .fill(theme::surface())
+                .stroke(egui::Stroke::new(1.0, theme::line()))
                 .inner_margin(egui::Margin {
                     left: theme::SPACE_8 as i8,
                     right: theme::SPACE_8 as i8,
@@ -223,20 +223,20 @@ fn inspector(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
         RichText::new(format!("Inspector · {id}"))
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Name").color(theme::MUTED));
+        ui.label(RichText::new("Name").color(theme::muted()));
         ui.add_space(theme::SPACE_8);
         if ui.text_edit_singleline(&mut name).changed() {
             document.graph.set_name(id, &name);
         }
     });
-    ui.label(RichText::new(kind).color(theme::MUTED));
+    ui.label(RichText::new(kind).color(theme::muted()));
     ui.label(
         RichText::new(summary)
             .size(theme::FONT_SMALL)
-            .color(theme::TEXT),
+            .color(theme::text()),
     );
     ui.separator();
 }
@@ -262,12 +262,12 @@ fn nodes(
                         RichText::new(format!("{}  {}", node.id, node.name))
                             .size(theme::FONT_LABEL)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     );
                     ui.label(
                         RichText::new(format!("      {}", node.kind.summary()))
                             .size(theme::FONT_SMALL)
-                            .color(theme::MUTED),
+                            .color(theme::muted()),
                     );
                 })
                 .response;
@@ -283,7 +283,7 @@ fn nodes(
             ui.label(
                 RichText::new(format!("      {}", timing_text(state)))
                     .size(theme::FONT_SMALL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
         }
     }
@@ -312,7 +312,7 @@ fn links(ui: &mut Ui, document: &Document, theme: Theme, selected: Option<NodeId
             RichText::new("Links")
                 .size(theme::FONT_LABEL)
                 .strong()
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     } else {
         ui.label(RichText::new("Links").strong());
@@ -369,6 +369,6 @@ fn rule(ui: &mut Ui) {
     ui.painter().hline(
         rect.x_range(),
         rect.center().y,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
     );
 }

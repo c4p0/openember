@@ -147,12 +147,12 @@ pub fn link_at(graph: &Graph, view: View, rect: Rect, point: Pos2) -> Option<Lin
 /// Colour of one link: accent when either end is picked or the line is hovered.
 pub fn color(active: bool, dragging: bool, valid: bool) -> Color32 {
     if dragging && !valid {
-        return theme::NEGATIVE;
+        return theme::negative();
     }
     if active || dragging {
-        theme::WIRE_ACTIVE
+        theme::wire_active()
     } else {
-        theme::WIRE
+        theme::wire()
     }
 }
 

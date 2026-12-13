@@ -77,18 +77,18 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
     ui.label(
         RichText::new(format!("Value here: {value:+.3}"))
             .size(theme::FONT_LABEL)
-            .color(theme::TEXT)
+            .color(theme::text())
             .monospace(),
     );
     // The curve over the timeline range, with a mark on the play head.
     let width = ui.available_width().max(120.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 56.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 3.0, theme::SURFACE_2);
+    painter.rect_filled(rect, 3.0, theme::surface_2());
     painter.rect_stroke(
         rect,
         3.0,
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
         egui::StrokeKind::Inside,
     );
     let low = curve.iter().copied().fold(f32::MAX, f32::min).min(0.0);
@@ -103,20 +103,20 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
             pos2(rect.min.x + 6.0, y_of(0.0)),
             pos2(rect.max.x - 6.0, y_of(0.0)),
         ],
-        Stroke::new(1.0, theme::LINE),
+        Stroke::new(1.0, theme::line()),
     );
     let line: Vec<_> = curve
         .iter()
         .enumerate()
         .map(|(index, value)| pos2(x_of(index), y_of(*value)))
         .collect();
-    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::ACCENT)));
+    painter.add(egui::Shape::line(line, Stroke::new(1.4, theme::accent())));
     let frames = (timeline.end.saturating_sub(timeline.start)).max(1) as f32;
     let here = ((frame - timeline.start as f32) / frames).clamp(0.0, 1.0);
     let head = rect.min.x + 6.0 + (rect.width() - 12.0) * here;
     painter.line_segment(
         [pos2(head, rect.min.y), pos2(head, rect.max.y)],
-        Stroke::new(1.0, theme::TEXT.gamma_multiply(0.6)),
+        Stroke::new(1.0, theme::text().gamma_multiply(0.6)),
     );
     ui.label(
         RichText::new(format!(
@@ -124,14 +124,14 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
             low, high, frames as u32
         ))
         .size(theme::FONT_SMALL)
-        .color(theme::FAINT),
+        .color(theme::faint()),
     );
     if !pinned.is_empty() {
         ui.add(
             egui::Label::new(
                 RichText::new(format!("Drives: {}", pinned.join(", ")))
                     .size(theme::FONT_SMALL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             )
             .wrap(),
         );
@@ -139,7 +139,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
         ui.label(
             RichText::new("Wire the Mod output into a Force, an Emitter or a Shape.")
                 .size(theme::FONT_SMALL)
-                .color(theme::FAINT),
+                .color(theme::faint()),
         );
     }
     changed
@@ -169,7 +169,7 @@ fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ModulatorKind) -> bool {
         ui.label(
             RichText::new("Kind")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("modulator_kind", id.to_string()))
@@ -193,7 +193,7 @@ fn wave_row(ui: &mut Ui, id: NodeId, shape: &mut WaveShape) -> bool {
         ui.label(
             RichText::new("Shape")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("modulator_wave", id.to_string()))
@@ -217,7 +217,7 @@ fn op_row(ui: &mut Ui, id: NodeId, operation: &mut MathOp) -> bool {
         ui.label(
             RichText::new("Operation")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("modulator_op", id.to_string()))
@@ -244,7 +244,7 @@ fn blend_row(ui: &mut Ui, id: NodeId, blend: &mut BlendKind) -> bool {
         ui.label(
             RichText::new("Blend")
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         egui::ComboBox::from_id_salt(("modulator_blend", id.to_string()))
@@ -268,12 +268,12 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
         RichText::new(title)
             .size(theme::FONT_LABEL)
             .strong()
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.label(
         RichText::new(hint)
             .size(theme::FONT_SMALL)
-            .color(theme::FAINT),
+            .color(theme::faint()),
     );
 }
 
@@ -288,7 +288,7 @@ fn row(
         ui.label(
             RichText::new(label)
                 .size(theme::FONT_LABEL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
         ui.add(egui::DragValue::new(value).speed(speed).range(range))

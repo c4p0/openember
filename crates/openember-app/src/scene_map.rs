@@ -391,7 +391,7 @@ mod tests {
         apply(&graph, &mut look);
         assert_eq!(look.shade_on, 0);
         // Nothing about the shading moved: the smoke keeps its old material.
-        assert_eq!(&look.pack()[104..113], &before[104..113]);
+        assert_eq!(&look.pack()[136..145], &before[136..145]);
     }
 
     #[test]

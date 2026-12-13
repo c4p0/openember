@@ -37,8 +37,8 @@ pub fn window(ui: &mut Ui, state: &mut LibraryState) -> Vec<CardAction> {
     state.prepare(ui.ctx());
     let mut open = state.open;
     let frame = egui::Frame::window(ui.style())
-        .fill(theme::SURFACE)
-        .stroke(Stroke::new(1.0, theme::LINE));
+        .fill(theme::surface())
+        .stroke(Stroke::new(1.0, theme::line()));
     egui::Window::new("Library")
         .open(&mut open)
         // A tool window must be opaque on its first frame: no fade.
@@ -85,7 +85,7 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
         ui.label(
             RichText::new(format!("{} preset(s)", state.presets().len()))
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
     });
     egui::ScrollArea::vertical()
@@ -115,7 +115,7 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
         ui.label(
             RichText::new("size")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt("library_size")
             .selected_text(match state.filter.size {
@@ -131,7 +131,7 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
         ui.label(
             RichText::new("kind")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt("library_kind")
             .selected_text(match state.filter.kind {
@@ -147,7 +147,7 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
         ui.label(
             RichText::new("sort")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt("library_sort")
             .selected_text(state.filter.sort.label())
@@ -160,7 +160,7 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
             ui.label(
                 RichText::new(message)
                     .size(theme::FONT_SMALL)
-                    .color(theme::MUTED),
+                    .color(theme::muted()),
             );
         }
     });
@@ -174,7 +174,7 @@ fn recents(ui: &mut Ui, state: &mut LibraryState, actions: &mut Vec<CardAction>)
     ui.label(
         RichText::new("Recent")
             .size(theme::FONT_SMALL)
-            .color(theme::MUTED),
+            .color(theme::muted()),
     );
     ui.horizontal_wrapped(|ui| {
         let recent = state.settings.recent.clone();
@@ -205,7 +205,7 @@ fn grid(ui: &mut Ui, state: &mut LibraryState, actions: &mut Vec<CardAction>) {
         ui.label(
             RichText::new("No preset matches. Clear the search or the filters.")
                 .size(theme::FONT_SMALL)
-                .color(theme::MUTED),
+                .color(theme::muted()),
         );
         return;
     }

@@ -12,9 +12,9 @@ struct Look {
     top: vec4<f32>,
     bottom: vec4<f32>,
     // position.xyz, radius
-    light_pos: array<vec4<f32>, 4>,
+    light_pos: array<vec4<f32>, 8>,
     // colour.xyz, strength
-    light_color: array<vec4<f32>, 4>,
+    light_color: array<vec4<f32>, 8>,
     // kelvin, r, g, b
     ramp: array<vec4<f32>, 4>,
     // pass id, velocity scale, pressure scale, unused
@@ -227,7 +227,7 @@ fn look_ramp(kelvin: f32) -> vec3<f32> {
 // Sum of the point lights at one sample, with a squared falloff to the radius.
 fn look_light_at(point: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
-    for (var i = 0u; i < 4u; i = i + 1u) {
+    for (var i = 0u; i < 8u; i = i + 1u) {
         let light = look.light_pos[i];
         if (light.w > 0.0) {
             let distance = length(light.xyz - point);
