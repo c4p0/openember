@@ -45,6 +45,7 @@ impl State {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.upload_volume_import()?;
         let steps = self.seed()?;
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
@@ -53,10 +54,30 @@ impl State {
         Ok(())
     }
 
+    /// Writes an imported volume file into the box before the first step.
+    ///
+    /// The file is placed by its own scale and offset, and cells below the
+    /// node's threshold stay clear, so a thin floor of noise does not fill the
+    /// box. A scene with no volume import does nothing here.
+    fn upload_volume_import(&mut self) -> Result<(), AppError> {
+        let root = crate::mesh_root::root_for(self.document_path.as_deref());
+        let Some(seed) = crate::import_files::volume_seed(&self.document, &root) else {
+            return Ok(());
+        };
+        let mut density = vec![0.0f32; self.grid.cell_count()];
+        if !crate::import_files::seed_density(&seed, self.grid, &mut density) {
+            return Ok(());
+        }
+        self.solver
+            .upload_fuel(&density)
+            .map_err(|error| AppError::Simulation(error.to_string()))
+    }
+
     pub(crate) fn resize_grid(&mut self) -> Result<(), AppError> {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.upload_volume_import()?;
         let steps = self.seed()?;
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;

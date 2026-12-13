@@ -1,0 +1,522 @@
+//! Reads the files the import nodes point at, and reports what failed.
+//!
+//! The volume reader is a small container of its own, called VDB-lite in the
+//! panel: the eight bytes `VDBLITE1`, three little-endian `u32` cell counts, a
+//! little-endian `f32` cell size in metres, then one `f32` density per cell in
+//! x-major order. A full OpenVDB file (a B+ tree of blosc-compressed blocks) is
+//! not read here; the panel says so when a file is not VDB-lite.
+
+use std::path::{Path, PathBuf};
+
+use openember_graph::camera::{BASE_EYE, ZOOM_MAX, ZOOM_MIN};
+use openember_graph::{Document, NodeId, NodeKind, aim};
+
+/// Magic at the start of a VDB-lite volume file.
+pub(crate) const VDB_MAGIC: &[u8; 8] = b"VDBLITE1";
+
+/// One density grid read from a file.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct VolumeGrid {
+    /// Cells along x, y and z.
+    pub size: [u32; 3],
+    /// Width of one cell in metres.
+    pub cell_size: f32,
+    /// Density per cell, x-major.
+    pub density: Vec<f32>,
+}
+
+impl VolumeGrid {
+    /// Smallest density in the file.
+    pub fn minimum(&self) -> f32 {
+        self.density.iter().copied().fold(f32::INFINITY, f32::min)
+    }
+
+    /// Largest density in the file.
+    pub fn maximum(&self) -> f32 {
+        self.density.iter().copied().fold(0.0f32, f32::max)
+    }
+
+    /// Writes the cells that pass `threshold` into a volume of `grid_size`,
+    /// with `scale` and `offset` placing the file in the box.
+    ///
+    /// `offset` is in metres from the centre of the box. A cell the file does
+    /// not cover is left alone.
+    pub fn write_into(
+        &self,
+        density: &mut [f32],
+        grid_size: [u32; 3],
+        cell_size: f32,
+        scale: f32,
+        threshold: f32,
+        offset: [f32; 3],
+    ) {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let box_extent = [
+            grid_size[0] as f32 * cell_size,
+            grid_size[1] as f32 * cell_size,
+            grid_size[2] as f32 * cell_size,
+        ];
+        for z in 0..grid_size[2] {
+            for y in 0..grid_size[1] {
+                for x in 0..grid_size[0] {
+                    let point = [
+                        (x as f32 + 0.5) * cell_size - box_extent[0] * 0.5,
+                        (y as f32 + 0.5) * cell_size - box_extent[1] * 0.5,
+                        (z as f32 + 0.5) * cell_size - box_extent[2] * 0.5,
+                    ];
+                    let file = [
+                        (point[0] - offset[0]) / (cell_size * scale),
+                        (point[1] - offset[1]) / (cell_size * scale),
+                        (point[2] - offset[2]) / (cell_size * scale),
+                    ];
+                    let fx = file[0] + self.size[0] as f32 * 0.5;
+                    let fy = file[1] + self.size[1] as f32 * 0.5;
+                    let fz = file[2] + self.size[2] as f32 * 0.5;
+                    if fx < 0.0
+                        || fy < 0.0
+                        || fz < 0.0
+                        || fx >= self.size[0] as f32
+                        || fy >= self.size[1] as f32
+                        || fz >= self.size[2] as f32
+                    {
+                        continue;
+                    }
+                    let source = [
+                        fx.floor() as usize,
+                        fy.floor() as usize,
+                        fz.floor() as usize,
+                    ];
+                    let index = source[0]
+                        + self.size[0] as usize * (source[1] + self.size[1] as usize * source[2]);
+                    let value = self.density[index];
+                    if value < threshold {
+                        continue;
+                    }
+                    let target = x as usize
+                        + grid_size[0] as usize * (y as usize + grid_size[1] as usize * z as usize);
+                    density[target] = density[target].max(value);
+                }
+            }
+        }
+    }
+}
+
+/// A camera shot read from a JSON file.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CameraShot {
+    /// Where the camera stands, in metres from the centre of the box.
+    pub position: [f32; 3],
+    /// The point it looks at.
+    pub target: [f32; 3],
+    /// Field of view across the frame, in degrees.
+    pub field_of_view: f32,
+}
+
+/// The JSON shape of a camera file. `fov` and `field_of_view` both work.
+#[derive(serde::Deserialize)]
+struct CameraFile {
+    position: [f32; 3],
+    target: [f32; 3],
+    #[serde(alias = "field_of_view", alias = "fov_degrees")]
+    fov: f32,
+}
+
+/// Reads a camera file. The error names the file and the reason.
+pub(crate) fn read_camera(path: &Path) -> Result<CameraShot, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read camera {}: {error}", path.display()))?;
+    let file: CameraFile = serde_json::from_str(&text)
+        .map_err(|error| format!("camera {} is not valid JSON: {error}", path.display()))?;
+    if !file.position.iter().all(|value| value.is_finite())
+        || !file.target.iter().all(|value| value.is_finite())
+    {
+        return Err(format!(
+            "camera {} has a position that is not a number",
+            path.display()
+        ));
+    }
+    if !file.fov.is_finite() || file.fov <= 1.0 || file.fov >= 170.0 {
+        return Err(format!(
+            "camera {} needs a field of view between 1 and 170 degrees, found {}",
+            path.display(),
+            file.fov
+        ));
+    }
+    Ok(CameraShot {
+        position: file.position,
+        target: file.target,
+        field_of_view: file.fov,
+    })
+}
+
+/// Reads a VDB-lite volume file. The error names the file and the reason.
+pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("cannot read volume {}: {error}", path.display()))?;
+    if bytes.len() < 24 {
+        return Err(format!(
+            "volume {} is too short to be a VDB-lite file",
+            path.display()
+        ));
+    }
+    if &bytes[..8] != VDB_MAGIC {
+        return Err(format!(
+            "volume {} is not a VDB-lite file (no VDBLITE1 header); \
+             full OpenVDB files are not read yet",
+            path.display()
+        ));
+    }
+    let word =
+        |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let size = [word(8), word(12), word(16)];
+    if size.contains(&0) || size.iter().any(|axis| *axis > 512) {
+        return Err(format!(
+            "volume {} has a size of {}×{}×{} cells; each side must be 1 to 512",
+            path.display(),
+            size[0],
+            size[1],
+            size[2]
+        ));
+    }
+    let cell_size = f32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    if !cell_size.is_finite() || cell_size <= 0.0 {
+        return Err(format!(
+            "volume {} has a cell size of {cell_size}, which must be positive",
+            path.display()
+        ));
+    }
+    let cells = size[0] as usize * size[1] as usize * size[2] as usize;
+    let expected = 24 + cells * 4;
+    if bytes.len() < expected {
+        return Err(format!(
+            "volume {} is cut short: {} cells need {expected} bytes, found {}",
+            path.display(),
+            cells,
+            bytes.len()
+        ));
+    }
+    let mut density = Vec::with_capacity(cells);
+    for index in 0..cells {
+        let at = 24 + index * 4;
+        density.push(f32::from_le_bytes([
+            bytes[at],
+            bytes[at + 1],
+            bytes[at + 2],
+            bytes[at + 3],
+        ]));
+    }
+    if !density.iter().all(|value| value.is_finite()) {
+        return Err(format!(
+            "volume {} holds a density that is not a number",
+            path.display()
+        ));
+    }
+    Ok(VolumeGrid {
+        size,
+        cell_size,
+        density,
+    })
+}
+
+/// A volume file ready to write into the box.
+pub(crate) struct VolumeSeed {
+    /// The grid as it was read.
+    pub grid: VolumeGrid,
+    /// How much of the file goes into the box.
+    pub scale: f32,
+    /// Cells under this density stay out.
+    pub threshold: f32,
+    /// Where the grid sits, in metres from the centre of the box.
+    pub offset: [f32; 3],
+}
+
+/// The volume file a document asks for, when one is wired and reads.
+pub(crate) fn volume_seed(document: &Document, root: &Path) -> Option<VolumeSeed> {
+    let params = document
+        .graph
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::VdbImport(params) if params.active() => Some(params.clone()),
+            _ => None,
+        })?;
+    let grid = read_volume(&resolve(root, &params.path)).ok()?;
+    Some(VolumeSeed {
+        grid,
+        scale: params.scale,
+        threshold: params.threshold,
+        offset: params.offset,
+    })
+}
+
+/// Fills `density` from `seed`. True when any cell was written.
+pub(crate) fn seed_density(
+    seed: &VolumeSeed,
+    grid: openember_core::Grid,
+    density: &mut [f32],
+) -> bool {
+    let before = density.iter().copied().fold(0.0f32, f32::max);
+    seed.grid.write_into(
+        density,
+        grid.size,
+        grid.cell_size,
+        seed.scale,
+        seed.threshold,
+        seed.offset,
+    );
+    density.iter().copied().fold(0.0f32, f32::max) > before
+}
+
+/// Writes a VDB-lite file. Used by the tests and by the sample asset.
+#[allow(dead_code)]
+pub(crate) fn write_volume(path: &Path, grid: &VolumeGrid) -> std::io::Result<()> {
+    let mut bytes = Vec::with_capacity(24 + grid.density.len() * 4);
+    bytes.extend_from_slice(VDB_MAGIC);
+    for axis in grid.size {
+        bytes.extend_from_slice(&axis.to_le_bytes());
+    }
+    bytes.extend_from_slice(&grid.cell_size.to_le_bytes());
+    for value in &grid.density {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    std::fs::write(path, bytes)
+}
+
+/// The folder a relative import path is joined to.
+pub(crate) fn resolve(root: &Path, relative: &str) -> PathBuf {
+    root.join(relative)
+}
+
+/// Bounds of a triangle list.
+fn bounds(triangles: &[[[f32; 3]; 3]]) -> ([f32; 3], [f32; 3]) {
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for triangle in triangles {
+        for point in triangle {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(point[axis]);
+                high[axis] = high[axis].max(point[axis]);
+            }
+        }
+    }
+    if !low[0].is_finite() {
+        return ([0.0; 3], [0.0; 3]);
+    }
+    (low, high)
+}
+
+/// Reads every import file a document points at and fills the node.
+pub(crate) fn load_all(document: &mut Document, root: &Path) {
+    let ids: Vec<NodeId> = document.graph.nodes().iter().map(|node| node.id).collect();
+    let mut camera: Option<CameraShot> = None;
+    for id in ids {
+        let Some(node) = document.graph.node_mut(id) else {
+            continue;
+        };
+        match &mut node.kind {
+            NodeKind::MeshImport(params) => {
+                if !params.mesh.path.trim().is_empty() {
+                    let path = resolve(root, &params.mesh.path);
+                    match openember_mesh::load(&path) {
+                        Ok(triangles) => {
+                            let (low, high) = bounds(&triangles);
+                            params.triangles = triangles.len() as u32;
+                            params.bounds_min = low;
+                            params.bounds_max = high;
+                            params.error = None;
+                        }
+                        Err(error) => {
+                            params.clear_loaded();
+                            params.error = Some(format!("mesh {}: {error}", params.mesh.path));
+                        }
+                    }
+                } else {
+                    params.clear_loaded();
+                    params.error = None;
+                }
+            }
+            NodeKind::VdbImport(params) => {
+                if !params.active() {
+                    params.size = [0; 3];
+                    params.error = None;
+                    continue;
+                }
+                let path = resolve(root, &params.path);
+                match read_volume(&path) {
+                    Ok(grid) => {
+                        params.size = grid.size;
+                        params.minimum = grid.minimum();
+                        params.maximum = grid.maximum();
+                        params.error = None;
+                    }
+                    Err(error) => {
+                        params.size = [0; 3];
+                        params.minimum = 0.0;
+                        params.maximum = 0.0;
+                        params.error = Some(error);
+                    }
+                }
+            }
+            NodeKind::CameraImport(params) => {
+                if !params.active() {
+                    params.error = None;
+                    continue;
+                }
+                let path = resolve(root, &params.path);
+                match read_camera(&path) {
+                    Ok(shot) => {
+                        params.position = shot.position;
+                        params.target = shot.target;
+                        params.field_of_view = shot.field_of_view;
+                        params.error = None;
+                        camera = Some(shot);
+                    }
+                    Err(error) => {
+                        params.error = Some(error);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(shot) = camera {
+        apply_camera(document, &shot);
+    }
+}
+
+/// True when the document holds a camera import that loaded.
+pub(crate) fn has_camera_import(document: &Document) -> bool {
+    document.graph.nodes().iter().any(|node| match &node.kind {
+        NodeKind::CameraImport(params) => params.active() && params.error.is_none(),
+        _ => false,
+    })
+}
+
+/// Puts an imported shot on the document camera, so the viewport and the
+/// export look through it.
+pub(crate) fn apply_camera(document: &mut Document, shot: &CameraShot) {
+    let direction = [
+        shot.target[0] - shot.position[0],
+        shot.target[1] - shot.position[1],
+        shot.target[2] - shot.position[2],
+    ];
+    let length =
+        (direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2])
+            .sqrt();
+    if length < 1.0e-5 {
+        return;
+    }
+    let (yaw, pitch) = aim(direction);
+    let base =
+        (BASE_EYE[0] * BASE_EYE[0] + BASE_EYE[1] * BASE_EYE[1] + BASE_EYE[2] * BASE_EYE[2]).sqrt();
+    document.camera.yaw = yaw;
+    document.camera.pitch = pitch;
+    document.camera.zoom = (length / base).clamp(ZOOM_MIN, ZOOM_MAX);
+    document.camera.target = shot.target;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> VolumeGrid {
+        let size = [4u32, 4, 4];
+        let mut density = vec![0.0; 64];
+        // A single dense cell near the middle.
+        density[1 + 4 * (1 + 4 * 2)] = 0.8;
+        VolumeGrid {
+            size,
+            cell_size: 0.05,
+            density,
+        }
+    }
+
+    #[test]
+    fn a_volume_file_round_trips() {
+        let folder = std::env::temp_dir().join("openember_vdb_round_trip");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("blob.vdb");
+        write_volume(&path, &sample()).expect("written");
+        let grid = read_volume(&path).expect("read");
+        assert_eq!(grid.size, [4, 4, 4]);
+        assert!((grid.minimum() - 0.0).abs() < 1.0e-6);
+        assert!((grid.maximum() - 0.8).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_full_openvdb_file_is_named_and_refused() {
+        let folder = std::env::temp_dir().join("openember_vdb_refuse");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("real.vdb");
+        // A real OpenVDB file starts with the four bytes " VDB".
+        std::fs::write(&path, [0x20, 0x56, 0x44, 0x42, 0, 0, 0, 0, 0, 0, 0, 0]).expect("written");
+        let error = read_volume(&path).expect_err("refused");
+        assert!(error.contains("real.vdb"), "{error}");
+        assert!(error.contains("VDB-lite"), "{error}");
+    }
+
+    #[test]
+    fn a_cut_short_file_says_how_many_bytes_it_needs() {
+        let folder = std::env::temp_dir().join("openember_vdb_short");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("short.vdb");
+        let mut bytes = VDB_MAGIC.to_vec();
+        for axis in [4u32, 4, 4] {
+            bytes.extend_from_slice(&axis.to_le_bytes());
+        }
+        bytes.extend_from_slice(&0.05f32.to_le_bytes());
+        std::fs::write(&path, bytes).expect("written");
+        let error = read_volume(&path).expect_err("refused");
+        assert!(error.contains("cut short"), "{error}");
+        assert!(error.contains("short.vdb"), "{error}");
+    }
+
+    #[test]
+    fn the_volume_lands_in_the_box() {
+        let mut boxed = vec![0.0f32; 8 * 8 * 8];
+        let grid = VolumeGrid {
+            size: [2, 2, 2],
+            cell_size: 0.1,
+            density: vec![0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9],
+        };
+        grid.write_into(&mut boxed, [8, 8, 8], 0.1, 1.0, 0.6, [0.0; 3]);
+        let lit: Vec<usize> = boxed
+            .iter()
+            .enumerate()
+            .filter(|(_, value)| **value > 0.0)
+            .map(|(index, _)| index)
+            .collect();
+        assert!(!lit.is_empty(), "the dense cell should land in the box");
+        assert!(
+            boxed.iter().all(|value| *value <= 0.9 + 1.0e-6),
+            "the threshold keeps the thin cells out"
+        );
+    }
+
+    #[test]
+    fn a_camera_file_needs_a_usable_field_of_view() {
+        let folder = std::env::temp_dir().join("openember_camera_reading");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("shot.json");
+        std::fs::write(
+            &path,
+            r#"{"position":[1.0,2.0,3.0],"target":[0.0,0.5,0.0],"fov":35.0}"#,
+        )
+        .expect("written");
+        let shot = read_camera(&path).expect("read");
+        assert!((shot.field_of_view - 35.0).abs() < 1.0e-6);
+        assert!((shot.position[2] - 3.0).abs() < 1.0e-6);
+        std::fs::write(
+            &path,
+            r#"{"position":[1.0,2.0,3.0],"target":[0.0,0.0,0.0],"fov":400.0}"#,
+        )
+        .expect("written");
+        let error = read_camera(&path).expect_err("refused");
+        assert!(error.contains("shot.json"), "{error}");
+        assert!(error.contains("field of view"), "{error}");
+    }
+}

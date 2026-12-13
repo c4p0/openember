@@ -77,7 +77,40 @@ pub fn scene_of(graph: &Graph) -> Scene {
 
 /// The lens wired into the render, if there is one.
 pub fn lens(graph: &Graph) -> Option<CameraNodeParams> {
-    scene_of(graph).camera.filter(|camera| camera.enabled)
+    if let Some(camera) = scene_of(graph).camera.filter(|camera| camera.enabled) {
+        return Some(camera);
+    }
+    imported_camera(graph)
+}
+
+/// The field of view of an imported shot, when a camera file is wired in.
+fn imported_camera(graph: &Graph) -> Option<CameraNodeParams> {
+    let render = graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))?
+        .id;
+    for link in graph.links() {
+        if link.to.node != render || link.to.pin.kind != PinKind::Scene {
+            continue;
+        }
+        let Some(NodeKind::CameraImport(params)) = graph.node(link.from.node).map(|n| &n.kind)
+        else {
+            continue;
+        };
+        if params.error.is_some() || params.field_of_view <= 1.0 {
+            continue;
+        }
+        let base = CameraNodeParams::default();
+        let half = params.field_of_view.to_radians() * 0.5;
+        let focal = base.sensor * 0.5 / half.tan();
+        return Some(CameraNodeParams {
+            focal_length: focal,
+            enabled: true,
+            ..base
+        });
+    }
+    None
 }
 
 /// Writes the wired scene into `look`, so the next frame draws it. True when a

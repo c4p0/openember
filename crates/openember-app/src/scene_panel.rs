@@ -3,9 +3,9 @@
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
-    AmbientParams, BlurParams, CameraNodeParams, DirectionalLightParams, Graph, GroundParams,
-    NodeId, NodeKind, PointLightParams, RemapParams, ShadeParams, SkyboxParams, ToneCurveParams,
-    TransformParams,
+    AmbientParams, BlurParams, CameraImportParams, CameraNodeParams, DirectionalLightParams, Graph,
+    GroundParams, MeshImportParams, NodeId, NodeKind, PointLightParams, RemapParams, ShadeParams,
+    SkyboxParams, ToneCurveParams, TransformParams, VdbImportParams,
 };
 use openember_ui::theme;
 
@@ -49,6 +49,15 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::Transform(params) => {
             changed |= transform(ui, params);
+        }
+        NodeKind::MeshImport(params) => {
+            changed |= mesh_import(ui, id, params);
+        }
+        NodeKind::VdbImport(params) => {
+            changed |= vdb_import(ui, params);
+        }
+        NodeKind::CameraImport(params) => {
+            changed |= camera_import(ui, params);
         }
         _ => return false,
     }
@@ -263,6 +272,127 @@ fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
             .size(theme::FONT_SMALL)
             .color(theme::FAINT),
     );
+    changed
+}
+
+fn file_row(ui: &mut Ui, label: &str, value: &mut String) -> bool {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        ui.add(egui::TextEdit::singleline(value).desired_width(190.0))
+            .changed()
+    })
+    .inner
+}
+
+fn error_line(ui: &mut Ui, error: &Option<String>) -> bool {
+    let Some(text) = error else {
+        return false;
+    };
+    ui.label(
+        RichText::new(text)
+            .size(theme::FONT_SMALL)
+            .color(theme::DANGER),
+    );
+    false
+}
+
+fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams) -> bool {
+    section(
+        ui,
+        "Mesh Import",
+        "▽ a file used as a solid or as an emitter",
+    );
+    let mut changed = file_row(ui, "File", &mut params.mesh.path);
+    ui.horizontal(|ui| {
+        for mode in [
+            openember_graph::MeshMode::Collide,
+            openember_graph::MeshMode::Emit,
+        ] {
+            if ui
+                .selectable_label(params.mesh.mode == mode, mode.label())
+                .clicked()
+                && params.mesh.mode != mode
+            {
+                params.mesh.mode = mode;
+                changed = true;
+            }
+        }
+    });
+    let mut samples = params.mesh.samples as f32;
+    if row(ui, "Samples", &mut samples, 50.0, 0.0..=200_000.0) {
+        params.mesh.samples = samples.max(0.0) as u32;
+        changed = true;
+    }
+    changed |= xyz_rows(ui, "Offset", &mut params.mesh.offset, 0.02);
+    changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
+    let extent = params.extent();
+    ui.label(
+        RichText::new(format!(
+            "{} triangles · {:.2} × {:.2} × {:.2} m",
+            params.triangles, extent[0], extent[1], extent[2]
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    ui.label(
+        RichText::new(if params.mesh.mode == openember_graph::MeshMode::Collide {
+            "Wired as a solid: smoke parts around it"
+        } else {
+            "Wired as a surface: density spawns on its faces"
+        })
+        .size(theme::FONT_SMALL)
+        .color(theme::MUTED),
+    );
+    let _ = id;
+    error_line(ui, &params.error);
+    changed
+}
+
+fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams) -> bool {
+    section(ui, "VDB Import", "▦ a volume grid read from a file");
+    let mut changed = file_row(ui, "File", &mut params.path);
+    changed |= row(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
+    changed |= row(ui, "Threshold", &mut params.threshold, 0.005, 0.0..=2.0);
+    changed |= xyz_rows(ui, "Offset", &mut params.offset, 0.02);
+    ui.label(
+        RichText::new(format!(
+            "{} · density {:.3} to {:.3}",
+            params.summary(),
+            params.minimum,
+            params.maximum
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    error_line(ui, &params.error);
+    changed
+}
+
+fn camera_import(ui: &mut Ui, params: &mut CameraImportParams) -> bool {
+    section(ui, "Camera Import", "◉ a shot read from a small JSON file");
+    let changed = file_row(ui, "File", &mut params.path);
+    ui.label(
+        RichText::new(format!(
+            "position ({:.2}, {:.2}, {:.2})",
+            params.position[0], params.position[1], params.position[2]
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    ui.label(
+        RichText::new(format!(
+            "target ({:.2}, {:.2}, {:.2}) · {:.0}°",
+            params.target[0], params.target[1], params.target[2], params.field_of_view
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::FAINT),
+    );
+    error_line(ui, &params.error);
     changed
 }
 

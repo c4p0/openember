@@ -38,13 +38,16 @@ pub(crate) struct Placed {
 pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
     let mut out = Vec::new();
     for node in graph.nodes() {
-        let NodeKind::Shape(shape) = &node.kind else {
-            continue;
+        // A Shape node's mesh and a Mesh Import node both draw.
+        let mesh = match &node.kind {
+            NodeKind::Shape(shape) => shape.mesh.clone(),
+            NodeKind::MeshImport(params) => params.mesh.clone(),
+            _ => continue,
         };
-        if shape.mesh.path.is_empty() {
+        if mesh.path.is_empty() {
             continue;
         }
-        let path = shape.mesh.path.clone();
+        let path = mesh.path.clone();
         let triangles = CACHE.with(|cache| {
             cache
                 .borrow_mut()
@@ -55,8 +58,8 @@ pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
         if let Some(triangles) = triangles {
             out.push(Placed {
                 triangles,
-                offset: shape.mesh.offset,
-                scale: shape.mesh.scale,
+                offset: mesh.offset,
+                scale: mesh.scale,
             });
         }
     }

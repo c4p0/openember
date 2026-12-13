@@ -75,6 +75,12 @@ impl State {
         crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         self.ui.look = look;
+        if crate::import_files::has_camera_import(&self.document) {
+            let camera = self.document.camera;
+            self.ui.yaw = camera.yaw;
+            self.ui.pitch = camera.pitch;
+            self.ui.zoom = camera.zoom;
+        }
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
         self.graph_force_scale = force_scale(&compiled.masks);

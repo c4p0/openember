@@ -16,6 +16,8 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(0) @binding(1) var density_volume: texture_3d<f32>;
 @group(0) @binding(2) var volume_sampler: sampler;
+// The same look block the raymarch uses, so the processing nodes apply here.
+@group(0) @binding(3) var<uniform> look: Look;
 
 const NEAR_PLANE: f32 = 0.02;
 
@@ -24,8 +26,30 @@ fn volume_uvw(position: vec3<f32>) -> vec3<f32> {
         / (camera.bounds_max.xyz - camera.bounds_min.xyz);
 }
 
+// The raw density at a point in the volume's own space.
+fn read_density(point: vec3<f32>) -> f32 {
+    return textureSampleLevel(density_volume, volume_sampler, volume_uvw(point), 0.0).r;
+}
+
+// The density after the processing nodes. Shadow rays use one tap, because the
+// map is blurred after it is drawn and the extra taps buy nothing here.
 fn sample_density(position: vec3<f32>) -> f32 {
-    return textureSampleLevel(density_volume, volume_sampler, volume_uvw(position), 0.0).r;
+    let point = look_volume_point(position);
+    if (!look_blur_on()) {
+        return look_remap(read_density(point));
+    }
+    let reach = look.blur.x * camera.grid_size.w;
+    var total = read_density(point);
+    var weight = 1.0;
+    total = total
+        + read_density(point + vec3<f32>(reach, 0.0, 0.0))
+        + read_density(point - vec3<f32>(reach, 0.0, 0.0))
+        + read_density(point + vec3<f32>(0.0, reach, 0.0))
+        + read_density(point - vec3<f32>(0.0, reach, 0.0))
+        + read_density(point + vec3<f32>(0.0, 0.0, reach))
+        + read_density(point - vec3<f32>(0.0, 0.0, reach));
+    weight = weight + 6.0;
+    return look_remap(total / weight);
 }
 
 fn ground_shadow(position: vec3<f32>) -> f32 {

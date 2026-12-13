@@ -233,6 +233,17 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
     let node = graph.node(id)?;
     match &node.kind {
         NodeKind::Shape(shape) => Some(shape.clone()),
+        // A mesh file is a shape: an emitter linked to the import samples its
+        // surface, and a collider linked to it becomes a solid.
+        NodeKind::MeshImport(params) => {
+            if !params.mesh.active() {
+                return None;
+            }
+            Some(crate::params::ShapeParams {
+                mesh: params.mesh.clone(),
+                ..crate::params::ShapeParams::default()
+            })
+        }
         NodeKind::ShapeTransform(params) => {
             let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.resolve());
             for axis in 0..3 {
@@ -375,27 +386,33 @@ fn shape_scale(shape: &ShapeParams) -> f32 {
 fn mesh_solids(graph: &Graph, root: Option<&Path>) -> Vec<ColliderParams> {
     let mut out = Vec::new();
     for node in graph.nodes() {
-        let NodeKind::Shape(shape) = &node.kind else {
-            continue;
+        // A Shape node's mesh and a Mesh Import node are both solids, so a
+        // mesh added as an import collides without a second node.
+        let (mesh, base, scale) = match &node.kind {
+            NodeKind::Shape(shape) => (
+                shape.mesh.clone(),
+                shape.position,
+                shape.mesh.scale * shape_scale(shape),
+            ),
+            NodeKind::MeshImport(params) => {
+                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
+            }
+            _ => continue,
         };
-        if !shape.mesh.active() || shape.mesh.mode != MeshMode::Collide {
+        if !mesh.active() || mesh.mode != MeshMode::Collide {
             continue;
         }
-        let path = mesh_path(&shape.mesh.path, root);
+        let path = mesh_path(&mesh.path, root);
         if openember_mesh::load(&path).is_err() {
-            // The shape keeps its primitive and the panel shows the reason.
+            // The panel shows the reason; the rest of the scene still runs.
             continue;
         }
         let position = [
-            shape.position[0] + shape.mesh.offset[0],
-            shape.position[1] + shape.mesh.offset[1],
-            shape.position[2] + shape.mesh.offset[2],
+            base[0] + mesh.offset[0],
+            base[1] + mesh.offset[1],
+            base[2] + mesh.offset[2],
         ];
-        out.push(ColliderParams::mesh_solid(
-            &shape.mesh.path,
-            position,
-            shape.mesh.scale * shape_scale(shape),
-        ));
+        out.push(ColliderParams::mesh_solid(&mesh.path, position, scale));
     }
     out
 }

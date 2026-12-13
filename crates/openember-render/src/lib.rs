@@ -233,9 +233,16 @@ impl VolumeRenderer {
             label: Some("volume tonemap shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("tonemap.wgsl").into()),
         });
+        // The shadow pass reads the volume through the same processing nodes
+        // as the raymarch, so a blurred or moved plume casts a matching shadow.
+        let shadow_source = format!(
+            "{}\n{}",
+            include_str!("look.wgsl"),
+            include_str!("shadow.wgsl")
+        );
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ground shadow shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(shadow_source.into()),
         });
         let accumulate_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("accumulate shader"),
@@ -390,6 +397,7 @@ impl VolumeRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                uniform_entry(3),
             ],
         });
         let shadow_pipeline = make_pipeline_with(
@@ -1349,6 +1357,10 @@ impl VolumeRenderer {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.look_buffer.as_entire_binding(),
                 },
             ],
         });

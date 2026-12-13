@@ -32,6 +32,7 @@ pub(crate) fn compile(
         .compile_with_root(&root)
         .map_err(|error| error.to_string())?;
     document.sync_mesh_errors(Some(&root));
+    crate::import_files::load_all(document, &root);
     Ok(compiled)
 }
 

@@ -10,6 +10,7 @@ mod library_colour;
 mod library_emitters;
 mod library_fire;
 mod library_forces;
+mod library_import;
 mod library_iso;
 mod library_masks;
 mod library_mesh;
@@ -45,6 +46,7 @@ pub use library_forces::{
     line_and_swirl_document, line_and_swirl_off_document, pulse_rate_document,
 };
 pub use library_forces::{vortex_spin_document, wind_bent_flame_document};
+pub use library_import::mesh_stream_document;
 pub use library_iso::{
     hot_flame_iso_document, smoke_ball_hard_document, thick_flame_floor_document,
     thick_smoke_iso_document,
@@ -66,7 +68,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 52] = [
+pub const GRAPH_PRESET_NAMES: [&str; 53] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -119,6 +121,7 @@ pub const GRAPH_PRESET_NAMES: [&str; 52] = [
     "single_light",
     "dusk_plume",
     "thin_haze",
+    "mesh_stream",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -175,6 +178,7 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "single_light" => Some(single_light_document()),
         "dusk_plume" => Some(dusk_plume_document()),
         "thin_haze" => Some(thin_haze_document()),
+        "mesh_stream" => Some(mesh_stream_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;

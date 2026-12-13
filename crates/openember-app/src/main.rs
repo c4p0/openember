@@ -21,6 +21,7 @@ mod graph_canvas;
 mod graph_panel;
 mod graph_scene;
 mod helpers;
+mod import_files;
 mod keyed_params;
 mod library_card;
 mod library_handoff;

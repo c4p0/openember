@@ -3,12 +3,12 @@
 use std::fmt;
 
 use crate::params::{
-    AmbientParams, BlurParams, CameraNodeParams, ColliderParams, ColourAdjustParams,
-    ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams,
-    GroundParams, ModulatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
-    ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
-    ShapeTransformParams, SimulationParams, SkyboxParams, ToneCurveParams, TransformParams,
-    VolumeMaskParams,
+    AmbientParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
+    ColourAdjustParams, ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams,
+    GradientMapParams, GroundParams, MeshImportParams, ModulatorParams, ParticleParams,
+    PointLightParams, RemapParams, RenderParams, ShadeParams, ShapeBlendParams,
+    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
+    SkyboxParams, ToneCurveParams, TransformParams, VdbImportParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,12 @@ pub enum NodeKind {
     Remap(RemapParams),
     /// A move, a turn and a scale of the whole volume.
     Transform(TransformParams),
+    /// A mesh file used as a solid or as an emitter surface.
+    MeshImport(MeshImportParams),
+    /// A volume grid read from a file and placed in the box.
+    VdbImport(VdbImportParams),
+    /// A camera read from a small JSON file.
+    CameraImport(CameraImportParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -123,6 +129,9 @@ impl NodeKind {
             Self::Blur(_) => "Blur",
             Self::Remap(_) => "Remap",
             Self::Transform(_) => "Transform",
+            Self::MeshImport(_) => "Mesh Import",
+            Self::VdbImport(_) => "VDB Import",
+            Self::CameraImport(_) => "Camera Import",
             Self::Render(_) => "Render",
         }
     }
@@ -174,6 +183,7 @@ impl NodeKind {
             Self::Modulator(_) => &[PinKind::Modulator],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
+            Self::MeshImport(_) | Self::VdbImport(_) | Self::CameraImport(_) => &[],
             Self::Shape(_) => &[PinKind::Modulator],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -212,6 +222,9 @@ impl NodeKind {
                 PinKind::Modulator,
             ],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Collider],
+            // A mesh can stand in as a solid and as an emitter surface.
+            Self::MeshImport(_) => &[PinKind::Shape, PinKind::Collider],
+            Self::VdbImport(_) | Self::CameraImport(_) => &[PinKind::Scene],
             Self::VolumeMask(_) => &[PinKind::Mask],
             Self::Render(_) => &[],
         }
@@ -254,6 +267,9 @@ impl NodeKind {
             Self::Blur(BlurParams::default()),
             Self::Remap(RemapParams::default()),
             Self::Transform(TransformParams::default()),
+            Self::MeshImport(MeshImportParams::default()),
+            Self::VdbImport(VdbImportParams::default()),
+            Self::CameraImport(CameraImportParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -294,6 +310,9 @@ impl NodeKind {
             Self::Blur(params) => params.summary(),
             Self::Remap(params) => params.summary(),
             Self::Transform(params) => params.summary(),
+            Self::MeshImport(params) => params.summary(),
+            Self::VdbImport(params) => params.summary(),
+            Self::CameraImport(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }
