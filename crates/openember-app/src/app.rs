@@ -125,6 +125,8 @@ pub(crate) struct State {
     pub(crate) shortcuts: crate::shortcuts::ShortcutsUi,
     /// Where the pointer is, for a headless shot that shows a hover tip.
     pub(crate) hover: Option<egui::Pos2>,
+    /// True when the view menu is drawn open, for a headless shot.
+    pub(crate) view_menu_open: bool,
     /// The grid quality the artist picked, before the adaptive rule.
     pub(crate) picked_resolution: Resolution,
     /// Sprites drawn on the last frame.
@@ -172,21 +174,38 @@ pub enum ViewportTab {
     Scene,
     /// The render view.
     Render,
+    /// The camera node's settings.
+    Camera,
+    /// The render at export size.
+    Preview,
     /// The export view.
     Export,
 }
 
 impl ViewportTab {
     /// Every tab, in the order of the row.
-    pub const ALL: [Self; 3] = [Self::Scene, Self::Render, Self::Export];
+    pub const ALL: [Self; 5] = [
+        Self::Scene,
+        Self::Render,
+        Self::Camera,
+        Self::Preview,
+        Self::Export,
+    ];
 
     /// The name on the tab.
     pub fn label(self) -> &'static str {
         match self {
             Self::Scene => "Scene",
             Self::Render => "Render",
+            Self::Camera => "Camera",
+            Self::Preview => "Preview",
             Self::Export => "Export",
         }
+    }
+
+    /// True for the tabs that draw a small panel over the view.
+    pub fn panel(self) -> bool {
+        matches!(self, Self::Camera | Self::Preview)
     }
 }
 
@@ -215,6 +234,10 @@ pub(crate) enum ShotView {
     Shortcuts,
     /// The viewport with the pointer over a button that has a key.
     Tip,
+    /// The Scene tab with its view menu open.
+    Menu,
+    /// The Scene tab with the bounds, the shapes and the camera gizmo on.
+    Overlays,
 }
 
 /// What one drawn frame asked the app to do.

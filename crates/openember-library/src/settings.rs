@@ -30,6 +30,56 @@ pub struct Settings {
     pub keys: BTreeMap<String, String>,
     /// The panel splits of the window.
     pub splits: Splits,
+    /// What the Scene view shows.
+    pub view: ViewSettings,
+}
+
+/// The Scene view options: the toggles of its menu, the transform tool and the
+/// render quality. The menu writes them and the renderer and the overlays read
+/// them.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewSettings {
+    /// True when the density field is drawn.
+    pub simulation: bool,
+    /// True when the volume is drawn without lighting.
+    pub unlit: bool,
+    /// True when the simulation bounds are drawn as a wire cube.
+    pub bounds: bool,
+    /// True when the emitter shapes are drawn as wire shapes.
+    pub shapes: bool,
+    /// True when a camera backplate is drawn.
+    pub backplates: bool,
+    /// True when only the voxels that hold something are drawn.
+    pub masking: bool,
+    /// True when the transform handles are drawn.
+    pub manipulators: bool,
+    /// The transform tool: 0 move, 1 rotate, 2 scale.
+    pub tool: u8,
+    /// True when a dot marks every shape and force node.
+    pub entity_icons: bool,
+    /// True when the three axis dots are drawn in the corner.
+    pub camera_gizmo: bool,
+    /// Render quality: 0 low, 1 medium, 2 high.
+    pub quality: u8,
+}
+
+impl Default for ViewSettings {
+    fn default() -> Self {
+        Self {
+            simulation: true,
+            unlit: false,
+            bounds: false,
+            shapes: true,
+            backplates: false,
+            masking: false,
+            manipulators: true,
+            tool: 0,
+            entity_icons: true,
+            camera_gizmo: true,
+            quality: 2,
+        }
+    }
 }
 
 /// The panel splits: how much of the window the panels take.

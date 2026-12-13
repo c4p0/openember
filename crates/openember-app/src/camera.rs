@@ -242,6 +242,41 @@ impl crate::app::State {
         if !viewport.contains(hover) {
             return;
         }
+        // A click on an axis dot of the camera gizmo looks down that axis, and
+        // a click on an entity dot picks the node it marks.
+        if self.viewport_tab == crate::app::ViewportTab::Scene {
+            let clicked = self.egui_ctx.input(|input| input.pointer.primary_clicked());
+            let view = self.library.settings.view;
+            if clicked {
+                if view.camera_gizmo
+                    && let Some(command) = crate::scene_view::axis_at(viewport, hover)
+                {
+                    self.run_shortcut(command);
+                    return;
+                }
+                if view.entity_icons {
+                    let (shapes, entities) = crate::scene_view::scene_lists(&self.document.graph);
+                    let scene = crate::scene_view::Scene {
+                        grid: self.grid,
+                        shapes: &shapes,
+                        entities: &entities,
+                        volume: None,
+                    };
+                    if let Some(id) = crate::scene_view::pick_icon(
+                        &scene,
+                        self.grid,
+                        self.ui.yaw,
+                        self.ui.pitch,
+                        self.ui.zoom,
+                        viewport,
+                        hover,
+                    ) {
+                        self.selected_node = Some(id);
+                        return;
+                    }
+                }
+            }
+        }
         if scroll != 0.0 {
             self.zoom_by((-scroll * 0.0015).exp());
         }

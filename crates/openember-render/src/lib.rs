@@ -203,6 +203,8 @@ pub struct VolumeRenderer {
     volume_layout: wgpu::BindGroupLayout,
     aux: aux::AuxFields,
     volume_bind_group_dirty: bool,
+    /// The Scene view switches: density scale, then unlit mode.
+    view: [f32; 2],
     sampler: wgpu::Sampler,
     blue_noise_view: wgpu::TextureView,
     _blue_noise_texture: wgpu::Texture,
@@ -242,6 +244,20 @@ pub struct VolumeRenderer {
 
 impl VolumeRenderer {
     /// Builds the pipelines for an sRGB `target_format`.
+    /// Sets the Scene view switches: a density scale of zero hides the field,
+    /// and the unlit switch draws the volume with flat lighting, which skips
+    /// the shadow taps.
+    pub fn set_view(&mut self, density: f32, unlit: bool) {
+        self.view = [
+            if density.is_finite() {
+                density.clamp(0.0, 1.0)
+            } else {
+                1.0
+            },
+            if unlit { 1.0 } else { 0.0 },
+        ];
+    }
+
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -754,6 +770,7 @@ impl VolumeRenderer {
             volume_layout,
             aux,
             volume_bind_group_dirty: false,
+            view: [1.0, 0.0],
             sampler,
             blue_noise_view,
             _blue_noise_texture: blue_noise_texture,
@@ -1931,8 +1948,9 @@ impl VolumeRenderer {
             sky: [
                 horizon_row.clamp(-2.0, 3.0),
                 size[1].max(1) as f32,
-                0.0,
-                0.0,
+                // The Scene view: the density scale, then the unlit switch.
+                self.view[0],
+                self.view[1],
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));

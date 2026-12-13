@@ -58,10 +58,12 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "library" => ShotView::Library,
                     "shortcuts" => ShotView::Shortcuts,
                     "tip" => ShotView::Tip,
+                    "menu" => ShotView::Menu,
+                    "overlays" => ShotView::Overlays,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
-                             shortcuts or tip"
+                             shortcuts, tip, menu or overlays"
                         );
                         return None;
                     }

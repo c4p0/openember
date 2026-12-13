@@ -33,6 +33,9 @@ pub enum Command {
     MoveTool,
     RotateTool,
     ScaleTool,
+    QualityLow,
+    QualityMedium,
+    QualityHigh,
     // Camera
     FrameShape,
     Front,
@@ -88,7 +91,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 37] = [
+    pub const ALL: [Command; 40] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -105,6 +108,9 @@ impl Command {
         Self::MoveTool,
         Self::RotateTool,
         Self::ScaleTool,
+        Self::QualityLow,
+        Self::QualityMedium,
+        Self::QualityHigh,
         Self::FrameShape,
         Self::Front,
         Self::Right,
@@ -147,6 +153,9 @@ impl Command {
             Self::MoveTool => "move_tool",
             Self::RotateTool => "rotate_tool",
             Self::ScaleTool => "scale_tool",
+            Self::QualityLow => "quality_low",
+            Self::QualityMedium => "quality_medium",
+            Self::QualityHigh => "quality_high",
             Self::FrameShape => "frame_shape",
             Self::Front => "front_view",
             Self::Right => "right_view",
@@ -190,6 +199,9 @@ impl Command {
             Self::MoveTool => "Move",
             Self::RotateTool => "Rotate",
             Self::ScaleTool => "Scale",
+            Self::QualityLow => "Low quality",
+            Self::QualityMedium => "Medium quality",
+            Self::QualityHigh => "High quality",
             Self::FrameShape => "Frame active shape",
             Self::Front => "Front view",
             Self::Right => "Right view",
@@ -232,7 +244,10 @@ impl Command {
             | Self::Manipulators
             | Self::MoveTool
             | Self::RotateTool
-            | Self::ScaleTool => Section::Viewport,
+            | Self::ScaleTool
+            | Self::QualityLow
+            | Self::QualityMedium
+            | Self::QualityHigh => Section::Viewport,
             Self::FrameShape
             | Self::Front
             | Self::Right
@@ -273,6 +288,11 @@ impl Command {
             shift: true,
             ..plain(key)
         };
+        let ctrl_shift = |key| Binding {
+            ctrl: true,
+            shift: true,
+            ..plain(key)
+        };
         match self {
             Self::PlayPause => plain(Key::Space),
             Self::Reset => plain(Key::R),
@@ -293,6 +313,9 @@ impl Command {
             Self::MoveTool => shift(Key::Num8),
             Self::RotateTool => shift(Key::Num9),
             Self::ScaleTool => shift(Key::Num0),
+            Self::QualityLow => ctrl(Key::Num1),
+            Self::QualityMedium => ctrl(Key::Num2),
+            Self::QualityHigh => ctrl(Key::Num3),
             Self::FrameShape => plain(Key::T),
             Self::Front => plain(Key::Num1),
             Self::Right => plain(Key::Num3),
@@ -301,10 +324,13 @@ impl Command {
             Self::OrbitDown => plain(Key::Num2),
             Self::OrbitLeft => plain(Key::Num4),
             Self::OrbitRight => plain(Key::Num6),
-            Self::PanUp => ctrl(Key::Num8),
-            Self::PanDown => ctrl(Key::Num2),
-            Self::PanLeft => ctrl(Key::Num4),
-            Self::PanRight => ctrl(Key::Num6),
+            // Ctrl+1 to Ctrl+3 pick the render quality, which EmberGen puts on
+            // the numpad. The numpad cannot be told from the number row here,
+            // so pan takes Ctrl+Shift instead, next to the other camera keys.
+            Self::PanUp => ctrl_shift(Key::Num8),
+            Self::PanDown => ctrl_shift(Key::Num2),
+            Self::PanLeft => ctrl_shift(Key::Num4),
+            Self::PanRight => ctrl_shift(Key::Num6),
             Self::ZoomIn => plain(Key::Plus),
             Self::ZoomOut => plain(Key::Minus),
             Self::Roll => plain(Key::Num9),
@@ -783,7 +809,7 @@ impl crate::app::State {
         self.library.save_settings();
     }
 
-    fn run_shortcut(&mut self, command: Command) {
+    pub(crate) fn run_shortcut(&mut self, command: Command) {
         match command {
             Command::PlayPause => self.ui.playing = !self.ui.playing,
             Command::Reset => self.seek(0),
@@ -859,21 +885,40 @@ impl crate::app::State {
             Command::Roll => {
                 self.menu.message = Some("roll is not built yet".into());
             }
-            Command::Unlit => self.not_built("the unlit view"),
-            Command::SimulationView => self.not_built("the simulation view"),
-            Command::BoundingBox => self.not_built("the bounding box"),
-            Command::ShapesView => self.not_built("the shape view"),
-            Command::Backplates => self.not_built("backplates"),
-            Command::Manipulators => self.not_built("the manipulators"),
-            Command::MoveTool => self.not_built("the move tool"),
-            Command::RotateTool => self.not_built("the rotate tool"),
-            Command::ScaleTool => self.not_built("the scale tool"),
+            Command::Unlit
+            | Command::SimulationView
+            | Command::BoundingBox
+            | Command::ShapesView
+            | Command::Backplates
+            | Command::Manipulators
+            | Command::MoveTool
+            | Command::RotateTool
+            | Command::ScaleTool
+            | Command::QualityLow
+            | Command::QualityMedium
+            | Command::QualityHigh => {
+                let view = &mut self.library.settings.view;
+                if crate::scene_view::apply(view, command) {
+                    self.menu.message = Some(match command {
+                        Command::SimulationView => state_line("simulation", view.simulation),
+                        Command::Unlit => state_line("unlit view", view.unlit),
+                        Command::BoundingBox => state_line("bounding box", view.bounds),
+                        Command::ShapesView => state_line("shapes", view.shapes),
+                        Command::Manipulators => state_line("manipulators", view.manipulators),
+                        Command::Backplates => state_line("backplates", view.backplates),
+                        _ => command.label().to_string(),
+                    });
+                    self.save_view();
+                } else {
+                    self.menu.message = Some("there is no backplate to draw yet".into());
+                }
+            }
         }
     }
 
-    /// Says, in the menu line, that a command has no feature behind it yet.
-    fn not_built(&mut self, what: &str) {
-        self.menu.message = Some(format!("{what} is not built yet"));
+    /// Writes the Scene view options into the settings file.
+    pub(crate) fn save_view(&mut self) {
+        self.library.save_settings();
     }
 
     /// Moves the camera target by a step of the numpad pan keys.
@@ -913,6 +958,11 @@ impl crate::app::State {
             }
         }
     }
+}
+
+/// The menu line of a switch, with the state it now has.
+fn state_line(what: &str, on: bool) -> String {
+    format!("{what} {}", if on { "on" } else { "off" })
 }
 
 #[cfg(test)]
@@ -1069,7 +1119,7 @@ mod tests {
             (Command::OrbitDown, "2"),
             (Command::OrbitLeft, "4"),
             (Command::OrbitRight, "6"),
-            (Command::PanUp, "Ctrl+8"),
+            (Command::PanUp, "Ctrl+Shift+8"),
             (Command::ZoomIn, "+"),
             (Command::ZoomOut, "-"),
             (Command::Roll, "9"),

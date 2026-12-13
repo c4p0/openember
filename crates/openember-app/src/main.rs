@@ -49,6 +49,7 @@ mod save_preset;
 mod scene;
 mod scene_map;
 mod scene_panel;
+mod scene_view;
 mod second_solver;
 mod shape_nodes_panel;
 mod shortcuts;

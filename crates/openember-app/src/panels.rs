@@ -55,6 +55,7 @@ impl State {
         let fit_request = &mut self.canvas_needs_fit;
         let timeline_ui = &mut self.timeline_ui;
         let library = &mut self.library;
+        let view_menu_open = self.view_menu_open;
         let shortcuts = &mut self.shortcuts;
         let mut shortcuts_open = shortcuts.open;
         let keys = &self.keys;
@@ -231,6 +232,10 @@ impl State {
             let mut head_ui = child(ui, head);
             head_ui.horizontal(|ui| {
                 ui.add_space(6.0);
+                if *viewport_tab == ViewportTab::Scene {
+                    view_button(ui, &mut library.settings.view, keys, view_menu_open);
+                    ui.add_space(10.0);
+                }
                 viewport_tabs(ui, viewport_tab, &mut library.open, &mut *export, document);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(6.0);
@@ -276,6 +281,20 @@ impl State {
                     ui_state.yaw = yaw;
                     ui_state.pitch = pitch;
                     ui_state.zoom = zoom;
+                }
+                if *viewport_tab == ViewportTab::Scene {
+                    // The quality the render uses, in the corner of the view.
+                    crate::scene_view::quality_chip(ui, rest, &library.settings.view);
+                }
+                if viewport_tab.panel() {
+                    tab_panel(
+                        ui,
+                        rest,
+                        viewport_tab,
+                        document,
+                        ui_state.frame,
+                        export.size(),
+                    );
                 }
             }
         }
@@ -588,6 +607,249 @@ fn viewport_tabs(
             );
             ui.painter().rect_filled(underline, 0.0, theme::accent());
         }
+    }
+}
+
+/// The small view button at the top left of the Scene tab, with its menu.
+fn view_button(
+    ui: &mut Ui,
+    view: &mut openember_library::settings::ViewSettings,
+    keys: &crate::shortcuts::KeyMap,
+    forced: bool,
+) {
+    if forced {
+        // A headless shot draws the same rows in an area, so the menu is
+        // visible in the picture.
+        let at = ui.cursor().min + vec2(0.0, 22.0);
+        let mut clicked = None;
+        egui::Area::new(ui.scope_id().with("openember_view_menu_shot"))
+            .fixed_pos(at)
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_min_width(236.0);
+                    for row in crate::scene_view::menu_rows(view) {
+                        let key = crate::scene_view::row_key(keys, &row);
+                        if view_row(ui, &row, &key).clicked() && row.enabled {
+                            clicked = Some(row);
+                        }
+                    }
+                });
+            });
+        if let Some(row) = clicked {
+            crate::scene_view::click(view, &row);
+        }
+        return;
+    }
+    let button = RichText::new("▾ View")
+        .size(theme::FONT_SMALL)
+        .color(theme::muted());
+    ui.menu_button(button, |ui| {
+        ui.set_min_width(236.0);
+        let rows = crate::scene_view::menu_rows(view);
+        let mut clicked = None;
+        for row in rows {
+            let key = crate::scene_view::row_key(keys, &row);
+            let response = view_row(ui, &row, &key);
+            if response.clicked() && row.enabled {
+                clicked = Some(row);
+            }
+            if !row.enabled {
+                response.on_hover_text("there is no backplate in this scene yet");
+            }
+        }
+        if let Some(row) = clicked {
+            crate::scene_view::click(view, &row);
+            ui.close();
+        }
+    });
+}
+
+/// One row of the view menu: a tick or a radio dot, the name, and the key at
+/// the right in EmberGen's wording.
+fn view_row(ui: &mut Ui, row: &crate::scene_view::Row, key: &str) -> egui::Response {
+    let width = ui.available_width().max(220.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), egui::Sense::click());
+    let hovered = response.hovered() && row.enabled;
+    if hovered {
+        ui.painter().rect_filled(rect, 3.0, theme::line());
+    }
+    let radio = matches!(
+        row.field,
+        crate::scene_view::Field::Tool | crate::scene_view::Field::Quality
+    );
+    let marker = if radio {
+        if row.checked { "●" } else { "○" }
+    } else if row.checked {
+        "✓"
+    } else {
+        ""
+    };
+    let colour = if !row.enabled {
+        theme::faint()
+    } else if row.checked || hovered {
+        theme::text()
+    } else {
+        theme::muted()
+    };
+    let font = egui::FontId::proportional(theme::FONT_SMALL);
+    let painter = ui.painter();
+    painter.text(
+        rect.left_center() + vec2(6.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        marker,
+        font.clone(),
+        if row.enabled {
+            theme::accent()
+        } else {
+            theme::faint()
+        },
+    );
+    let label = match row.note {
+        Some(note) => format!("{} — {note}", row.label),
+        None => row.label.to_string(),
+    };
+    painter.text(
+        rect.left_center() + vec2(24.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font.clone(),
+        colour,
+    );
+    if !key.is_empty() {
+        painter.text(
+            rect.right_center() - vec2(6.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            key,
+            egui::FontId::monospace(theme::FONT_SMALL - 1.0),
+            theme::faint(),
+        );
+    }
+    response
+}
+
+/// The small panel the Camera and Preview tabs draw over the view.
+fn tab_panel(
+    ui: &mut Ui,
+    rect: Rect,
+    tab: &mut ViewportTab,
+    document: &openember_graph::Document,
+    frame: u64,
+    export_size: [u32; 2],
+) {
+    let body = Rect::from_min_size(
+        rect.min + vec2(10.0, 34.0),
+        vec2(
+            252.0,
+            if *tab == ViewportTab::Camera {
+                152.0
+            } else {
+                132.0
+            },
+        ),
+    );
+    ui.painter().rect_filled(body, 4.0, theme::surface());
+    ui.painter().rect_stroke(
+        body,
+        4.0,
+        egui::Stroke::new(1.0, theme::line()),
+        egui::StrokeKind::Inside,
+    );
+    let mut child = child(ui, body);
+    child.add_space(4.0);
+    child.horizontal(|ui| {
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(tab.label())
+                .size(theme::FONT_LABEL)
+                .color(theme::text()),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(4.0);
+            if ui
+                .small_button("✕")
+                .on_hover_text("close this panel")
+                .clicked()
+            {
+                *tab = ViewportTab::Scene;
+            }
+        });
+    });
+    child.add_space(2.0);
+    let row = |ui: &mut Ui, name: &str, value: String| {
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(name)
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(value)
+                        .size(theme::FONT_SMALL)
+                        .color(theme::text()),
+                );
+            });
+        });
+    };
+    match *tab {
+        ViewportTab::Camera => {
+            let lens = crate::scene_map::scene_of(&document.graph).camera.clone();
+            match lens {
+                Some(camera) => {
+                    row(&mut child, "fov", format!("{:.0}°", camera.fov_degrees()));
+                    row(
+                        &mut child,
+                        "focal length",
+                        format!("{:.0} mm", camera.focal_length),
+                    );
+                    row(&mut child, "aperture", format!("f/{:.1}", camera.aperture));
+                    row(&mut child, "exposure", format!("{:+.2}", camera.exposure));
+                    row(
+                        &mut child,
+                        "focus",
+                        format!("{:.2} m", camera.focus_distance),
+                    );
+                    row(
+                        &mut child,
+                        "target",
+                        format!("{:?}", document.camera.target),
+                    );
+                }
+                None => {
+                    child.label(
+                        RichText::new("no Camera node in this scene")
+                            .size(theme::FONT_SMALL)
+                            .color(theme::faint()),
+                    );
+                    child.add_space(4.0);
+                    child.label(
+                        RichText::new("the view uses the default lens")
+                            .size(theme::FONT_SMALL)
+                            .color(theme::faint()),
+                    );
+                }
+            }
+        }
+        ViewportTab::Preview => {
+            let [width, height] = export_size;
+            row(&mut child, "export size", format!("{width} × {height}"));
+            row(&mut child, "frame", format!("{frame}"));
+            row(
+                &mut child,
+                "aspect",
+                format!("{:.2}", width as f32 / height.max(1) as f32),
+            );
+            child.add_space(4.0);
+            child.label(
+                RichText::new("the view shows this size when it is exported")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        _ => {}
     }
 }
 

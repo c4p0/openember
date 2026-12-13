@@ -88,7 +88,9 @@ fn read_temperature(point: vec3<f32>) -> f32 {
 // blur spreads it over a few cells, and the remap cuts the thin end away.
 fn sample_density(position: vec3<f32>) -> f32 {
     let point = look_volume_point(position);
-    return look_remap(density_at(point));
+    // The Scene view's Simulation switch scales the whole field, so zero hides
+    // it from every pass at once.
+    return look_remap(density_at(point)) * camera.sky.z;
 }
 
 fn sample_temperature(position: vec3<f32>) -> f32 {
@@ -694,7 +696,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let temperature = sample_temperature(point);
                 let segment = exp(-density * camera.settings.y * step_length);
                 let alpha = 1.0 - segment;
-                let shadow = clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0);
+                // Unlit mode draws without the shadow taps, which is the
+                // expensive part of the march.
+                var shadow = 1.0;
+                if (camera.sky.w < 0.5) {
+                    shadow = clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0);
+                }
                 let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
                 if (mode != 0u) {
                     let weight = transmittance * alpha;
@@ -718,6 +725,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // Shaded: the look with a stronger diffuse term.
                     let gain = pass_shade_gain();
                     var lit = look_ambient() + look_key() * 0.9 * shadow;
+                    lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     if (look_on()) {
                         lit = lit + look_light_at(point);
                     }
@@ -737,13 +745,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // falloff at this sample, so a light inside a cloud lights
                     // the cloud around it and not the front face.
                     let ramp = look_colour_at(temperature, density, point);
-                    let lit = look_ambient() + look_light_at(point) + look_key() * 0.9 * shadow;
+                    // Unlit mode keeps the albedo and drops every light term.
+                    let lit = select(
+                        look_ambient() + look_light_at(point) + look_key() * 0.9 * shadow,
+                        vec3<f32>(1.0),
+                        camera.sky.w > 0.5,
+                    );
                     let smoke = look_albedo() * lit * phase * look_scatter();
                     scattered = scattered
                         + transmittance * alpha * (smoke + ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale()));
                     hit_depth = min(hit_depth, t);
                 } else {
-                    let lit = camera.misc.y + camera.misc.z * 0.9 * shadow;
+                    let lit = select(
+                        camera.misc.y + camera.misc.z * 0.9 * shadow,
+                        1.0,
+                        camera.sky.w > 0.5,
+                    );
                     let smoke = look_albedo() * lit * phase * look_scatter();
                     scattered = scattered + transmittance * alpha * smoke;
 

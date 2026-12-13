@@ -58,6 +58,13 @@ impl State {
             self.drag_colliders(points);
             self.view_controls(points);
         }
+        // The Scene tab is the only tab with the view overlays; the render and
+        // export tabs show the plain image.
+        let view_options = if self.viewport_tab == crate::app::ViewportTab::Scene {
+            self.library.settings.view
+        } else {
+            crate::scene_view::bare()
+        };
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
         if draw_scene {
             let colliders = crate::collider_gizmo::shapes(&self.document.graph);
@@ -81,6 +88,26 @@ impl State {
                     zoom: self.ui.zoom,
                     rect: points,
                 },
+            ));
+            let mask_volume = if view_options.masking {
+                self.solver.read_volume().ok()
+            } else {
+                None
+            };
+            let (shapes, entities) = crate::scene_view::scene_lists(&self.document.graph);
+            let scene = crate::scene_view::Scene {
+                grid: self.grid,
+                shapes: &shapes,
+                entities: &entities,
+                volume: mask_volume.as_ref(),
+            };
+            jobs.extend(crate::scene_view::jobs(
+                &self.egui_ctx,
+                &view_options,
+                self.grid,
+                [self.ui.yaw, self.ui.pitch, self.ui.zoom],
+                points,
+                &scene,
             ));
             jobs.extend(crate::mesh_gizmo::jobs(
                 &self.egui_ctx,
@@ -181,7 +208,9 @@ impl State {
                         .as_ref()
                         .map(|camera| camera.distance_scale())
                         .unwrap_or(1.0),
-                detail: self.ui.render.detail * crate::stats::detail_scale(self.adaptive.notch()),
+                detail: self.ui.render.detail
+                    * crate::stats::detail_scale(self.adaptive.notch())
+                    * crate::scene_view::quality(&view_options).scale(),
                 solid: match self.ui.preset {
                     ScenePreset::Candle => 1,
                     ScenePreset::Chimney => 2,
@@ -197,6 +226,16 @@ impl State {
             }
             let distance = crate::camera::distance(self.grid, self.ui.zoom);
             let mut look = self.ui.look;
+            // A lower render quality keeps fewer lights, so the march does less.
+            let lights = crate::scene_view::quality(&view_options).lights();
+            for light in look.lights.iter_mut().skip(lights) {
+                *light = openember_render::LookLight::OFF;
+            }
+            // The Scene view switches: the Simulation toggle and the unlit mode.
+            self.renderer.set_view(
+                crate::scene_view::density_scale(&view_options),
+                view_options.unlit,
+            );
             self.renderer.set_fov_degrees(
                 lens.as_ref()
                     .map(|camera| camera.fov_degrees())

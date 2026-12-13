@@ -41,6 +41,17 @@ impl State {
                 app.shortcuts.open = true;
                 app.shortcuts.query = "".to_string();
             }
+            ShotView::Menu => {
+                app.viewport_tab = crate::app::ViewportTab::Scene;
+                app.view_menu_open = true;
+            }
+            ShotView::Overlays => {
+                app.viewport_tab = crate::app::ViewportTab::Scene;
+                let view = &mut app.library.settings.view;
+                view.bounds = true;
+                view.shapes = true;
+                view.camera_gizmo = true;
+            }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
                 // tip names Space. The tip shows at once, and the coordinates
@@ -180,6 +191,7 @@ impl State {
             layout,
             info_tab: crate::app::InfoTab::Properties,
             viewport_tab: crate::app::ViewportTab::Scene,
+            view_menu_open: false,
             graph_rect: None,
         };
         if let Some(pass) = crate::viewport_bar::from_env() {

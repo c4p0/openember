@@ -46,6 +46,13 @@ pub struct ExportPanel {
     dry: DryRun,
 }
 
+impl ExportPanel {
+    /// The size the export writes, in pixels.
+    pub fn size(&self) -> [u32; 2] {
+        [self.settings.width.max(1), self.settings.height.max(1)]
+    }
+}
+
 /// What the dry run is doing.
 enum DryRun {
     /// Nothing rendered yet.
