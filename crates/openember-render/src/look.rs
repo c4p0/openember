@@ -79,6 +79,11 @@ pub struct LookSettings {
     pub iso_threshold: f32,
     /// Multiplier on the light term of the shaded pass.
     pub shade_gain: f32,
+    /// What the ramp reads along: 0 temperature, 1 density, 2 age, 3 speed.
+    pub ramp_source: u32,
+    /// Multiplier from a 0 to 1 channel to the ramp's own scale. `1.0` keeps
+    /// the ramp in kelvin, `1000.0` puts it on a 0 to 1 channel.
+    pub ramp_scale: f32,
 }
 
 impl Default for LookSettings {
@@ -110,6 +115,8 @@ impl LookSettings {
             pressure_scale: 1.0,
             iso_threshold: 0.35,
             shade_gain: 1.4,
+            ramp_source: 0,
+            ramp_scale: 1.0,
         }
     }
 
@@ -135,6 +142,8 @@ impl LookSettings {
             pressure_scale: 1.0,
             iso_threshold: 0.35,
             shade_gain: 1.4,
+            ramp_source: 0,
+            ramp_scale: 1.0,
         }
     }
 
@@ -172,6 +181,9 @@ impl LookSettings {
         // Isosurface threshold and shaded gain, the last `vec4`.
         out[72] = self.iso_threshold.clamp(0.001, 4.0);
         out[73] = self.shade_gain.max(0.1);
+        // What the ramp reads along, and the scale it is sampled on.
+        out[74] = self.ramp_source as f32;
+        out[75] = self.ramp_scale.max(1.0e-4);
         out
     }
 }

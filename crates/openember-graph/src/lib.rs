@@ -47,6 +47,9 @@ pub use params::{
     ForceKind, ForceParams, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind,
     MaskShape, Quality, RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams,
 };
+pub use params::{
+    ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
+};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};

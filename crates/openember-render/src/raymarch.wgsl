@@ -96,6 +96,24 @@ fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
     return vec3<i32>(clamp(uvw * dimensions, vec3<f32>(0.0), dimensions - vec3<f32>(1.0)));
 }
 
+// The colour ramp reads one channel: 0 temperature, 1 density, 2 age (taken
+// from the height in the box), 3 speed. A temperature ramp keeps its kelvin
+// control points; every other channel is a 0 to 1 value scaled to the ramp.
+fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32> {
+    let source = u32(look.pass_extra.z + 0.5);
+    if (source == 0u) {
+        return look_ramp(300.0 + temperature * 620.0);
+    }
+    var t = density;
+    if (source == 2u) {
+        let span = max(camera.bounds_max.y - camera.bounds_min.y, 1.0e-4);
+        t = (point.y - camera.bounds_min.y) / span;
+    } else if (source == 3u) {
+        t = length(sample_velocity(point)) * 0.25;
+    }
+    return look_ramp(clamp(t, 0.0, 1.0) * look.pass_extra.w);
+}
+
 fn sample_velocity(position: vec3<f32>) -> vec3<f32> {
     let cell = aux_cell(position, textureDimensions(velocity_volume));
     return textureLoad(velocity_volume, cell, 0).rgb;
@@ -596,7 +614,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase * gain;
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
-                        emission = look_ramp(300.0 + temperature * 620.0)
+                        emission = look_colour_at(temperature, density, point)
                             * (FIRE_GAIN * camera.settings.z * 0.35);
                         // Soft knee per channel before the tone map: the hottest
                         // centre stays coloured instead of clipping to white.
@@ -608,7 +626,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // The ramp colours the gas and the point lights add their
                     // falloff at this sample, so a light inside a cloud lights
                     // the cloud around it and not the front face.
-                    let ramp = look_ramp(300.0 + temperature * 620.0);
+                    let ramp = look_colour_at(temperature, density, point);
                     let lit = camera.misc.y + look_light_at(point)
                         + camera.misc.z * 0.9 * shadow;
                     let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase;

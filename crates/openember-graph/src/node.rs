@@ -3,9 +3,10 @@
 use std::fmt;
 
 use crate::params::{
-    ColliderParams, EmitterParams, ForceParams, ModulatorParams, ParticleParams, RenderParams,
-    ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams,
-    SimulationParams, VolumeMaskParams,
+    ColliderParams, ColourAdjustParams, ColourRampParams, EmitterParams, ForceParams,
+    GradientMapParams, ModulatorParams, ParticleParams, RenderParams, ShapeBlendParams,
+    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
+    VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,12 @@ pub enum NodeKind {
     CylinderCollider(ColliderParams),
     /// Scales one channel inside a shape.
     VolumeMask(VolumeMaskParams),
+    /// A ramp of colour stops the render reads along one channel.
+    ColourRamp(ColourRampParams),
+    /// Maps the colour of a ramp onto the render.
+    GradientMap(GradientMapParams),
+    /// Turns the hue, saturation, brightness and contrast of the look.
+    ColourAdjust(ColourAdjustParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -78,6 +85,9 @@ impl NodeKind {
             Self::Collider(_) => "Collider",
             Self::CylinderCollider(_) => "Cylinder Collider",
             Self::VolumeMask(_) => "Mask",
+            Self::ColourRamp(_) => "Colour Ramp",
+            Self::GradientMap(_) => "Gradient Map",
+            Self::ColourAdjust(_) => "Colour Adjust",
             Self::Render(_) => "Render",
         }
     }
@@ -99,7 +109,10 @@ impl NodeKind {
                 PinKind::Mask,
                 PinKind::Modulator,
             ],
-            Self::Render(_) => &[PinKind::Simulation],
+            Self::Render(_) => &[PinKind::Simulation, PinKind::Colour],
+            Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
+                &[PinKind::Colour]
+            }
             Self::Force(_) => &[
                 PinKind::Shape,
                 PinKind::Force,
@@ -123,6 +136,9 @@ impl NodeKind {
             Self::Simulation(_) => &[PinKind::Simulation],
             Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
             Self::Modulator(_) => &[PinKind::Modulator],
+            Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
+                &[PinKind::Colour]
+            }
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -163,6 +179,9 @@ impl NodeKind {
                 [0.0, 0.0, 0.0],
             )),
             Self::VolumeMask(VolumeMaskParams::default()),
+            Self::ColourRamp(ColourRampParams::default()),
+            Self::GradientMap(GradientMapParams::default()),
+            Self::ColourAdjust(ColourAdjustParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -189,6 +208,9 @@ impl NodeKind {
             Self::Collider(params) => params.summary(),
             Self::CylinderCollider(params) => params.summary(),
             Self::VolumeMask(params) => params.summary(),
+            Self::ColourRamp(params) => params.summary(),
+            Self::GradientMap(params) => params.summary(),
+            Self::ColourAdjust(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

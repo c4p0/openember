@@ -2,6 +2,7 @@
 
 mod channel_mask;
 mod collider;
+mod colour;
 mod emitter;
 mod falloff;
 mod force;
@@ -17,6 +18,9 @@ mod simulation;
 
 pub use channel_mask::ChannelMask;
 pub use collider::{ColliderKind, ColliderParams};
+pub use colour::{
+    ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
+};
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceParams};

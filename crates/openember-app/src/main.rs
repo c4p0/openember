@@ -4,6 +4,8 @@ mod camera_bar;
 mod capture;
 mod collider_gizmo;
 mod collider_panel;
+mod colour_map;
+mod colour_panel;
 mod curve_editor;
 mod document_ops;
 mod emitter_panel;

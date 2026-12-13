@@ -1,0 +1,237 @@
+//! Turns the colour nodes wired into the Render node into the renderer's look.
+
+use openember_graph::{Direction, Graph, NodeId, NodeKind, PinKind, RampChannel};
+use openember_render::LookSettings;
+
+/// Colour nodes wired up the render's Colour input, nearest first.
+pub fn chain(graph: &Graph, render: NodeId) -> Vec<NodeId> {
+    let mut out = Vec::new();
+    let mut current = render;
+    // A wire can only join one output to one input, but a document can still be
+    // edited into a loop, so the walk stops after a few steps.
+    for _ in 0..8 {
+        let Some(next) = graph
+            .links()
+            .iter()
+            .find(|link| {
+                link.to.node == current
+                    && link.to.pin.kind == PinKind::Colour
+                    && link.to.pin.direction == Direction::Input
+            })
+            .map(|link| link.from.node)
+        else {
+            break;
+        };
+        if out.contains(&next) {
+            break;
+        }
+        out.push(next);
+        current = next;
+    }
+    out
+}
+
+/// The same as [`apply`], for the one Render node in a graph. True when a
+/// colour node changed the look.
+pub fn apply_document(graph: &Graph, look: &mut LookSettings) -> bool {
+    let Some(render) = graph.nodes().iter().find_map(|node| match &node.kind {
+        NodeKind::Render(_) => Some(node.id),
+        _ => None,
+    }) else {
+        return false;
+    };
+    apply(graph, render, look)
+}
+
+/// The ramp wired into `render`, if there is one.
+#[cfg(test)]
+pub fn ramp_of(graph: &Graph, render: NodeId) -> Option<openember_graph::ColourRampParams> {
+    chain(graph, render).into_iter().find_map(|id| {
+        let node = graph.node(id)?;
+        match &node.kind {
+            NodeKind::ColourRamp(params) => Some(params.clone()),
+            _ => None,
+        }
+    })
+}
+
+/// Writes the wired ramp, map and adjustment into `look`. True when a colour
+/// node changed it.
+pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
+    let mut changed = false;
+    // Far end first, so the ramp is written before the nodes that change it.
+    for id in chain(graph, render).into_iter().rev() {
+        let Some(node) = graph.node(id) else {
+            continue;
+        };
+        match &node.kind {
+            NodeKind::ColourRamp(params) => {
+                look.ramp = pack_ramp(params);
+                look.ramp_source = params.channel.code();
+                look.ramp_scale = if params.channel == RampChannel::Temperature {
+                    1.0
+                } else {
+                    1000.0
+                };
+                changed = true;
+            }
+            NodeKind::GradientMap(params) => {
+                let gain = params.strength.max(0.0);
+                for point in look.ramp.iter_mut() {
+                    point[1] *= gain;
+                    point[2] *= gain;
+                    point[3] *= gain;
+                }
+                if params.invert {
+                    for point in look.ramp.iter_mut() {
+                        point[0] = 1000.0 - point[0];
+                    }
+                    look.ramp.reverse();
+                }
+                changed = true;
+            }
+            NodeKind::ColourAdjust(params) => {
+                for point in look.ramp.iter_mut() {
+                    let colour = params.apply([point[1], point[2], point[3]]);
+                    point[1..4].copy_from_slice(&colour);
+                }
+                look.background_top = params.apply(look.background_top);
+                look.background_bottom = params.apply(look.background_bottom);
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+/// Four control points in the renderer's ramp block, `[position, r, g, b]`.
+///
+/// A temperature ramp keeps its kelvin positions, because the shader reads that
+/// channel as kelvin. Every other channel is a 0 to 1 value, scaled to 1000.
+fn pack_ramp(params: &openember_graph::ColourRampParams) -> [[f32; 4]; 4] {
+    let mut out = params.packed();
+    for point in out.iter_mut() {
+        // A temperature ramp is read in kelvin; every other channel is a 0 to 1
+        // value that the shader scales by 1000.
+        point[0] = if params.channel == RampChannel::Temperature {
+            300.0 + point[0] * 620.0
+        } else {
+            point[0] * 1000.0
+        };
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openember_graph::{
+        ColourAdjustParams, ColourRampParams, GradientMapParams, Graph, Pin, PinRef, RampStop,
+    };
+
+    fn scene() -> (Graph, NodeId, NodeId) {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("a simulation");
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .expect("a render");
+        let _ = sim;
+        (graph, render, render)
+    }
+
+    fn ramp() -> NodeKind {
+        NodeKind::ColourRamp(ColourRampParams {
+            stops: vec![
+                RampStop::new(0.0, [0.0, 0.0, 1.0]),
+                RampStop::new(1.0, [1.0, 0.5, 0.0]),
+            ],
+            ..ColourRampParams::default()
+        })
+    }
+
+    #[test]
+    fn a_wired_ramp_replaces_the_look_ramp() {
+        let (mut graph, render, _) = scene();
+        let ramp_node = graph.add_node(ramp()).expect("a ramp");
+        graph
+            .add_link(
+                PinRef::new(ramp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.ramp_source, 2, "age is the default channel");
+        assert!((look.ramp[0][1] - 0.0).abs() < 1.0e-6);
+        assert!((look.ramp[3][3] - 0.0).abs() < 1.0e-6);
+        assert!(ramp_of(&graph, render).is_some());
+    }
+
+    #[test]
+    fn a_temperature_ramp_keeps_its_kelvin_positions() {
+        let (mut graph, render, _) = scene();
+        let mut params = match ramp() {
+            NodeKind::ColourRamp(params) => params,
+            _ => unreachable!(),
+        };
+        params.channel = RampChannel::Temperature;
+        let ramp_node = graph
+            .add_node(NodeKind::ColourRamp(params))
+            .expect("a ramp");
+        graph
+            .add_link(
+                PinRef::new(ramp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        apply(&graph, render, &mut look);
+        assert_eq!(look.ramp_source, 0);
+        assert!((look.ramp[0][0] - 300.0).abs() < 1.0e-3);
+        assert!((look.ramp[3][0] - 920.0).abs() < 1.0e-3);
+    }
+
+    #[test]
+    fn a_map_and_an_adjust_follow_the_ramp() {
+        let (mut graph, render, _) = scene();
+        let ramp_node = graph.add_node(ramp()).expect("a ramp");
+        let adjust = graph
+            .add_node(NodeKind::ColourAdjust(ColourAdjustParams {
+                saturation: 0.0,
+                ..ColourAdjustParams::default()
+            }))
+            .expect("an adjust");
+        let map = graph
+            .add_node(NodeKind::GradientMap(GradientMapParams {
+                strength: 0.5,
+                invert: false,
+            }))
+            .expect("a map");
+        for (from, to) in [(ramp_node, adjust), (adjust, map), (map, render)] {
+            graph
+                .add_link(
+                    PinRef::new(from, Pin::output(PinKind::Colour)),
+                    PinRef::new(to, Pin::input(PinKind::Colour)),
+                )
+                .expect("link");
+        }
+        assert_eq!(chain(&graph, render), vec![map, adjust, ramp_node]);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        // The end stop was orange, the map halves it, the adjust greys it out.
+        assert!(look.ramp[3][1] > 0.0);
+        assert!((look.ramp[3][1] - look.ramp[3][2]).abs() < 1.0e-5);
+        assert!((look.ramp[3][1] - look.ramp[3][3]).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn a_render_with_no_colour_wire_keeps_the_preset_ramp() {
+        let (graph, render, _) = scene();
+        let mut look = LookSettings::fire();
+        assert!(!apply(&graph, render, &mut look));
+        assert_eq!(look.ramp, openember_render::fire_ramp());
+    }
+}

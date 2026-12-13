@@ -14,6 +14,12 @@ impl State {
         ui_output: &UiOutput,
         paint_jobs: &[egui::ClippedPrimitive],
     ) -> Result<(Vec<wgpu::CommandBuffer>, bool), AppError> {
+        // The colour nodes wired into the Render node colour this frame, so a
+        // ramp edit shows without reloading the scene.
+        let mut look = self.ui.look;
+        if crate::colour_map::apply_document(&self.document.graph, &mut look) {
+            self.ui.look = look;
+        }
         let pixels_per_point = self.egui_ctx.pixels_per_point();
         let screen = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.size[0], self.size[1]],

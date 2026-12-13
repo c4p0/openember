@@ -44,6 +44,8 @@ pub enum PinKind {
     Simulation,
     /// A number that moves over the timeline.
     Modulator,
+    /// A colour ramp that colours the render.
+    Colour,
 }
 
 impl PinKind {
@@ -57,6 +59,7 @@ impl PinKind {
             Self::Mask => "mask",
             Self::Simulation => "simulation",
             Self::Modulator => "modulator",
+            Self::Colour => "colour",
         }
     }
 }

@@ -71,7 +71,9 @@ impl State {
         self.ui.scene_label = Some(self.document.name.clone());
         let compiled =
             crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;
-        self.ui.look = crate::look_map::look_from(&compiled.render);
+        let mut look = crate::look_map::look_from(&compiled.render);
+        crate::colour_map::apply_document(&self.document.graph, &mut look);
+        self.ui.look = look;
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
         self.graph_force_scale = force_scale(&compiled.masks);
@@ -119,7 +121,9 @@ impl State {
         self.ui.pitch = camera.pitch;
         self.ui.focal_length = camera.focal_length;
         self.ui.aperture = camera.aperture;
-        self.ui.look = crate::look_map::look_from(&compiled.render);
+        let mut look = crate::look_map::look_from(&compiled.render);
+        crate::colour_map::apply_document(&self.document.graph, &mut look);
+        self.ui.look = look;
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
         self.graph_force_scale = force_scale(&compiled.masks);

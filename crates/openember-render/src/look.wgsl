@@ -19,7 +19,7 @@ struct Look {
     ramp: array<vec4<f32>, 4>,
     // pass id, velocity scale, pressure scale, unused
     pass_info: vec4<f32>,
-    // isosurface threshold, shaded light gain, unused, unused
+    // isosurface threshold, shaded light gain, ramp source, ramp scale
     pass_extra: vec4<f32>,
 };
 

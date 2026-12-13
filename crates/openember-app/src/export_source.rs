@@ -77,6 +77,7 @@ impl SceneSource {
             VolumeRenderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8UnormSrgb)
                 .map_err(|error| error.to_string())?;
         let mut look = crate::look_map::look_from(&compiled.render);
+        crate::colour_map::apply_document(&document.graph, &mut look);
         let pass = pass_for(&settings.pass);
         look.pass = pass.id();
         look.quality = 1;
