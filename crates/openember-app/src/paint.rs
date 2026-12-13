@@ -252,7 +252,7 @@ impl State {
                 paused,
             );
             // Wait for the render before the clock stops, so this row is the
-            // render's own time and the three rows add up to the frame.
+            // render's own time and the rows add up to the frame.
             let _ = self.device.poll(wgpu::PollType::Wait {
                 submission_index: None,
                 timeout: None,
