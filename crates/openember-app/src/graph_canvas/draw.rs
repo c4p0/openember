@@ -233,6 +233,8 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
         openember_graph::NodeKind::ParticleEmitter(_) => Some(("puffs", theme::NOTICE)),
         openember_graph::NodeKind::CylinderCollider(_) => Some(("cylinder", theme::NOTICE)),
         openember_graph::NodeKind::Modulator(params) => Some((params.kind.label(), theme::NOTICE)),
+        openember_graph::NodeKind::Skybox(_) => Some(("sky", theme::NOTICE)),
+        openember_graph::NodeKind::Ground(_) => Some(("ground", theme::NOTICE)),
         openember_graph::NodeKind::PointLight(_) => Some(("point", theme::NOTICE)),
         openember_graph::NodeKind::DirectionalLight(_) => Some(("key", theme::NOTICE)),
         openember_graph::NodeKind::Ambient(_) => Some(("ambient", theme::NOTICE)),

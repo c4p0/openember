@@ -16,6 +16,7 @@ mod library_mesh;
 mod library_motion;
 mod library_scene;
 mod library_shapes;
+mod library_sky;
 mod library_slabs;
 mod library_smoke;
 mod look;
@@ -52,6 +53,7 @@ pub use library_mesh::{CHALICE, FUNNEL, chalice_smoke_document, funnel_flame_doc
 pub use library_motion::{pulsing_jet_document, sweeping_flame_document};
 pub use library_scene::single_light_document;
 pub use library_shapes::cone_flame_document;
+pub use library_sky::dusk_plume_document;
 pub use library_slabs::{floor_mask_document, smoke_block_document};
 pub use library_smoke::{
     chimney_smoke_document, dry_ice_document, dust_devil_document, ghost_wisp_document,
@@ -62,7 +64,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 50] = [
+pub const GRAPH_PRESET_NAMES: [&str; 51] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -113,6 +115,7 @@ pub const GRAPH_PRESET_NAMES: [&str; 50] = [
     "pulse_rate",
     "colour_fade",
     "single_light",
+    "dusk_plume",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -167,6 +170,7 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "pulse_rate" => Some(pulse_rate_document()),
         "colour_fade" => Some(colour_fade_document()),
         "single_light" => Some(single_light_document()),
+        "dusk_plume" => Some(dusk_plume_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;

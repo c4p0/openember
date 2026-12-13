@@ -1,8 +1,8 @@
 //! Turns the scene nodes wired into the Render node into the renderer's look.
 
 use openember_graph::{
-    AmbientParams, CameraNodeParams, Direction, DirectionalLightParams, Graph, NodeKind, PinKind,
-    PointLightParams, ToneCurveParams, TonePreset,
+    AmbientParams, CameraNodeParams, Direction, DirectionalLightParams, Graph, GroundParams,
+    NodeKind, PinKind, PointLightParams, SkyboxParams, ToneCurveParams, TonePreset,
 };
 use openember_render::{LookLight, LookSettings};
 
@@ -19,6 +19,10 @@ pub struct Scene {
     pub camera: Option<CameraNodeParams>,
     /// The tone curve, if one is wired.
     pub tone: Option<ToneCurveParams>,
+    /// The sky behind the volume, if one is wired.
+    pub sky: Option<SkyboxParams>,
+    /// The floor under the volume, if one is wired.
+    pub ground: Option<GroundParams>,
 }
 
 impl Scene {
@@ -29,6 +33,8 @@ impl Scene {
             && self.ambient.is_none()
             && self.camera.is_none()
             && self.tone.is_none()
+            && self.sky.is_none()
+            && self.ground.is_none()
     }
 }
 
@@ -57,6 +63,8 @@ pub fn scene_of(graph: &Graph) -> Scene {
             NodeKind::Ambient(params) => scene.ambient = Some(params.clone()),
             NodeKind::Camera(params) => scene.camera = Some(params.clone()),
             NodeKind::ToneCurve(params) => scene.tone = Some(params.clone()),
+            NodeKind::Skybox(params) => scene.sky = Some(params.clone()),
+            NodeKind::Ground(params) => scene.ground = Some(params.clone()),
             _ => {}
         }
     }
@@ -92,12 +100,30 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
     if let Some(key) = &scene.key {
         look.key_direction = key.direction();
         look.key_intensity = key.intensity.max(0.0);
+        look.key_color = key.color;
     }
     if let Some(ambient) = &scene.ambient {
         look.ambient = ambient.intensity.max(0.0);
+        look.ambient_color = ambient.color;
     }
     if let Some(camera) = &scene.camera {
         look.exposure = camera.exposure;
+    }
+    if let Some(sky) = &scene.sky {
+        look.sky_top = sky.top;
+        look.sky_horizon = sky.horizon;
+        look.sky_bottom = sky.bottom;
+        look.sky_strength = sky.strength.max(0.0);
+        look.sky_noise = sky.noise.clamp(0.0, 1.0);
+        look.sky_stars = sky.stars.clamp(0.0, 1.0);
+    }
+    if let Some(ground) = &scene.ground {
+        look.ground_on = 1;
+        look.ground_height = ground.height;
+        look.ground_color = ground.color;
+        look.ground_roughness = ground.roughness.clamp(0.0, 1.0);
+        look.ground_soft = ground.soft_edge.max(0.0);
+        look.ground_shadows = u32::from(ground.receive_shadows);
     }
     if let Some(tone) = &scene.tone {
         look.tonemap =
@@ -251,6 +277,53 @@ mod tests {
         assert!((look.contrast - 1.2).abs() < 1.0e-6);
         assert!((look.exposure - 0.5).abs() < 1.0e-6);
         assert_eq!(look.curve, TonePreset::Aces.points());
+    }
+
+    #[test]
+    fn a_skybox_and_a_ground_land_in_the_look() {
+        let (mut graph, render) = render_graph();
+        let sky = graph
+            .add_node(NodeKind::Skybox(SkyboxParams::dusk()))
+            .expect("a sky");
+        wire(&mut graph, sky, render);
+        let floor = graph
+            .add_node(NodeKind::Ground(GroundParams {
+                height: -0.9,
+                receive_shadows: false,
+                ..GroundParams::default()
+            }))
+            .expect("a floor");
+        wire(&mut graph, floor, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert!((look.sky_strength - 0.85).abs() < 1.0e-6);
+        assert!(look.sky_stars > 0.0);
+        assert_eq!(look.ground_on, 1);
+        assert!((look.ground_height + 0.9).abs() < 1.0e-6);
+        assert_eq!(look.ground_shadows, 0);
+    }
+
+    #[test]
+    fn the_light_colours_reach_the_look() {
+        let (mut graph, render) = render_graph();
+        let key = graph
+            .add_node(NodeKind::DirectionalLight(DirectionalLightParams {
+                color: [1.0, 0.8, 0.6],
+                ..DirectionalLightParams::default()
+            }))
+            .expect("a key light");
+        wire(&mut graph, key, render);
+        let ambient = graph
+            .add_node(NodeKind::Ambient(AmbientParams {
+                color: [0.3, 0.5, 0.9],
+                ..AmbientParams::default()
+            }))
+            .expect("ambient");
+        wire(&mut graph, ambient, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert_eq!(look.key_color, [1.0, 0.8, 0.6]);
+        assert_eq!(look.ambient_color, [0.3, 0.5, 0.9]);
     }
 
     #[test]

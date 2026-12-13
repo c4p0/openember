@@ -17,8 +17,8 @@ mod pressure;
 
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub use look::{
-    LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp, fire_ramp,
-    primary_steps, ramp_by_name, smoke_ramp,
+    LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp,
+    fire_ramp, primary_steps, ramp_by_name, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;

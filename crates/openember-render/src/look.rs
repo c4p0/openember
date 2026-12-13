@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 76;
+pub const LOOK_FLOATS: usize = 104;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +99,34 @@ pub struct LookSettings {
     pub curve_on: u32,
     /// Contrast around the middle grey, applied after the tone curve.
     pub contrast: f32,
+    /// Colour of the key light, 0 to 1 per channel.
+    pub key_color: [f32; 3],
+    /// Colour of the light from every side.
+    pub ambient_color: [f32; 3],
+    /// Sky colour at the top.
+    pub sky_top: [f32; 3],
+    /// Sky colour at the horizon.
+    pub sky_horizon: [f32; 3],
+    /// Sky colour below the horizon.
+    pub sky_bottom: [f32; 3],
+    /// Zero turns the sky node off, so the Render background is drawn.
+    pub sky_strength: f32,
+    /// Grain mixed into the sky.
+    pub sky_noise: f32,
+    /// How many stars show in the sky.
+    pub sky_stars: f32,
+    /// Zero turns the ground node off, so no floor is drawn.
+    pub ground_on: u32,
+    /// Height of the floor in metres from the box centre.
+    pub ground_height: f32,
+    /// Colour of the floor.
+    pub ground_color: [f32; 3],
+    /// 0 is a mirror, 1 is fully matte.
+    pub ground_roughness: f32,
+    /// How far the floor takes to fade into the sky, in metres.
+    pub ground_soft: f32,
+    /// True when the volume darkens the floor under it.
+    pub ground_shadows: u32,
 }
 
 impl Default for LookSettings {
@@ -143,6 +171,20 @@ impl LookSettings {
             ],
             curve_on: 0,
             contrast: 1.0,
+            key_color: [1.0; 3],
+            ambient_color: [1.0; 3],
+            sky_top: [0.05, 0.09, 0.20],
+            sky_horizon: [0.42, 0.30, 0.32],
+            sky_bottom: [0.03, 0.03, 0.05],
+            sky_strength: 0.0,
+            sky_noise: 0.0,
+            sky_stars: 0.0,
+            ground_on: 0,
+            ground_height: -1.0,
+            ground_color: [0.16, 0.15, 0.15],
+            ground_roughness: 0.85,
+            ground_soft: 1.6,
+            ground_shadows: 1,
         }
     }
 
@@ -181,6 +223,20 @@ impl LookSettings {
             ],
             curve_on: 0,
             contrast: 1.0,
+            key_color: [1.0; 3],
+            ambient_color: [1.0; 3],
+            sky_top: [0.05, 0.09, 0.20],
+            sky_horizon: [0.42, 0.30, 0.32],
+            sky_bottom: [0.03, 0.03, 0.05],
+            sky_strength: 0.0,
+            sky_noise: 0.0,
+            sky_stars: 0.0,
+            ground_on: 0,
+            ground_height: -1.0,
+            ground_color: [0.16, 0.15, 0.15],
+            ground_roughness: 0.85,
+            ground_soft: 1.6,
+            ground_shadows: 1,
         }
     }
 
@@ -221,6 +277,25 @@ impl LookSettings {
         // What the ramp reads along, and the scale it is sampled on.
         out[74] = self.ramp_source as f32;
         out[75] = self.ramp_scale.max(1.0e-4);
+        // Key and ambient light, colour and strength.
+        out[76..79].copy_from_slice(&self.key_color);
+        out[79] = self.key_intensity;
+        out[80..83].copy_from_slice(&self.ambient_color);
+        out[83] = self.ambient;
+        // Sky: three stops, then strength, grain and stars.
+        out[84..87].copy_from_slice(&self.sky_top);
+        out[87] = self.sky_strength;
+        out[88..91].copy_from_slice(&self.sky_horizon);
+        out[91] = self.sky_noise;
+        out[92..95].copy_from_slice(&self.sky_bottom);
+        out[95] = self.sky_stars;
+        // Ground: on, height, roughness, soft edge, then colour and shadows.
+        out[96] = f32::from(u8::from(self.ground_on > 0));
+        out[97] = self.ground_height;
+        out[98] = self.ground_roughness;
+        out[99] = self.ground_soft;
+        out[100..103].copy_from_slice(&self.ground_color);
+        out[103] = f32::from(u8::from(self.ground_shadows > 0));
         out
     }
 }

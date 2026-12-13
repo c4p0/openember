@@ -21,7 +21,68 @@ struct Look {
     pass_info: vec4<f32>,
     // isosurface threshold, shaded light gain, ramp source, ramp scale
     pass_extra: vec4<f32>,
+    // key light colour, strength
+    key: vec4<f32>,
+    // ambient light colour, strength
+    ambient: vec4<f32>,
+    // sky top colour, strength
+    sky_top: vec4<f32>,
+    // sky horizon colour, grain
+    sky_horizon: vec4<f32>,
+    // sky bottom colour, stars
+    sky_bottom: vec4<f32>,
+    // ground on, height, roughness, soft edge
+    ground: vec4<f32>,
+    // ground colour, receives shadows
+    ground_color: vec4<f32>,
 };
+
+// The light that comes from every side, colour included.
+fn look_ambient() -> vec3<f32> {
+    return look.ambient.rgb * max(look.ambient.a, 0.0);
+}
+
+// The key light, colour included.
+fn look_key() -> vec3<f32> {
+    return look.key.rgb * max(look.key.a, 0.0);
+}
+
+// A cheap direction hash, so the sky grain has no seam.
+fn sky_hash(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.1031);
+    q = q + vec3<f32>(dot(q, q.yzx + 33.33));
+    return fract((q.x + q.y) * q.z);
+}
+
+// The sky node: a three stop vertical gradient with grain and stars.
+fn look_sky(direction: vec3<f32>) -> vec3<f32> {
+    // The raymarch looks across the horizon line, so the sky stretches the
+    // height of the ray: a plain mix would leave the whole frame at the
+    // horizon colour.
+    // The ray points from the eye, and the shader's up axis runs the other
+    // way, so the height is negated here.
+    let up = clamp(-direction.y * 4.0, -1.0, 1.0);
+    let above = pow(max(up, 0.0), 0.6);
+    let below = pow(max(-up, 0.0), 0.6);
+    var color = mix(look.sky_horizon.rgb, look.sky_top.rgb, above);
+    color = mix(color, look.sky_bottom.rgb, below);
+    let grain = look.sky_horizon.w;
+    if (grain > 0.0) {
+        let cell = floor(normalize(direction) * 260.0);
+        let shift = (sky_hash(cell) - 0.5) * grain;
+        color = max(color + vec3<f32>(shift), vec3<f32>(0.0));
+    }
+    let stars = look.sky_bottom.w;
+    if (stars > 0.0 && up > 0.02) {
+        let cell = floor(normalize(direction) * 520.0);
+        let pick = sky_hash(cell);
+        if (pick > 1.0 - stars * 0.02) {
+            let bright = (pick - (1.0 - stars * 0.02)) / max(stars * 0.02, 1.0e-5);
+            color = color + vec3<f32>(bright * 0.9 * smoothstep(0.0, 0.2, up));
+        }
+    }
+    return color * max(look.sky_top.w, 0.0);
+}
 
 // The render pass the raymarch writes, see `Pass::id`.
 fn pass_id() -> u32 {

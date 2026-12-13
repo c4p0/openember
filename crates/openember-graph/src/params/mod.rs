@@ -16,6 +16,7 @@ mod scene;
 mod shape;
 mod shape_nodes;
 mod simulation;
+mod sky;
 
 pub use channel_mask::ChannelMask;
 pub use collider::{ColliderKind, ColliderParams};
@@ -41,3 +42,4 @@ pub use shape_nodes::{
     ShapeTransformParams,
 };
 pub use simulation::SimulationParams;
+pub use sky::{GroundParams, SkyboxParams};

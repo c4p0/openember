@@ -3,8 +3,8 @@
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
-    AmbientParams, CameraNodeParams, DirectionalLightParams, Graph, NodeId, NodeKind,
-    PointLightParams, ToneCurveParams,
+    AmbientParams, CameraNodeParams, DirectionalLightParams, Graph, GroundParams, NodeId, NodeKind,
+    PointLightParams, SkyboxParams, ToneCurveParams,
 };
 use openember_ui::theme;
 
@@ -30,6 +30,12 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::ToneCurve(params) => {
             changed |= tone(ui, id, params);
+        }
+        NodeKind::Skybox(params) => {
+            changed |= skybox(ui, id, params);
+        }
+        NodeKind::Ground(params) => {
+            changed |= ground(ui, id, params);
         }
         _ => return false,
     }
@@ -139,6 +145,71 @@ fn tone(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
     changed
 }
 
+fn skybox(ui: &mut Ui, id: NodeId, params: &mut SkyboxParams) -> bool {
+    section(ui, "Skybox", "☀ a gradient sky behind the volume");
+    let mut changed = colour_row(ui, id, &mut params.top);
+    changed |= colour_row_named(ui, "Horizon", &mut params.horizon);
+    changed |= colour_row_named(ui, "Bottom", &mut params.bottom);
+    changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
+    changed |= row(ui, "Grain", &mut params.noise, 0.01, 0.0..=1.0);
+    changed |= row(ui, "Stars", &mut params.stars, 0.01, 0.0..=1.0);
+    ui.horizontal(|ui| {
+        if ui.button("Dusk").clicked() {
+            *params = SkyboxParams::dusk();
+            changed = true;
+        }
+    });
+    sky_bar(ui, params);
+    changed
+}
+
+fn ground(ui: &mut Ui, id: NodeId, params: &mut GroundParams) -> bool {
+    section(ui, "Ground", "▬ a floor that takes the shadow");
+    let mut changed = colour_row(ui, id, &mut params.color);
+    changed |= row(ui, "Height (m)", &mut params.height, 0.01, -4.0..=4.0);
+    changed |= row(ui, "Roughness", &mut params.roughness, 0.01, 0.0..=1.0);
+    changed |= row(ui, "Soft edge (m)", &mut params.soft_edge, 0.05, 0.0..=8.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Receive shadows")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.checkbox(&mut params.receive_shadows, "").changed();
+    });
+    changed
+}
+
+/// A small strip of the sky gradient, so the three stops read at a glance.
+fn sky_bar(ui: &mut Ui, params: &SkyboxParams) {
+    let width = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 18.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    for slice in 0..32 {
+        let t0 = slice as f32 / 32.0;
+        let t1 = (slice + 1) as f32 / 32.0;
+        let colour = params.sample(0.5 - t0);
+        let left = rect.min.x + rect.width() * t0;
+        let right = rect.min.x + rect.width() * t1;
+        painter.rect_filled(
+            egui::Rect::from_min_max(pos2(left, rect.min.y), pos2(right, rect.max.y)),
+            0.0,
+            Color32::from_rgb(
+                (colour[0].clamp(0.0, 1.0) * 255.0) as u8,
+                (colour[1].clamp(0.0, 1.0) * 255.0) as u8,
+                (colour[2].clamp(0.0, 1.0) * 255.0) as u8,
+            ),
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        3.0,
+        Stroke::new(1.0, theme::LINE),
+        egui::StrokeKind::Inside,
+    );
+}
+
 fn preset_row(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -236,6 +307,20 @@ fn curve_widget(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
             .size(theme::FONT_SMALL)
             .color(theme::FAINT),
     );
+    changed
+}
+
+fn colour_row_named(ui: &mut Ui, name: &str, color: &mut [f32; 3]) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(name)
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.color_edit_button_rgb(color).changed();
+    });
     changed
 }
 

@@ -4,10 +4,10 @@ use std::fmt;
 
 use crate::params::{
     AmbientParams, CameraNodeParams, ColliderParams, ColourAdjustParams, ColourRampParams,
-    DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams, ModulatorParams,
-    ParticleParams, PointLightParams, RenderParams, ShapeBlendParams, ShapeModifierParams,
-    ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams, ToneCurveParams,
-    VolumeMaskParams,
+    DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams, GroundParams,
+    ModulatorParams, ParticleParams, PointLightParams, RenderParams, ShapeBlendParams,
+    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
+    SkyboxParams, ToneCurveParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,10 @@ pub enum NodeKind {
     Camera(CameraNodeParams),
     /// The tone curve of the image.
     ToneCurve(ToneCurveParams),
+    /// The sky behind the volume.
+    Skybox(SkyboxParams),
+    /// The floor under the volume.
+    Ground(GroundParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -104,6 +108,8 @@ impl NodeKind {
             Self::Ambient(_) => "Ambient",
             Self::Camera(_) => "Camera",
             Self::ToneCurve(_) => "Tone Curve",
+            Self::Skybox(_) => "Skybox",
+            Self::Ground(_) => "Ground",
             Self::Render(_) => "Render",
         }
     }
@@ -130,7 +136,9 @@ impl NodeKind {
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
             | Self::Camera(_)
-            | Self::ToneCurve(_) => &[PinKind::Scene],
+            | Self::ToneCurve(_)
+            | Self::Skybox(_)
+            | Self::Ground(_) => &[PinKind::Scene],
             Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
                 &[PinKind::Colour]
             }
@@ -164,7 +172,9 @@ impl NodeKind {
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
             | Self::Camera(_)
-            | Self::ToneCurve(_) => &[PinKind::Scene],
+            | Self::ToneCurve(_)
+            | Self::Skybox(_)
+            | Self::Ground(_) => &[PinKind::Scene],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -213,6 +223,8 @@ impl NodeKind {
             Self::Ambient(AmbientParams::default()),
             Self::Camera(CameraNodeParams::default()),
             Self::ToneCurve(ToneCurveParams::default()),
+            Self::Skybox(SkyboxParams::default()),
+            Self::Ground(GroundParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -247,6 +259,8 @@ impl NodeKind {
             Self::Ambient(params) => params.summary(),
             Self::Camera(params) => params.summary(),
             Self::ToneCurve(params) => params.summary(),
+            Self::Skybox(params) => params.summary(),
+            Self::Ground(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

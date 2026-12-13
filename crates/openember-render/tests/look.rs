@@ -31,7 +31,7 @@ fn the_look_reaches_the_uniform_block() {
     look.shade_gain = 3.0;
     look.lights[0] = light([0.1, 0.2, 0.3], 0.6);
     let packed = look.pack();
-    assert_eq!(packed.len(), 76);
+    assert_eq!(packed.len(), openember_render::LOOK_FLOATS);
     assert_eq!(packed[0], 1.0, "enabled");
     assert_eq!(packed[1], 1.0, "filmic");
     assert_eq!(packed[2], 1.0, "gradient");
