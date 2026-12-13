@@ -98,6 +98,8 @@ struct ScalarBuffers {
     density: wgpu::Buffer,
     temperature: wgpu::Buffer,
     fuel: wgpu::Buffer,
+    /// The age of the smoke at each cell, in seconds.
+    age: wgpu::Buffer,
 }
 
 struct Level {
@@ -120,6 +122,7 @@ struct Layouts {
     advect_velocity: wgpu::BindGroupLayout,
     advect_scalars: wgpu::BindGroupLayout,
     advect_fuel: wgpu::BindGroupLayout,
+    advect_age: wgpu::BindGroupLayout,
     boundaries: wgpu::BindGroupLayout,
     forces: wgpu::BindGroupLayout,
     curl: wgpu::BindGroupLayout,
@@ -138,6 +141,7 @@ struct Pipelines {
     advect_velocity: wgpu::ComputePipeline,
     advect_scalars: wgpu::ComputePipeline,
     advect_fuel: wgpu::ComputePipeline,
+    advect_age: wgpu::ComputePipeline,
     boundaries: wgpu::ComputePipeline,
     forces: wgpu::ComputePipeline,
     curl: wgpu::ComputePipeline,
@@ -162,6 +166,7 @@ struct BindGroups {
     advect_velocity: [wgpu::BindGroup; 2],
     advect_scalars: [wgpu::BindGroup; 2],
     advect_fuel: [wgpu::BindGroup; 2],
+    advect_age: [wgpu::BindGroup; 2],
     boundaries: [wgpu::BindGroup; 2],
     forces: [wgpu::BindGroup; 2],
     curl: [wgpu::BindGroup; 2],
@@ -178,6 +183,7 @@ struct BindGroups {
     emit: [wgpu::BindGroup; 2],
     field_density: [wgpu::BindGroup; 2],
     field_temperature: [wgpu::BindGroup; 2],
+    field_age: [wgpu::BindGroup; 2],
     max_speed: [wgpu::BindGroup; 2],
 }
 
@@ -194,6 +200,7 @@ pub struct GpuSolver {
     level_dims: Vec<[u32; 3]>,
     density_texture: wgpu::Texture,
     temperature_texture: wgpu::Texture,
+    age_texture: wgpu::Texture,
     max_speed_buffer: wgpu::Buffer,
     max_speed_readback: wgpu::Buffer,
     emit_noise: f32,
@@ -390,9 +397,11 @@ impl GpuSolver {
             .collect();
         let density_texture = field_texture(&device, "density field", grid.size);
         let temperature_texture = field_texture(&device, "temperature field", grid.size);
+        let age_texture = field_texture(&device, "age field", grid.size);
         let density_view = density_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let temperature_view =
             temperature_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let divergence = storage_buffer(&device, "divergence", bytes);
         let max_speed_buffer = storage_buffer(&device, "max speed", 4);
         let max_speed_readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -458,6 +467,18 @@ impl GpuSolver {
                 &device,
                 "advect fuel layout",
                 &[(0, true), (1, true), (2, true), (10, true), (11, false)],
+            ),
+            advect_age: storage_layout(
+                &device,
+                "advect age layout",
+                &[
+                    (0, true),
+                    (1, true),
+                    (2, true),
+                    (36, true),
+                    (34, true),
+                    (35, false),
+                ],
             ),
             boundaries: storage_layout(
                 &device,
@@ -599,6 +620,16 @@ impl GpuSolver {
             })
             .collect();
         emit_entries.push(wgpu::BindGroupLayoutEntry {
+            binding: 8,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: false },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        });
+        emit_entries.push(wgpu::BindGroupLayoutEntry {
             binding: 7,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::StorageTexture {
@@ -658,6 +689,13 @@ impl GpuSolver {
                 &uniform_layout,
                 &layouts.advect_fuel,
                 "advect_fuel",
+            ),
+            advect_age: pipeline(
+                &device,
+                &shader,
+                &uniform_layout,
+                &layouts.advect_age,
+                "advect_age",
             ),
             boundaries: pipeline(
                 &device,
@@ -818,6 +856,32 @@ impl GpuSolver {
                         (7, &buffers.scalars[0].density),
                         (8, &buffers.scalars[1].temperature),
                         (9, &buffers.scalars[0].temperature),
+                    ],
+                ),
+            ],
+            advect_age: [
+                bind_group(
+                    &device,
+                    &layouts.advect_age,
+                    &[
+                        (0, &buffers.velocity[0].x),
+                        (1, &buffers.velocity[0].y),
+                        (2, &buffers.velocity[0].z),
+                        (36, &buffers.scalars[0].density),
+                        (34, &buffers.scalars[0].age),
+                        (35, &buffers.scalars[1].age),
+                    ],
+                ),
+                bind_group(
+                    &device,
+                    &layouts.advect_age,
+                    &[
+                        (0, &buffers.velocity[1].x),
+                        (1, &buffers.velocity[1].y),
+                        (2, &buffers.velocity[1].z),
+                        (36, &buffers.scalars[1].density),
+                        (34, &buffers.scalars[1].age),
+                        (35, &buffers.scalars[0].age),
                     ],
                 ),
             ],
@@ -1182,6 +1246,7 @@ impl GpuSolver {
                     &buffers.scalars[0].density,
                     &buffers.scalars[0].temperature,
                     &buffers.velocity[0].y,
+                    &buffers.scalars[0].age,
                     &buffers.noise,
                     &buffers.noise[0],
                     &density_view,
@@ -1192,6 +1257,7 @@ impl GpuSolver {
                     &buffers.scalars[1].density,
                     &buffers.scalars[1].temperature,
                     &buffers.velocity[1].y,
+                    &buffers.scalars[1].age,
                     &buffers.noise,
                     &buffers.noise[0],
                     &density_view,
@@ -1224,6 +1290,10 @@ impl GpuSolver {
                     &buffers.scalars[1].temperature,
                     &temperature_view,
                 ),
+            ],
+            field_age: [
+                field_bind_group(&device, &field_layout, &buffers.scalars[0].age, &age_view),
+                field_bind_group(&device, &field_layout, &buffers.scalars[1].age, &age_view),
             ],
             max_speed: [
                 bind_group(
@@ -1291,6 +1361,7 @@ impl GpuSolver {
             level_dims,
             density_texture,
             temperature_texture,
+            age_texture,
             max_speed_buffer,
             max_speed_readback,
             emit_noise: 0.0,
@@ -1331,6 +1402,11 @@ impl GpuSolver {
     /// The live temperature field as a 3D texture.
     pub fn temperature_texture(&self) -> &wgpu::Texture {
         &self.temperature_texture
+    }
+
+    /// The smoke age field as a 3D texture, in seconds.
+    pub fn age_texture(&self) -> &wgpu::Texture {
+        &self.age_texture
     }
 
     /// Runs a device-side plume emitter, then leaves the state on the device.
@@ -1464,6 +1540,11 @@ impl GpuSolver {
             &self.pipelines.field_to_texture,
             &self.bindings.field_temperature[parity],
         );
+        self.run(
+            encoder,
+            &self.pipelines.field_to_texture,
+            &self.bindings.field_age[parity],
+        );
     }
 
     /// The density buffer for the current ping-pong parity, as an `f32`
@@ -1476,6 +1557,11 @@ impl GpuSolver {
     /// [`GpuSolver::density_buffer`].
     pub fn temperature_buffer(&self) -> &wgpu::Buffer {
         &self.buffers.scalars[self.parity as usize].temperature
+    }
+
+    /// The smoke age buffer for the current parity, in seconds.
+    pub fn age_buffer(&self) -> &wgpu::Buffer {
+        &self.buffers.scalars[self.parity as usize].age
     }
 
     /// Writes the internal fuel field. The length must match the grid.
@@ -1861,6 +1947,11 @@ impl GpuSolver {
             &self.pipelines.advect_fuel,
             &self.bindings.advect_fuel[current],
         );
+        self.run(
+            encoder,
+            &self.pipelines.advect_age,
+            &self.bindings.advect_age[current],
+        );
         self.parity = !self.parity;
         let current = self.parity as usize;
 
@@ -2116,6 +2207,7 @@ fn emit_bind_group(
     density: &wgpu::Buffer,
     temperature: &wgpu::Buffer,
     velocity_y: &wgpu::Buffer,
+    age: &wgpu::Buffer,
     noise: &[wgpu::Buffer; 3],
     field: &wgpu::Buffer,
     texture: &wgpu::TextureView,
@@ -2155,6 +2247,10 @@ fn emit_bind_group(
             wgpu::BindGroupEntry {
                 binding: 7,
                 resource: wgpu::BindingResource::TextureView(texture),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: age.as_entire_binding(),
             },
         ],
     })
@@ -2206,6 +2302,7 @@ fn scalar_buffers(device: &wgpu::Device, label: &str, size: u64) -> ScalarBuffer
         density: storage_buffer(device, &format!("{label} density"), size),
         temperature: storage_buffer(device, &format!("{label} temperature"), size),
         fuel: storage_buffer(device, &format!("{label} fuel"), size),
+        age: storage_buffer(device, &format!("{label} age"), size),
     }
 }
 

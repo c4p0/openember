@@ -88,6 +88,12 @@ struct Uniforms {
 @group(1) @binding(31) var<storage, read_write> pressure_dst: array<f32>;
 @group(1) @binding(32) var<storage, read> pressure_final: array<f32>;
 @group(1) @binding(33) var<storage, read> vy_ro: array<f32>;
+// The smoke age, in seconds. It is advected with the other scalars and reset
+// where the emitter writes new smoke.
+@group(1) @binding(34) var<storage, read> age_src: array<f32>;
+@group(1) @binding(35) var<storage, read_write> age_dst: array<f32>;
+// The same density, read only, for the age pass.
+@group(1) @binding(36) var<storage, read> rho_ro: array<f32>;
 
 struct Cell {
     base: vec3<u32>,
@@ -182,6 +188,22 @@ fn interp_temp(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_age(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let c00 = age_src[b] + (age_src[b + x] - age_src[b]) * t.x;
+    let c10 = age_src[b + y] + (age_src[b + y + x] - age_src[b + y]) * t.x;
+    let c01 = age_src[b + z] + (age_src[b + z + x] - age_src[b + z]) * t.x;
+    let c11 =
+        age_src[b + z + y] + (age_src[b + z + y + x] - age_src[b + z + y]) * t.x;
+    let c0 = c00 + (c10 - c00) * t.y;
+    let c1 = c01 + (c11 - c01) * t.y;
+    return c0 + (c1 - c0) * t.z;
+}
+
+fn sample_age(p: vec3<f32>) -> f32 {
+    let c = cell_coordinates(p);
+    return interp_age(base_index(c), offset_x(c), offset_y(c), offset_z(c), c.t);
 }
 
 fn interp_fuel(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
@@ -434,6 +456,25 @@ fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         fuel_dst[i] = sample_fuel(back);
     }
+}
+
+// Age is a passive scalar that gains the step time as it travels, so every
+// cell that carries smoke records how long it has been burning. A cell with no
+// smoke has no age. It runs in its own pass because the scalar pass is already
+// at the storage buffer limit on some devices.
+@compute @workgroup_size(8, 8, 2)
+fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    if (rho_ro[i] <= 1.0e-4) {
+        age_dst[i] = 0.0;
+        return;
+    }
+    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    age_dst[i] = max(sample_age(back), 0.0) + u.dt;
 }
 
 @compute @workgroup_size(8, 8, 2)

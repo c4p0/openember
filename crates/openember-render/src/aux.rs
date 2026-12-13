@@ -14,14 +14,20 @@ pub(crate) struct AuxFields {
     _velocity: Option<wgpu::Texture>,
     /// Texture behind [`Self::pressure_view`], kept alive.
     _pressure: Option<wgpu::Texture>,
+    /// Texture behind [`Self::age_view`], kept alive.
+    _age: Option<wgpu::Texture>,
     /// The zeros used when no field is set.
     dummy_velocity: wgpu::TextureView,
     /// The zeros used when no field is set.
     dummy_pressure: wgpu::TextureView,
+    /// The zeros used when no field is set.
+    dummy_age: wgpu::TextureView,
     /// What the shader reads as velocity.
     pub(crate) velocity_view: wgpu::TextureView,
     /// What the shader reads as pressure.
     pub(crate) pressure_view: wgpu::TextureView,
+    /// What the shader reads as smoke age.
+    pub(crate) age_view: wgpu::TextureView,
     /// Size of the real textures, zero when the dummies are bound.
     size: [u32; 3],
 }
@@ -31,13 +37,17 @@ impl AuxFields {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let velocity = dummy(device, "dummy velocity", wgpu::TextureFormat::Rgba32Float);
         let pressure = dummy(device, "dummy pressure", wgpu::TextureFormat::R32Float);
+        let age = dummy(device, "dummy age", wgpu::TextureFormat::R32Float);
         Self {
             _velocity: None,
             _pressure: None,
+            _age: None,
             dummy_velocity: velocity.clone(),
             dummy_pressure: pressure.clone(),
+            dummy_age: age.clone(),
             velocity_view: velocity,
             pressure_view: pressure,
+            age_view: age,
             size: [0; 3],
         }
     }
@@ -91,6 +101,21 @@ impl AuxFields {
         write(queue, velocity_texture, &rgba, 16, nx, ny, nz);
         write(queue, pressure_texture, pressure, 4, nx, ny, nz);
         Ok(())
+    }
+
+    /// Points the shader at a live age texture, kept alive here. Passing
+    /// `None` goes back to the zeros.
+    pub(crate) fn set_age(&mut self, texture: Option<&wgpu::Texture>) {
+        match texture {
+            Some(texture) => {
+                self.age_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                self._age = Some(texture.clone());
+            }
+            None => {
+                self._age = None;
+                self.age_view = self.dummy_age.clone();
+            }
+        }
     }
 
     /// Goes back to the zero textures.

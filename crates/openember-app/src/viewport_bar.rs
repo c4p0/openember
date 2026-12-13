@@ -53,17 +53,27 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
     }
 }
 
+/// Paints a line of text on an overlay chip, so it reads on any picture.
+fn chip_text(ui: &Ui, at: egui::Pos2, align: Align2, text: &str, size: f32, colour: egui::Color32) {
+    let painter = ui.painter();
+    let font = FontId::proportional(size);
+    let galley = painter.layout_no_wrap(text.to_owned(), font.clone(), colour);
+    let size = galley.size();
+    let (left, right) = match align {
+        Align2::RIGHT_TOP => (at.x - size.x - 6.0, at.x + 6.0),
+        _ => (at.x - 6.0, at.x + size.x + 6.0),
+    };
+    let chip = Rect::from_min_max(pos2(left, at.y - 3.0), pos2(right, at.y + size.y + 3.0));
+    painter.rect_filled(chip, theme::RADIUS_PANEL, theme::overlay());
+    painter.text(at, align, text, font, colour);
+    let _ = painter;
+}
+
 /// The pass name in the top right corner, plus a note under it.
 pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
-    let painter = ui.painter_at(viewport);
-    let at = pos2(viewport.max.x - 28.0, viewport.min.y + 14.0);
-    painter.text(
-        at,
-        Align2::RIGHT_TOP,
-        pass.label(),
-        FontId::proportional(13.0),
-        theme::text(),
-    );
+    // The bottom right corner, clear of the pass tabs and the Library button.
+    let at = pos2(viewport.max.x - 24.0, viewport.max.y - 40.0);
+    chip_text(ui, at, Align2::RIGHT_TOP, pass.label(), 13.0, theme::text());
     let sub = match pass {
         Pass::Beauty => "graded look",
         Pass::Density => "density, no lighting",
@@ -75,19 +85,21 @@ pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
         Pass::Isosurface => "density surface, gradient shading",
         Pass::Shaded => "graded look, stronger light",
     };
-    painter.text(
-        at + egui::vec2(0.0, 18.0),
+    chip_text(
+        ui,
+        at + egui::vec2(0.0, 22.0),
         Align2::RIGHT_TOP,
         sub,
-        FontId::proportional(11.0),
+        11.0,
         theme::muted(),
     );
     if !note.is_empty() {
-        painter.text(
-            pos2(viewport.min.x + 12.0, viewport.max.y - 10.0),
-            Align2::LEFT_BOTTOM,
+        chip_text(
+            ui,
+            pos2(viewport.min.x + 12.0, viewport.max.y - 18.0),
+            Align2::LEFT_TOP,
             note,
-            FontId::proportional(11.0),
+            11.0,
             theme::muted(),
         );
     }

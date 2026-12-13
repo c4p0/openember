@@ -18,12 +18,25 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
             changed |= ramp_bar(ui, id, params);
             changed |= stop_rows(ui, id, params);
             changed |= channel_row(ui, id, &mut params.channel);
+            if params.channel == RampChannel::Age {
+                changed |= ui
+                    .checkbox(&mut params.age_field, "Read the smoke age field")
+                    .on_hover_text(
+                        "Off, the Age channel reads the height in the box. On, it reads \
+                         how long the smoke has burned.",
+                    )
+                    .changed();
+            }
             changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
             ui.label(
                 RichText::new(format!(
                     "in {} positions, reads {}",
                     params.stops.len(),
-                    params.channel.name()
+                    if params.channel == RampChannel::Age && params.age_field {
+                        "the smoke age field"
+                    } else {
+                        params.channel.name()
+                    }
                 ))
                 .size(theme::FONT_SMALL)
                 .color(theme::faint()),

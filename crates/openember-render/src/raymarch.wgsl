@@ -28,6 +28,7 @@ struct Camera {
 @group(0) @binding(6) var<uniform> look: Look;
 @group(0) @binding(7) var velocity_volume: texture_3d<f32>;
 @group(0) @binding(8) var pressure_volume: texture_3d<f32>;
+@group(0) @binding(9) var age_volume: texture_3d<f32>;
 
 const NEAR_PLANE: f32 = 0.02;
 const FIRE_GAIN: f32 = 6.0;
@@ -157,8 +158,9 @@ fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
     return vec3<i32>(clamp(uvw * dimensions, vec3<f32>(0.0), dimensions - vec3<f32>(1.0)));
 }
 
-// The colour ramp reads one channel: 0 temperature, 1 density, 2 age (taken
-// from the height in the box), 3 speed. A temperature ramp keeps its kelvin
+// The colour ramp reads one channel: 0 temperature, 1 density, 2 age taken
+// from the height in the box, 3 speed, 4 the smoke age field. The age field is
+// in seconds, and a few seconds of travel covers the whole ramp. A temperature ramp keeps its kelvin
 // control points; every other channel is a 0 to 1 value scaled to the ramp.
 fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32> {
     let source = u32(look.pass_extra.z + 0.5);
@@ -171,6 +173,8 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
         t = (point.y - camera.bounds_min.y) / span;
     } else if (source == 3u) {
         t = length(sample_velocity(point)) * 0.25;
+    } else if (source == 4u) {
+        t = sample_age_field(point) / 4.0;
     }
     return look_ramp(clamp(t, 0.0, 1.0) * look.pass_extra.w);
 }
@@ -178,6 +182,12 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
 fn sample_velocity(position: vec3<f32>) -> vec3<f32> {
     let cell = aux_cell(position, textureDimensions(velocity_volume));
     return textureLoad(velocity_volume, cell, 0).rgb;
+}
+
+// Smoke age in seconds, from the solver's age field.
+fn sample_age_field(position: vec3<f32>) -> f32 {
+    let cell = aux_cell(position, textureDimensions(age_volume));
+    return textureLoad(age_volume, cell, 0).r;
 }
 
 fn sample_pressure(position: vec3<f32>) -> f32 {

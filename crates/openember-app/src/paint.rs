@@ -105,6 +105,8 @@ impl State {
                     self.solver.density_texture(),
                     self.solver.temperature_texture(),
                 )?;
+                self.renderer
+                    .set_age_gpu(&self.device, self.solver.age_texture());
             } else {
                 // A data pass needs the velocity and the pressure, which the
                 // density and temperature textures do not carry: read the

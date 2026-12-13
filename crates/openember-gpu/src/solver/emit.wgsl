@@ -52,6 +52,7 @@ struct Uniforms {
 @group(1) @binding(5) var<storage, read> noise_z: array<f32>;
 
 @group(1) @binding(6) var<storage, read> field_in: array<f32>;
+@group(1) @binding(8) var<storage, read_write> age: array<f32>;
 @group(1) @binding(7) var field_out: texture_storage_3d<r32float, write>;
 
 fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
@@ -121,6 +122,8 @@ fn emit(@builtin(global_invocation_id) gid: vec3<u32>) {
         temperature[i],
         u.emit_heat * (0.25 + 0.75 * falloff) * max(jitter, 0.3) * (0.75 + 0.5 * ragged),
     );
+    // New smoke starts its life here, so its age goes back to zero.
+    age[i] = 0.0;
     let lift = select(0.3, 0.02, side) * clamp(u.emit_heat / 1.5, 0.3, 3.0);
     velocity_y[i] = velocity_y[i] + lift * falloff * (0.6 + 0.8 * jitter);
 }

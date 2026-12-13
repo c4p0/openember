@@ -235,9 +235,13 @@ pub fn card_edge() -> Color32 {
     pick(CARD_EDGE, Color32::from_rgb(0xD6, 0xD6, 0xDC))
 }
 
-/// A dim overlay.
+/// A dim overlay. It is dark on the dark palette and near white on the light
+/// one, so the ink in front of it keeps its contrast either way.
 pub fn overlay() -> Color32 {
-    OVERLAY
+    pick(
+        OVERLAY,
+        Color32::from_rgba_premultiplied(0xE6, 0xE6, 0xE6, 0xF2),
+    )
 }
 
 /// An idle wire.

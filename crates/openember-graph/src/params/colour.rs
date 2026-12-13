@@ -99,6 +99,10 @@ pub struct ColourRampParams {
     pub stops: Vec<RampStop>,
     /// What the ramp reads along.
     pub channel: RampChannel,
+    /// True when the Age channel reads the solver's smoke age instead of the
+    /// height in the box. False keeps the old look, so a saved scene renders
+    /// the same as before.
+    pub age_field: bool,
     /// How much of the ramp colour is added to the look, 0 turns it off.
     pub strength: f32,
 }
@@ -111,12 +115,23 @@ impl Default for ColourRampParams {
                 RampStop::new(1.0, [0.98, 0.95, 0.90]),
             ],
             channel: RampChannel::Age,
+            age_field: false,
             strength: 1.0,
         }
     }
 }
 
 impl ColourRampParams {
+    /// The channel code the renderer reads. Code 2 is the height and code 4
+    /// is the smoke age field.
+    pub fn source_code(&self) -> u32 {
+        if self.channel == RampChannel::Age && self.age_field {
+            4
+        } else {
+            self.channel.code()
+        }
+    }
+
     /// Stops in ramp order, with the positions held in 0 to 1.
     pub fn ordered(&self) -> Vec<RampStop> {
         let mut stops = self.stops.clone();

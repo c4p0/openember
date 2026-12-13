@@ -326,6 +326,7 @@ impl VolumeRenderer {
                 // They are loaded with `textureLoad`, so no filtering.
                 aux_entry(7),
                 aux_entry(8),
+                aux_entry(9),
             ],
         });
         let volume_pipeline = make_pipeline(
@@ -606,6 +607,7 @@ impl VolumeRenderer {
             (&blue_noise_view, &shadow_view),
             &look_buffer,
             (&aux.velocity_view, &aux.pressure_view),
+            &aux.age_view,
         );
 
         Ok(Self {
@@ -705,6 +707,21 @@ impl VolumeRenderer {
         Ok(())
     }
 
+    /// Points the beauty pass at a live smoke age texture. The caller keeps
+    /// the texture alive; the renderer holds a handle until it is cleared.
+    pub fn set_age_gpu(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) {
+        self.aux.set_age(Some(texture));
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
+    }
+
+    /// Drops the age texture; the ramp then reads zero for the age field.
+    pub fn clear_age_gpu(&mut self, device: &wgpu::Device) {
+        self.aux.set_age(None);
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
+    }
+
     /// Drops the auxiliary fields; the data passes then read zero.
     pub fn clear_aux(&mut self) {
         self.aux.clear();
@@ -735,6 +752,7 @@ impl VolumeRenderer {
                     overlays,
                     &self.look_buffer,
                     aux,
+                    &self.aux.age_view,
                 )
             }
             None => make_volume_bind_group(
@@ -747,6 +765,7 @@ impl VolumeRenderer {
                 overlays,
                 &self.look_buffer,
                 aux,
+                &self.aux.age_view,
             ),
         };
         self.volume_bind_group_dirty = false;
@@ -806,6 +825,7 @@ impl VolumeRenderer {
                 (&self.blue_noise_view, &self.shadow_view),
                 &self.look_buffer,
                 (&self.aux.velocity_view, &self.aux.pressure_view),
+                &self.aux.age_view,
             );
         }
         upload_field(queue, &self.density, &volume.density, grid.size);
@@ -842,6 +862,7 @@ impl VolumeRenderer {
             (&self.blue_noise_view, &self.shadow_view),
             &self.look_buffer,
             (&self.aux.velocity_view, &self.aux.pressure_view),
+            &self.aux.age_view,
         );
         self.external_volume = Some((density.clone(), temperature.clone()));
         self.grid = grid;
@@ -1430,6 +1451,7 @@ impl VolumeRenderer {
             (&self.blue_noise_view, &self.shadow_view),
             &self.look_buffer,
             (&self.aux.velocity_view, &self.aux.pressure_view),
+            &self.aux.age_view,
         );
         self.samples = 0;
         self.hdr = Some(HdrTarget {
@@ -1982,6 +2004,7 @@ fn make_volume_bind_group_views(
     overlays: (&wgpu::TextureView, &wgpu::TextureView),
     look: &wgpu::Buffer,
     aux: (&wgpu::TextureView, &wgpu::TextureView),
+    age: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("GPU volume bind group"),
@@ -2023,6 +2046,10 @@ fn make_volume_bind_group_views(
                 binding: 8,
                 resource: wgpu::BindingResource::TextureView(aux.1),
             },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::TextureView(age),
+            },
         ],
     })
 }
@@ -2039,6 +2066,7 @@ fn make_volume_bind_group(
     overlays: (&wgpu::TextureView, &wgpu::TextureView),
     look: &wgpu::Buffer,
     aux: (&wgpu::TextureView, &wgpu::TextureView),
+    age: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let density_view = density.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D3),
@@ -2087,6 +2115,10 @@ fn make_volume_bind_group(
             wgpu::BindGroupEntry {
                 binding: 8,
                 resource: wgpu::BindingResource::TextureView(aux.1),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::TextureView(age),
             },
         ],
     })

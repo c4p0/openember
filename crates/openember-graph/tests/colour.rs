@@ -13,6 +13,7 @@ fn two_colour() -> ColourRampParams {
             RampStop::new(1.0, [1.0, 0.0, 0.0]),
         ],
         channel: RampChannel::Age,
+        age_field: false,
         strength: 1.0,
     }
 }

@@ -67,12 +67,18 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
         match &node.kind {
             NodeKind::ColourRamp(params) => {
                 look.ramp = pack_ramp(params);
-                look.ramp_source = params.channel.code();
-                look.ramp_scale = if params.channel == RampChannel::Temperature {
-                    1.0
+                let age_field = params.age_field || std::env::var("OPENEMBER_AGE").is_ok();
+                look.ramp_source = if age_field && params.channel == RampChannel::Age {
+                    4
                 } else {
-                    1000.0
+                    params.source_code()
                 };
+                look.ramp_scale =
+                    if params.channel == RampChannel::Temperature || params.source_code() == 4 {
+                        1.0
+                    } else {
+                        1000.0
+                    };
                 changed = true;
             }
             NodeKind::GradientMap(params) => {

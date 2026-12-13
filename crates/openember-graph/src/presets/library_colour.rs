@@ -47,6 +47,7 @@ pub fn colour_fade_document() -> Document {
             RampStop::new(0.55, [0.05, 0.42, 0.10]),
         ],
         channel: RampChannel::Age,
+        age_field: false,
         strength: 1.0,
     };
 

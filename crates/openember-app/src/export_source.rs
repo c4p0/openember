@@ -223,6 +223,7 @@ impl SceneSource {
                     self.solver.temperature_texture(),
                 )
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            self.renderer.set_age_gpu(device, self.solver.age_texture());
         } else {
             self.renderer
                 .set_volume(device, queue, self.grid, &volume)
