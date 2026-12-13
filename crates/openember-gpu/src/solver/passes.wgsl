@@ -33,8 +33,8 @@ struct Uniforms {
     origin_z: f32,
     origin_axis: f32,
     emit_radius: f32,
-    pad2: f32,
-    pad3: f32,
+    slab_start_z: u32,
+    slab_depth_z: u32,
     pad4: f32,
     pad5: f32,
     pad6: f32,
@@ -160,6 +160,24 @@ fn offset_z(c: Cell) -> u32 {
     return (c.upper.z - c.base.z) * (u.nx * u.ny);
 }
 
+// The address of a cell inside the bound slab, or of its halo copy when the
+// cell lies in the two-cell halo at a seam. A grid held in one slab, with the
+// start at zero and the depth at the whole grid, gets its own flat index back.
+fn slab_address(global: u32) -> u32 {
+    let plane = u.nx * u.ny;
+    let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
+    let z = global / plane;
+    let in_plane = global - z * plane;
+    if (z >= u.slab_start_z && z < u.slab_start_z + depth) {
+        return (z - u.slab_start_z) * plane + in_plane;
+    }
+    let body = depth * plane;
+    if (z < u.slab_start_z) {
+        return body + (u.slab_start_z - 1u - z) * plane + in_plane;
+    }
+    return body + plane + (z - u.slab_start_z - depth) * plane + in_plane;
+}
+
 fn min8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
     return min(min(min(a, b), min(c, d)), min(min(e, f), min(g, h)));
 }
@@ -169,33 +187,33 @@ fn max8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
 }
 
 fn interp_rho(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = rho_src[b] + (rho_src[b + x] - rho_src[b]) * t.x;
-    let c10 = rho_src[b + y] + (rho_src[b + y + x] - rho_src[b + y]) * t.x;
-    let c01 = rho_src[b + z] + (rho_src[b + z + x] - rho_src[b + z]) * t.x;
+    let c00 = rho_src[slab_address(b)] + (rho_src[slab_address(b + x)] - rho_src[slab_address(b)]) * t.x;
+    let c10 = rho_src[slab_address(b + y)] + (rho_src[slab_address(b + y + x)] - rho_src[slab_address(b + y)]) * t.x;
+    let c01 = rho_src[slab_address(b + z)] + (rho_src[slab_address(b + z + x)] - rho_src[slab_address(b + z)]) * t.x;
     let c11 =
-        rho_src[b + z + y] + (rho_src[b + z + y + x] - rho_src[b + z + y]) * t.x;
+        rho_src[slab_address(b + z + y)] + (rho_src[slab_address(b + z + y + x)] - rho_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
 }
 
 fn interp_temp(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = temp_src[b] + (temp_src[b + x] - temp_src[b]) * t.x;
-    let c10 = temp_src[b + y] + (temp_src[b + y + x] - temp_src[b + y]) * t.x;
-    let c01 = temp_src[b + z] + (temp_src[b + z + x] - temp_src[b + z]) * t.x;
+    let c00 = temp_src[slab_address(b)] + (temp_src[slab_address(b + x)] - temp_src[slab_address(b)]) * t.x;
+    let c10 = temp_src[slab_address(b + y)] + (temp_src[slab_address(b + y + x)] - temp_src[slab_address(b + y)]) * t.x;
+    let c01 = temp_src[slab_address(b + z)] + (temp_src[slab_address(b + z + x)] - temp_src[slab_address(b + z)]) * t.x;
     let c11 =
-        temp_src[b + z + y] + (temp_src[b + z + y + x] - temp_src[b + z + y]) * t.x;
+        temp_src[slab_address(b + z + y)] + (temp_src[slab_address(b + z + y + x)] - temp_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
 }
 
 fn interp_age(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = age_src[b] + (age_src[b + x] - age_src[b]) * t.x;
-    let c10 = age_src[b + y] + (age_src[b + y + x] - age_src[b + y]) * t.x;
-    let c01 = age_src[b + z] + (age_src[b + z + x] - age_src[b + z]) * t.x;
+    let c00 = age_src[slab_address(b)] + (age_src[slab_address(b + x)] - age_src[slab_address(b)]) * t.x;
+    let c10 = age_src[slab_address(b + y)] + (age_src[slab_address(b + y + x)] - age_src[slab_address(b + y)]) * t.x;
+    let c01 = age_src[slab_address(b + z)] + (age_src[slab_address(b + z + x)] - age_src[slab_address(b + z)]) * t.x;
     let c11 =
-        age_src[b + z + y] + (age_src[b + z + y + x] - age_src[b + z + y]) * t.x;
+        age_src[slab_address(b + z + y)] + (age_src[slab_address(b + z + y + x)] - age_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
@@ -207,41 +225,41 @@ fn sample_age(p: vec3<f32>) -> f32 {
 }
 
 fn interp_fuel(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = fuel_src[b] + (fuel_src[b + x] - fuel_src[b]) * t.x;
-    let c10 = fuel_src[b + y] + (fuel_src[b + y + x] - fuel_src[b + y]) * t.x;
-    let c01 = fuel_src[b + z] + (fuel_src[b + z + x] - fuel_src[b + z]) * t.x;
+    let c00 = fuel_src[slab_address(b)] + (fuel_src[slab_address(b + x)] - fuel_src[slab_address(b)]) * t.x;
+    let c10 = fuel_src[slab_address(b + y)] + (fuel_src[slab_address(b + y + x)] - fuel_src[slab_address(b + y)]) * t.x;
+    let c01 = fuel_src[slab_address(b + z)] + (fuel_src[slab_address(b + z + x)] - fuel_src[slab_address(b + z)]) * t.x;
     let c11 =
-        fuel_src[b + z + y] + (fuel_src[b + z + y + x] - fuel_src[b + z + y]) * t.x;
+        fuel_src[slab_address(b + z + y)] + (fuel_src[slab_address(b + z + y + x)] - fuel_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
 }
 
 fn interp_vx(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vx_src[b] + (vx_src[b + x] - vx_src[b]) * t.x;
-    let c10 = vx_src[b + y] + (vx_src[b + y + x] - vx_src[b + y]) * t.x;
-    let c01 = vx_src[b + z] + (vx_src[b + z + x] - vx_src[b + z]) * t.x;
-    let c11 = vx_src[b + z + y] + (vx_src[b + z + y + x] - vx_src[b + z + y]) * t.x;
+    let c00 = vx_src[slab_address(b)] + (vx_src[slab_address(b + x)] - vx_src[slab_address(b)]) * t.x;
+    let c10 = vx_src[slab_address(b + y)] + (vx_src[slab_address(b + y + x)] - vx_src[slab_address(b + y)]) * t.x;
+    let c01 = vx_src[slab_address(b + z)] + (vx_src[slab_address(b + z + x)] - vx_src[slab_address(b + z)]) * t.x;
+    let c11 = vx_src[slab_address(b + z + y)] + (vx_src[slab_address(b + z + y + x)] - vx_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
 }
 
 fn interp_vy(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vy_src[b] + (vy_src[b + x] - vy_src[b]) * t.x;
-    let c10 = vy_src[b + y] + (vy_src[b + y + x] - vy_src[b + y]) * t.x;
-    let c01 = vy_src[b + z] + (vy_src[b + z + x] - vy_src[b + z]) * t.x;
-    let c11 = vy_src[b + z + y] + (vy_src[b + z + y + x] - vy_src[b + z + y]) * t.x;
+    let c00 = vy_src[slab_address(b)] + (vy_src[slab_address(b + x)] - vy_src[slab_address(b)]) * t.x;
+    let c10 = vy_src[slab_address(b + y)] + (vy_src[slab_address(b + y + x)] - vy_src[slab_address(b + y)]) * t.x;
+    let c01 = vy_src[slab_address(b + z)] + (vy_src[slab_address(b + z + x)] - vy_src[slab_address(b + z)]) * t.x;
+    let c11 = vy_src[slab_address(b + z + y)] + (vy_src[slab_address(b + z + y + x)] - vy_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
 }
 
 fn interp_vz(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vz_src[b] + (vz_src[b + x] - vz_src[b]) * t.x;
-    let c10 = vz_src[b + y] + (vz_src[b + y + x] - vz_src[b + y]) * t.x;
-    let c01 = vz_src[b + z] + (vz_src[b + z + x] - vz_src[b + z]) * t.x;
-    let c11 = vz_src[b + z + y] + (vz_src[b + z + y + x] - vz_src[b + z + y]) * t.x;
+    let c00 = vz_src[slab_address(b)] + (vz_src[slab_address(b + x)] - vz_src[slab_address(b)]) * t.x;
+    let c10 = vz_src[slab_address(b + y)] + (vz_src[slab_address(b + y + x)] - vz_src[slab_address(b + y)]) * t.x;
+    let c01 = vz_src[slab_address(b + z)] + (vz_src[slab_address(b + z + x)] - vz_src[slab_address(b + z)]) * t.x;
+    let c11 = vz_src[slab_address(b + z + y)] + (vz_src[slab_address(b + z + y + x)] - vz_src[slab_address(b + z + y)]) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
@@ -281,14 +299,14 @@ fn sample_rho_limited(p: vec3<f32>) -> Bounded {
     let x = offset_x(c);
     let y = offset_y(c);
     let z = offset_z(c);
-    let v000 = rho_src[b];
-    let v100 = rho_src[b + x];
-    let v010 = rho_src[b + y];
-    let v110 = rho_src[b + y + x];
-    let v001 = rho_src[b + z];
-    let v101 = rho_src[b + z + x];
-    let v011 = rho_src[b + z + y];
-    let v111 = rho_src[b + z + y + x];
+    let v000 = rho_src[slab_address(b)];
+    let v100 = rho_src[slab_address(b + x)];
+    let v010 = rho_src[slab_address(b + y)];
+    let v110 = rho_src[slab_address(b + y + x)];
+    let v001 = rho_src[slab_address(b + z)];
+    let v101 = rho_src[slab_address(b + z + x)];
+    let v011 = rho_src[slab_address(b + z + y)];
+    let v111 = rho_src[slab_address(b + z + y + x)];
     return Bounded(
         interp_rho(b, x, y, z, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
@@ -302,14 +320,14 @@ fn sample_temp_limited(p: vec3<f32>) -> Bounded {
     let x = offset_x(c);
     let y = offset_y(c);
     let z = offset_z(c);
-    let v000 = temp_src[b];
-    let v100 = temp_src[b + x];
-    let v010 = temp_src[b + y];
-    let v110 = temp_src[b + y + x];
-    let v001 = temp_src[b + z];
-    let v101 = temp_src[b + z + x];
-    let v011 = temp_src[b + z + y];
-    let v111 = temp_src[b + z + y + x];
+    let v000 = temp_src[slab_address(b)];
+    let v100 = temp_src[slab_address(b + x)];
+    let v010 = temp_src[slab_address(b + y)];
+    let v110 = temp_src[slab_address(b + y + x)];
+    let v001 = temp_src[slab_address(b + z)];
+    let v101 = temp_src[slab_address(b + z + x)];
+    let v011 = temp_src[slab_address(b + z + y)];
+    let v111 = temp_src[slab_address(b + z + y + x)];
     return Bounded(
         interp_temp(b, x, y, z, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
@@ -323,14 +341,14 @@ fn sample_fuel_limited(p: vec3<f32>) -> Bounded {
     let x = offset_x(c);
     let y = offset_y(c);
     let z = offset_z(c);
-    let v000 = fuel_src[b];
-    let v100 = fuel_src[b + x];
-    let v010 = fuel_src[b + y];
-    let v110 = fuel_src[b + y + x];
-    let v001 = fuel_src[b + z];
-    let v101 = fuel_src[b + z + x];
-    let v011 = fuel_src[b + z + y];
-    let v111 = fuel_src[b + z + y + x];
+    let v000 = fuel_src[slab_address(b)];
+    let v100 = fuel_src[slab_address(b + x)];
+    let v010 = fuel_src[slab_address(b + y)];
+    let v110 = fuel_src[slab_address(b + y + x)];
+    let v001 = fuel_src[slab_address(b + z)];
+    let v101 = fuel_src[slab_address(b + z + x)];
+    let v011 = fuel_src[slab_address(b + z + y)];
+    let v111 = fuel_src[slab_address(b + z + y + x)];
     return Bounded(
         interp_fuel(b, x, y, z, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
@@ -345,32 +363,32 @@ fn sample_velocity_limited(p: vec3<f32>) -> BoundedVec {
     let y = offset_y(c);
     let z = offset_z(c);
 
-    let x000 = vx_src[b];
-    let x100 = vx_src[b + x];
-    let x010 = vx_src[b + y];
-    let x110 = vx_src[b + y + x];
-    let x001 = vx_src[b + z];
-    let x101 = vx_src[b + z + x];
-    let x011 = vx_src[b + z + y];
-    let x111 = vx_src[b + z + y + x];
+    let x000 = vx_src[slab_address(b)];
+    let x100 = vx_src[slab_address(b + x)];
+    let x010 = vx_src[slab_address(b + y)];
+    let x110 = vx_src[slab_address(b + y + x)];
+    let x001 = vx_src[slab_address(b + z)];
+    let x101 = vx_src[slab_address(b + z + x)];
+    let x011 = vx_src[slab_address(b + z + y)];
+    let x111 = vx_src[slab_address(b + z + y + x)];
 
-    let y000 = vy_src[b];
-    let y100 = vy_src[b + x];
-    let y010 = vy_src[b + y];
-    let y110 = vy_src[b + y + x];
-    let y001 = vy_src[b + z];
-    let y101 = vy_src[b + z + x];
-    let y011 = vy_src[b + z + y];
-    let y111 = vy_src[b + z + y + x];
+    let y000 = vy_src[slab_address(b)];
+    let y100 = vy_src[slab_address(b + x)];
+    let y010 = vy_src[slab_address(b + y)];
+    let y110 = vy_src[slab_address(b + y + x)];
+    let y001 = vy_src[slab_address(b + z)];
+    let y101 = vy_src[slab_address(b + z + x)];
+    let y011 = vy_src[slab_address(b + z + y)];
+    let y111 = vy_src[slab_address(b + z + y + x)];
 
-    let z000 = vz_src[b];
-    let z100 = vz_src[b + x];
-    let z010 = vz_src[b + y];
-    let z110 = vz_src[b + y + x];
-    let z001 = vz_src[b + z];
-    let z101 = vz_src[b + z + x];
-    let z011 = vz_src[b + z + y];
-    let z111 = vz_src[b + z + y + x];
+    let z000 = vz_src[slab_address(b)];
+    let z100 = vz_src[slab_address(b + x)];
+    let z010 = vz_src[slab_address(b + y)];
+    let z110 = vz_src[slab_address(b + y + x)];
+    let z001 = vz_src[slab_address(b + z)];
+    let z101 = vz_src[slab_address(b + z + x)];
+    let z011 = vz_src[slab_address(b + z + y)];
+    let z111 = vz_src[slab_address(b + z + y + x)];
 
     return BoundedVec(
         vec3<f32>(
@@ -397,7 +415,7 @@ fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
     var result = vec3<f32>(0.0);
     if (u.mac != 0u) {
@@ -411,9 +429,9 @@ fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         result = sample_velocity(back);
     }
-    vx_dst[i] = result.x;
-    vy_dst[i] = result.y;
-    vz_dst[i] = result.z;
+    vx_dst[slab_address(i)] = result.x;
+    vy_dst[slab_address(i)] = result.y;
+    vz_dst[slab_address(i)] = result.z;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -422,21 +440,21 @@ fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
     if (u.mac != 0u) {
         let first = sample_rho_limited(back);
         let rewind = back + sample_velocity_limited(back).value * u.k;
         let second = sample_rho(rewind);
-        rho_dst[i] = clamp(first.value + 0.5 * (rho_src[i] - second), first.low, first.high);
+        rho_dst[slab_address(i)] = clamp(first.value + 0.5 * (rho_src[slab_address(i)] - second), first.low, first.high);
 
         let heat = sample_temp_limited(back);
         let heat_second = sample_temp(rewind);
-        temp_dst[i] =
-            clamp(heat.value + 0.5 * (temp_src[i] - heat_second), heat.low, heat.high);
+        temp_dst[slab_address(i)] =
+            clamp(heat.value + 0.5 * (temp_src[slab_address(i)] - heat_second), heat.low, heat.high);
     } else {
-        rho_dst[i] = sample_rho(back);
-        temp_dst[i] = sample_temp(back);
+        rho_dst[slab_address(i)] = sample_rho(back);
+        temp_dst[slab_address(i)] = sample_temp(back);
     }
 }
 
@@ -446,15 +464,15 @@ fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
     if (u.mac != 0u) {
         let first = sample_fuel_limited(back);
         let rewind = back + sample_velocity_limited(back).value * u.k;
         let second = sample_fuel(rewind);
-        fuel_dst[i] = clamp(first.value + 0.5 * (fuel_src[i] - second), first.low, first.high);
+        fuel_dst[slab_address(i)] = clamp(first.value + 0.5 * (fuel_src[slab_address(i)] - second), first.low, first.high);
     } else {
-        fuel_dst[i] = sample_fuel(back);
+        fuel_dst[slab_address(i)] = sample_fuel(back);
     }
 }
 
@@ -468,13 +486,13 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    if (rho_ro[i] <= 1.0e-4) {
-        age_dst[i] = 0.0;
+    if (rho_ro[slab_address(i)] <= 1.0e-4) {
+        age_dst[slab_address(i)] = 0.0;
         return;
     }
-    let v = vec3<f32>(vx_src[i], vy_src[i], vz_src[i]);
+    let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
-    age_dst[i] = max(sample_age(back), 0.0) + u.dt;
+    age_dst[slab_address(i)] = max(sample_age(back), 0.0) + u.dt;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -545,18 +563,18 @@ fn curl(@builtin(global_invocation_id) gid: vec3<u32>) {
     let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
     let zd = select(scale, 0.5 * scale, gid.z > 0u && gid.z + 1u < u.nz);
 
-    let dudy = (vx[yp] - vx[ym]) * yd;
-    let dudz = (vx[zp] - vx[zm]) * zd;
-    let dvdx = (vy[xp] - vy[xm]) * xd;
-    let dvdz = (vy[zp] - vy[zm]) * zd;
-    let dwdx = (vz[xp] - vz[xm]) * xd;
-    let dwdy = (vz[yp] - vz[ym]) * yd;
+    let dudy = (vx[slab_address(yp)] - vx[slab_address(ym)]) * yd;
+    let dudz = (vx[slab_address(zp)] - vx[slab_address(zm)]) * zd;
+    let dvdx = (vy[slab_address(xp)] - vy[slab_address(xm)]) * xd;
+    let dvdz = (vy[slab_address(zp)] - vy[slab_address(zm)]) * zd;
+    let dwdx = (vz[slab_address(xp)] - vz[slab_address(xm)]) * xd;
+    let dwdy = (vz[slab_address(yp)] - vz[slab_address(ym)]) * yd;
 
     let omega = vec3<f32>(dwdy - dvdz, dudz - dwdx, dvdx - dudy);
-    curl_x[i] = omega.x;
-    curl_y[i] = omega.y;
-    curl_z[i] = omega.z;
-    curl_mag[i] = sqrt(omega.x * omega.x + omega.y * omega.y + omega.z * omega.z);
+    curl_x[slab_address(i)] = omega.x;
+    curl_y[slab_address(i)] = omega.y;
+    curl_z[slab_address(i)] = omega.z;
+    curl_mag[slab_address(i)] = sqrt(omega.x * omega.x + omega.y * omega.y + omega.z * omega.z);
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -622,16 +640,16 @@ fn divergence_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let scaled = vec3<f32>(vx[i], vy[i], vz[i]) * u.k;
+    let scaled = vec3<f32>(vx[slab_address(i)], vy[slab_address(i)], vz[slab_address(i)]) * u.k;
     if (!is_finite_value(scaled.x) || !is_finite_value(scaled.y)
         || !is_finite_value(scaled.z)) {
-        gvx[i] = 0.0;
-        gvy[i] = 0.0;
-        gvz[i] = 0.0;
+        gvx[slab_address(i)] = 0.0;
+        gvy[slab_address(i)] = 0.0;
+        gvz[slab_address(i)] = 0.0;
     } else {
-        gvx[i] = scaled.x;
-        gvy[i] = scaled.y;
-        gvz[i] = scaled.z;
+        gvx[slab_address(i)] = scaled.x;
+        gvy[slab_address(i)] = scaled.y;
+        gvz[slab_address(i)] = scaled.z;
     }
 
     let xm = select(i, i - 1u, gid.x > 0u);
@@ -644,13 +662,13 @@ fn divergence_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
     let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
 
-    let value = ((vx[xp] - vx[xm]) * xd
-        + (vy[yp] - vy[ym]) * yd
-        + (vz[zp] - vz[zm]) * zd) * u.k;
+    let value = ((vx[slab_address(xp)] - vx[slab_address(xm)]) * xd
+        + (vy[slab_address(yp)] - vy[slab_address(ym)]) * yd
+        + (vz[slab_address(zp)] - vz[slab_address(zm)]) * zd) * u.k;
     if (!is_finite_value(value)) {
-        divergence[i] = 0.0;
+        divergence[slab_address(i)] = 0.0;
     } else {
-        divergence[i] = clamp(value, -1.0e4, 1.0e4);
+        divergence[slab_address(i)] = clamp(value, -1.0e4, 1.0e4);
     }
 }
 

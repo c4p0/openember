@@ -69,8 +69,10 @@ struct Uniforms {
     origin_z: f32,
     origin_axis: f32,
     emit_radius: f32,
-    _pad0: f32,
-    _pad1: f32,
+    /// First plane of the slab the compute pass reads, in cells along z.
+    slab_start_z: u32,
+    /// How many planes the slab holds. Zero means the whole grid.
+    slab_depth_z: u32,
     _pad2: f32,
     _pad3: f32,
     _pad4: f32,
@@ -1910,8 +1912,10 @@ impl GpuSolver {
             emit_phase: self.emit_phase,
             confinement: p.confinement,
             seed: p.turbulence_seed,
-            _pad0: 0.0,
-            _pad1: 0.0,
+            // The pass reads the whole grid as one slab until the dispatch
+            // loop hands it a range.
+            slab_start_z: 0,
+            slab_depth_z: self.grid.size[2],
             _pad2: 0.0,
             _pad3: 0.0,
             _pad4: 0.0,
