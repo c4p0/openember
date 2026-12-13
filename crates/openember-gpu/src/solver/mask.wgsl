@@ -44,11 +44,20 @@ fn cell_address(global: u32) -> u32 {
 
 @compute @workgroup_size(8, 8, 2)
 fn apply_masks(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny) {
         return;
     }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let f = clamp(factor[i], 0.0, 1.0);
+    // The dispatch covers one slab's planes; the seam plan maps the global
+    // cell into the bound slab and its halo.
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    if (gid.z >= depth) {
+        return;
+    }
+    let z = gid.z + u.slab_start;
+    let i = gid.x + u.nx * (gid.y + u.ny * z);
+    // The factor slab holds this slab's cells only.
+    let local = i - u.slab_start * u.nx * u.ny;
+    let f = clamp(factor[local], 0.0, 1.0);
 
     if ((u.channels & 1u) != 0u) {
         rho[cell_address(i)] = rho[cell_address(i)] * f;

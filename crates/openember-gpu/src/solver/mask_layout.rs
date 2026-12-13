@@ -5,6 +5,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use super::slabs::SlabPlan;
 use super::{ScalarBuffers, VelocityBuffers};
 
 /// The byte layout that matches the WGSL `Uniforms` struct.
@@ -29,10 +30,20 @@ pub(crate) struct MaskParts {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) uniforms: Vec<wgpu::Buffer>,
     pub(crate) uniform_groups: Vec<wgpu::BindGroup>,
-    /// One factor buffer per slot, the size of the whole grid.
-    pub(crate) factors: Vec<wgpu::Buffer>,
-    /// Per slot, the two parity bind groups. Each one binds its own factor.
-    pub(crate) groups: Vec<[wgpu::BindGroup; 2]>,
+    /// Per slot, one factor buffer per z slab.
+    pub(crate) factors: Vec<Vec<wgpu::Buffer>>,
+    /// Per slot, per slab, the two parity bind groups. Each binds its own
+    /// factor slab.
+    pub(crate) groups: Vec<Vec<[wgpu::BindGroup; 2]>>,
+    /// How one mask's factor is cut along z.
+    pub(crate) plan: SlabPlan,
+}
+
+/// The plan for one factor buffer: one value a cell, cut along z so no slab
+/// goes over `limit` bytes.
+pub(crate) fn factor_plan(grid: [u32; 3], limit: u64) -> SlabPlan {
+    let plane = grid[0] as u64 * grid[1] as u64;
+    SlabPlan::new(grid[2] as u64, (plane * 4).max(4), limit)
 }
 
 /// Builds the shader, the pipeline, the slots and the groups.
@@ -40,7 +51,8 @@ pub(crate) fn build(
     device: &wgpu::Device,
     velocity: &[VelocityBuffers; 2],
     scalars: &[ScalarBuffers; 2],
-    bytes: u64,
+    grid: [u32; 3],
+    limit: u64,
     uniform_layout: &wgpu::BindGroupLayout,
 ) -> MaskParts {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -82,20 +94,22 @@ pub(crate) fn build(
             })
         })
         .collect();
-    let factors: Vec<wgpu::Buffer> = (0..MAX_MASKS)
-        .map(|index| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("mask factor {index}")),
-                size: bytes,
+    let plan = factor_plan(grid, limit);
+    let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
+    let mut factors: Vec<Vec<wgpu::Buffer>> = Vec::with_capacity(MAX_MASKS);
+    let mut groups: Vec<Vec<[wgpu::BindGroup; 2]>> = Vec::with_capacity(MAX_MASKS);
+    for index in 0..MAX_MASKS {
+        let mut slots = Vec::with_capacity(plan.count as usize);
+        let mut pairs = Vec::with_capacity(plan.count as usize);
+        for slab in 0..plan.count {
+            let (_, depth) = plan.range(slab, grid[2] as u64);
+            let factor = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("mask factor {index} slab {slab}")),
+                size: (depth * plane_bytes).max(4),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            })
-        })
-        .collect();
-    let groups: Vec<[wgpu::BindGroup; 2]> = factors
-        .iter()
-        .map(|factor| {
-            [0usize, 1].map(|parity| {
+            });
+            let pair = [0usize, 1].map(|parity| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("mask group"),
                     layout: &layout,
@@ -105,18 +119,23 @@ pub(crate) fn build(
                         entry(14, &velocity[parity].z),
                         entry(15, &scalars[parity].density),
                         entry(16, &scalars[parity].temperature),
-                        entry(38, factor),
+                        entry(38, &factor),
                     ],
                 })
-            })
-        })
-        .collect();
+            });
+            slots.push(factor);
+            pairs.push(pair);
+        }
+        factors.push(slots);
+        groups.push(pairs);
+    }
     MaskParts {
         pipeline,
         uniforms,
         uniform_groups,
         factors,
         groups,
+        plan,
     }
 }
 
@@ -137,5 +156,37 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mask_larger_than_the_device_limit_plans_more_than_one_slab() {
+        let grid = [512u32, 512, 512];
+        let limit = 128u64 * 1024 * 1024;
+        let plan = factor_plan(grid, limit);
+        assert!(
+            plan.count > 1,
+            "512 cubed needs more than one factor slab, got {}",
+            plan.count
+        );
+        let plane_bytes = 512u64 * 512 * 4;
+        for slab in 0..plan.count {
+            let (_, depth) = plan.range(slab, 512);
+            assert!(
+                depth * plane_bytes <= limit,
+                "slab {slab} takes {} bytes",
+                depth * plane_bytes
+            );
+        }
+    }
+
+    #[test]
+    fn a_small_mask_stays_in_one_slab() {
+        let plan = factor_plan([128, 128, 128], 128 * 1024 * 1024);
+        assert_eq!(plan.count, 1);
     }
 }

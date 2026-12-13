@@ -30,11 +30,19 @@ impl MaskPass {
         device: &wgpu::Device,
         velocity: &[VelocityBuffers; 2],
         scalars: &[ScalarBuffers; 2],
-        bytes: u64,
+        grid: [u32; 3],
+        limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
-            parts: super::mask_layout::build(device, velocity, scalars, bytes, uniform_layout),
+            parts: super::mask_layout::build(
+                device,
+                velocity,
+                scalars,
+                grid,
+                limit,
+                uniform_layout,
+            ),
         }
     }
 }
@@ -61,59 +69,68 @@ impl GpuSolver {
             }
         }
         let [nx, ny, nz] = self.grid.size;
+        let plane = (nx * ny) as usize;
+        let plan = self.mask.parts.plan;
         let mut ran = 0;
         for field in masks.iter().take(count) {
             if field.channels == 0 {
                 continue;
             }
-            self.queue.write_buffer(
-                &self.mask.parts.factors[ran],
-                0,
-                bytemuck::cast_slice(field.factor),
-            );
-            let uniforms = MaskUniforms {
-                nx,
-                ny,
-                nz,
-                channels: field.channels,
-                slab_start: 0,
-                slab_depth: 0,
-                pad0: 0,
-                pad1: 0,
-            };
-            self.queue.write_buffer(
-                &self.mask.parts.uniforms[ran],
-                0,
-                bytemuck::bytes_of(&uniforms),
-            );
+            // One slab at a time: write the slab's factor, then dispatch the
+            // slab's planes and wait, so the next slab reads its own cells.
+            for slab in 0..plan.count {
+                let (start, depth) = plan.range(slab, nz as u64);
+                let first = start as usize * plane;
+                let take = depth as usize * plane;
+                self.queue.write_buffer(
+                    &self.mask.parts.factors[ran][slab as usize],
+                    0,
+                    bytemuck::cast_slice(&field.factor[first..first + take]),
+                );
+                let uniforms = MaskUniforms {
+                    nx,
+                    ny,
+                    nz,
+                    channels: field.channels,
+                    slab_start: start as u32,
+                    slab_depth: depth as u32,
+                    pad0: 0,
+                    pad1: 0,
+                };
+                self.queue.write_buffer(
+                    &self.mask.parts.uniforms[ran],
+                    0,
+                    bytemuck::bytes_of(&uniforms),
+                );
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("mask slab"),
+                        });
+                {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("mask pass"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(&self.mask.parts.pipeline);
+                    pass.set_bind_group(0, &self.mask.parts.uniform_groups[ran], &[]);
+                    pass.set_bind_group(
+                        1,
+                        &self.mask.parts.groups[ran][slab as usize][self.parity as usize],
+                        &[],
+                    );
+                    pass.dispatch_workgroups(
+                        nx.div_ceil(WORKGROUP.0),
+                        ny.div_ceil(WORKGROUP.1),
+                        (depth as u32).div_ceil(WORKGROUP.2),
+                    );
+                }
+                let index = self.queue.submit(Some(encoder.finish()));
+                self.wait(index)
+                    .map_err(|error| SimError::Backend(error.to_string()))?;
+            }
             ran += 1;
         }
-        if ran == 0 {
-            return Ok(());
-        }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("apply masks"),
-            });
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("mask pass"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.mask.parts.pipeline);
-            for slot in 0..ran {
-                pass.set_bind_group(0, &self.mask.parts.uniform_groups[slot], &[]);
-                pass.set_bind_group(1, &self.mask.parts.groups[slot][self.parity as usize], &[]);
-                pass.dispatch_workgroups(
-                    nx.div_ceil(WORKGROUP.0),
-                    ny.div_ceil(WORKGROUP.1),
-                    nz.div_ceil(WORKGROUP.2),
-                );
-            }
-        }
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+        Ok(())
     }
 }

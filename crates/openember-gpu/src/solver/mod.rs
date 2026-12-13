@@ -1387,7 +1387,8 @@ impl GpuSolver {
             &device,
             &buffers.velocity,
             &buffers.scalars,
-            bytes,
+            grid.size,
+            buffer_limit,
             &uniform_layout,
         );
         let zero = vec![0.0f32; cells];
