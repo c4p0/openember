@@ -39,6 +39,7 @@ pub use modulator::{BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape
 pub use particles::{ColourStop, ParticleParams};
 pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
+pub use scene::curve_value;
 pub use scene::{
     AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
     TonePreset,

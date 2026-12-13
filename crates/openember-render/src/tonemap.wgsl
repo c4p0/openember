@@ -72,7 +72,8 @@ fn filmic(color: vec3<f32>) -> vec3<f32> {
     );
 }
 
-// The four point tone curve, straight between the points and held at the ends.
+// The four point tone curve. It eases out of each point and into the next,
+// so the reach is smooth instead of a straight line, and the ends are held.
 fn tone_curve(x: f32) -> f32 {
     var points = array<vec2<f32>, 4>(
         params.curve_a.xy,
@@ -91,7 +92,8 @@ fn tone_curve(x: f32) -> f32 {
                 return points[i].y;
             }
             let t = (at - points[i - 1u].x) / span;
-            return mix(points[i - 1u].y, points[i].y, t);
+            let eased = t * t * (3.0 - 2.0 * t);
+            return mix(points[i - 1u].y, points[i].y, eased);
         }
     }
     return points[3].y;

@@ -275,7 +275,35 @@ impl Default for ToneCurveParams {
     }
 }
 
+/// The tone curve value at `x`, with the same smooth reach the shader uses.
+///
+/// The points are `[x, y]`, sorted by x. Below the first point and above the
+/// last one the curve holds its end values.
+pub fn curve_value(points: [[f32; 2]; 4], x: f32) -> f32 {
+    let at = x.clamp(0.0, 1.0);
+    if at <= points[0][0] {
+        return points[0][1];
+    }
+    for index in 1..4 {
+        if at <= points[index][0] {
+            let span = points[index][0] - points[index - 1][0];
+            if span <= 0.0 {
+                return points[index][1];
+            }
+            let t = (at - points[index - 1][0]) / span;
+            let eased = t * t * (3.0 - 2.0 * t);
+            return points[index - 1][1] + (points[index][1] - points[index - 1][1]) * eased;
+        }
+    }
+    points[3][1]
+}
+
 impl ToneCurveParams {
+    /// The curve's value at `x`, the same as the shader computes it.
+    pub fn value_at(&self, x: f32) -> f32 {
+        curve_value(self.points, x)
+    }
+
     /// A preset with its points filled in.
     pub fn from_preset(preset: TonePreset) -> Self {
         Self {
