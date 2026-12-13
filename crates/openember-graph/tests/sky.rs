@@ -20,6 +20,34 @@ fn the_sky_runs_from_the_bottom_through_the_horizon_to_the_top() {
 }
 
 #[test]
+fn the_sky_runs_down_the_frame_from_the_top_stop_to_the_bottom_stop() {
+    let sky = SkyboxParams {
+        top: [1.0, 0.0, 0.0],
+        horizon: [1.0, 1.0, 1.0],
+        bottom: [0.0, 0.0, 1.0],
+        strength: 1.0,
+        ..SkyboxParams::default()
+    };
+    let top = sky.sample_row(0.0);
+    let horizon = sky.sample_row(0.5);
+    let bottom = sky.sample_row(1.0);
+    assert_eq!(top, [1.0, 0.0, 0.0], "the top row");
+    assert_eq!(horizon, [1.0, 1.0, 1.0], "the horizon row");
+    assert_eq!(bottom, [0.0, 0.0, 1.0], "the bottom row");
+    let quarter = sky.sample_row(0.25);
+    assert_eq!(quarter[0], 1.0, "red stays on the way down to the horizon");
+    assert!(
+        quarter[1] > 0.05 && quarter[1] < 1.0,
+        "it travels from red to white: {quarter:?}"
+    );
+    let low = sky.sample_row(0.75);
+    assert!(
+        low[2] > low[0],
+        "below the horizon it travels towards blue: {low:?}"
+    );
+}
+
+#[test]
 fn the_strength_scales_the_whole_sky() {
     let sky = SkyboxParams {
         strength: 0.5,
@@ -37,8 +65,8 @@ fn the_dusk_sky_is_warm_at_the_horizon_and_cool_overhead() {
     let dusk = SkyboxParams::dusk();
     assert!(dusk.horizon[0] > dusk.horizon[2], "warm at the horizon");
     assert!(dusk.top[2] > dusk.top[0], "blue overhead");
-    assert!(dusk.stars > 0.0);
-    assert!(dusk.summary().contains("stars"));
+    assert_eq!(dusk.stars, 0.0, "the dusk sky is a clean gradient");
+    assert!(dusk.summary().contains("gradient"));
 }
 
 #[test]
@@ -76,7 +104,7 @@ fn the_sky_and_ground_save_and_load() {
             _ => None,
         })
         .expect("the sky is saved");
-    assert!(sky.stars > 0.0);
+    assert!(sky.strength > 0.0);
     let ground = back
         .graph
         .nodes()

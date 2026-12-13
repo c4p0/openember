@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 104;
+pub const LOOK_FLOATS: usize = 116;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,6 +127,20 @@ pub struct LookSettings {
     pub ground_soft: f32,
     /// True when the volume darkens the floor under it.
     pub ground_shadows: u32,
+    /// The colour the smoke scatters.
+    pub shade_albedo: [f32; 3],
+    /// How much light the smoke scatters back.
+    pub shade_scatter: f32,
+    /// How dark the shadow side goes.
+    pub shade_shadow: f32,
+    /// A multiplier on the fire the volume gives off.
+    pub shade_emission: f32,
+    /// March steps on each ray, 0 keeps the quality setting.
+    pub shade_steps: u32,
+    /// Off gives a steady image, on trades the bands for grain.
+    pub shade_jitter: u32,
+    /// Set when a Volume Shade node is wired.
+    pub shade_on: u32,
 }
 
 impl Default for LookSettings {
@@ -185,6 +199,13 @@ impl LookSettings {
             ground_roughness: 0.85,
             ground_soft: 1.6,
             ground_shadows: 1,
+            shade_albedo: [0.66, 0.68, 0.72],
+            shade_scatter: 1.0,
+            shade_shadow: 1.0,
+            shade_emission: 1.0,
+            shade_steps: 0,
+            shade_jitter: 1,
+            shade_on: 0,
         }
     }
 
@@ -237,6 +258,13 @@ impl LookSettings {
             ground_roughness: 0.85,
             ground_soft: 1.6,
             ground_shadows: 1,
+            shade_albedo: [0.66, 0.68, 0.72],
+            shade_scatter: 1.0,
+            shade_shadow: 1.0,
+            shade_emission: 1.0,
+            shade_steps: 0,
+            shade_jitter: 1,
+            shade_on: 0,
         }
     }
 
@@ -296,6 +324,14 @@ impl LookSettings {
         out[99] = self.ground_soft;
         out[100..103].copy_from_slice(&self.ground_color);
         out[103] = f32::from(u8::from(self.ground_shadows > 0));
+        // Volume shade: albedo and steps, then the strengths and the switch.
+        out[104..107].copy_from_slice(&self.shade_albedo);
+        out[107] = self.shade_steps.min(512) as f32;
+        out[108] = self.shade_scatter.max(0.0);
+        out[109] = self.shade_shadow.clamp(0.0, 1.0);
+        out[110] = self.shade_emission.max(0.0);
+        out[111] = f32::from(u8::from(self.shade_on > 0));
+        out[112] = f32::from(u8::from(self.shade_jitter > 0));
         out
     }
 }
@@ -303,6 +339,11 @@ impl LookSettings {
 /// Primary and shadow step counts for one frame, from the quality setting.
 pub fn primary_steps(look: &LookSettings, detail: f32, paused: bool) -> [f32; 4] {
     let detail = detail.clamp(0.25, 4.0);
+    if look.shade_on > 0 && look.shade_steps > 0 {
+        // A Volume Shade node sets its own march length, so the cost follows
+        // the step count the artist picked.
+        return [look.shade_steps.clamp(8, 512) as f32, 10.0, 10.0, 5.0];
+    }
     if paused {
         [320.0 * detail, 24.0, 24.0, 8.0]
     } else if look.enabled && look.quality == 0 {
@@ -310,6 +351,28 @@ pub fn primary_steps(look: &LookSettings, detail: f32, paused: bool) -> [f32; 4]
     } else {
         [160.0 * detail, 10.0, 10.0, 5.0]
     }
+}
+
+/// The sky colour at a row of the frame, 0 at the top and 1 at the bottom, the
+/// same as `look_sky` in `look.wgsl`.
+pub fn sky_colour(
+    top: [f32; 3],
+    horizon_colour: [f32; 3],
+    bottom: [f32; 3],
+    row: f32,
+    horizon_row: f32,
+) -> [f32; 3] {
+    let horizon_row = horizon_row.clamp(0.35, 0.75);
+    let up_span = horizon_row.max(1.0e-3);
+    let down_span = (1.0 - horizon_row).max(1.0e-3);
+    let above = ((horizon_row - row) / up_span).clamp(0.0, 1.0).powf(0.8);
+    let below = ((row - horizon_row) / down_span).clamp(0.0, 1.0).powf(0.8);
+    let mut out = [0.0; 3];
+    for channel in 0..3 {
+        let upper = horizon_colour[channel] + (top[channel] - horizon_colour[channel]) * above;
+        out[channel] = upper + (bottom[channel] - upper) * below;
+    }
+    out
 }
 
 /// Weight the bloom extraction gives one pixel, the same as `bloom.wgsl`.

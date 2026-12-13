@@ -139,3 +139,52 @@ fn the_ramp_names_map_to_three_ramps() {
     assert_ne!(ramp_by_name("ember"), ramp_by_name("smoke"));
     assert_eq!(ramp_by_name("nonsense"), ramp_by_name("fire"));
 }
+
+#[test]
+fn the_sky_runs_down_the_frame_from_the_top_stop_to_the_bottom_stop() {
+    let top = [1.0, 0.05, 0.05];
+    let horizon = [1.0, 1.0, 1.0];
+    let bottom = [0.02, 0.02, 0.8];
+    // With the horizon on the middle row the top colour sits at the top of the
+    // frame, the horizon colour on the horizon line and the bottom colour below.
+    let close = |left: [f32; 3], right: [f32; 3]| {
+        (0..3).all(|channel| (left[channel] - right[channel]).abs() < 1.0e-5)
+    };
+    let first = openember_render::sky_colour(top, horizon, bottom, 0.0, 0.5);
+    let middle = openember_render::sky_colour(top, horizon, bottom, 0.5, 0.5);
+    let last = openember_render::sky_colour(top, horizon, bottom, 1.0, 0.5);
+    assert!(
+        close(first, top),
+        "the top row is the top colour, got {first:?}"
+    );
+    assert!(
+        close(middle, horizon),
+        "the horizon row is the horizon colour"
+    );
+    assert!(close(last, bottom), "the bottom row is the bottom colour");
+    let near_top = openember_render::sky_colour(top, horizon, bottom, 0.1, 0.5);
+    assert!(
+        near_top[0] > near_top[2],
+        "a pixel near the top is warmer than it is cool: {near_top:?}"
+    );
+    // The horizon may sit low in the frame, and the order must not change.
+    let low = openember_render::sky_colour(top, horizon, bottom, 0.0, 0.7);
+    assert!(close(low, top), "the top of the frame stays the top colour");
+}
+
+#[test]
+fn the_shade_node_sets_the_march_length() {
+    let mut look = openember_render::LookSettings::fire();
+    let auto = openember_render::primary_steps(&look, 1.0, false);
+    look.shade_on = 1;
+    look.shade_steps = 48;
+    let fixed = openember_render::primary_steps(&look, 1.0, false);
+    assert_eq!(fixed[0], 48.0, "the node's step count wins");
+    look.shade_steps = 0;
+    look.shade_on = 0;
+    assert_eq!(
+        openember_render::primary_steps(&look, 1.0, false),
+        auto,
+        "no node leaves the quality steps alone"
+    );
+}

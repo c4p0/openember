@@ -15,6 +15,8 @@ struct Camera {
     quality: vec4<f32>,
     // white point, bloom strength, bloom threshold, unused
     look: vec4<f32>,
+    // horizon row (0 top, 1 bottom), frame height in pixels, unused, unused
+    sky: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -430,14 +432,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let bounds_min = camera.bounds_min.xyz;
     let bounds_max = camera.bounds_max.xyz;
     let light = normalize(camera.light_direction.xyz);
-    let jitter = blue_noise_at(input.position.xy);
+    var jitter = blue_noise_at(input.position.xy);
+    if (!look_jitter()) {
+        // A steady march: every ray starts at the same point, so the bands of
+        // the step pattern stand still instead of moving as noise.
+        jitter = 0.5;
+    }
     let mode = pass_id();
 
     // Matte and depth are cut-outs, so they get no sky and no ground.
     var sky = vec3<f32>(0.0);
     if ((mode < 5u || mode == 8u) && look.sky_top.w > 0.0) {
         // A Skybox node is wired in, so it replaces the Render background.
-        sky = look_sky(direction);
+        sky = look_sky(direction, input.position.y / max(camera.sky.y, 1.0), camera.sky.x);
     } else if (mode < 5u || mode == 8u) {
         sky = mix(
             vec3<f32>(0.025, 0.035, 0.055),
@@ -462,12 +469,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let plane_t = (look.ground.y - origin.y) / direction.y;
         if (plane_t > NEAR_PLANE) {
             let plane_point = origin + direction * plane_t;
-            // The floor is a pad around the volume, not an endless plane, so
-            // the sky stays visible behind and beside it.
-            let pad = length(bounds_max - bounds_min) * 0.9;
-            if (plane_point.x >= bounds_min.x - pad && plane_point.x <= bounds_max.x + pad
-                && plane_point.z >= bounds_min.z - pad && plane_point.z <= bounds_max.z + pad)
-            {
             let shadow = textureSampleLevel(shadow_map, volume_sampler, input.uv, 0.0).r;
             let takes = look.ground_color.w > 0.5;
             let contact = select(1.0, 0.30 + 0.70 * shadow, takes);
@@ -485,10 +486,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let edge = smoothstep(0.0, band, abs(direction.y));
                 floor_color = mix(sky, floor_color, edge);
             }
+            // The floor runs to the horizon with no end in sight: the far part
+            // of the plane melts into the sky, so the eye never finds an edge.
+            let reach = clamp(plane_t / max(extent * 6.0, 1.0e-3), 0.0, 1.0);
+            floor_color = mix(floor_color, sky, smoothstep(0.45, 1.0, reach));
             ground_color = floor_color;
-            }
         }
-    } else if ((mode < 5u || mode == 8u) && abs(direction.y) > 1.0e-4) {
+    } else if ((mode < 5u || mode == 8u)
+        && look.sky_top.w <= 0.0
+        && abs(direction.y) > 1.0e-4) {
         let plane_t = (bounds_min.y - origin.y) / direction.y;
         if (plane_t > NEAR_PLANE) {
             let plane_point = origin + direction * plane_t;
@@ -619,7 +625,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let temperature = sample_temperature(point);
                 let segment = exp(-density * camera.settings.y * step_length);
                 let alpha = 1.0 - segment;
-                let shadow = shadow_transmittance(point, jitter);
+                let shadow = clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0);
                 let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
                 if (mode != 0u) {
                     let weight = transmittance * alpha;
@@ -646,7 +652,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     if (look_on()) {
                         lit = lit + look_light_at(point);
                     }
-                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase * gain;
+                    let smoke = look_albedo() * lit * phase * gain * look_scatter();
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
@@ -663,13 +669,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // the cloud around it and not the front face.
                     let ramp = look_colour_at(temperature, density, point);
                     let lit = look_ambient() + look_light_at(point) + look_key() * 0.9 * shadow;
-                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase;
+                    let smoke = look_albedo() * lit * phase * look_scatter();
                     scattered = scattered
-                        + transmittance * alpha * (smoke + ramp * (FIRE_GAIN * camera.settings.z));
+                        + transmittance * alpha * (smoke + ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale()));
                     hit_depth = min(hit_depth, t);
                 } else {
                     let lit = camera.misc.y + camera.misc.z * 0.9 * shadow;
-                    let smoke = vec3<f32>(0.66, 0.68, 0.72) * lit * phase;
+                    let smoke = look_albedo() * lit * phase * look_scatter();
                     scattered = scattered + transmittance * alpha * smoke;
 
                     let fire = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);

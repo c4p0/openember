@@ -232,6 +232,66 @@ impl State {
                 }
             }
         }
+        // A capture can set the march steps on the Volume Shade node, so one
+        // scene shows the cost at two step counts.
+        if let Ok(text) = std::env::var("OPENEMBER_STEPS")
+            && let Ok(steps) = text.parse::<u32>()
+        {
+            let ids: Vec<_> = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .map(|node| node.id)
+                .collect();
+            for id in ids {
+                let Some(node) = app.document.graph.node_mut(id) else {
+                    continue;
+                };
+                if let openember_graph::NodeKind::VolumeShade(shade) = &mut node.kind {
+                    shade.steps = steps;
+                }
+            }
+            if let Err(error) = app.apply_graph() {
+                eprintln!("openember: cannot reload the shading: {error}");
+            }
+        }
+        // A capture can force the sky's three stops and take the floor away, so
+        // the shot shows which stop sits where in the frame.
+        if std::env::var("OPENEMBER_SKY_BANDS").is_ok() {
+            let ids: Vec<_> = app
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .map(|node| node.id)
+                .collect();
+            for id in ids {
+                let Some(node) = app.document.graph.node_mut(id) else {
+                    continue;
+                };
+                match &mut node.kind {
+                    openember_graph::NodeKind::Skybox(sky) => {
+                        sky.top = [1.0, 0.02, 0.02];
+                        sky.horizon = [0.95, 0.95, 0.95];
+                        sky.bottom = [0.03, 0.05, 1.0];
+                        sky.strength = 0.45;
+                        sky.noise = 0.0;
+                        sky.stars = 0.0;
+                    }
+
+                    openember_graph::NodeKind::Ground(ground) => {
+                        // Far below the frame, so the sky shows under the
+                        // horizon line too.
+                        ground.height = -40.0;
+                    }
+                    _ => {}
+                }
+            }
+            if let Err(error) = app.apply_graph() {
+                eprintln!("openember: cannot reload the sky: {error}");
+            }
+        }
         // A capture can select a node by kind or name (for example `force`).
         if let Ok(want) = std::env::var("OPENEMBER_SELECT") {
             let want = want.to_lowercase();

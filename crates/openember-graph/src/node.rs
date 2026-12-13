@@ -5,7 +5,7 @@ use std::fmt;
 use crate::params::{
     AmbientParams, CameraNodeParams, ColliderParams, ColourAdjustParams, ColourRampParams,
     DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams, GroundParams,
-    ModulatorParams, ParticleParams, PointLightParams, RenderParams, ShapeBlendParams,
+    ModulatorParams, ParticleParams, PointLightParams, RenderParams, ShadeParams, ShapeBlendParams,
     ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
     SkyboxParams, ToneCurveParams, VolumeMaskParams,
 };
@@ -79,6 +79,8 @@ pub enum NodeKind {
     Skybox(SkyboxParams),
     /// The floor under the volume.
     Ground(GroundParams),
+    /// The colour and quality of the smoke.
+    VolumeShade(ShadeParams),
     /// The look of the finished volume.
     Render(RenderParams),
 }
@@ -110,6 +112,7 @@ impl NodeKind {
             Self::ToneCurve(_) => "Tone Curve",
             Self::Skybox(_) => "Skybox",
             Self::Ground(_) => "Ground",
+            Self::VolumeShade(_) => "Volume Shade",
             Self::Render(_) => "Render",
         }
     }
@@ -138,7 +141,8 @@ impl NodeKind {
             | Self::Camera(_)
             | Self::ToneCurve(_)
             | Self::Skybox(_)
-            | Self::Ground(_) => &[PinKind::Scene],
+            | Self::Ground(_)
+            | Self::VolumeShade(_) => &[PinKind::Scene],
             Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
                 &[PinKind::Colour]
             }
@@ -174,7 +178,8 @@ impl NodeKind {
             | Self::Camera(_)
             | Self::ToneCurve(_)
             | Self::Skybox(_)
-            | Self::Ground(_) => &[PinKind::Scene],
+            | Self::Ground(_)
+            | Self::VolumeShade(_) => &[PinKind::Scene],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -225,6 +230,7 @@ impl NodeKind {
             Self::ToneCurve(ToneCurveParams::default()),
             Self::Skybox(SkyboxParams::default()),
             Self::Ground(GroundParams::default()),
+            Self::VolumeShade(ShadeParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
         ]
@@ -261,6 +267,7 @@ impl NodeKind {
             Self::ToneCurve(params) => params.summary(),
             Self::Skybox(params) => params.summary(),
             Self::Ground(params) => params.summary(),
+            Self::VolumeShade(params) => params.summary(),
             Self::Render(params) => params.summary(),
         }
     }

@@ -116,6 +116,7 @@ pub(crate) fn graph_panel(
                                 | Some(openember_graph::NodeKind::ToneCurve(_))
                                 | Some(openember_graph::NodeKind::Skybox(_))
                                 | Some(openember_graph::NodeKind::Ground(_))
+                                | Some(openember_graph::NodeKind::VolumeShade(_))
                         )
                     {
                         shape_changed |= crate::scene_panel::panel(ui, &mut document.graph, id);

@@ -2,7 +2,8 @@
 
 use crate::params::{
     AmbientParams, CameraNodeParams, DirectionalLightParams, EmitterParams, GroundParams,
-    RenderParams, ShapeParams, SimulationParams, SkyboxParams, ToneCurveParams, TonePreset,
+    RenderParams, ShadeParams, ShapeParams, SimulationParams, SkyboxParams, ToneCurveParams,
+    TonePreset,
 };
 use crate::pin::PinKind;
 use crate::{Document, Graph, NodeKind};
@@ -35,13 +36,14 @@ pub fn dusk_plume_document() -> Document {
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         exposure: 0.2,
+        bloom_strength: 0.02,
         background: "flat".to_string(),
         background_top: [0.01, 0.012, 0.02],
         background_bottom: [0.02, 0.02, 0.03],
         ..RenderParams::default()
     };
     let sky = SkyboxParams {
-        strength: 2.5,
+        strength: 1.2,
         ..SkyboxParams::dusk()
     };
     let ground = GroundParams {
@@ -101,13 +103,11 @@ pub fn dusk_plume_document() -> Document {
         NodeKind::Ambient(ambient),
         NodeKind::Camera(camera),
         NodeKind::ToneCurve(tone),
+        NodeKind::VolumeShade(ShadeParams::default()),
     ] {
         let id = graph.add_node(node).expect("a scene node always fits");
         link(&mut graph, id, PinKind::Scene, render);
     }
 
-    let mut document = ranged(Document::new("dusk_plume", graph), 0, 120);
-    // A small look-up, so the dusk gradient fills the top of the frame.
-    document.camera.pitch = -0.04;
-    document
+    ranged(Document::new("dusk_plume", graph), 0, 120)
 }

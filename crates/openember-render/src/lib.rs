@@ -18,7 +18,7 @@ mod pressure;
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub use look::{
     LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight, ember_ramp,
-    fire_ramp, primary_steps, ramp_by_name, smoke_ramp,
+    fire_ramp, primary_steps, ramp_by_name, sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;
@@ -122,6 +122,9 @@ struct CameraUniform {
     misc: [f32; 4],
     quality: [f32; 4],
     look: [f32; 4],
+    // The row where the ground runs level with the eye, 0 at the top of the
+    // frame and 1 at the bottom, then the height of the frame in pixels.
+    sky: [f32; 4],
 }
 
 struct HdrTarget {
@@ -887,7 +890,7 @@ impl VolumeRenderer {
             self.samples = 0;
         }
         let seed = self.samples;
-        self.write_uniform(queue, aspect, frame, settings, paused, seed);
+        self.write_uniform(queue, aspect, frame, settings, paused, seed, size);
         let sample = self.samples.min(SAMPLE_BUDGET - 1) as f32;
         let params = [sample, 0.0, 0.0, 0.0];
         queue.write_buffer(&self.accumulate_params, 0, bytemuck::bytes_of(&params));
@@ -1453,6 +1456,7 @@ impl VolumeRenderer {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn write_uniform(
         &self,
         queue: &wgpu::Queue,
@@ -1461,6 +1465,7 @@ impl VolumeRenderer {
         settings: &RenderSettings,
         paused: bool,
         seed: u32,
+        size: [u32; 2],
     ) {
         let aspect = if aspect > 0.0 { aspect } else { 1.0 };
         let offset = (self.camera_position - self.camera_target) * settings.zoom.clamp(0.1, 10.0);
@@ -1492,6 +1497,29 @@ impl VolumeRenderer {
         } else {
             Vec3::new(-0.45, 1.0, 0.35).normalize()
         };
+        // The horizon sits at the height of the eye, so its row comes from a
+        // level ray cast from the eye toward the target.
+        let flat = Vec3::new(
+            self.camera_target.x - eye.x,
+            0.0,
+            self.camera_target.z - eye.z,
+        );
+        let horizon_row = if flat.length_squared() > 1.0e-6 {
+            let point = eye + flat.normalize() * 1000.0;
+            let clip = projection * view * point.extend(1.0);
+            if clip.w.abs() > 1.0e-6 {
+                0.5 - 0.5 * (clip.y / clip.w)
+            } else {
+                0.5
+            }
+        } else {
+            0.5
+        };
+        let horizon_row = if horizon_row.is_finite() {
+            horizon_row
+        } else {
+            0.5
+        };
         let uniform = CameraUniform {
             inverse_view_projection: (projection * view).inverse().to_cols_array_2d(),
             camera_position: [eye.x, eye.y, eye.z, 1.0],
@@ -1522,6 +1550,12 @@ impl VolumeRenderer {
                 settings.bloom.max(0.0),
                 settings.bloom_threshold.max(0.0),
                 settings.solid as f32,
+            ],
+            sky: [
+                horizon_row.clamp(-2.0, 3.0),
+                size[1].max(1) as f32,
+                0.0,
+                0.0,
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));

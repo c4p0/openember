@@ -2,7 +2,7 @@
 
 use openember_graph::{
     AmbientParams, CameraNodeParams, Direction, DirectionalLightParams, Graph, GroundParams,
-    NodeKind, PinKind, PointLightParams, SkyboxParams, ToneCurveParams, TonePreset,
+    NodeKind, PinKind, PointLightParams, ShadeParams, SkyboxParams, ToneCurveParams, TonePreset,
 };
 use openember_render::{LookLight, LookSettings};
 
@@ -23,6 +23,8 @@ pub struct Scene {
     pub sky: Option<SkyboxParams>,
     /// The floor under the volume, if one is wired.
     pub ground: Option<GroundParams>,
+    /// The shading of the smoke, if one is wired.
+    pub shade: Option<ShadeParams>,
 }
 
 impl Scene {
@@ -35,6 +37,7 @@ impl Scene {
             && self.tone.is_none()
             && self.sky.is_none()
             && self.ground.is_none()
+            && self.shade.is_none()
     }
 }
 
@@ -65,6 +68,7 @@ pub fn scene_of(graph: &Graph) -> Scene {
             NodeKind::ToneCurve(params) => scene.tone = Some(params.clone()),
             NodeKind::Skybox(params) => scene.sky = Some(params.clone()),
             NodeKind::Ground(params) => scene.ground = Some(params.clone()),
+            NodeKind::VolumeShade(params) => scene.shade = Some(params.clone()),
             _ => {}
         }
     }
@@ -124,6 +128,15 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
         look.ground_roughness = ground.roughness.clamp(0.0, 1.0);
         look.ground_soft = ground.soft_edge.max(0.0);
         look.ground_shadows = u32::from(ground.receive_shadows);
+    }
+    if let Some(shade) = &scene.shade {
+        look.shade_on = 1;
+        look.shade_albedo = shade.albedo;
+        look.shade_scatter = shade.scatter.max(0.0);
+        look.shade_shadow = shade.shadow_density.clamp(0.0, 1.0);
+        look.shade_emission = shade.emission_scale.max(0.0);
+        look.shade_steps = shade.steps_or_zero();
+        look.shade_jitter = u32::from(shade.jitter);
     }
     if let Some(tone) = &scene.tone {
         look.tonemap =
@@ -297,10 +310,50 @@ mod tests {
         let mut look = LookSettings::fire();
         apply(&graph, &mut look);
         assert!((look.sky_strength - 0.85).abs() < 1.0e-6);
-        assert!(look.sky_stars > 0.0);
+        assert_eq!(look.sky_stars, 0.0, "the dusk sky is a clean gradient");
         assert_eq!(look.ground_on, 1);
         assert!((look.ground_height + 0.9).abs() < 1.0e-6);
         assert_eq!(look.ground_shadows, 0);
+    }
+
+    #[test]
+    fn a_shade_node_sets_the_material_and_the_steps() {
+        let (mut graph, render) = render_graph();
+        let shade = graph
+            .add_node(NodeKind::VolumeShade(ShadeParams {
+                albedo: [0.9, 0.5, 0.2],
+                scatter: 0.4,
+                shadow_density: 0.6,
+                emission_scale: 2.0,
+                steps: 48,
+                jitter: false,
+            }))
+            .expect("a shade node");
+        wire(&mut graph, shade, render);
+        let mut look = LookSettings::fire();
+        apply(&graph, &mut look);
+        assert_eq!(look.shade_on, 1);
+        assert_eq!(look.shade_albedo, [0.9, 0.5, 0.2]);
+        assert!((look.shade_scatter - 0.4).abs() < 1.0e-6);
+        assert!((look.shade_shadow - 0.6).abs() < 1.0e-6);
+        assert!((look.shade_emission - 2.0).abs() < 1.0e-6);
+        assert_eq!(look.shade_steps, 48);
+        assert_eq!(look.shade_jitter, 0);
+    }
+
+    #[test]
+    fn no_shade_node_leaves_the_look_alone() {
+        let (mut graph, render) = render_graph();
+        let key = graph
+            .add_node(NodeKind::DirectionalLight(DirectionalLightParams::default()))
+            .expect("a key light");
+        wire(&mut graph, key, render);
+        let mut look = LookSettings::fire();
+        let before = look.pack();
+        apply(&graph, &mut look);
+        assert_eq!(look.shade_on, 0);
+        // Nothing about the shading moved: the smoke keeps its old material.
+        assert_eq!(&look.pack()[104..113], &before[104..113]);
     }
 
     #[test]

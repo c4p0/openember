@@ -13,6 +13,7 @@ mod particles;
 mod quality;
 mod render;
 mod scene;
+mod shade;
 mod shape;
 mod shape_nodes;
 mod simulation;
@@ -36,6 +37,7 @@ pub use scene::{
     AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
     TonePreset,
 };
+pub use shade::ShadeParams;
 pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams, ShapeSource};
 pub use shape_nodes::{
     BlendMode, ShapeBlend, ShapeBlendParams, ShapeModifierParams, ShapeNoise, ShapeNoiseParams,

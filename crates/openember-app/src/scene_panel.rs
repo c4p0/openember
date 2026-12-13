@@ -4,7 +4,7 @@ use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
     AmbientParams, CameraNodeParams, DirectionalLightParams, Graph, GroundParams, NodeId, NodeKind,
-    PointLightParams, SkyboxParams, ToneCurveParams,
+    PointLightParams, ShadeParams, SkyboxParams, ToneCurveParams,
 };
 use openember_ui::theme;
 
@@ -36,6 +36,9 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::Ground(params) => {
             changed |= ground(ui, id, params);
+        }
+        NodeKind::VolumeShade(params) => {
+            changed |= shade(ui, id, params);
         }
         _ => return false,
     }
@@ -181,6 +184,40 @@ fn ground(ui: &mut Ui, id: NodeId, params: &mut GroundParams) -> bool {
     changed
 }
 
+fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams) -> bool {
+    section(ui, "Volume Shade", "◍ the material of the smoke");
+    let mut changed = colour_row(ui, id, &mut params.albedo);
+    changed |= row(ui, "Scatter", &mut params.scatter, 0.01, 0.0..=2.0);
+    changed |= row(
+        ui,
+        "Shadow density",
+        &mut params.shadow_density,
+        0.01,
+        0.0..=1.0,
+    );
+    changed |= row(ui, "Emission", &mut params.emission_scale, 0.01, 0.0..=4.0);
+    let mut steps = params.steps as f32;
+    if row(ui, "Steps (0 is auto)", &mut steps, 1.0, 0.0..=512.0) {
+        params.steps = steps.round().max(0.0) as u32;
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Jitter")
+                .size(theme::FONT_LABEL)
+                .color(theme::MUTED),
+        );
+        ui.add_space(theme::SPACE_8);
+        changed |= ui.checkbox(&mut params.jitter, "").changed();
+    });
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::FAINT),
+    );
+    changed
+}
+
 /// A small strip of the sky gradient, so the three stops read at a glance.
 fn sky_bar(ui: &mut Ui, params: &SkyboxParams) {
     let width = ui.available_width().max(120.0);
@@ -189,7 +226,7 @@ fn sky_bar(ui: &mut Ui, params: &SkyboxParams) {
     for slice in 0..32 {
         let t0 = slice as f32 / 32.0;
         let t1 = (slice + 1) as f32 / 32.0;
-        let colour = params.sample(0.5 - t0);
+        let colour = params.sample_row(t0);
         let left = rect.min.x + rect.width() * t0;
         let right = rect.min.x + rect.width() * t1;
         painter.rect_filled(

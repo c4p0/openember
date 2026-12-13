@@ -150,3 +150,102 @@ fn render_once(
     readback.unmap();
     pixels
 }
+
+#[test]
+fn the_sky_runs_from_the_top_colour_to_the_bottom_colour() {
+    openember_gpu::test_support::ensure_adapter();
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let grid = Grid {
+        size: [16, 16, 16],
+        cell_size: 0.1,
+    };
+    let cells = grid.cell_count();
+    let volume = Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    };
+    let settings = RenderSettings {
+        exposure: 0.0,
+        white_point: 8.0,
+        bloom: 0.0,
+        bloom_threshold: 4.0,
+        smoke_sigma: 5.0,
+        emission: 0.0,
+        fire_threshold: 1.2,
+        zoom: 1.0,
+        detail: 1.0,
+        solid: 0,
+    };
+    // A sky with three unmistakable stops: red over white over dark blue.
+    const TOP: [f32; 3] = [1.0, 0.05, 0.05];
+    const HORIZON: [f32; 3] = [1.0, 1.0, 1.0];
+    const BOTTOM: [f32; 3] = [0.02, 0.02, 0.8];
+    let mut look = LookSettings::fire();
+    look.background = 0;
+    look.sky_top = TOP;
+    look.sky_horizon = HORIZON;
+    look.sky_bottom = BOTTOM;
+    look.sky_strength = 1.0;
+    look.sky_noise = 0.0;
+    look.sky_stars = 0.0;
+    look.ground_on = 0;
+    look.bloom_threshold = 4.0;
+    look.tonemap = 0;
+    look.curve_on = 0;
+    look.gamma = 2.2;
+    let mut renderer = openember_render::VolumeRenderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    )
+    .expect("renderer");
+    renderer.set_look(look);
+    renderer
+        .set_volume(&gpu.device, &gpu.queue, grid, &volume)
+        .expect("volume");
+    let pixels = render_once(&gpu, &mut renderer, &settings, 0.0);
+    // `render_once` draws 64 by 36 pixels.
+    let column = 32usize;
+    let row = |y: usize| {
+        let index = (y * 64 + column) * 4;
+        [pixels[index], pixels[index + 1], pixels[index + 2]]
+    };
+    // The frame is darker than the stops after exposure, so compare the mix of
+    // channels: each colour is scaled to its brightest channel first.
+    let distance = |pixel: [u8; 3], stop: [f32; 3]| {
+        let peak = f32::from(pixel[0].max(pixel[1]).max(pixel[2])).max(1.0);
+        let stop_peak = stop[0].max(stop[1]).max(stop[2]).max(1.0e-4);
+        let mut total = 0.0f32;
+        for channel in 0..3 {
+            let value = f32::from(pixel[channel]) / peak;
+            let target = stop[channel] / stop_peak;
+            let gap = value - target;
+            total += gap * gap;
+        }
+        total
+    };
+    let top_sky = row(1);
+    let bottom_sky = row(34);
+    // The camera looks down at the volume, so the horizon sits near the top of
+    // the frame: the top of the picture shows the horizon colour and the bottom
+    // shows the bottom colour. The sky must never run the other way.
+    assert!(
+        distance(top_sky, HORIZON) < distance(top_sky, BOTTOM),
+        "the top of the frame must sit nearer the horizon stop than the bottom stop, got {top_sky:?}"
+    );
+    assert!(
+        distance(bottom_sky, BOTTOM) < distance(bottom_sky, HORIZON),
+        "the bottom of the frame must sit nearer the bottom stop, got {bottom_sky:?}"
+    );
+    assert!(
+        distance(bottom_sky, TOP) > distance(top_sky, TOP),
+        "the top stop must be further from the bottom of the frame than from the top"
+    );
+}

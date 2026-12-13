@@ -41,9 +41,25 @@ impl SkyboxParams {
             horizon: [0.620, 0.300, 0.145],
             bottom: [0.030, 0.030, 0.045],
             strength: 0.85,
-            noise: 0.02,
-            stars: 0.05,
+            noise: 0.0,
+            stars: 0.0,
         }
+    }
+
+    /// The sky colour at a row of the frame, 0 at the top and 1 at the bottom,
+    /// with the horizon on the middle row. The shader reads the same curve.
+    pub fn sample_row(&self, row: f32) -> [f32; 3] {
+        let row = row.clamp(0.0, 1.0);
+        let (high, t) = if row <= 0.5 {
+            (self.top, ((0.5 - row) / 0.5).powf(0.8))
+        } else {
+            (self.bottom, ((row - 0.5) / 0.5).powf(0.8))
+        };
+        let mut out = [0.0; 3];
+        for channel in 0..3 {
+            out[channel] = self.horizon[channel] + (high[channel] - self.horizon[channel]) * t;
+        }
+        out
     }
 
     /// The sky colour at a height, `up` from -1 (straight down) to 1 (straight

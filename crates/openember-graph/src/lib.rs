@@ -54,7 +54,7 @@ pub use params::{
 pub use params::{
     ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
 };
-pub use params::{GroundParams, SkyboxParams};
+pub use params::{GroundParams, ShadeParams, SkyboxParams};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};
