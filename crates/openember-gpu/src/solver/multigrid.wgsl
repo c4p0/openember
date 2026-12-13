@@ -43,8 +43,15 @@ fn finite(value: f32) -> bool {
     return value == value && abs(value) < 3.402823e38;
 }
 
+// True when a plane belongs to the slab this dispatch was handed. A level in
+// one slab covers every plane, so the test is always true for it.
+fn in_slab(z: u32) -> bool {
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    return z >= u.slab_start && z < u.slab_start + depth;
+}
+
 fn smooth_all(gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -69,7 +76,7 @@ fn jacobi_smooth(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 fn smooth_color(color: u32, gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
         return;
     }
     let start = (color ^ ((gid.y + gid.z) & 1u)) & 1u;

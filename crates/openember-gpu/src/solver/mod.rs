@@ -181,7 +181,6 @@ struct BindGroups {
     forces: [wgpu::BindGroup; 2],
     curl: [wgpu::BindGroup; 2],
     turbulence: [wgpu::BindGroup; 2],
-    smooth: Vec<[wgpu::BindGroup; 2]>,
     restrict: Vec<wgpu::BindGroup>,
     prolong: Vec<wgpu::BindGroup>,
     gradient: [[wgpu::BindGroup; 2]; 2],
@@ -212,7 +211,6 @@ pub struct GpuSolver {
     cells: u32,
     uniform: wgpu::Buffer,
     uniform_group: wgpu::BindGroup,
-    uniform_groups: Vec<wgpu::BindGroup>,
     pair_groups: Vec<wgpu::BindGroup>,
     level_dims: Vec<[u32; 3]>,
     density_texture: wgpu::Texture,
@@ -246,6 +244,13 @@ pub struct GpuSolver {
     /// The layouts the per-slab curl and divergence groups are built from.
     curl_layout: wgpu::BindGroupLayout,
     divergence_layout: wgpu::BindGroupLayout,
+    /// Jacobi runs once a slab at every level: its runs, the grid uniform each
+    /// slab owns, and the uniform groups those make.
+    smooth_runs: Vec<Vec<slab_pass::SlabRun>>,
+    smooth_uniforms: Vec<Vec<wgpu::Buffer>>,
+    smooth_groups: Vec<Vec<wgpu::BindGroup>>,
+    /// The layout the per-slab Jacobi bind groups are built from.
+    smooth_layout: wgpu::BindGroupLayout,
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
@@ -450,10 +455,6 @@ impl GpuSolver {
                 ],
             })
         };
-        let uniform_groups: Vec<wgpu::BindGroup> = dim_buffers
-            .iter()
-            .map(|dims| make_uniform_group(dims, dims))
-            .collect();
         let pair_groups: Vec<wgpu::BindGroup> = dim_buffers
             .windows(2)
             .map(|pair| make_uniform_group(&pair[0], &pair[1]))
@@ -996,6 +997,59 @@ impl GpuSolver {
         };
         let curl_layout = layouts.curl.clone();
         let divergence_layout = layouts.divergence.clone();
+        // Jacobi runs once a slab at every level. Each slab owns a grid uniform
+        // with its first plane and its depth, and a uniform group over it; the
+        // bind groups over pressure and right-hand side are built per sweep.
+        let mut smooth_runs = Vec::with_capacity(buffers.levels.len());
+        let mut smooth_uniforms = Vec::with_capacity(buffers.levels.len());
+        let mut smooth_groups = Vec::with_capacity(buffers.levels.len());
+        for (level, dims) in buffers.levels.iter().zip(&level_dims) {
+            let level_cells = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]);
+            let runs = slab_pass::plane_runs(&level.pressure[0].slabs(), *dims, level_cells);
+            let mut uniforms = Vec::with_capacity(runs.len());
+            let mut groups = Vec::with_capacity(runs.len());
+            for run in &runs {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("jacobi slab uniform"),
+                    size: std::mem::size_of::<GridUniform>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                queue.write_buffer(
+                    &buffer,
+                    0,
+                    bytemuck::bytes_of(&GridUniform {
+                        nx: dims[0],
+                        ny: dims[1],
+                        nz: dims[2],
+                        _pad: 0,
+                        slab_start: run.z_start,
+                        slab_depth: run.depth,
+                        _pad2: 0,
+                        _pad3: 0,
+                    }),
+                );
+                groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("jacobi slab uniform group"),
+                    layout: &layouts.multigrid_uniform,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: buffer.as_entire_binding(),
+                        },
+                    ],
+                }));
+                uniforms.push(buffer);
+            }
+            smooth_runs.push(runs);
+            smooth_uniforms.push(uniforms);
+            smooth_groups.push(groups);
+        }
+        let smooth_layout = layouts.multigrid.clone();
         let advect_runs =
             slab_pass::plane_runs(&buffers.velocity[0].x.slabs(), grid.size, cells as u64);
         let advect_uniforms: Vec<wgpu::Buffer> = advect_runs
@@ -1120,32 +1174,6 @@ impl GpuSolver {
                     ],
                 ),
             ],
-            smooth: buffers
-                .levels
-                .iter()
-                .map(|level| {
-                    [
-                        bind_group(
-                            &device,
-                            &layouts.multigrid,
-                            &[
-                                (0, &level.pressure[0]),
-                                (1, &level.rhs),
-                                (2, &level.pressure[1]),
-                            ],
-                        ),
-                        bind_group(
-                            &device,
-                            &layouts.multigrid,
-                            &[
-                                (0, &level.pressure[1]),
-                                (1, &level.rhs),
-                                (2, &level.pressure[0]),
-                            ],
-                        ),
-                    ]
-                })
-                .collect(),
             restrict: buffers
                 .levels
                 .windows(2)
@@ -1454,7 +1482,6 @@ impl GpuSolver {
             cells: cells_u32,
             uniform,
             uniform_group,
-            uniform_groups,
             pair_groups,
             level_dims,
             density_texture,
@@ -1482,6 +1509,10 @@ impl GpuSolver {
             advect_layouts,
             curl_layout,
             divergence_layout,
+            smooth_runs,
+            smooth_uniforms,
+            smooth_groups,
+            smooth_layout,
             collider,
             mask,
             parity: false,
@@ -1516,6 +1547,11 @@ impl GpuSolver {
     /// How many slabs the fields are cut into. One means one buffer a field.
     pub fn field_slabs(&self) -> u32 {
         self.advect_runs.len() as u32
+    }
+
+    /// How many slabs the fine pressure is cut into.
+    pub fn pressure_slabs(&self) -> u32 {
+        self.buffers.levels[0].pressure[0].len() as u32
     }
 
     /// The grid this solver was built for.
@@ -1818,50 +1854,52 @@ impl GpuSolver {
     /// gradient pass then reads. The copy goes to a staging buffer with
     /// `MAP_READ`, and the device is polled once for the mapping callback.
     pub fn pressure(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.levels[0].pressure[0])
+    }
+
+    /// Uploads a right-hand side and a pressure into the fine level.
+    ///
+    /// A test uses it to give Jacobi known values without a step.
+    pub fn load_pressure(&mut self, rhs: &[f32], pressure: &[f32]) -> Result<(), SimError> {
         let cells = self.cells as usize;
-        let field_bytes = cells as u64 * 4;
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("pressure readback"),
-            size: field_bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        for found in [rhs.len(), pressure.len()] {
+            if found != cells {
+                return Err(SimError::DimensionMismatch {
+                    expected: cells,
+                    found,
+                });
+            }
+        }
+        let cells = self.cells as u64;
+        write_field(&self.queue, &self.buffers.levels[0].rhs, cells, rhs);
+        write_field(
+            &self.queue,
+            &self.buffers.levels[0].pressure[0],
+            cells,
+            pressure,
+        );
+        Ok(())
+    }
+
+    /// Runs one Jacobi sweep over the fine level, once a slab, and leaves the
+    /// result in the other pressure buffer. A test compares it with a whole
+    /// field.
+    pub fn smooth_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, 1);
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("pressure readback copy"),
+                label: Some("jacobi only"),
             });
-        encoder.copy_buffer_to_buffer(
-            &self.buffers.levels[0].pressure[0],
-            0,
-            &staging,
-            0,
-            field_bytes,
-        );
+        self.encode_smooth(&mut encoder, 0, 1);
         let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
 
-        let slice = staging.slice(..);
-        let (sender, receiver) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: None,
-            })
-            .map_err(|error| GpuError::Readback(error.to_string()))?;
-        receiver
-            .recv()
-            .map_err(|error| GpuError::Readback(error.to_string()))?
-            .map_err(|error| GpuError::Readback(format!("{error:?}")))?;
-        let view = slice
-            .get_mapped_range()
-            .map_err(|error| GpuError::Readback(error.to_string()))?;
-        let field: Vec<f32> = bytemuck::cast_slice(&view[..]).to_vec();
-        drop(view);
-        staging.unmap();
-        Ok(field)
+    /// The pressure buffer one Jacobi sweep writes, in grid order, for the tests.
+    pub fn smoothed_pressure_values(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.levels[0].pressure[1])
     }
 
     fn validate(&self, vol: &Volume, p: &SimParams) -> Result<(), SimError> {
@@ -2031,7 +2069,7 @@ impl GpuSolver {
         let velocity = &self.buffers.velocity[source];
         for run in &self.advect_runs {
             for field in [&velocity.x, &velocity.y, &velocity.z] {
-                self.encode_field_halo(encoder, field, run);
+                self.encode_field_halo(encoder, field, run, &self.advect_runs);
             }
             let slab = run.index;
             let group = bind_group(
@@ -2060,7 +2098,7 @@ impl GpuSolver {
         let velocity = &self.buffers.velocity[source];
         for run in &self.advect_runs {
             for field in [&velocity.x, &velocity.y, &velocity.z] {
-                self.encode_field_halo(encoder, field, run);
+                self.encode_field_halo(encoder, field, run, &self.advect_runs);
             }
             let slab = run.index;
             let group = bind_group(
@@ -2099,31 +2137,32 @@ impl GpuSolver {
             &scalars.fuel,
             &scalars.age,
         ] {
-            self.encode_field_halo(encoder, field, run);
+            self.encode_field_halo(encoder, field, run, &self.advect_runs);
         }
     }
 
     /// Copies one field's halo planes into one slab.
     ///
-    /// The low halo is the last plane of the slab before it, and the high halo
-    /// is the first plane of the slab after it. At the ends of the grid the
-    /// slab's own edge plane is copied instead, which is what the sampler
-    /// clamps a neighbour to anyway.
+    /// `runs` are the runs of the field's own level, so a coarse level takes
+    /// its haloes from its own slabs and not from the fine ones. The low halo
+    /// is the last plane of the slab before it, and the high halo is the first
+    /// plane of the slab after it. At the ends of the grid there is no
+    /// neighbour, and the sampler clamps to the edge, so that halo is left as
+    /// it is.
     fn encode_field_halo(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         field: &field_list::FieldList,
         run: &slab_pass::SlabRun,
+        runs: &[slab_pass::SlabRun],
     ) {
         let plane = field.plane();
         let plane_bytes = plane * 4;
         let body = u64::from(run.depth) * plane;
         let target = field.slab(run.index);
         // The plane below the slab is the last plane of the slab before it.
-        // At the top of the grid there is no neighbour, and the sampler clamps
-        // to the edge, so the halo is left as it is.
         if let Some(previous) = run.index.checked_sub(1) {
-            let depth = u64::from(self.advect_runs[previous as usize].depth);
+            let depth = u64::from(runs[previous as usize].depth);
             let source = field.slab(previous);
             if !std::ptr::eq(source, target) && depth > 0 {
                 encoder.copy_buffer_to_buffer(
@@ -2137,7 +2176,7 @@ impl GpuSolver {
         }
         // The plane above the slab is the first plane of the slab after it.
         let next = run.index + 1;
-        if (next as usize) < self.advect_runs.len() {
+        if (next as usize) < runs.len() {
             let source = field.slab(next);
             if !std::ptr::eq(source, target) {
                 encoder.copy_buffer_to_buffer(source, 0, target, (body + plane) * 4, plane_bytes);
@@ -2328,6 +2367,29 @@ impl GpuSolver {
             self.queue
                 .write_buffer(buffer, 0, bytemuck::bytes_of(&slab));
         }
+        for ((dims, runs), buffers) in self
+            .level_dims
+            .iter()
+            .zip(&self.smooth_runs)
+            .zip(&self.smooth_uniforms)
+        {
+            for (run, buffer) in runs.iter().zip(buffers) {
+                self.queue.write_buffer(
+                    buffer,
+                    0,
+                    bytemuck::bytes_of(&GridUniform {
+                        nx: dims[0],
+                        ny: dims[1],
+                        nz: dims[2],
+                        _pad: 0,
+                        slab_start: run.z_start,
+                        slab_depth: run.depth,
+                        _pad2: 0,
+                        _pad3: 0,
+                    }),
+                );
+            }
+        }
 
         if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
             noise::build(
@@ -2484,7 +2546,13 @@ impl GpuSolver {
                 &self.bindings.restrict[level],
                 self.level_dims[level],
             );
-            encoder.clear_buffer(&self.buffers.levels[level + 1].pressure[0], 0, None);
+            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(
+                    self.buffers.levels[level + 1].pressure[0].slab(index),
+                    0,
+                    None,
+                );
+            }
             self.encode_vcycle(encoder, level + 1);
             self.run_mg(
                 encoder,
@@ -2497,16 +2565,38 @@ impl GpuSolver {
         self.encode_smooth(encoder, level, 2);
     }
 
+    /// Records the Jacobi sweeps once for each slab of a level.
+    ///
+    /// A sweep reads the pressure at its six neighbours, so each slab takes the
+    /// two halo planes from the slabs beside it (from the field the sweep reads,
+    /// so both parities get theirs) and its bind groups are built here for that
+    /// slab. The shader skips the planes outside the slab it is handed.
     fn encode_smooth(&self, encoder: &mut wgpu::CommandEncoder, level: usize, sweeps: u32) {
+        let pressure = &self.buffers.levels[level].pressure;
+        let rhs = &self.buffers.levels[level].rhs;
         for sweep in 0..sweeps {
-            let bind_group = &self.bindings.smooth[level][(sweep % 2) as usize];
-            self.run_mg(
-                encoder,
-                &self.pipelines.smooth,
-                &self.uniform_groups[level],
-                bind_group,
-                self.level_dims[level],
-            );
+            let source = (sweep % 2) as usize;
+            let target = 1 - source;
+            for run in &self.smooth_runs[level] {
+                self.encode_field_halo(encoder, &pressure[source], run, &self.smooth_runs[level]);
+                let slab = run.index;
+                let group = bind_group(
+                    &self.device,
+                    &self.smooth_layout,
+                    &[
+                        (0, pressure[source].slab(slab)),
+                        (1, rhs.slab(slab)),
+                        (2, pressure[target].slab(slab)),
+                    ],
+                );
+                self.run_mg(
+                    encoder,
+                    &self.pipelines.smooth,
+                    &self.smooth_groups[level][slab as usize],
+                    &group,
+                    self.level_dims[level],
+                );
+            }
         }
     }
 
