@@ -36,21 +36,21 @@ struct Uniforms {
 const GRAVITY_PER_PASS: f32 = 0.02;
 
 
-/// Where a global cell sits in the bound slab, or in the two-cell halo at a
-/// seam. A slab depth of zero means the whole grid is bound.
-fn cell_address(global: u32) -> u32 {
+/// Where a solid cell sits in the bound slab: the slab's own planes sit after
+/// one halo plane, and the plane just past either end of the slab is the halo.
+///
+/// The solid buffer holds a low halo plane, the slab's planes, then a high halo
+/// plane, so a lookup across a seam reads the neighbouring slab's real cells.
+fn solid_address(z_global: u32, in_plane: u32) -> u32 {
     let plane = u.nx * u.ny;
     let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
-    let z = global / plane;
-    let in_plane = global - z * plane;
-    if (z >= u.slab_start && z < u.slab_start + depth) {
-        return (z - u.slab_start) * plane + in_plane;
+    if (z_global < u.slab_start) {
+        return in_plane;
     }
-    let body = depth * plane;
-    if (z < u.slab_start) {
-        return body + (u.slab_start - 1u - z) * plane + in_plane;
+    if (z_global >= u.slab_start + depth) {
+        return (depth + 1u) * plane + in_plane;
     }
-    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+    return (z_global - u.slab_start + 1u) * plane + in_plane;
 }
 
 fn is_solid(x: i32, y: i32, z: i32) -> bool {
@@ -60,42 +60,46 @@ fn is_solid(x: i32, y: i32, z: i32) -> bool {
     if (u32(x) >= u.nx || u32(y) >= u.ny || u32(z) >= u.nz) {
         return false;
     }
-    let at = u32(x) + u.nx * (u32(y) + u.ny * u32(z));
-    return solid[at] > 0.5;
+    let in_plane = u32(x) + u.nx * u32(y);
+    return solid[solid_address(u32(z), in_plane)] > 0.5;
 }
 
 @compute @workgroup_size(8, 8, 2)
 fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    // The dispatch covers one slab's planes; the solid buffer holds that slab
+    // and its halo planes, while the fields are still whole.
+    let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= depth) {
         return;
     }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    if (solid[i] > 0.5) {
+    let x = i32(gid.x);
+    let y = i32(gid.y);
+    let z = i32(gid.z + u.slab_start);
+    let i = u32(x) + u.nx * (u32(y) + u.ny * u32(z));
+    let at = solid_address(u32(z), u32(x) + u.nx * u32(y));
+    if (solid[at] > 0.5) {
         if (u.one_way == 0u) {
-            vx[cell_address(i)] = 0.0;
-            vy[cell_address(i)] = 0.0;
-            vz[cell_address(i)] = 0.0;
-            rho[cell_address(i)] = 0.0;
-            temp[cell_address(i)] = 0.0;
+            vx[i] = 0.0;
+            vy[i] = 0.0;
+            vz[i] = 0.0;
+            rho[i] = 0.0;
+            temp[i] = 0.0;
             return;
         }
         let n = normalize(u.axis.xyz);
-        let v = vec3<f32>(vx[cell_address(i)], vy[cell_address(i)], vz[cell_address(i)]);
+        let v = vec3<f32>(vx[i], vy[i], vz[i]);
         let along = dot(v, n);
         if (along > 0.0) {
             let rest = v - n * along;
-            vx[cell_address(i)] = rest.x;
-            vy[cell_address(i)] = rest.y;
-            vz[cell_address(i)] = rest.z;
-            rho[cell_address(i)] = 0.0;
-            temp[cell_address(i)] = 0.0;
+            vx[i] = rest.x;
+            vy[i] = rest.y;
+            vz[i] = rest.z;
+            rho[i] = 0.0;
+            temp[i] = 0.0;
         }
         return;
     }
     // Free cell: look for a solid neighbour and feel its surface.
-    let x = i32(gid.x);
-    let y = i32(gid.y);
-    let z = i32(gid.z);
     var axis = -1;
     var sign = 0.0;
     if (is_solid(x + 1, y, z)) {
@@ -115,7 +119,7 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let bounce = clamp(u.feel.x, 0.0, 1.0);
     let keep = 1.0 - clamp(u.feel.y, 0.0, 1.0);
-    var v = vec3<f32>(vx[cell_address(i)], vy[cell_address(i)], vz[cell_address(i)]);
+    var v = vec3<f32>(vx[i], vy[i], vz[i]);
     // Stop penetration, but let gas reach the wall: the solid cell clears what
     // enters it on the next pass, so the boundary cell must keep the incoming
     // normal flow. A bounce above zero reflects it instead.
@@ -134,11 +138,11 @@ fn apply_colliders(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (u.feel.w > 0.0) {
         v.y = v.y - u.feel.w * GRAVITY_PER_PASS;
     }
-    vx[cell_address(i)] = v.x;
-    vy[cell_address(i)] = v.y;
-    vz[cell_address(i)] = v.z;
+    vx[i] = v.x;
+    vy[i] = v.y;
+    vz[i] = v.z;
     if (u.feel.z > 0.5) {
-        rho[cell_address(i)] = 0.0;
-        temp[cell_address(i)] = 0.0;
+        rho[i] = 0.0;
+        temp[i] = 0.0;
     }
 }

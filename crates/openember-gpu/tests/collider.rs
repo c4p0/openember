@@ -220,3 +220,69 @@ fn colliders_keep_smoke_out_over_steps() {
         volume.density[near]
     );
 }
+
+/// The same seeded run with one solid slab per grid and with the solid cut into
+/// many slabs. The solid block straddles a seam, so the free cells just above
+/// and below it read the neighbouring slab's plane.
+#[test]
+fn a_solid_cell_at_a_z_seam_stops_a_particle_like_a_whole_grid_buffer() {
+    if !has_gpu() {
+        return;
+    }
+    let plane = (SIZE * SIZE * 4) as u64;
+    let whole = collider_run(128 * 1024 * 1024, plane);
+    // Two body planes and a halo plane each side: a seam every two planes, and
+    // the block below starts at z 15 so its boundary sits on one.
+    let split = collider_run(4 * plane, plane);
+    assert_eq!(
+        whole.0, split.0,
+        "density differs: {} against {}",
+        whole.0, split.0
+    );
+    assert_eq!(
+        whole.1, split.1,
+        "velocity differs: {} against {}",
+        whole.1, split.1
+    );
+    assert_eq!(whole.2, split.2, "the block did not clear smoke");
+}
+
+/// Seeds smoke, runs steps and one collider with a solid block at z 15..17, and
+/// returns the density sum, the velocity sum and the density just above the
+/// block. `_plane` documents the slab size the limit is measured in.
+fn collider_run(limit: u64, _plane: u64) -> (f32, f32, f32) {
+    let gpu = headless().expect("device");
+    let mut solver =
+        GpuSolver::with_limit(gpu.device, gpu.queue, grid(), Some(limit)).expect("solver");
+    let mut volume = empty();
+    volume.density = vec![1.0; cells()];
+    volume.temperature = vec![0.7; cells()];
+    volume.velocity = vec![[0.0, 0.0, -1.0]; cells()];
+    solver.step(&mut volume, &params()).expect("seed step");
+
+    let mut solid = vec![0.0; cells()];
+    for z in 15..17 {
+        for y in 8..24 {
+            for x in 8..24 {
+                solid[index(x, y, z)] = 1.0;
+            }
+        }
+    }
+    for _ in 0..4 {
+        solver
+            .apply_colliders(&[ColliderField {
+                solid: &solid,
+                one_way: None,
+                bounce: 0.5,
+                friction: 0.2,
+                kill_on_contact: true,
+                gravity: 0.0,
+            }])
+            .expect("colliders");
+        solver.step(&mut volume, &params()).expect("step");
+    }
+    let out = solver.read_volume().expect("read");
+    let density: f32 = out.density.iter().sum();
+    let velocity: f32 = out.velocity.iter().map(|v| v[0] + v[1] + v[2]).sum();
+    (density, velocity, out.density[index(16, 16, 16)])
+}

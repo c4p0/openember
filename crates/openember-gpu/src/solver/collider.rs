@@ -66,13 +66,41 @@ impl ColliderPass {
         device: &wgpu::Device,
         velocity: &[VelocityBuffers; 2],
         scalars: &[ScalarBuffers; 2],
-        bytes: u64,
+        grid: [u32; 3],
+        limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
-            parts: super::collider_layout::build(device, velocity, scalars, bytes, uniform_layout),
+            parts: super::collider_layout::build(
+                device,
+                velocity,
+                scalars,
+                grid,
+                limit,
+                uniform_layout,
+            ),
         }
     }
+}
+
+/// One z slab of a solid mask, with a halo plane on either side.
+///
+/// A plane past the end of the grid is filled with zeros: `is_solid` has
+/// already rejected a cell outside the grid, so the halo cells only matter at a
+/// seam between two slabs inside it.
+fn slab_with_halo(solid: &[f32], plane: usize, start: usize, depth: usize, nz: usize) -> Vec<f32> {
+    let mut slab = vec![0.0f32; (depth + 2) * plane];
+    if start > 0 {
+        slab[..plane].copy_from_slice(&solid[(start - 1) * plane..start * plane]);
+    }
+    slab[plane..plane + depth * plane]
+        .copy_from_slice(&solid[start * plane..(start + depth) * plane]);
+    if start + depth < nz {
+        let high = plane + depth * plane;
+        slab[high..high + plane]
+            .copy_from_slice(&solid[(start + depth) * plane..(start + depth + 1) * plane]);
+    }
+    slab
 }
 
 impl GpuSolver {
@@ -96,67 +124,81 @@ impl GpuSolver {
             }
         }
         let [nx, ny, nz] = self.grid.size;
+        let plane = (nx * ny) as usize;
+        let plan = self.collider.parts.plan;
         for (slot, field) in colliders.iter().take(count).enumerate() {
-            self.queue.write_buffer(
-                &self.collider.parts.masks[slot],
-                0,
-                bytemuck::cast_slice(field.solid),
-            );
             let axis = match field.one_way {
                 Some(normal) => unit(normal),
                 None => None,
             };
-            let uniforms = ColliderUniforms {
-                nx,
-                ny,
-                nz,
-                one_way: u32::from(axis.is_some()),
-                axis: axis.unwrap_or([0.0; 4]),
-                feel: [
-                    field.bounce.clamp(0.0, 1.0),
-                    field.friction.clamp(0.0, 1.0),
-                    if field.kill_on_contact { 1.0 } else { 0.0 },
-                    field.gravity.max(0.0),
-                ],
-                slab_start: 0,
-                slab_depth: 0,
-                pad0: 0,
-                pad1: 0,
-            };
-            self.queue.write_buffer(
-                &self.collider.parts.uniforms[slot],
-                0,
-                bytemuck::bytes_of(&uniforms),
-            );
-        }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("apply colliders"),
-            });
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("collider pass"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.collider.parts.pipeline);
-            for slot in 0..count {
-                pass.set_bind_group(0, &self.collider.parts.uniform_groups[slot], &[]);
-                pass.set_bind_group(
-                    1,
-                    &self.collider.parts.groups[slot][self.parity as usize],
-                    &[],
+            // One slab at a time: write the slab and its halo planes, then
+            // dispatch the slab's planes and wait, so the next slab reads its
+            // own cells.
+            for slab in 0..plan.count {
+                let (start, depth) = plan.range(slab, nz as u64);
+                let data = slab_with_halo(
+                    field.solid,
+                    plane,
+                    start as usize,
+                    depth as usize,
+                    nz as usize,
                 );
-                pass.dispatch_workgroups(
-                    nx.div_ceil(WORKGROUP.0),
-                    ny.div_ceil(WORKGROUP.1),
-                    nz.div_ceil(WORKGROUP.2),
+                self.queue.write_buffer(
+                    &self.collider.parts.solids[slot][slab as usize],
+                    0,
+                    bytemuck::cast_slice(&data),
                 );
+                let uniforms = ColliderUniforms {
+                    nx,
+                    ny,
+                    nz,
+                    one_way: u32::from(axis.is_some()),
+                    axis: axis.unwrap_or([0.0; 4]),
+                    feel: [
+                        field.bounce.clamp(0.0, 1.0),
+                        field.friction.clamp(0.0, 1.0),
+                        if field.kill_on_contact { 1.0 } else { 0.0 },
+                        field.gravity.max(0.0),
+                    ],
+                    slab_start: start as u32,
+                    slab_depth: depth as u32,
+                    pad0: 0,
+                    pad1: 0,
+                };
+                self.queue.write_buffer(
+                    &self.collider.parts.uniforms[slot],
+                    0,
+                    bytemuck::bytes_of(&uniforms),
+                );
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("collider slab"),
+                        });
+                {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("collider pass"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(&self.collider.parts.pipeline);
+                    pass.set_bind_group(0, &self.collider.parts.uniform_groups[slot], &[]);
+                    pass.set_bind_group(
+                        1,
+                        &self.collider.parts.groups[slot][slab as usize][self.parity as usize],
+                        &[],
+                    );
+                    pass.dispatch_workgroups(
+                        nx.div_ceil(WORKGROUP.0),
+                        ny.div_ceil(WORKGROUP.1),
+                        (depth as u32).div_ceil(WORKGROUP.2),
+                    );
+                }
+                let index = self.queue.submit(Some(encoder.finish()));
+                self.wait(index)
+                    .map_err(|error| SimError::Backend(error.to_string()))?;
             }
         }
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+        Ok(())
     }
 }
 

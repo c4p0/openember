@@ -2,9 +2,14 @@
 //!
 //! Kept apart from `collider.rs` so each file stays short. Nothing here decides
 //! what a collider does; it only builds the plumbing.
+//!
+//! The solid mask of a collider travels as one buffer per z slab, with one
+//! plane of halo on either side so a lookup across a seam sees the same cell a
+//! whole-grid buffer would give.
 
 use bytemuck::{Pod, Zeroable};
 
+use super::slabs::SlabPlan;
 use super::{ScalarBuffers, VelocityBuffers};
 
 /// The byte layout that matches the WGSL `Uniforms` struct.
@@ -32,10 +37,24 @@ pub(crate) struct ColliderParts {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) uniforms: Vec<wgpu::Buffer>,
     pub(crate) uniform_groups: Vec<wgpu::BindGroup>,
-    /// One solid mask buffer per slot, the size of the whole grid.
-    pub(crate) masks: Vec<wgpu::Buffer>,
-    /// Per slot, the two parity bind groups. Each one binds its own mask.
-    pub(crate) groups: Vec<[wgpu::BindGroup; 2]>,
+    /// Per slot, one solid buffer per z slab. Each holds a low halo plane, the
+    /// slab's own planes, then a high halo plane.
+    pub(crate) solids: Vec<Vec<wgpu::Buffer>>,
+    /// Per slot, per slab, the two parity bind groups. Each binds its own
+    /// solid slab.
+    pub(crate) groups: Vec<Vec<[wgpu::BindGroup; 2]>>,
+    /// How one collider's solid mask is cut along z.
+    pub(crate) plan: SlabPlan,
+}
+
+/// The plan for one solid mask: one value a cell, cut along z so no slab goes
+/// over `limit` bytes, including the two halo planes each one carries.
+pub(crate) fn solid_plan(grid: [u32; 3], limit: u64) -> SlabPlan {
+    let plane = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
+    // The halo planes count against the same limit, so plan the body under what
+    // is left. At least one body plane always fits.
+    let body = limit.saturating_sub(2 * plane).max(plane);
+    SlabPlan::new(grid[2] as u64, plane, body)
 }
 
 /// Builds the shader, the pipeline, the slots and the groups.
@@ -43,7 +62,8 @@ pub(crate) fn build(
     device: &wgpu::Device,
     velocity: &[VelocityBuffers; 2],
     scalars: &[ScalarBuffers; 2],
-    bytes: u64,
+    grid: [u32; 3],
+    limit: u64,
     uniform_layout: &wgpu::BindGroupLayout,
 ) -> ColliderParts {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -85,20 +105,22 @@ pub(crate) fn build(
             })
         })
         .collect();
-    let masks: Vec<wgpu::Buffer> = (0..MAX_COLLIDERS)
-        .map(|index| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("collider mask {index}")),
-                size: bytes,
+    let plan = solid_plan(grid, limit);
+    let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
+    let mut solids: Vec<Vec<wgpu::Buffer>> = Vec::with_capacity(MAX_COLLIDERS);
+    let mut groups: Vec<Vec<[wgpu::BindGroup; 2]>> = Vec::with_capacity(MAX_COLLIDERS);
+    for index in 0..MAX_COLLIDERS {
+        let mut slots = Vec::with_capacity(plan.count as usize);
+        let mut pairs = Vec::with_capacity(plan.count as usize);
+        for slab in 0..plan.count {
+            let (_, depth) = plan.range(slab, grid[2] as u64);
+            let solid = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(&format!("collider solid {index} slab {slab}")),
+                size: ((depth + 2) * plane_bytes).max(4),
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
-            })
-        })
-        .collect();
-    let groups: Vec<[wgpu::BindGroup; 2]> = masks
-        .iter()
-        .map(|mask| {
-            [0usize, 1].map(|parity| {
+            });
+            let pair = [0usize, 1].map(|parity| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("collider group"),
                     layout: &layout,
@@ -108,18 +130,23 @@ pub(crate) fn build(
                         entry(14, &velocity[parity].z),
                         entry(15, &scalars[parity].density),
                         entry(16, &scalars[parity].temperature),
-                        entry(37, mask),
+                        entry(37, &solid),
                     ],
                 })
-            })
-        })
-        .collect();
+            });
+            slots.push(solid);
+            pairs.push(pair);
+        }
+        solids.push(slots);
+        groups.push(pairs);
+    }
     ColliderParts {
         pipeline,
         uniforms,
         uniform_groups,
-        masks,
+        solids,
         groups,
+        plan,
     }
 }
 
@@ -140,5 +167,38 @@ fn entry(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
     wgpu::BindGroupEntry {
         binding,
         resource: buffer.as_entire_binding(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_collider_larger_than_the_device_limit_plans_more_than_one_slab() {
+        let grid = [512u32, 512, 512];
+        let limit = 128u64 * 1024 * 1024;
+        let plan = solid_plan(grid, limit);
+        assert!(
+            plan.count > 1,
+            "512 cubed needs more than one solid slab, got {}",
+            plan.count
+        );
+        let plane_bytes = 512u64 * 512 * 4;
+        for slab in 0..plan.count {
+            let (_, depth) = plan.range(slab, 512);
+            // The body and its two halo planes must fit together.
+            assert!(
+                (depth + 2) * plane_bytes <= limit,
+                "slab {slab} takes {} bytes",
+                (depth + 2) * plane_bytes
+            );
+        }
+    }
+
+    #[test]
+    fn a_small_collider_stays_in_one_slab() {
+        let plan = solid_plan([128, 128, 128], 128 * 1024 * 1024);
+        assert_eq!(plan.count, 1);
     }
 }
