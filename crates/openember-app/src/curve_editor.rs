@@ -25,7 +25,7 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
             }
             ui.label(
                 RichText::new(
-                    "drag a key to move it · click to change the curve · right-click to delete",
+                    "drag a key to move it · click a key to change linear, smooth or step · right-click to delete",
                 )
                 .size(11.0)
                 .color(theme::MUTED),
@@ -72,6 +72,23 @@ fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {
         [pos2(head, rect.min.y), pos2(head, rect.max.y)],
         Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.6)),
     );
+    // The curve itself: one sample every few points, so a linear, a smooth and
+    // a step reach read as the shape they make.
+    let mut line: Vec<egui::Pos2> = Vec::new();
+    let steps = (track.width() / 2.0).clamp(8.0, 512.0) as usize;
+    for index in 0..=steps {
+        let t = index as f32 / steps as f32;
+        let at = start as f32 + t * span_frames;
+        if let Some(value) = timeline.value(path, at) {
+            line.push(pos2(track.min.x + t * track.width(), y_of(value)));
+        }
+    }
+    if line.len() > 1 {
+        painter.add(egui::Shape::line(
+            line,
+            Stroke::new(1.5, theme::ACCENT.gamma_multiply(0.8)),
+        ));
+    }
     for key in keys {
         let at = pos2(x_of(key.frame as f32), y_of(key.value));
         let diamond = egui::Shape::convex_polygon(

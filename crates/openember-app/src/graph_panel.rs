@@ -173,6 +173,15 @@ pub(crate) fn graph_panel(
                             id,
                         );
                     }
+                    if let Some(id) = id {
+                        shape_changed |= crate::keyed_params::node_key_rows(
+                            ui,
+                            &mut document.timeline,
+                            state.frame as u32,
+                            &mut document.graph,
+                            id,
+                        );
+                    }
                     crate::keyed_params::panel(
                         ui,
                         &mut document.timeline,

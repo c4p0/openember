@@ -44,12 +44,21 @@ impl State {
                 });
             });
         });
+        let keyed_paths: &[&'static str] = match selected_node {
+            Some(id) => document
+                .graph
+                .node(*id)
+                .map(|node| crate::keyed_params::paths_for(&node.kind))
+                .unwrap_or(&[]),
+            None => &[],
+        };
         let timeline_actions = crate::timeline_bar::bar(
             ui,
             &mut document.timeline,
             ui_state.frame,
             ui_state.playing,
             timeline_ui,
+            keyed_paths,
         );
         crate::curve_editor::window(
             ui,

@@ -163,7 +163,14 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
             };
             let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.clone());
             let samples = resolve_samples(&mut shape, root);
-            let sample_density = shape.mesh.density;
+            // The rate fades the source without moving its fuel value; 1.0
+            // multiplies by exactly one, so an older scene is unchanged.
+            let rate = if params.rate.is_finite() && params.rate > 0.0 {
+                params.rate
+            } else {
+                0.0
+            };
+            let sample_density = shape.mesh.density * rate;
             let sample_temperature = shape.mesh.temperature;
             let forces = forces_into(graph, id);
             let masks = masks_linked(graph, id);
@@ -171,7 +178,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 node: id,
                 name: node.name.clone(),
                 shape,
-                fuel: params.fuel,
+                fuel: params.fuel * rate,
                 temperature: params.temperature,
                 start_time: params.start_time,
                 duration: params.duration,

@@ -78,6 +78,9 @@ impl Mask {
 pub struct EmitterParams {
     /// Fuel injected per second.
     pub fuel: f32,
+    /// Multiplier on the fuel per second, so one key can fade the source
+    /// without moving the fuel value. 1.0 leaves the emitter as it was.
+    pub rate: f32,
     /// Temperature injected per second.
     pub temperature: f32,
     /// Seconds after the run starts before the emitter fires.
@@ -98,6 +101,7 @@ impl Default for EmitterParams {
     fn default() -> Self {
         Self {
             fuel: 1.0,
+            rate: 1.0,
             temperature: 1.0,
             start_time: 0.0,
             duration: None,

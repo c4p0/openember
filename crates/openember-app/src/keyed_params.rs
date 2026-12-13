@@ -19,6 +19,26 @@ pub const SIM: [(&str, &str); 8] = [
     ("sim.turbulence", "Turbulence"),
 ];
 
+/// Emitter paths the inspector can key.
+pub const EMITTER: [(&str, &str); 3] = [
+    ("emitter.fuel", "Fuel"),
+    ("emitter.rate", "Rate ×"),
+    ("emitter.temperature", "Temperature"),
+];
+
+/// The emitter field behind a path.
+pub fn emitter_field<'a>(
+    params: &'a mut openember_graph::EmitterParams,
+    path: &str,
+) -> Option<&'a mut f32> {
+    Some(match path {
+        "emitter.fuel" => &mut params.fuel,
+        "emitter.rate" => &mut params.rate,
+        "emitter.temperature" => &mut params.temperature,
+        _ => return None,
+    })
+}
+
 /// Render paths the inspector can key.
 pub const RENDER: [(&str, &str); 6] = [
     ("render.exposure", "Exposure"),
@@ -119,6 +139,193 @@ pub fn apply(
     look.exposure = render.exposure;
     look.bloom = render.bloom;
     look.bloom_threshold = render.bloom_threshold;
+}
+
+/// Writes keyed emitter values onto the compiled emitters for one frame.
+///
+/// The fuel and the rate multiply, so a rate key fades the source without
+/// moving the fuel. A scene with no emitter keys writes the values it already
+/// had, so the frame is unchanged.
+pub fn apply_emitter_keys(
+    timeline: &Timeline,
+    frame: u32,
+    graph: &Graph,
+    emitters: &mut [openember_graph::EmitterSource],
+) {
+    let at = frame as f32;
+    for source in emitters.iter_mut() {
+        let Some(node) = graph.node(source.node) else {
+            continue;
+        };
+        let NodeKind::Emitter(params) = &node.kind else {
+            continue;
+        };
+        let fuel = timeline.value("emitter.fuel", at).unwrap_or(params.fuel);
+        let rate = timeline.value("emitter.rate", at).unwrap_or(params.rate);
+        source.fuel = fuel * rate;
+        if let Some(temperature) = timeline.value("emitter.temperature", at) {
+            source.temperature = temperature;
+        }
+        source.sample_density = params.shape.mesh.density * rate;
+    }
+}
+
+/// Writes keyed graph values into the document for one frame. True when a
+/// value changed, so the caller can redraw the look.
+///
+/// The blur radius and a light's strength are node parameters, so a key writes
+/// the node and every reader of that node, the viewport and the export alike,
+/// sees the value of the frame.
+pub fn apply_graph_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -> bool {
+    if timeline.keys_of("blur.radius").is_empty() && timeline.keys_of("light.intensity").is_empty()
+    {
+        return false;
+    }
+    let at = frame as f32;
+    let radius = timeline.value("blur.radius", at);
+    let intensity = timeline.value("light.intensity", at);
+    let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id).collect();
+    let mut touched = false;
+    for id in ids {
+        let Some(node) = graph.node_mut(id) else {
+            continue;
+        };
+        match &mut node.kind {
+            NodeKind::Blur(params) => {
+                if let Some(value) = radius
+                    && params.radius != value
+                {
+                    params.radius = value.max(0.0);
+                    touched = true;
+                }
+            }
+            NodeKind::PointLight(params) => {
+                if let Some(value) = intensity
+                    && params.intensity != value
+                {
+                    params.intensity = value.max(0.0);
+                    touched = true;
+                }
+            }
+            NodeKind::DirectionalLight(params) => {
+                if let Some(value) = intensity
+                    && params.intensity != value
+                {
+                    params.intensity = value.max(0.0);
+                    touched = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    touched
+}
+
+/// The keyed rows for one node, whatever kind it is. True when a key changed.
+pub fn node_key_rows(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    graph: &mut Graph,
+    id: NodeId,
+) -> bool {
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    let mut changed = false;
+    match &mut node.kind {
+        NodeKind::Emitter(params) => {
+            ui.separator();
+            for (path, label) in EMITTER {
+                if let Some(field) = emitter_field(params, path) {
+                    changed |= row(ui, timeline, frame, path, label, field);
+                }
+            }
+        }
+        NodeKind::Blur(params) => {
+            ui.separator();
+            changed |= row(
+                ui,
+                timeline,
+                frame,
+                "blur.radius",
+                "Blur radius",
+                &mut params.radius,
+            );
+        }
+        NodeKind::PointLight(params) => {
+            ui.separator();
+            changed |= row(
+                ui,
+                timeline,
+                frame,
+                "light.intensity",
+                "Light intensity",
+                &mut params.intensity,
+            );
+        }
+        NodeKind::DirectionalLight(params) => {
+            ui.separator();
+            changed |= row(
+                ui,
+                timeline,
+                frame,
+                "light.intensity",
+                "Light intensity",
+                &mut params.intensity,
+            );
+        }
+        _ => {}
+    }
+    changed
+}
+
+/// The paths a node owns, for the key row under the timeline.
+pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
+    match kind {
+        NodeKind::Emitter(_) => &["emitter.fuel", "emitter.rate", "emitter.temperature"],
+        NodeKind::Blur(_) => &["blur.radius"],
+        NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => &["light.intensity"],
+        NodeKind::Force(_) => &[
+            "force.strength",
+            "force.size.0",
+            "force.size.1",
+            "force.size.2",
+            "force.falloff",
+        ],
+        NodeKind::Collider(_) | NodeKind::CylinderCollider(_) => &[
+            "collider.position.0",
+            "collider.position.1",
+            "collider.position.2",
+            "collider.size.0",
+            "collider.size.1",
+            "collider.size.2",
+            "collider.rotation.0",
+            "collider.rotation.1",
+            "collider.rotation.2",
+            "collider.bounce",
+            "collider.friction",
+        ],
+        NodeKind::Simulation(_) => &[
+            "sim.buoyancy",
+            "sim.vorticity",
+            "sim.gravity[0]",
+            "sim.gravity[1]",
+            "sim.gravity[2]",
+            "sim.dt",
+            "sim.cooling",
+            "sim.turbulence",
+        ],
+        NodeKind::Render(_) => &[
+            "render.exposure",
+            "render.bloom_strength",
+            "render.bloom_threshold",
+            "render.smoke_sigma",
+            "render.emission",
+            "render.fire_threshold",
+        ],
+        _ => &[],
+    }
 }
 
 /// Writes the keyed render values into the exporter's settings.
@@ -259,11 +466,38 @@ pub(crate) fn row(
                 .color(theme::MUTED),
         );
         let shown = timeline.value(path, frame as f32).unwrap_or(*field);
-        if keyed {
+        let value = if keyed {
             let mut shown = shown;
-            ui.add_enabled(false, egui::DragValue::new(&mut shown).speed(0.01));
+            ui.add_enabled(false, egui::DragValue::new(&mut shown).speed(0.01))
         } else {
-            ui.add(egui::DragValue::new(field).speed(0.01));
+            ui.add(egui::DragValue::new(field).speed(0.01))
+        };
+        // Right-click the number to key it here, the same as the diamond.
+        let mut request: Option<bool> = None;
+        value.context_menu(|ui| {
+            let here = timeline.has_key_at(path, frame);
+            let text = if here {
+                format!("Remove the key on frame {frame}")
+            } else {
+                format!("Key this value on frame {frame}")
+            };
+            if ui.button(text).clicked() {
+                request = Some(!here);
+                ui.close();
+            }
+            ui.label(
+                RichText::new(format!("{label}: {:.3}", shown))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::MUTED),
+            );
+        });
+        if let Some(add) = request {
+            if add {
+                timeline.set_key(path, frame, shown);
+            } else {
+                timeline.remove_key(path, frame);
+            }
+            changed = true;
         }
         let here = timeline.has_key_at(path, frame);
         let glyph = if here { "◆" } else { "◇" };
@@ -351,6 +585,104 @@ pub fn force_key_rows(
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod keyed_graph_tests {
+    use super::*;
+    use openember_graph::presets;
+
+    #[test]
+    fn a_keyed_fuel_thins_the_compiled_emitter() {
+        let document = presets::graph_preset("keyed_burst").expect("the preset");
+        let compiled = document.compile().expect("compiles");
+        let mut emitters = compiled.emitters.clone();
+        apply_emitter_keys(&document.timeline, 0, &document.graph, &mut emitters);
+        let first = emitters[0].fuel;
+        apply_emitter_keys(&document.timeline, 60, &document.graph, &mut emitters);
+        let last = emitters[0].fuel;
+        assert!(first > 3.0, "frame 0 fuel {first}");
+        assert!(last < 1.0e-4, "frame 60 fuel {last}");
+    }
+
+    #[test]
+    fn a_keyed_blur_radius_writes_the_node() {
+        let mut document = presets::graph_preset("thin_haze").expect("the preset");
+        document.timeline.set_key("blur.radius", 0, 1.0);
+        document.timeline.set_key("blur.radius", 20, 5.0);
+        assert!(apply_graph_keys(&document.timeline, 0, &mut document.graph));
+        let radius = |graph: &Graph| {
+            graph
+                .nodes()
+                .iter()
+                .find_map(|node| match &node.kind {
+                    NodeKind::Blur(params) => Some(params.radius),
+                    _ => None,
+                })
+                .expect("a blur node")
+        };
+        assert!((radius(&document.graph) - 1.0).abs() < 1.0e-6);
+        assert!(apply_graph_keys(
+            &document.timeline,
+            20,
+            &mut document.graph
+        ));
+        assert!((radius(&document.graph) - 5.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_keyed_light_intensity_writes_the_node() {
+        let mut document = presets::graph_preset("single_light").expect("the preset");
+        document.timeline.set_key("light.intensity", 0, 0.5);
+        document.timeline.set_key("light.intensity", 30, 4.0);
+        apply_graph_keys(&document.timeline, 0, &mut document.graph);
+        assert!(apply_graph_keys(
+            &document.timeline,
+            30,
+            &mut document.graph
+        ));
+        let intensity = document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match &node.kind {
+                NodeKind::PointLight(params) => Some(params.intensity),
+                NodeKind::DirectionalLight(params) => Some(params.intensity),
+                _ => None,
+            })
+            .expect("a light");
+        assert!((intensity - 4.0).abs() < 1.0e-6, "{intensity}");
+    }
+
+    #[test]
+    fn a_scene_with_no_keys_is_left_alone() {
+        let mut document = presets::graph_preset("thin_haze").expect("the preset");
+        document.timeline.keys.clear();
+        let before: Vec<f32> = document
+            .graph
+            .nodes()
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Blur(params) => Some(params.radius),
+                _ => None,
+            })
+            .collect();
+        assert!(!apply_graph_keys(
+            &document.timeline,
+            10,
+            &mut document.graph
+        ));
+        let after: Vec<f32> = document
+            .graph
+            .nodes()
+            .iter()
+            .filter_map(|node| match &node.kind {
+                NodeKind::Blur(params) => Some(params.radius),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(before, after);
+    }
 }
 
 #[cfg(test)]

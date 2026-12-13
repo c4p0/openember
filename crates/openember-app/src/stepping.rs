@@ -84,6 +84,21 @@ impl State {
             &timeline,
             self.ui.frame as f32,
         );
+        // Fuel, rate and temperature keys write the compiled emitters, so the
+        // source changes without rebuilding the scene.
+        crate::keyed_params::apply_emitter_keys(
+            &timeline,
+            self.ui.frame as u32,
+            &self.document.graph,
+            &mut self.graph_emitters,
+        );
+        // The blur radius and a light's strength are node values, so the key
+        // writes the node and every reader sees the value of this frame.
+        crate::keyed_params::apply_graph_keys(
+            &timeline,
+            self.ui.frame as u32,
+            &mut self.document.graph,
+        );
     }
 
     /// Recompiles the forces so a keyed force reaches the solver.

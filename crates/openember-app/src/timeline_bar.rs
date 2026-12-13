@@ -43,6 +43,7 @@ pub fn bar(
     frame: u64,
     playing: bool,
     state: &mut TimelineUi,
+    selected: &[&'static str],
 ) -> Vec<Action> {
     let mut actions = Vec::new();
     egui::Panel::bottom("openember_timeline")
@@ -103,7 +104,7 @@ pub fn bar(
                 }
             });
             ui.add_space(theme::SPACE_4);
-            if let Some(target) = track(ui, timeline, frame) {
+            if let Some(target) = track(ui, timeline, frame, selected) {
                 actions.push(Action::Seek(target));
             }
         });
@@ -113,7 +114,7 @@ pub fn bar(
 
 /// The scrub track: a rail with a playhead and a dot per key. Returns the
 /// frame under the pointer while it is dragged.
-fn track(ui: &mut Ui, timeline: &Timeline, frame: u64) -> Option<u32> {
+fn track(ui: &mut Ui, timeline: &Timeline, frame: u64, selected: &[&'static str]) -> Option<u32> {
     let width = ui.available_width().max(80.0);
     let height = theme::TRACK_HEIGHT + theme::SPACE_16;
     let (rect, response) =
@@ -141,7 +142,12 @@ fn track(ui: &mut Ui, timeline: &Timeline, frame: u64) -> Option<u32> {
         Stroke::new(1.0, theme::LINE),
         egui::StrokeKind::Inside,
     );
+    // One dot per key of the selected node; with nothing selected, one dot per
+    // key in the scene, so the rail always says where the keys are.
     for key in &timeline.keys {
+        if !selected.is_empty() && !selected.contains(&key.path.as_str()) {
+            continue;
+        }
         let x = x_of(key.frame as f32);
         painter.circle_filled(pos2(x, rail.center().y), theme::SPACE_4, theme::ACCENT_DEEP);
     }

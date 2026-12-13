@@ -20,6 +20,7 @@ mod library_shapes;
 mod library_sky;
 mod library_slabs;
 mod library_smoke;
+mod library_timeline;
 mod library_volume;
 mod look;
 mod plume;
@@ -62,13 +63,14 @@ pub use library_smoke::{
     chimney_smoke_document, dry_ice_document, dust_devil_document, ghost_wisp_document,
     steam_vent_document, waterfall_mist_document,
 };
+pub use library_timeline::keyed_burst_document;
 pub use library_volume::thin_haze_document;
 pub use look::{LOOK_PRESET_NAMES, look_fire_document, look_fire_legacy_document, look_preset};
 pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 53] = [
+pub const GRAPH_PRESET_NAMES: [&str; 54] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -122,6 +124,7 @@ pub const GRAPH_PRESET_NAMES: [&str; 53] = [
     "dusk_plume",
     "thin_haze",
     "mesh_stream",
+    "keyed_burst",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -179,6 +182,7 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "dusk_plume" => Some(dusk_plume_document()),
         "thin_haze" => Some(thin_haze_document()),
         "mesh_stream" => Some(mesh_stream_document()),
+        "keyed_burst" => Some(keyed_burst_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
         _ => None,
     }?;
