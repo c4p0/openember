@@ -2,7 +2,7 @@ use egui::{RawInput, Rect, pos2, vec2};
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_ui::{UiState, show};
 
-const FIELDS: [&str; 21] = [
+const FIELDS: [&str; 39] = [
     "dt",
     "substeps",
     "buoyancy",
@@ -24,6 +24,25 @@ const FIELDS: [&str; 21] = [
     "projection_relax",
     "subgrid_strength",
     "subgrid_scale",
+    // Render settings, the EmberGen parity rows.
+    "tone_map",
+    "gamma",
+    "shadows",
+    "shadow_strength",
+    "light_azimuth",
+    "light_elevation",
+    "self_shadow",
+    "self_shadow_strength",
+    "smoke_absorption",
+    "scattering",
+    "scatter_amount",
+    "shadow_steps",
+    "emission_ramp",
+    "emission_source",
+    "stop_1",
+    "stop_2",
+    "stop_3",
+    "stop_4",
 ];
 
 #[test]
@@ -226,4 +245,55 @@ fn menu_presets_match_the_shipped_scene_files() {
             preset.name()
         );
     }
+}
+
+/// Every new render row starts at the value 0.11.0 drew with, so a project
+/// made before these rows existed renders as it did.
+#[test]
+fn the_render_rows_start_at_the_old_look() {
+    let extras = openember_ui::RenderExtras::default();
+    assert!(extras.shadows, "shadows are on, as the light march was");
+    assert_eq!(extras.shadow_strength, 1.0);
+    assert_eq!(extras.light_azimuth, -52.0);
+    assert_eq!(extras.light_elevation, 55.0);
+    assert!(extras.self_shadow);
+    assert_eq!(extras.self_shadow_strength, 1.0);
+    assert_eq!(extras.smoke_absorption, 0.0, "no extra absorption");
+    assert!(extras.scattering);
+    assert_eq!(extras.scatter_amount, 1.0);
+    assert_eq!(extras.shadow_steps, 0, "auto");
+    assert!(!extras.emission_ramp_on, "the blackbody path stays");
+    assert_eq!(extras.emission_source, 0, "temperature");
+    assert_eq!(extras.tonemap, 0, "aces");
+    assert_eq!(extras.gamma, 2.2);
+    assert_eq!(extras.emission_ramp, openember_render::emission_stops());
+    assert_eq!(extras.emission_ramp.len(), 4, "four stops");
+}
+
+/// The default rows leave the look's shading maths on the old numbers.
+#[test]
+fn the_default_rows_keep_the_old_shading_numbers() {
+    let mut look = openember_render::LookSettings::fire();
+    let before = look;
+    openember_ui::RenderExtras::default().apply(&mut look);
+    assert_eq!(look.shadows_on, 1);
+    assert_eq!(look.shadow_strength, 1.0);
+    assert_eq!(look.self_shadow, 1);
+    assert_eq!(look.self_shadow_strength, 1.0);
+    assert_eq!(look.smoke_absorption, 0.0);
+    assert_eq!(look.scatter_on, 1);
+    assert_eq!(look.scatter_amount, 1.0);
+    assert_eq!(look.light_steps, 0);
+    assert_eq!(look.emission_ramp_on, 0);
+    // The light direction stays exactly the key the look ships with.
+    assert_eq!(look.key_direction, before.key_direction);
+    // One means no shadow at all is taken away. The blend is written so a
+    // strength of one leaves the term alone, which keeps the old pixels.
+    let term = look.shadow_term(0.4, 1.0);
+    assert!(
+        (term - 0.4).abs() < 1.0e-7,
+        "the default shadow term moved: {term}"
+    );
+    assert_eq!(look.scatter_term(0.7), 0.7_f32);
+    assert_eq!(look.emission_colour(900.0, 0.5), [0.0; 3]);
 }

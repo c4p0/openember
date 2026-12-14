@@ -51,7 +51,116 @@ struct Look {
     xform_rot: vec4<f32>,
     // volume scale, unused
     xform_scale: vec4<f32>,
+    // emission ramp on, source (0 temperature, 1 density), unused, unused
+    emit: vec4<f32>,
+    // r, g, b, position
+    emit_colour: array<vec4<f32>, 4>,
 };
+
+// True runs the light march, so the smoke casts shadows on itself.
+fn look_shadows_on() -> bool {
+    return look.dof.z > 0.5;
+}
+
+// How dark the shadow side goes, 0 for no shadow und 1 for the full march.
+fn look_shadow_strength() -> f32 {
+    return clamp(look.dof.w, 0.0, 1.0);
+}
+
+// True lets the smoke shadow the smoke inside the volume.
+fn look_self_shadow_on() -> bool {
+    return look.shade_extra.y > 0.5;
+}
+
+// How dark the self shadow goes.
+fn look_self_shadow_strength() -> f32 {
+    return clamp(look.shade_extra.z, 0.0, 1.0);
+}
+
+// Extra absorption per metre on the light march.
+fn look_absorption() -> f32 {
+    return max(look.shade_extra.w, 0.0);
+}
+
+// True lets the smoke scatter the key light.
+fn look_scatter_on() -> bool {
+    return look.xform_rot.w > 0.5;
+}
+
+// Multiplier on the scattered light of a sample.
+fn look_scatter_amount() -> f32 {
+    return max(look.xform_scale.w, 0.0);
+}
+
+// Moves a shading term towards one by `strength`. A strength of one keeps the
+// value exactly as the march left it.
+fn look_towards_one(term: f32, strength: f32) -> f32 {
+    let amount = clamp(strength, 0.0, 1.0);
+    if (amount < 1.0) {
+        return 1.0 + (term - 1.0) * amount;
+    }
+    return term;
+}
+
+// The light a sample of the smoke keeps after the march: the smoke shadowing
+// itself. One means no self shadow.
+fn look_shade_shadow(term: f32) -> f32 {
+    if (!look_self_shadow_on()) {
+        return 1.0;
+    }
+    return look_towards_one(term, look_self_shadow_strength());
+}
+
+// How much of the ground shadow the floor keeps. One means no shadow.
+fn look_ground_shadow(term: f32) -> f32 {
+    if (!look_shadows_on()) {
+        return 1.0;
+    }
+    return look_towards_one(clamp(term, 0.0, 1.0), look_shadow_strength());
+}
+
+// The multiplier on the scattered light of one sample.
+fn look_scatter_gain() -> f32 {
+    if (!look_scatter_on()) {
+        return 0.0;
+    }
+    return look_scatter_amount();
+}
+
+// Steps of the short light march, or `fallback` when the row is on auto.
+fn look_light_steps(fallback: f32) -> f32 {
+    let picked = look.pass_info.w;
+    if (picked < 1.0) {
+        return fallback;
+    }
+    return clamp(picked, 2.0, 256.0);
+}
+
+// True colours the emission with the emission ramp.
+fn look_emission_ramp_on() -> bool {
+    return look.emit.x > 0.5;
+}
+
+// The emission ramp at `position`, 0 at the first stop and 1 at the last.
+fn look_emission_ramp(position: f32) -> vec3<f32> {
+    var colour = look.emit_colour[0].rgb;
+    for (var i = 1u; i < 4u; i = i + 1u) {
+        let point = look.emit_colour[i];
+        let previous = look.emit_colour[i - 1u].w;
+        let span = max(point.w - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb - colour) * t;
+    }
+    return colour;
+}
+
+// What the emission ramp reads at a sample.
+fn look_emission_position(temperature: f32, density: f32) -> f32 {
+    if (look.emit.y > 0.5) {
+        return clamp(density, 0.0, 1.0);
+    }
+    return clamp(temperature / 4.0, 0.0, 1.0);
+}
 
 // True when a Blur node is wired.
 fn look_blur_on() -> bool {

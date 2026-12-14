@@ -441,6 +441,119 @@ impl Default for RenderKnobs {
     }
 }
 
+/// The render settings of the EmberGen parity pass: shadows, scattering, the
+/// emission ramp and the tone curve. Every field starts at the value 0.11.0
+/// drew with, so a project made before these rows existed renders as it did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderExtras {
+    /// True runs the light march, so the smoke casts shadows.
+    pub shadows: bool,
+    /// How dark the shadow side goes, 1 keeps the full shadow.
+    pub shadow_strength: f32,
+    /// Direction of the key light around the up axis, in degrees.
+    pub light_azimuth: f32,
+    /// Angle of the key light above the ground, in degrees.
+    pub light_elevation: f32,
+    /// True lets the smoke shadow the smoke.
+    pub self_shadow: bool,
+    /// How dark the self shadow goes, 1 keeps the full shadow.
+    pub self_shadow_strength: f32,
+    /// Extra absorption per metre on the light march, 0 keeps the density term.
+    pub smoke_absorption: f32,
+    /// True lets the smoke scatter the key light.
+    pub scattering: bool,
+    /// Multiplier on the scattered light.
+    pub scatter_amount: f32,
+    /// Steps of the short light march, 0 picks them from the quality setting.
+    pub shadow_steps: u32,
+    /// True colours the emission with [`RenderExtras::emission_ramp`].
+    pub emission_ramp_on: bool,
+    /// 0 maps the ramp from temperature, 1 from density.
+    pub emission_source: u32,
+    /// Emission control points as `[r, g, b, position]`, position 0 to 1.
+    pub emission_ramp: [[f32; 4]; 4],
+    /// 0 is the ACES fit, 1 the filmic curve.
+    pub tonemap: u32,
+    /// Display gamma after the tone curve.
+    pub gamma: f32,
+}
+
+impl Default for RenderExtras {
+    fn default() -> Self {
+        Self {
+            shadows: true,
+            shadow_strength: 1.0,
+            light_azimuth: Self::DEFAULT_AZIMUTH,
+            light_elevation: Self::DEFAULT_ELEVATION,
+            self_shadow: true,
+            self_shadow_strength: 1.0,
+            smoke_absorption: 0.0,
+            scattering: true,
+            scatter_amount: 1.0,
+            shadow_steps: 0,
+            emission_ramp_on: false,
+            emission_source: 0,
+            emission_ramp: openember_render::emission_stops(),
+            tonemap: 0,
+            gamma: 2.2,
+        }
+    }
+}
+
+impl RenderExtras {
+    /// Azimuth of the key light the look ships with, in degrees.
+    pub const DEFAULT_AZIMUTH: f32 = -52.0;
+    /// Elevation of the key light the look ships with, in degrees.
+    pub const DEFAULT_ELEVATION: f32 = 55.0;
+
+    /// The rows that read back from a loaded look, so a project opens with its
+    /// own settings on the panel.
+    pub fn of(look: &openember_render::LookSettings) -> Self {
+        Self {
+            shadows: look.shadows_on > 0,
+            shadow_strength: look.shadow_strength,
+            self_shadow: look.self_shadow > 0,
+            self_shadow_strength: look.self_shadow_strength,
+            smoke_absorption: look.smoke_absorption,
+            scattering: look.scatter_on > 0,
+            scatter_amount: look.scatter_amount,
+            shadow_steps: look.light_steps,
+            emission_ramp_on: look.emission_ramp_on > 0,
+            emission_source: look.emission_source,
+            emission_ramp: look.emission_ramp,
+            tonemap: look.tonemap,
+            gamma: look.gamma,
+            light_azimuth: Self::DEFAULT_AZIMUTH,
+            light_elevation: Self::DEFAULT_ELEVATION,
+        }
+    }
+
+    /// Copies every value into the look the viewport draws.
+    pub fn apply(&self, look: &mut openember_render::LookSettings) {
+        look.shadows_on = u32::from(u8::from(self.shadows));
+        look.shadow_strength = self.shadow_strength;
+        look.self_shadow = u32::from(u8::from(self.self_shadow));
+        look.self_shadow_strength = self.self_shadow_strength;
+        look.smoke_absorption = self.smoke_absorption;
+        look.scatter_on = u32::from(u8::from(self.scattering));
+        look.scatter_amount = self.scatter_amount;
+        look.light_steps = self.shadow_steps;
+        look.emission_ramp_on = u32::from(u8::from(self.emission_ramp_on));
+        look.emission_source = self.emission_source;
+        look.emission_ramp = self.emission_ramp;
+        look.tonemap = self.tonemap;
+        look.gamma = self.gamma;
+        // The default angles are the key light the look already ships with, so
+        // they are left alone and the direction stays bit for bit the same.
+        if self.light_azimuth != Self::DEFAULT_AZIMUTH
+            || self.light_elevation != Self::DEFAULT_ELEVATION
+        {
+            look.key_direction =
+                openember_render::direction_from_angles(self.light_azimuth, self.light_elevation);
+        }
+    }
+}
+
 /// The state the panel edits and reads.
 #[derive(Clone, Debug)]
 pub struct UiState {
@@ -448,6 +561,8 @@ pub struct UiState {
     pub sim: SimParams,
     /// Live render values.
     pub render: RenderKnobs,
+    /// Shadows, scattering, the emission ramp and the tone curve.
+    pub extras: RenderExtras,
     /// The graded look of the viewport. `LookSettings::legacy()` draws the old
     /// look.
     pub look: openember_render::LookSettings,
@@ -506,6 +621,7 @@ impl Default for UiState {
         Self {
             sim: SimParams::default(),
             render: RenderKnobs::default(),
+            extras: RenderExtras::default(),
             look: openember_render::LookSettings::legacy(),
             resolution: Resolution::Final,
             preset: ScenePreset::Plume,
@@ -650,6 +766,9 @@ pub fn inspector(ui: &mut Ui, state: &mut UiState) {
     advection_group(ui, state);
     projection_group(ui, state);
     render_group(ui, state);
+    shadows_group(ui, state);
+    scattering_group(ui, state);
+    emission_group(ui, state);
 }
 
 /// The scrollable body of the node info panel.
@@ -1119,6 +1238,28 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         defaults.exposure,
     );
     state.touch("exposure");
+    ui.label("Tone map");
+    ui.horizontal(|ui| {
+        for (index, label) in ["ACES", "Filmic"].into_iter().enumerate() {
+            if ui
+                .selectable_label(state.extras.tonemap == index as u32, label)
+                .clicked()
+            {
+                state.extras.tonemap = index as u32;
+            }
+        }
+    });
+    state.touch("tone_map");
+    state.look.tonemap = state.extras.tonemap;
+    slider(
+        ui,
+        "Gamma",
+        &mut state.extras.gamma,
+        0.6..=4.0,
+        RenderExtras::default().gamma,
+    );
+    state.look.gamma = state.extras.gamma;
+    state.touch("gamma");
     slider(
         ui,
         "Focal length (mm)",
@@ -1210,6 +1351,203 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
     }
     ui.add_space(4.0);
 }
+
+fn shadows_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Shadows");
+    let defaults = RenderExtras::default();
+    ui.checkbox(&mut state.extras.shadows, "Shadows");
+    state.touch("shadows");
+    slider(
+        ui,
+        "Shadow strength",
+        &mut state.extras.shadow_strength,
+        0.0..=1.0,
+        defaults.shadow_strength,
+    );
+    state.touch("shadow_strength");
+    slider(
+        ui,
+        "Azimuth",
+        &mut state.extras.light_azimuth,
+        -180.0..=180.0,
+        defaults.light_azimuth,
+    );
+    state.touch("light_azimuth");
+    slider(
+        ui,
+        "Elevation",
+        &mut state.extras.light_elevation,
+        -90.0..=90.0,
+        defaults.light_elevation,
+    );
+    state.touch("light_elevation");
+    ui.checkbox(&mut state.extras.self_shadow, "Self shadow");
+    state.touch("self_shadow");
+    slider(
+        ui,
+        "Self shadow strength",
+        &mut state.extras.self_shadow_strength,
+        0.0..=1.0,
+        defaults.self_shadow_strength,
+    );
+    state.touch("self_shadow_strength");
+    slider(
+        ui,
+        "Smoke absorption",
+        &mut state.extras.smoke_absorption,
+        0.0..=4.0,
+        defaults.smoke_absorption,
+    );
+    state.touch("smoke_absorption");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.shadows = defaults.shadows;
+        state.extras.shadow_strength = defaults.shadow_strength;
+        state.extras.light_azimuth = defaults.light_azimuth;
+        state.extras.light_elevation = defaults.light_elevation;
+        state.extras.self_shadow = defaults.self_shadow;
+        state.extras.self_shadow_strength = defaults.self_shadow_strength;
+        state.extras.smoke_absorption = defaults.smoke_absorption;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+fn scattering_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Scattering");
+    let defaults = RenderExtras::default();
+    ui.checkbox(&mut state.extras.scattering, "Scattering");
+    state.touch("scattering");
+    slider(
+        ui,
+        "Scatter amount",
+        &mut state.extras.scatter_amount,
+        0.0..=4.0,
+        defaults.scatter_amount,
+    );
+    state.touch("scatter_amount");
+    ui.label(
+        egui::RichText::new(format!(
+            "shadow steps: {}",
+            if state.extras.shadow_steps == 0 {
+                "auto".to_string()
+            } else {
+                state.extras.shadow_steps.to_string()
+            }
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::muted()),
+    );
+    ui.horizontal(|ui| {
+        let mut steps = state.extras.shadow_steps;
+        let response = ui.add(
+            egui::DragValue::new(&mut steps)
+                .speed(1.0)
+                .range(0..=256)
+                .suffix(" steps"),
+        );
+        if response.changed() {
+            state.extras.shadow_steps = steps;
+        }
+        if ui.small_button("↺").on_hover_text("back to auto").clicked() {
+            state.extras.shadow_steps = defaults.shadow_steps;
+        }
+    });
+    state.touch("shadow_steps");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.scattering = defaults.scattering;
+        state.extras.scatter_amount = defaults.scatter_amount;
+        state.extras.shadow_steps = defaults.shadow_steps;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+fn emission_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Emission Ramp");
+    let defaults = RenderExtras::default();
+    ui.checkbox(&mut state.extras.emission_ramp_on, "Emission ramp");
+    state.touch("emission_ramp");
+    ui.label("Source");
+    ui.horizontal(|ui| {
+        for (index, label) in ["Temperature", "Density"].into_iter().enumerate() {
+            if ui
+                .selectable_label(state.extras.emission_source == index as u32, label)
+                .clicked()
+            {
+                state.extras.emission_source = index as u32;
+            }
+        }
+    });
+    state.touch("emission_source");
+    for index in 0..4 {
+        let label = format!("Stop {}", index + 1);
+        if !details::row_visible(ui, &label) {
+            continue;
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let width = ui.max_rect().width();
+            let label_width = (width * 0.22).clamp(70.0, 140.0);
+            ui.add_sized(
+                [label_width, 18.0],
+                egui::Label::new(
+                    egui::RichText::new(&label)
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                )
+                .truncate(),
+            );
+            let mut position = state.extras.emission_ramp[index][3];
+            if ui
+                .add(
+                    egui::Slider::new(&mut position, 0.0..=1.0)
+                        .show_value(false)
+                        .fixed_decimals(2),
+                )
+                .changed()
+            {
+                state.extras.emission_ramp[index][3] = position;
+            }
+            let mut rgb = [
+                state.extras.emission_ramp[index][0],
+                state.extras.emission_ramp[index][1],
+                state.extras.emission_ramp[index][2],
+            ];
+            if egui::color_picker::color_edit_button_rgb(ui, &mut rgb).changed() {
+                state.extras.emission_ramp[index][0] = rgb[0];
+                state.extras.emission_ramp[index][1] = rgb[1];
+                state.extras.emission_ramp[index][2] = rgb[2];
+            }
+            if ui
+                .add(
+                    egui::DragValue::new(&mut position)
+                        .speed(0.01)
+                        .range(0.0..=1.0),
+                )
+                .changed()
+            {
+                state.extras.emission_ramp[index][3] = position;
+            }
+            details::arrived(ui, &label);
+        });
+        state.touch(EMISSION_STOP_IDS[index]);
+    }
+    state.extras.apply(&mut state.look);
+    if reset {
+        state.extras.emission_ramp_on = defaults.emission_ramp_on;
+        state.extras.emission_source = defaults.emission_source;
+        state.extras.emission_ramp = defaults.emission_ramp;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+/// The touch ids of the four emission stops, in order.
+const EMISSION_STOP_IDS: [&str; 4] = ["stop_1", "stop_2", "stop_3", "stop_4"];
 
 fn camera(ui: &mut Ui, state: &mut UiState, viewport: Rect) {
     if viewport.width() < 1.0 || viewport.height() < 1.0 {

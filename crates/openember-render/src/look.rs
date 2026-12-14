@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 168;
+pub const LOOK_FLOATS: usize = 188;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,6 +165,80 @@ pub struct LookSettings {
     pub xform_rotation: [f32; 3],
     /// How much the volume grows about each axis.
     pub xform_scale: [f32; 3],
+    /// True runs the light march, so the smoke casts shadows on itself.
+    pub shadows_on: u32,
+    /// How dark the shadow side goes, 1 keeps the full shadow.
+    pub shadow_strength: f32,
+    /// True lets the smoke shadow the smoke.
+    pub self_shadow: u32,
+    /// How dark the self shadow goes, 1 keeps the full shadow.
+    pub self_shadow_strength: f32,
+    /// Extra absorption per metre, on top of the density term.
+    pub smoke_absorption: f32,
+    /// True lets the smoke scatter the key light.
+    pub scatter_on: u32,
+    /// Multiplier on the scattered light.
+    pub scatter_amount: f32,
+    /// Steps of the short light march, 0 picks them from the quality.
+    pub light_steps: u32,
+    /// True colours the emission with [`LookSettings::emission_ramp`].
+    pub emission_ramp_on: u32,
+    /// 0 maps the ramp from temperature, 1 from density.
+    pub emission_source: u32,
+    /// Emission control points as `[r, g, b, position]`, position 0 to 1.
+    pub emission_ramp: [[f32; 4]; RAMP_POINTS],
+}
+
+/// Moves a shading term towards one by `strength`. A strength of one keeps the
+/// value exactly, so a default project shades to the same numbers as before.
+pub fn blend_towards_one(term: f32, strength: f32) -> f32 {
+    let strength = strength.clamp(0.0, 1.0);
+    if strength < 1.0 {
+        1.0 + (term - 1.0) * strength
+    } else {
+        term
+    }
+}
+
+/// The emission control points the ramp ships with: embers, fire, a hot core.
+pub fn emission_stops() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [0.0, 0.0, 0.0, 0.0],
+        [1.0, 0.28, 0.05, 0.35],
+        [1.0, 0.62, 0.18, 0.70],
+        [1.0, 0.95, 0.85, 1.0],
+    ]
+}
+
+/// A direction from an azimuth and an elevation in degrees, the same as
+/// `DirectionalLightParams::direction`.
+pub fn direction_from_angles(azimuth: f32, elevation: f32) -> [f32; 3] {
+    let azimuth = azimuth.to_radians();
+    let elevation = elevation.clamp(-90.0, 90.0).to_radians();
+    let horizontal = elevation.cos();
+    let x = azimuth.sin() * horizontal;
+    let z = azimuth.cos() * horizontal;
+    let y = elevation.sin();
+    let length = (x * x + y * y + z * z).sqrt().max(1.0e-4);
+    [x / length, y / length, z / length]
+}
+
+/// The emissive colour of the ramp at `position`, 0 at the first stop and 1 at
+/// the last.
+pub fn emission_at(stops: &[[f32; 4]; RAMP_POINTS], position: f32) -> [f32; 3] {
+    let position = position.clamp(0.0, 1.0);
+    let mut color = [stops[0][0], stops[0][1], stops[0][2]];
+    for index in 1..RAMP_POINTS {
+        let point = stops[index];
+        let previous = stops[index - 1][3];
+        let span = (point[3] - previous).max(1.0e-5);
+        let t = ((position - previous) / span).clamp(0.0, 1.0);
+        let target = [point[0], point[1], point[2]];
+        for channel in 0..3 {
+            color[channel] += (target[channel] - color[channel]) * t;
+        }
+    }
+    color
 }
 
 impl Default for LookSettings {
@@ -242,6 +316,17 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            shadows_on: 1,
+            shadow_strength: 1.0,
+            self_shadow: 1,
+            self_shadow_strength: 1.0,
+            smoke_absorption: 0.0,
+            scatter_on: 1,
+            scatter_amount: 1.0,
+            light_steps: 0,
+            emission_ramp_on: 0,
+            emission_source: 0,
+            emission_ramp: emission_stops(),
         }
     }
 
@@ -313,10 +398,79 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            shadows_on: 1,
+            shadow_strength: 1.0,
+            self_shadow: 1,
+            self_shadow_strength: 1.0,
+            smoke_absorption: 0.0,
+            scatter_on: 1,
+            scatter_amount: 1.0,
+            light_steps: 0,
+            emission_ramp_on: 0,
+            emission_source: 0,
+            emission_ramp: emission_stops(),
         }
     }
 
     /// The uniform block, 18 `vec4`s in the order `look.wgsl` reads them.
+    /// The light a sample of the smoke keeps after the light march, which is
+    /// the smoke shadowing itself. One means no self shadow at all.
+    pub fn shadow_term(&self, transmittance: f32, shadow_density: f32) -> f32 {
+        if self.self_shadow == 0 {
+            return 1.0;
+        }
+        let term = (transmittance * shadow_density).clamp(0.0, 1.0);
+        blend_towards_one(term, self.self_shadow_strength)
+    }
+
+    /// How much of the ground shadow the volume and the solids keep. One means
+    /// no shadow on the floor.
+    pub fn ground_shadow_term(&self, shadow: f32) -> f32 {
+        if self.shadows_on == 0 {
+            return 1.0;
+        }
+        blend_towards_one(shadow.clamp(0.0, 1.0), self.shadow_strength)
+    }
+
+    /// The multiplier on the scattered light of one sample.
+    pub fn scatter_term(&self, base: f32) -> f32 {
+        if self.scatter_on == 0 {
+            return 0.0;
+        }
+        base * self.scatter_amount
+    }
+
+    /// What the emission ramp reads at a sample: the solver temperature on the
+    /// scale the blackbody ramp already uses, or the density, both folded into
+    /// 0 to 1.
+    pub fn emission_position(&self, temperature: f32, density: f32) -> f32 {
+        if self.emission_source == 1 {
+            density.clamp(0.0, 1.0)
+        } else {
+            (temperature / 4.0).clamp(0.0, 1.0)
+        }
+    }
+
+    /// The emissive colour of one sample. Zero when the ramp is off.
+    pub fn emission_colour(&self, temperature: f32, density: f32) -> [f32; 3] {
+        if self.emission_ramp_on == 0 {
+            return [0.0; 3];
+        }
+        emission_at(
+            &self.emission_ramp,
+            self.emission_position(temperature, density),
+        )
+    }
+
+    /// Steps of the short light march: the picked count, or the quality one.
+    pub fn light_steps_or(&self, quality: f32) -> f32 {
+        if self.light_steps == 0 {
+            quality
+        } else {
+            self.light_steps.clamp(2, 256) as f32
+        }
+    }
+
     pub fn pack(&self) -> [f32; LOOK_FLOATS] {
         let mut out = [0.0f32; LOOK_FLOATS];
         out[0] = f32::from(u8::from(self.enabled));
@@ -399,6 +553,21 @@ impl LookSettings {
         out[164] = self.xform_scale[0];
         out[165] = self.xform_scale[1];
         out[166] = self.xform_scale[2];
+        // Shadows and scattering, then the emission ramp.
+        out[10] = f32::from(u8::from(self.shadows_on > 0));
+        out[11] = self.shadow_strength.clamp(0.0, 1.0);
+        out[145] = f32::from(u8::from(self.self_shadow > 0));
+        out[146] = self.self_shadow_strength.clamp(0.0, 1.0);
+        out[147] = self.smoke_absorption.max(0.0);
+        out[163] = f32::from(u8::from(self.scatter_on > 0));
+        out[167] = self.scatter_amount.max(0.0);
+        out[103] = self.light_steps.min(256) as f32;
+        out[168] = f32::from(u8::from(self.emission_ramp_on > 0));
+        out[169] = self.emission_source as f32;
+        for (index, stop) in self.emission_ramp.iter().enumerate() {
+            let base = 172 + index * 4;
+            out[base..base + 4].copy_from_slice(stop);
+        }
         out
     }
 }

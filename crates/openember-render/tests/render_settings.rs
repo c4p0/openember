@@ -1,0 +1,187 @@
+//! The render settings of 0.12.0, checked as numbers.
+//!
+//! Every new row defaults to the value the look had before the row existed, so
+//! the first test plays the 0.11.0 formulas next to the new ones and asks for
+//! the same numbers. The other tests each move one row and ask for a different
+//! result.
+
+use openember_render::{
+    LookSettings, emission_at, emission_stops, fire_ramp, primary_steps, ramp_by_name,
+};
+
+fn transmissions() -> Vec<f32> {
+    (0..=20).map(|step| step as f32 / 20.0).collect()
+}
+
+#[test]
+fn the_default_settings_keep_the_shading_numbers_of_before() {
+    let look = LookSettings::fire();
+    assert_eq!(look.shadows_on, 1);
+    assert_eq!(look.shadow_strength, 1.0);
+    assert_eq!(look.self_shadow, 1);
+    assert_eq!(look.self_shadow_strength, 1.0);
+    assert_eq!(look.smoke_absorption, 0.0);
+    assert_eq!(look.scatter_on, 1);
+    assert_eq!(look.scatter_amount, 1.0);
+    assert_eq!(look.light_steps, 0);
+    assert_eq!(look.emission_ramp_on, 0);
+
+    // The 0.11.0 shadow term was the clamped product and nothing else.
+    for transmission in transmissions() {
+        for density in [0.0, 0.35, 1.0] {
+            let before = (transmission * density).clamp(0.0, 1.0);
+            assert_eq!(
+                look.shadow_term(transmission, density),
+                before,
+                "shadow term at {transmission} and {density}"
+            );
+        }
+        // The 0.11.0 ground contact shadow was the sampled value alone.
+        assert_eq!(look.ground_shadow_term(transmission), transmission);
+        // The 0.11.0 scatter multiplier was the shade node value alone.
+        assert_eq!(look.scatter_term(1.0), 1.0);
+        // No emission ramp means no extra emission, exactly zero.
+        assert_eq!(look.emission_colour(1200.0, 0.9), [0.0; 3]);
+    }
+
+    // The light march steps stay the ones the quality setting picks.
+    for quality in [4.0, 8.0, 10.0, 24.0] {
+        assert_eq!(look.light_steps_or(quality), quality);
+    }
+    assert_eq!(primary_steps(&look, 1.0, false)[1], 10.0);
+}
+
+#[test]
+fn turning_self_shadow_off_changes_the_shading() {
+    let mut look = LookSettings::fire();
+    let shadowed = look.shadow_term(0.2, 1.0);
+    assert_eq!(shadowed, 0.2, "the light march darkens the sample");
+    look.self_shadow = 0;
+    let free = look.shadow_term(0.2, 1.0);
+    assert_eq!(
+        free, 1.0,
+        "without self shadow the sample keeps all its light"
+    );
+    assert!(
+        shadowed < free,
+        "turning self shadow on must darken the sample"
+    );
+
+    // The strength of the self shadow moves the term towards one.
+    look.self_shadow = 1;
+    look.self_shadow_strength = 0.5;
+    let half = look.shadow_term(0.2, 1.0);
+    assert!(
+        half > shadowed,
+        "half a self shadow is lighter than the full one"
+    );
+    assert!(half < free);
+}
+
+#[test]
+fn shadow_strength_and_the_off_switch_move_the_floor_shadow() {
+    let mut look = LookSettings::fire();
+    look.shadow_strength = 0.0;
+    assert_eq!(
+        look.ground_shadow_term(0.3),
+        1.0,
+        "zero strength is no shadow"
+    );
+    look.shadow_strength = 0.5;
+    let half = look.ground_shadow_term(0.3);
+    assert!(
+        half > 0.3 && half < 1.0,
+        "half a shadow sits between: {half}"
+    );
+    look.shadow_strength = 1.0;
+    assert_eq!(look.ground_shadow_term(0.3), 0.3);
+    look.shadows_on = 0;
+    assert_eq!(look.ground_shadow_term(0.3), 1.0, "off is no shadow at all");
+    // The floor shadow does not touch the light the smoke keeps.
+    assert_eq!(look.shadow_term(0.3, 1.0), 0.3);
+    look.shadows_on = 1;
+    look.self_shadow = 0;
+    assert_eq!(look.shadow_term(0.3, 1.0), 1.0);
+}
+
+#[test]
+fn scattering_off_removes_the_light_term_and_the_amount_scales_it() {
+    let mut look = LookSettings::fire();
+    assert_eq!(look.scatter_term(0.7), 0.7);
+    look.scatter_amount = 2.5;
+    assert!((look.scatter_term(0.7) - 1.75).abs() < 1.0e-6);
+    look.scatter_on = 0;
+    assert_eq!(look.scatter_term(0.7), 0.0);
+}
+
+#[test]
+fn the_shadow_steps_row_sets_the_light_march_length() {
+    let mut look = LookSettings::fire();
+    look.light_steps = 4;
+    assert_eq!(look.light_steps_or(24.0), 4.0);
+    assert_eq!(look.pack()[103], 4.0, "the step count reaches the shader");
+    look.light_steps = 0;
+    assert_eq!(
+        look.pack()[103],
+        0.0,
+        "zero tells the shader to pick its own"
+    );
+}
+
+#[test]
+fn the_emission_ramp_colours_the_fire() {
+    let mut look = LookSettings::fire();
+    look.emission_ramp_on = 1;
+    look.emission_ramp = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.35],
+        [0.0, 0.0, 1.0, 0.70],
+        [1.0, 1.0, 1.0, 1.0],
+    ];
+    // A cold sample is on the first stop, so it gives no light.
+    assert_eq!(look.emission_colour(0.0, 0.5), [0.0; 3]);
+    // A hot sample lands on the blue stop.
+    let hot = look.emission_colour(3.0, 0.5);
+    assert!(hot[2] > 0.5, "the hot end reads blue: {hot:?}");
+    // A density source reads the same ramp on the density instead.
+    look.emission_source = 1;
+    let dense = look.emission_colour(0.0, 0.5);
+    assert!(
+        dense[1] > 0.2 && dense[2] > 0.2,
+        "half density sits between the green and blue stops: {dense:?}"
+    );
+    // The packed block carries the switch, the source and the four stops.
+    let pack = look.pack();
+    assert_eq!(pack[168], 1.0);
+    assert_eq!(pack[169], 1.0);
+    assert_eq!(&pack[172..176], &[0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(&pack[184..188], &[1.0, 1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn the_shipped_ramp_runs_from_dark_to_a_hot_core() {
+    let stops = emission_stops();
+    assert!(stops.windows(2).all(|pair| pair[0][3] < pair[1][3]));
+    let low = emission_at(&stops, 0.1);
+    let high = emission_at(&stops, 0.9);
+    assert!(high.iter().sum::<f32>() > low.iter().sum::<f32>());
+    assert!(high[0] > 0.8 && high[2] > 0.6, "the tip is near white");
+}
+
+#[test]
+fn exposure_moves_the_graded_value_up_and_down() {
+    let mut look = LookSettings::fire();
+    let base = look.grade([0.4, 0.2, 0.1]);
+    look.exposure = 1.0;
+    let bright = look.grade([0.4, 0.2, 0.1]);
+    look.exposure = -1.0;
+    let dark = look.grade([0.4, 0.2, 0.1]);
+    assert!(bright[0] > base[0], "one stop up is brighter");
+    assert!(dark[0] < base[0], "one stop down is darker");
+}
+
+#[test]
+fn the_ramp_names_and_colours_are_untouched() {
+    // A sanity check on the old table, so a change of the defaults shows up.
+    assert_eq!(ramp_by_name("fire"), fire_ramp());
+}

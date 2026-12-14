@@ -2,6 +2,82 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.12.0] — 2026-12-14
+
+Render parity, the second box of group D: shadows, self shadow, scattering, an
+emission ramp and the tone map rows. Every row starts at the look 0.11.0 drew,
+so a project opens and renders as it did.
+
+### Added
+
+- **Shadows.** A Shadows group in the render panel: `Shadows` on and off,
+  `Shadow strength` from 0 to 1 on the contact shadow the volume and the solids
+  cast on the floor, and `Azimuth` and `Elevation` in degrees for the direction
+  of the key light. The two angles are saved on the Render node as
+  `light_azimuth` and `light_elevation`, so a project file carries its own light.
+- **Self shadow.** It has its own on and off switch, its own strength, and a
+  `Smoke absorption` row that adds extinction to the light march. Self shadow is
+  the light march inside the smoke: off, the plume is flat lit and brighter.
+- **Scattering.** On and off, `Scatter amount` from 0 to 4, and `Shadow steps`
+  from 2 to 256, where 0 keeps the count the quality setting picks.
+- **Emission ramp.** On and off, a `Source` choice of `Temperature` or
+  `Density`, and four stops (`Stop 1` to `Stop 4`) with a position and a colour
+  each. The ramp colours the fire in both the graded look and the legacy look.
+  `crates/openember-render/src/look.rs` holds it, and the panel edits it through
+  `openember_ui::RenderExtras`.
+- **Tone map and gamma.** The Color group gains a `Tone map` choice of `ACES` or
+  `Filmic` and a `Gamma` row beside the exposure.
+
+### Changed
+
+- **The project format did not move.** The Render node keeps the new rows with
+  serde defaults, so an old `.ember` file opens unchanged and a new one opens in
+  an older build. `crates/openember-app/src/render_sync.rs` writes a changed look
+  into the Render node so a save keeps it, and `look_map` reads it back.
+
+### Tests
+
+- `crates/openember-render/tests/render_settings.rs`, nine number tests. The
+  first, `the_default_settings_keep_the_shading_numbers_of_before`, plays the
+  0.11.0 formulas next to the new ones and asks for the same values: the clamped
+  shadow product, the scatter multiplier, and zero extra emission. The others
+  each move one row and ask for a different result:
+  `turning_self_shadow_off_changes_the_shading`,
+  `shadow_strength_and_the_off_switch_move_the_floor_shadow`,
+  `scattering_off_removes_the_light_term_and_the_amount_scales_it`,
+  `the_shadow_steps_row_sets_the_light_march_length`,
+  `the_emission_ramp_colours_the_fire`,
+  `exposure_moves_the_graded_value_up_and_down`, and two helpers.
+- `crates/openember-render/tests/render_settings_gpu.rs`, six device pixel
+  tests: `the_default_look_renders_the_same_frame_twice`,
+  `turning_self_shadow_off_brightens_the_smoke`,
+  `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`,
+  `a_red_emission_ramp_paints_the_fire_red` and
+  `scattering_off_and_the_amount_move_the_frame`.
+- `crates/openember-app/src/render_sync.rs` proves a saved project carries the
+  rows back (`the_render_settings_come_back_from_a_saved_project`) and that an
+  old Render node without them loads at the defaults
+  (`an_old_render_node_without_the_new_rows_loads_with_the_defaults`).
+
+### Notes
+
+- **The 32³ sums did not move:** 2392.1367 and −44307.55 over twelve steps with
+  every row at its default. The slab equality test and the in-place versus
+  ping-pong test are still green.
+- **No timing was measured for this release.**
+
+### What is not proven here
+
+- **512³ still needs a 16 GB machine.** That box stays open and nothing here
+  changes it. No claim is made about 30 fps at 256³.
+- **These EmberGen rows are still missing:** the Shading node's *Advanced
+  parameters* and its *AO (adv)* tab, the *Flames*, *Smoke* and *Fuel* tabs, and
+  the *Rendering* tab's sharpening; the Scene node's colour vibrance, the HDR
+  tonemapping options, dithering, contrast, brightness and saturation, channel
+  swizzling and vignetting, and its rendering styles; and the Render node's
+  alpha blending mode, emissive alpha mode, invert render alpha, shapes
+  rendering and masking, and the volume and particle occlude switches.
+
 ## [0.11.0] — 2026-12-14
 
 Group D starts: the solver has named projection quality, a MacCormack option and

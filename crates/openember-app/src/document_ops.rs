@@ -102,6 +102,8 @@ impl State {
         crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         self.ui.look = look;
+        // The panel rows read the look a project brings with it.
+        self.ui.extras = openember_ui::RenderExtras::of(&self.ui.look);
         if crate::import_files::has_camera_import(&self.document) {
             let camera = self.document.camera;
             self.ui.yaw = camera.yaw;
@@ -159,6 +161,8 @@ impl State {
         crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         self.ui.look = look;
+        // The panel rows read the look a project brings with it.
+        self.ui.extras = openember_ui::RenderExtras::of(&self.ui.look);
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
         self.graph_force_scale = force_scale(&compiled.masks);

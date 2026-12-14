@@ -207,7 +207,7 @@ fn blue_noise_at(position: vec2<f32>) -> f32 {
 fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     let light = normalize(camera.light_direction.xyz);
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
-    let short_steps = i32(camera.quality.y);
+    let short_steps = i32(look_light_steps(camera.quality.y));
     let short_length = extent / f32(short_steps);
     var short_point = position + light * short_length * (0.2 + 0.6 * jitter);
     var short_optical = 0.0;
@@ -217,7 +217,7 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
         {
             break;
         }
-        short_optical = short_optical + sample_density(short_point);
+        short_optical = short_optical + sample_density(short_point) * (1.0 + look_absorption());
         short_point = short_point + light * short_length;
     }
 
@@ -233,7 +233,7 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
         {
             break;
         }
-        long_optical = long_optical + sample_density(long_point);
+        long_optical = long_optical + sample_density(long_point) * (1.0 + look_absorption());
         long_point = long_point + light * long_length;
     }
 
@@ -542,7 +542,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let plane_point = origin + direction * plane_t;
             let shadow = textureSampleLevel(shadow_map, volume_sampler, input.uv, 0.0).r;
             let takes = look.ground_color.w > 0.5;
-            let contact = select(1.0, 0.30 + 0.70 * shadow, takes);
+            let contact = look_ground_shadow(select(1.0, 0.30 + 0.70 * shadow, takes));
             let lambert = max(dot(vec3<f32>(0.0, 1.0, 0.0), light), 0.0);
             let rough = clamp(look.ground.z, 0.0, 1.0);
             let direct = lambert * (1.0 - 0.55 * rough) * contact;
@@ -584,7 +584,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     smoothstep(0.0, 1.0, far),
                 );
                 let ambient = vec3<f32>(0.10, 0.11, 0.13);
-                let contact = (0.65 + 0.35 * shadow) * solid_shadow(plane_point);
+                let contact = look_ground_shadow((0.65 + 0.35 * shadow) * solid_shadow(plane_point));
                 ground_color = base * (ambient + vec3<f32>(1.0) * diffuse * contact);
                 ground_color = ground_color + base * vec3<f32>(0.18, 0.10, 0.05) * (1.0 - far);
             }
@@ -700,7 +700,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // expensive part of the march.
                 var shadow = 1.0;
                 if (camera.sky.w < 0.5) {
-                    shadow = clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0);
+                    shadow = look_shade_shadow(clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0));
                 }
                 let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
                 if (mode != 0u) {
@@ -729,7 +729,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     if (look_on()) {
                         lit = lit + look_light_at(point);
                     }
-                    let smoke = look_albedo() * lit * phase * gain * look_scatter();
+                    let smoke = look_albedo() * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
@@ -751,9 +751,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         vec3<f32>(1.0),
                         camera.sky.w > 0.5,
                     );
-                    let smoke = look_albedo() * lit * phase * look_scatter();
-                    scattered = scattered
-                        + transmittance * alpha * (smoke + ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale()));
+                    let smoke = look_albedo() * lit * phase * look_scatter() * look_scatter_gain();
+                    var emission = ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                    if (look_emission_ramp_on()) {
+                        emission = look_emission_ramp(look_emission_position(temperature, density))
+                            * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                    }
+                    scattered = scattered + transmittance * alpha * (smoke + emission);
                     hit_depth = min(hit_depth, t);
                 } else {
                     let lit = select(
@@ -761,12 +765,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         1.0,
                         camera.sky.w > 0.5,
                     );
-                    let smoke = look_albedo() * lit * phase * look_scatter();
+                    let smoke = look_albedo() * lit * phase * look_scatter() * look_scatter_gain();
                     scattered = scattered + transmittance * alpha * smoke;
 
                     let fire = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);
                     if (temperature > camera.settings.w * 0.55) {
-                        let ramp = flame_color(temperature, density);
+                        var ramp = flame_color(temperature, density);
+                        // The emission ramp of the render settings replaces the
+                        // blackbody colours when it is switched on.
+                        if (look_emission_ramp_on()) {
+                            ramp = look_emission_ramp(look_emission_position(temperature, density));
+                        }
                         scattered = scattered
                             + transmittance
                                 * alpha

@@ -300,6 +300,10 @@ pub(crate) enum ShotView {
     Grids,
     /// The grid size list, with the large sizes and the memory each needs.
     Sizes,
+    /// The details tab scrolled to the shadows rows of the render settings.
+    Shadows,
+    /// The details tab scrolled to the emission ramp, with the ramp on.
+    Ramp,
     /// The Export window on VDB, with the extra grids of the node listed.
     Export,
     /// The Simulation details projection rows: the three presets, the

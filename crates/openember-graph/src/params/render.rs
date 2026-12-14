@@ -86,6 +86,35 @@ pub struct RenderParams {
     /// True when an EXR export writes every pass as its own layer, false when
     /// it writes the beauty pass alone.
     pub export_all_passes: bool,
+    /// True runs the light march, so the smoke shadows itself. Off draws every
+    /// sample lit.
+    pub shadows: bool,
+    /// How dark the shadow side goes, 1 keeps the full shadow.
+    pub shadow_strength: f32,
+    /// True lets the smoke shadow the smoke inside the volume.
+    pub self_shadow: bool,
+    /// How dark the self shadow goes, 1 keeps the full shadow.
+    pub self_shadow_strength: f32,
+    /// Extra absorption per metre on the light march, on top of the density.
+    pub smoke_absorption: f32,
+    /// True lets the smoke scatter the key light.
+    pub scattering: bool,
+    /// Multiplier on the scattered light.
+    pub scatter_amount: f32,
+    /// Steps of the short light march, 0 picks them from the quality setting.
+    pub shadow_steps: u32,
+    /// True colours the emission with [`Self::emission_ramp`].
+    pub emission_ramp_on: bool,
+    /// What the ramp reads: `temperature` or `density`.
+    pub emission_source: String,
+    /// Emission control points as `[r, g, b, position]`, position 0 to 1. The
+    /// stops match `openember_render::emission_stops`; this crate does not
+    /// depend on the renderer, so they are written out here.
+    pub emission_ramp: [[f32; 4]; 4],
+    /// Angle around the up axis of the key light, in degrees.
+    pub light_azimuth: f32,
+    /// Angle of the key light above the ground, in degrees.
+    pub light_elevation: f32,
 }
 
 impl Default for RenderParams {
@@ -110,6 +139,24 @@ impl Default for RenderParams {
             pass: "beauty".to_string(),
             iso_threshold: 0.35,
             export_all_passes: false,
+            shadows: true,
+            shadow_strength: 1.0,
+            self_shadow: true,
+            self_shadow_strength: 1.0,
+            smoke_absorption: 0.0,
+            scattering: true,
+            scatter_amount: 1.0,
+            shadow_steps: 0,
+            emission_ramp_on: false,
+            emission_source: "temperature".to_string(),
+            emission_ramp: [
+                [0.0, 0.0, 0.0, 0.0],
+                [1.0, 0.28, 0.05, 0.35],
+                [1.0, 0.62, 0.18, 0.70],
+                [1.0, 0.95, 0.85, 1.0],
+            ],
+            light_azimuth: -52.0,
+            light_elevation: 55.0,
         }
     }
 }

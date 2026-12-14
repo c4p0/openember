@@ -58,6 +58,7 @@ mod pass_kind;
 mod preset_source;
 mod project_file;
 mod project_manager;
+mod render_sync;
 mod render_tab;
 mod save_preset;
 mod scene;

@@ -154,6 +154,8 @@ impl State {
             ShotView::Sizes => app.shot_sizes(),
             ShotView::Export => app.shot_export(),
             ShotView::Quality => app.shot_quality(),
+            ShotView::Shadows => app.shot_shadows(),
+            ShotView::Ramp => app.shot_ramp(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -324,6 +326,48 @@ impl State {
         // down to where the projection and sub-grid rows are.
         self.ui.details_scroll = 1430.0;
         self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Simulation node and scrolls the details tab to the shadows
+    /// rows of the render settings, for a shot.
+    fn shot_shadows(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.06;
+        // The scattering and emission ramp rows sit below the shadows group.
+        self.ui.details_scroll = 2610.0;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Turns the emission ramp on with a violet ramp, so the still shows the
+    /// ramp and the details tab shows its stops, for a shot.
+    fn shot_ramp(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.ui.extras.emission_ramp_on = true;
+        self.ui.extras.emission_source = 0;
+        self.ui.extras.emission_ramp = [
+            [0.05, 0.0, 0.30, 0.0],
+            [0.85, 0.10, 0.95, 0.35],
+            [0.35, 0.55, 1.00, 0.70],
+            [0.95, 0.98, 1.00, 1.0],
+        ];
+        self.ui.extras.apply(&mut self.ui.look);
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.06;
+        // The emission ramp rows sit below the scattering rows.
+        self.ui.details_scroll = 2245.0;
+        self.library.settings.splits.timeline = 150.0;
+        self.library.settings.splits.graph = 0.36;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();

@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.11.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.12.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -131,6 +131,14 @@ cargo test --workspace
   scale add the eddies a grid cannot hold, after advection. Every one of them is
   off or at the old value by default, so an older project steps to the same
   numbers it did.
+- **Render settings.** The render panel has a Shadows group (on/off, shadow
+  strength, and the key light's azimuth and elevation, saved with the project), a
+  self shadow row with its own strength and a smoke absorption row, a Scattering
+  group (on/off, scatter amount, and the steps of the light march), an emission
+  ramp of four stops that colours the fire from temperature or from density, and
+  a tone map choice and gamma row beside the exposure. Every row starts at the
+  look 0.11.0 drew, and every row is saved on the Render node, so an older
+  project opens unchanged.
 - **Grids larger than one buffer.** Every field of the solver is cut into
   slabs along z, and every pass of the step runs once a slab: advection, curl,
   forces, the pressure solve, the gradient, the emitters, the texture copy and
@@ -238,6 +246,10 @@ cargo test --workspace
 ![The export view on VDB: each extra grid of the node listed with its size and cell, off by default](assets/screenshots/ui_export_extra_grids.png)
 
 ![The Simulation details tab: the projection preset row with High picked, its relaxation, and the MacCormack checkbox](assets/screenshots/ui_projection_quality.png)
+
+![The Render settings rows: shadows, self shadow, scattering, the emission ramp and the tone map](assets/screenshots/ui_render_settings.png)
+
+![A still with the emission ramp on: the fire reads the ramp, not the blackbody](assets/screenshots/render_emission_ramp.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
 

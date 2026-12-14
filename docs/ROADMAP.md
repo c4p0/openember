@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.11.0** (14 December 2026).
+**Current version: 0.12.0** (14 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -13,8 +13,8 @@ screenshot proves it, and every tick names its proof.
 | A | The window: panels, menus, tabs, lists | 9 | 11 | 82% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
 | C | The features that reach 80% of EmberGen | 18 | 20 | 90% |
-| D | The features that reach 100% | 1 | 8 | 13% |
-| **All** | | **33** | **48** | **69%** |
+| D | The features that reach 100% | 2 | 8 | 25% |
+| **All** | | **34** | **48** | **71%** |
 
 ## Next three releases
 
@@ -26,7 +26,9 @@ screenshot proves it, and every tick names its proof.
   colliders and the VDB export on every grid. (shipped)
 - **0.11.0 — solver parity, first box.** Projection quality presets, the
   MacCormack advection option and sub-grid turbulence. (shipped)
-- **0.12.0 — the last window boxes.** Panel tabs and the panel swap controls,
+- **0.12.0 — render parity, second box.** Shadows, self shadow, scattering,
+  the emission ramp and the tone map rows of the render settings. (shipped)
+- **0.13.0 — the last window boxes.** Panel tabs and the panel swap controls,
   then the remaining hotkeys in group B.
 
 ## How this file is kept
@@ -104,7 +106,7 @@ screenshot Cudic sent.
 ## D. Features to reach 100%
 
 - [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
-- [ ] AOVs and render settings parity (shadows, self shadow, scattering, emission ramps, color mapping).
+- [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
 - [ ] Node set parity: every EmberGen node, with the same tabs and parameter names.
 - [ ] Particle system parity: emission, forces on particles, sprite render.
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
