@@ -485,6 +485,9 @@ pub struct Scene<'a> {
     pub entities: &'a [(NodeId, [f32; 3], Color32)],
     /// The volume, when masking needs it.
     pub volume: Option<&'a Volume>,
+    /// The extra grids of the Simulation node, each drawn as a box when its
+    /// flag is on.
+    pub grids: &'a [(Grid, bool)],
 }
 
 /// The stride that keeps the mask draw cheap on a big grid.
@@ -514,6 +517,17 @@ pub fn shapes_to_draw(
         let stroke = Stroke::new(1.0, theme::muted());
         for [from, to] in bounds_lines(scene.grid) {
             line(from, to, stroke, &mut out);
+        }
+    }
+    // One box per extra grid the grid list has its box on for, so a half grid
+    // reads as the smaller cube it is.
+    let grid_stroke = Stroke::new(1.0, theme::accent().gamma_multiply(0.5));
+    for (grid, shown) in scene.grids {
+        if !shown {
+            continue;
+        }
+        for [from, to] in bounds_lines(*grid) {
+            line(from, to, grid_stroke, &mut out);
         }
     }
     if view.masking

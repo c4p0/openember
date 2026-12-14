@@ -19,10 +19,10 @@ Where everything lives. Start at the top, go down when you need one file.
 
 | Crate | What it owns |
 | --- | --- |
-| `openember-core` | The grid, the volume arrays and the simulation parameters. No device. |
+| `openember-core` | The grid, the volume arrays, the simulation parameters and the multi-grid plan (`multigrid.rs`). No device. |
 | `openember-gpu` | The wgpu solver, the compute passes and `headless()` for a device without a window. |
 | `openember-render` | The raymarch, the nine passes (`pass.rs`), the look settings and the readback. |
-| `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`), presets, compile, particles and variations. |
+| `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`), the node parameters (`params/`, with the grid list in `params/grids.rs`), presets, compile, particles and variations. |
 | `openember-io` | Scene JSON, VDB read and write, and the export loop (`export/`). |
 | `openember-mesh` | Reads an OBJ file into triangles. |
 | `openember-ui` | The Meridian theme pieces that more than one crate draws. |
@@ -39,6 +39,9 @@ Where everything lives. Start at the top, go down when you need one file.
 | `app.rs` | `State`, the tabs, the view modes, the menu actions and `ShotView`. |
 | `project_file.rs` | Saves and opens the `.ember` project, and the export window inside it. |
 | `project_manager.rs` | The Project manager window: the grid, the search box, New and Delete. |
+| `multigrid.rs` | The extra grids of the Simulation node and the solvers that step them. |
+| `grid_panel.rs` | The grid list of the Simulation node: resolution, memory and box toggle. |
+| `key_list.rs` | The key list beside the curves: rows, seek, delete and the frame ruler. |
 | `start_state.rs` | The start card: Project manager, New project and the recent projects. |
 | `save_preset.rs` | The save-as-preset dialog, with the folder field. |
 | `startup.rs` | Builds the state, opens a preset and sets up a headless picture. |

@@ -4,6 +4,7 @@ use openember_core::SimParams;
 use serde::{Deserialize, Serialize};
 
 use crate::params::Quality;
+use crate::params::grids::GridSettings;
 
 /// Everything the Simulation node carries.
 ///
@@ -53,6 +54,8 @@ pub struct SimulationParams {
     pub burner_holes: u32,
     /// Centre-to-centre hole spacing in metres.
     pub burner_spacing: f32,
+    /// Which fields get their own grid, and at what resolution.
+    pub grids: GridSettings,
 }
 
 impl Default for SimulationParams {
@@ -90,7 +93,18 @@ impl SimulationParams {
             adaptive_substeps: params.adaptive_substeps,
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
+            grids: GridSettings::default(),
         }
+    }
+
+    /// The grids the node runs, main first, from the grid it is set to.
+    pub fn grid_plan(&self, main: openember_core::Grid) -> openember_core::GridPlan {
+        openember_core::GridPlan::build(main, &self.grids.specs())
+    }
+
+    /// One line about the grids, for the details list.
+    pub fn grid_summary(&self) -> String {
+        self.grids.summary()
     }
 
     /// Builds the frozen solver parameters. The step is `1 / frame_rate`.

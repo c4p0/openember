@@ -147,6 +147,10 @@ impl State {
             ShotView::PresetCard => {
                 app.shot_saved_preset();
             }
+            ShotView::KeyList => {
+                app.shot_key_list();
+            }
+            ShotView::Grids => app.shot_grids(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -252,6 +256,47 @@ impl State {
             self.library.filter.query = "ember column".to_string();
             self.library.mark_open(&openember_library::slug(title));
         }
+    }
+
+    /// Picks the Simulation node and gives it a half and a quarter grid, so the
+    /// details tab shows the grid list with its memory, for a shot.
+    fn shot_grids(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut settings = params.grids;
+            settings.set_divisor(openember_core::GridRole::Density, 2);
+            settings.set_divisor(openember_core::GridRole::Temperature, 4);
+            settings.set_divisor(openember_core::GridRole::CustomA, 2);
+            params.grids = settings;
+        }
+        // The grid list leads the tab: give the Node Info column the height the
+        // six rows and their total need.
+        self.library.settings.splits.graph = 0.24;
+        self.library.settings.splits.top = 0.44;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.rebuild_grids();
+    }
+
+    /// Opens the Curves window with a few keys on the picked node, for a shot.
+    fn shot_key_list(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.timeline_ui.curve_open = true;
+        self.timeline_ui.selected = Some("sim.buoyancy".to_string());
+        for (frame, value) in [(0u32, 0.4f32), (30, 1.1), (60, 0.7), (90, 1.6)] {
+            self.document.timeline.set_key("sim.buoyancy", frame, value);
+        }
+        // The window sits over the viewport, where the picture is quiet.
+        self.library.settings.splits.timeline = 210.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
     /// Opens a preset and picks the first node of a kind, for a headless shot.
@@ -404,6 +449,7 @@ impl State {
             project_manager: crate::project_manager::ProjectManager::default(),
             recents: openember_library::Recents::load(&openember_library::recents_path()),
             start_state: false,
+            grids: crate::multigrid::ExtraGrids::default(),
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             timing: crate::timing::Timing::default(),

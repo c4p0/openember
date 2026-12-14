@@ -17,8 +17,9 @@ impl State {
         let adapter_name = self.adapter_name.clone();
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
+        let grid = self.grid;
         let facts = crate::layout::StatusFacts {
-            vram_used: Some(cells * 4 * 6),
+            vram_used: Some(self.grid_memory_bytes()),
             vram_total: None,
             gpu_percent: None,
             sim_ms: (self.ui.step_ms > 0.0).then_some(self.ui.step_ms),
@@ -291,6 +292,17 @@ impl State {
             );
             match info_tab {
                 InfoTab::Properties => {
+                    // The grids of a Simulation node lead the tab, so its
+                    // resolution and the cost of every grid stay in reach.
+                    if let Some(id) = *selected_node
+                        && matches!(
+                            document.graph.node(id).map(|node| &node.kind),
+                            Some(openember_graph::NodeKind::Simulation(_))
+                        )
+                    {
+                        let _ = crate::grid_panel::panel(&mut child, &mut document.graph, id, grid);
+                        child.separator();
+                    }
                     // The scene groups first, with a section header each, then
                     // the rows of the selected node. A filter that is set hides
                     // the groups, since their controls carry no name to match.

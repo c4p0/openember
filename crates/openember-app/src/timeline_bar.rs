@@ -32,6 +32,8 @@ pub struct TimelineUi {
     pub collapsed: BTreeSet<String>,
     /// The parameter row the user picked.
     pub selected: Option<String>,
+    /// Points per frame of the scrub track, which the key list follows.
+    pub pixels_per_frame: f32,
 }
 
 /// One thing the user asked the timeline to do.
@@ -190,6 +192,20 @@ pub fn editor(
     let tree_width = TREE_WIDTH.min(body.width() * 0.45);
     let tree_rect = Rect::from_min_max(body.min, pos2(body.min.x + tree_width, body.max.y));
     let track_rect = Rect::from_min_max(pos2(tree_rect.max.x, body.min.y), body.max);
+
+    // The key list beside the curve editor reads the same scale, so a frame
+    // sits at the same place in both.
+    let frames = timeline.end.saturating_sub(timeline.start) + 1;
+    state.pixels_per_frame = track_rect.width() / frames.max(1) as f32;
+    crate::key_list::publish(child.ctx(), rail.selected, state.pixels_per_frame);
+    for request in crate::key_list::take(child.ctx()) {
+        match request {
+            crate::key_list::Request::Seek(target) => actions.push(Action::Seek(target)),
+            crate::key_list::Request::Remove { path, frame } => {
+                crate::key_list::remove(timeline, &path, frame);
+            }
+        }
+    }
 
     child.painter().vline(
         tree_rect.max.x,

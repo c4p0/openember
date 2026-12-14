@@ -6,6 +6,7 @@ mod colour;
 mod emitter;
 mod falloff;
 mod force;
+mod grids;
 mod hole;
 mod import;
 mod mask_node;
@@ -30,6 +31,7 @@ pub use colour::{
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceParams};
+pub use grids::{GridRow, GridSettings, role_index};
 pub use hole::{Hole, HoleKind};
 pub use import::{
     CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MidiImportParams, MidiTarget,

@@ -10,7 +10,7 @@ use crate::timeline::Timeline;
 use crate::{CompiledGraph, Graph, GraphError, compile, compile_with_root};
 
 /// The document version this build writes.
-pub const DOCUMENT_VERSION: u32 = 2;
+pub const DOCUMENT_VERSION: u32 = 3;
 
 /// Extension used by the app for a graph document.
 pub const DOCUMENT_EXTENSION: &str = "oeg";

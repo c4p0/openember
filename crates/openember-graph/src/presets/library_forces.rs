@@ -56,6 +56,7 @@ pub fn wind_bent_flame_document() -> Document {
         adaptive_substeps: true,
         burner_holes: 1,
         burner_spacing: 0.18,
+        grids: crate::params::GridSettings::default(),
     };
     let look = RenderParams {
         blackbody_ramp_position: 1.4,
@@ -115,6 +116,7 @@ pub fn vortex_spin_document() -> Document {
         adaptive_substeps: true,
         burner_holes: 1,
         burner_spacing: 0.18,
+        grids: crate::params::GridSettings::default(),
     };
     let look = RenderParams {
         blackbody_ramp_position: 0.5,

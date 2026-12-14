@@ -95,11 +95,13 @@ impl State {
                 None
             };
             let (shapes, entities) = crate::scene_view::scene_lists(&self.document.graph);
+            let grid_boxes = self.grid_boxes();
             let scene = crate::scene_view::Scene {
                 grid: self.grid,
                 shapes: &shapes,
                 entities: &entities,
                 volume: mask_volume.as_ref(),
+                grids: &grid_boxes,
             };
             jobs.extend(crate::scene_view::jobs(
                 &self.egui_ctx,

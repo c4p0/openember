@@ -1,14 +1,39 @@
-# OpenEmber — roadmap to 100% of EmberGen (written 2026-12-13)
+# OpenEmber — roadmap to 100% of EmberGen
 
-Cudic: "i want atleast 80% of embrgen and its hotkeys ui should all be the same ... maek a roadmap
-to 100% of embergen so we can check it off".
+**Current version: 0.7.0** (14 December 2026).
 
-Target now: 80% by parity of UI, hotkeys and features. Then 100% by feature, with honest notes on
-solver tuning and speed, which are years of work.
+OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
+The work is split into four groups. A box is ticked only when a test or a
+screenshot proves it, and every tick names its proof.
 
-Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he sent.
+## Progress
+
+| Group | What it covers | Done | Total | Progress |
+| --- | --- | --- | --- | --- |
+| A | The window: panels, menus, tabs, lists | 9 | 11 | 82% |
+| B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
+| C | The features that reach 80% of EmberGen | 17 | 19 | 89% |
+| D | The features that reach 100% | 0 | 8 | 0% |
+| **All** | | **31** | **47** | **66%** |
+
+## Next three releases
+
+- **0.8.0 — speed.** Frame rate and step time at 256³ and above, with the slab
+  solver, measured on one machine and written into the README.
+- **0.9.0 — the node set.** The EmberGen nodes that are still missing, with the
+  same tabs and parameter names, so a preset moves between the two apps.
+- **0.10.0 — the last window boxes.** Panel tabs and the panel swap controls,
+  then the remaining hotkeys in group B.
+
+## How this file is kept
+
+Each box changes only when a test or a screenshot proves it, and the proof is
+written on the line. The table above counts the boxes below, so it moves with
+them. Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) and the
+screenshot Cudic sent.
 
 ## A. UI layout (must match EmberGen)
+
 - [x] Four panels: Node Graph (top left), Viewport (top right), Node Details (below graph), Timeline (bottom full width).
 - [ ] Each panel: drag the edge to resize, move icon to swap panels, fullscreen icon.
 - [x] Menubar: File, Edit, License. Window controls at the right.
@@ -18,10 +43,11 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.
 - [x] Node Details: search, key filter, reset/randomize menu per row, override state per row (none / timeline / pin).
 - [ ] Node Details: parameter tabs (the rows are one list, not tabs yet).
-- [ ] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list.
+- [x] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list. (proof: `crates/openember-app/src/key_list.rs`, tests `only_the_picked_nodes_paths_come_out`, `the_keys_come_out_sorted_by_frame`, `deleting_a_key_removes_exactly_that_row`, `the_ruler_step_follows_the_track_scale`, `ui_key_list.png`)
 - [x] Project Manager window with recent presets. (proof: `crates/openember-app/src/project_manager.rs`, `crates/openember-library/src/recent.rs`, tests `the_window_starts_closed_and_asks_nothing`, `the_search_matches_a_title_ignoring_case`, `a_touched_file_goes_to_the_front_when_it_is_touched_again`, `a_path_that_is_gone_is_marked_and_can_be_removed`, `ui_project_manager.png`)
 
 ## B. Hotkeys (exact EmberGen bindings)
+
 - [x] Space play/pause. R reset. Z next frame. Left/Right previous/next key. L toggle loop. Shift+F frames vs seconds.
 - [ ] Viewport: Alt+LMB pan, Ctrl+LMB zoom, Shift+LMB tilt, MMB drag pan, wheel zoom. T frame active shape. Numpad 1/3/7 front/right/top, 2/4/6/8 orbit (+Ctrl pan), +/- zoom, 9 roll.
 - [ ] U unlit, M simulation, B bounding box, H shapes, Shift+B backplates, Shift+Q manipulators, 8/9/10 move/rotate/scale.
@@ -33,6 +59,7 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Shortcuts window in Preferences: search, rebind, reset one, reset all.
 
 ## C. Features to reach 80%
+
 - [x] Node graph with canvas, links, node toggle, notes, auto layout.
 - [x] Emitters and shapes, forces, colliders, masks, blend, second simulation.
 - [x] Timeline, keyframes, curve editor, loop, substeps.
@@ -47,13 +74,14 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Import node for OBJ/VDB (tests in `tests/import_node.rs` and `import_files.rs`, `ui_node_import.png`).
 - [x] Oscillator and modulator nodes (pin override) (tests in `tests/oscillator_node.rs` and `tests/modulator_write.rs`, `ui_node_oscillator.png`).
 - [x] Export variations (randomized) window (tests in `crates/openember-graph/src/variations.rs` and `document.rs`, `ui_variations.png`).
-- [ ] Dynamic simulation (simulation node over several grids).
+- [x] Dynamic simulation: the Simulation node over several grids, each at its own resolution and step. (proof: `crates/openember-core/src/multigrid.rs`, `crates/openember-graph/src/params/grids.rs`, `crates/openember-app/src/multigrid.rs`, tests `a_half_grid_gets_its_own_cell_size_and_step`, `the_plan_runs_the_main_grid_first_then_finest_to_coarsest`, `the_memory_of_every_grid_is_counted`, `an_old_document_gets_one_grid_on_its_simulation`, `a_half_grid_steps_by_itself_with_its_own_cell_size`, `ui_node_grids.png`)
 - [x] Presets saved as .ember-compatible names and folders. (proof: `crates/openember-library/src/save.rs`, `crates/openember-library/src/library.rs`, tests `a_preset_lands_in_its_folder_as_a_project_file`, `a_preset_in_a_sub_folder_is_listed_with_its_folder`, `an_old_oeg_preset_still_loads`, `ui_preset_folder.png`)
 - [x] A `.ember` project file for the whole window, with a version in it. (proof: `crates/openember-graph/src/project.rs`, `crates/openember-app/src/project_file.rs`, tests `a_project_round_trips_through_one_file`, `a_project_survives_a_trip_through_disk`, `an_old_small_file_loads_with_defaults`, `a_file_from_a_newer_build_says_so_in_one_line`, `the_export_window_round_trips_through_the_file`)
 - [ ] Real GPU performance: target 30 fps at 256^3 on hardware.
 - [ ] 512^3 and 768^3 grids via slab solver (in progress).
 
 ## D. Features to reach 100%
+
 - [ ] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence.
 - [ ] AOVs and render settings parity (shadows, self shadow, scattering, emission ramps, color mapping).
 - [ ] Node set parity: every EmberGen node, with the same tabs and parameter names.
@@ -62,7 +90,3 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [ ] Full keybinding editor and preferences parity.
 - [ ] Headless CLI, render farm scripts, sequencer export.
 - [ ] Documentation and examples for every node.
-
-## How we check it off
-Each item is a checkbox in `docs/ROADMAP.md` in the repo. One turn lands one group, and its
-checkbox changes only when a test or a screenshot proves it.

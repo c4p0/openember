@@ -51,6 +51,10 @@ impl State {
             )
             .map_err(AppError::Simulation)?;
         }
+        // The extra grids of the Simulation node step after the main grid, each
+        // with its own cell size and time step.
+        self.step_grids(self.ui.elapsed as f32, self.ui.frame as f32)
+            .map_err(AppError::Simulation)?;
         // A second Simulation node runs on its own solver, one frame behind the
         // same clock: it is stepped after the first so both read the same time.
         self.step_second()?;

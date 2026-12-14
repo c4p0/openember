@@ -56,6 +56,7 @@ impl State {
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;
+        self.rebuild_grids();
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;
@@ -116,6 +117,7 @@ impl State {
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;
+        self.rebuild_grids();
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;

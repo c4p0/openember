@@ -72,6 +72,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "variations" => ShotView::Variations,
                     "manager" => ShotView::Manager,
                     "preset-card" => ShotView::PresetCard,
+                    "key-list" => ShotView::KeyList,
+                    "grids" => ShotView::Grids,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \

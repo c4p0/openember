@@ -25,13 +25,13 @@ fn save_then_load_gives_the_same_document() {
 
     let text = std::fs::read_to_string(&path).expect("read the file back");
     assert_eq!(text.trim_start().chars().next(), Some('{'));
-    assert!(text.contains("\"version\": 2"));
+    assert!(text.contains("\"version\": 3"));
 
     let _ = std::fs::remove_dir_all(path.parent().expect("parent folder"));
 }
 
 #[test]
 fn a_newer_version_is_refused() {
-    let text = r#"{"version": 3, "graph": {}}"#;
+    let text = r#"{"version": 4, "graph": {}}"#;
     assert!(Document::parse_json(text).is_err());
 }

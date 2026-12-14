@@ -64,10 +64,10 @@ fn old_directional_kind_loads_as_wind() {
 fn old_scene_without_forces_still_loads() {
     let document = Document::parse_json(&old_file("noise", false)).expect("loads");
     assert_eq!(document.version, DOCUMENT_VERSION);
-    assert_eq!(DOCUMENT_VERSION, 2);
+    assert_eq!(DOCUMENT_VERSION, 3);
     // Saving writes the new version, and the file reads back unchanged.
     let text = document.to_json().expect("json");
-    assert!(text.contains("\"version\": 2"), "writes version 2");
+    assert!(text.contains("\"version\": 3"), "writes version 3");
     let back = Document::parse_json(&text).expect("re-reads");
     assert_eq!(back, document);
 }

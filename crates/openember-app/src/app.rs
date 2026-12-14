@@ -68,6 +68,8 @@ pub(crate) struct State {
     pub(crate) solver: GpuSolver,
     /// The solver of a second Simulation node, when the graph has one.
     pub(crate) second: Option<GpuSolver>,
+    /// The extra grids of the Simulation node and their solvers.
+    pub(crate) grids: crate::multigrid::ExtraGrids,
     /// Forces, masks and colliders wired to the second Simulation node.
     pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,
@@ -292,6 +294,10 @@ pub(crate) enum ShotView {
     Manager,
     /// The library with a saved preset, whose card names its folder.
     PresetCard,
+    /// The timeline key list beside the curves, with keys on one parameter.
+    KeyList,
+    /// The grid list of the Simulation node, with a half and a quarter grid.
+    Grids,
 }
 
 /// What one drawn frame asked the app to do.

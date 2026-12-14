@@ -2,6 +2,58 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.7.0] — 2026-12-14
+
+A simulation over several grids, a key list beside the curves, and a roadmap a
+newcomer can read.
+
+### Added
+
+- **A simulation over several grids.** The Simulation node now owns a grid list:
+  density, velocity, temperature, fuel and two custom grids. Each one runs on
+  the main grid, at half of it or at a quarter, so smoke, fire, embers and a
+  custom field can cost different amounts. A coarser grid has bigger cells and
+  takes a longer step (`dt × divisor`), which keeps the CFL number, and with it
+  the stability, the same as the main grid. The step order is fixed: the main
+  grid first, then the extras from finest to coarsest; the extras carry no masks
+  or colliders, because those are voxel fields of the main grid.
+- **The grid list in Node Details.** One row per grid with its resolution, its
+  size (`32³`), its memory and a box toggle, then the total for all grids. The
+  status bar VRAM figure counts every grid. A grid's box toggle draws that grid
+  as a cube in the viewport, so a half grid reads as the smaller cube it is.
+- **The grid list in the project.** The grids are part of the Simulation node,
+  so the `.ember` file keeps them. The document version is 3 and the project
+  version is 4; a file from 0.6.0 loads with every field on the main grid.
+- **A key list beside the curves.** With the Curves window open, the left side
+  lists the picked node's keyed parameters, one line per key with its frame, its
+  value and its interpolation. A click on a key moves the playhead to that
+  frame, the cross deletes that key, and the list and its frame ruler follow the
+  timeline scale.
+- **A roadmap for newcomers.** `docs/ROADMAP.md` opens with a progress table for
+  the four groups, the current version and the next three releases, then keeps
+  the detailed boxes with their proofs.
+
+### Changed
+
+- **The multi-grid step costs what it adds.** On the software Vulkan driver of
+  the release machine, at 64³ with eight pressure iterations, one step of the
+  main grid took 216 ms and the same step with a half grid and a quarter grid
+  took 262 ms: +45 ms, or +21% for the 14% more cells the two extras bring. The
+  figures are from `crates/openember-gpu/tests/multigrid.rs`; a real GPU will
+  move both numbers.
+- **Timeline keys can be removed without the mouse on the track**, from the key
+  list, and the curve window is now wide enough for both panes.
+
+### Tests
+
+- The plan order, memory and cell size of a half and a quarter grid; a grid that
+  never drops below the minimum axis; a divisor held to 1 through 4; the grid
+  rows of a node and their box toggles; an old document and an old project file
+  that open with one grid; the grids that survive a save; the key list rows,
+  order and delete; a GPU run that steps a main grid and a half grid together
+  and checks both stay finite. The 32³ twelve-step sums of the existing run are
+  unchanged (density 2392.1367, velocity -44307.55).
+
 ## [0.6.0] — 2026-12-14
 
 One `.ember` project file for the whole window, a Project manager to find your

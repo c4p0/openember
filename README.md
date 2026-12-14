@@ -15,10 +15,10 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.6.0. The core works: the node graph, a GPU
-> simulation, nine render passes, 63 presets, export variations, the exports,
-> a project file and the Project manager. Expect things to move. See
-> [Roadmap](#roadmap).
+> **Status:** early. Version 0.7.0. The core works: the node graph, a GPU
+> simulation over several grids, nine render passes, 63 presets, export
+> variations, the exports, a project file and the Project manager. Expect
+> things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
 
@@ -110,6 +110,17 @@ cargo test --workspace
   preset writes that file, the save dialog names its folder, and the card shows
   the folder under the name. A preset saved under the older `.oeg` name still
   loads.
+- **A simulation over several grids.** The Simulation node details tab lists
+  the density, velocity, temperature and fuel grids, plus two custom grids. Each
+  one can stay on the main grid or get half or a quarter of it: a coarser grid
+  has bigger cells, takes a longer step so it stays stable, and costs less. The
+  list shows each grid's size and memory, the status bar adds them up, the
+  viewport draws a box for each grid you leave on, and the `.ember` project
+  keeps the whole list.
+- **A key list beside the curves.** With the Curves window open, the left side
+  lists the picked node's keyed parameters, one line per key with its frame and
+  value. A click on a key moves the playhead to it, the cross deletes it, and
+  the list follows the timeline scale.
 - Three palettes: Ctrl+Return searches every command by name or by what it does
   and shows the key beside each one, Ctrl+P searches every parameter of every
   node and jumps to the row, and Ctrl+Shift+O searches the presets and opens
@@ -200,6 +211,10 @@ cargo test --workspace
 ![The Project manager: a search box, recent projects, and recent presets with their thumbnails, sizes and times](assets/screenshots/ui_project_manager.png)
 
 ![A saved preset card that names its folder, presets / fire, under the name](assets/screenshots/ui_preset_folder.png)
+
+![The Simulation node details tab: six grids, each with its own resolution, size and memory](assets/screenshots/ui_node_grids.png)
+
+![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
 
 ![The node graph with the node tree on the left and the minimap in the corner](assets/screenshots/ui_graph_tree_minimap.png)
 

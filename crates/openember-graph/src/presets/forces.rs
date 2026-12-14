@@ -37,6 +37,7 @@ fn jet_sim() -> SimulationParams {
         adaptive_substeps: true,
         burner_holes: 1,
         burner_spacing: 0.18,
+        grids: crate::params::GridSettings::default(),
     }
 }
 

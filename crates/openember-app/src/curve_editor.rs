@@ -7,14 +7,40 @@ use openember_ui::theme;
 /// Row height in points.
 const ROW: f32 = 18.0;
 
-/// Draws the window. True while it stays open.
+/// Draws the window: the key list of the picked node on the left, the curves
+/// on the right.
 pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
-    let paths = timeline.keyed_paths();
     Window::new("Curves")
         .open(open)
-        .default_width(520.0)
-        .default_pos(egui::pos2(420.0, 120.0))
+        .default_width(860.0)
+        .default_pos(egui::pos2(300.0, 120.0))
         .show(ui.ctx(), |ui| {
+            ui.horizontal_top(|ui| {
+                let height = HEIGHT;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(crate::key_list::WIDTH, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| crate::key_list::panel(ui, timeline, frame),
+                );
+                ui.separator();
+                let width = ui.available_width().max(220.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(width, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| curves(ui, timeline, frame),
+                );
+            });
+        });
+}
+
+/// Height of the two panes of the window, in points.
+const HEIGHT: f32 = 360.0;
+
+/// The curve rows of every keyed parameter.
+fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32) {
+    let paths = timeline.keyed_paths();
+    {
+        {
             if paths.is_empty() {
                 ui.label(
                     RichText::new("No keys yet. Use the diamond next to a parameter.")
@@ -33,7 +59,8 @@ pub fn window(ui: &Ui, open: &mut bool, timeline: &mut Timeline, frame: u32) {
             for path in paths {
                 row(ui, timeline, &path, frame);
             }
-        });
+        }
+    }
 }
 
 fn row(ui: &mut Ui, timeline: &mut Timeline, path: &str, frame: u32) {

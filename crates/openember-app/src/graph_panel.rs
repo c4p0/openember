@@ -28,6 +28,7 @@ pub(crate) fn inspector(
             if !openember_ui::details::filtering(ui.ctx()) {
                 node_header(ui, document, id);
             }
+
             if let Some(id) = id {
                 force_changed |= crate::force_panel::force_panel(
                     ui,

@@ -22,7 +22,7 @@ use crate::{Document, GraphError, Timeline, variations::Variation};
 pub const PROJECT_FORMAT: &str = "ember-project";
 
 /// The format version this build writes.
-pub const PROJECT_VERSION: u32 = 3;
+pub const PROJECT_VERSION: u32 = 4;
 
 /// The extension of a project file.
 pub const PROJECT_EXTENSION: &str = "ember";
