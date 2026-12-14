@@ -51,10 +51,24 @@ jobs:
 
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
+      # The plain tests first, with every GPU test skipped: they are the fast
+      # half of the suite and they need no adapter.
       - run: cargo test --all-targets
         env:
-          # lavapipe answers here, so the GPU tests run rather than skip.
-          OPENEMBER_GPU_TESTS: ${{ runner.os == 'Linux' && '1' || '0' }}
+          OPENEMBER_GPU_TESTS: "0"
+
+      # Then the tests that ask for a device, one at a time. lavapipe keeps
+      # every texture in RAM, so a dozen of them side by side ran the runner
+      # out of memory and the test binary died with a SIGSEGV.
+      - name: Tests that need a device, one at a time
+        if: runner.os == 'Linux'
+        run: |
+          cargo test -p openember-app --bin openember -- --test-threads=1
+          for pkg in openember-gpu openember-render openember-library; do
+            cargo test -p "$pkg" --all-targets -- --test-threads=1
+          done
+        env:
+          OPENEMBER_GPU_TESTS: "1"
       - name: Headless CLI end-to-end
         run: cargo test -p openember-cli --test e2e
       - run: cargo build --release
