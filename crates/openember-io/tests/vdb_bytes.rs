@@ -9,6 +9,21 @@ use openember_io::encode_vdb;
 
 const FIXTURE: &[u8] = include_bytes!("data/plume32.vdb");
 
+/// Writes the current bytes over the fixture. Run it once when the field or
+/// the encoder changes on purpose: `cargo test -p openember-io --test vdb_bytes
+/// write_the_fixture -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_fixture() {
+    let grid = Grid {
+        size: [32; 3],
+        cell_size: 2.16 / 32.0,
+    };
+    let volume = fixed_volume(grid);
+    let bytes = encode_vdb(&grid, &volume, 0.0).expect("encode");
+    std::fs::write("tests/data/plume32.vdb", &bytes).expect("write the fixture");
+}
+
 #[test]
 fn vdb_bytes_match_the_pre_6c_fixture() {
     let grid = Grid {
@@ -49,8 +64,18 @@ fn fixed_volume(grid: Grid) -> Volume {
                 let fz = z as f32 / nz as f32;
                 let plume =
                     (1.0 - ((fx - 0.5).powi(2) + (fz - 0.5).powi(2)).sqrt() * 6.0).max(0.0) * fy;
-                let wave = (fx * 11.0).sin() * (fy * 7.0).cos() * fz;
-                volume.density[i] = plume * 2.0 + wave * 0.25;
+                // No sine or cosine here: a transcendant call is allowed to
+                // differ in the last bit between the Windows and the Linux C
+                // library, and then the encoded bytes differ too. A sawtooth
+                // and a step give the same smooth and sharp edges with exact
+                // arithmetic, so the fixture holds on every platform.
+                let wave = (fx * 11.0).fract() * 0.5 - 0.25;
+                let step = if (fx - 0.2).abs() < 0.03 && fy > 0.4 {
+                    1.0
+                } else {
+                    0.0
+                };
+                volume.density[i] = plume * 2.0 + wave * 0.25 + step;
                 volume.temperature[i] = plume * 5.0 + wave * 0.5;
             }
         }

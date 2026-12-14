@@ -39,6 +39,11 @@ suite that runs the same way on a machine with a GPU and on one without.
   runners have no Vulkan or Metal adapter. Ubuntu installs `mesa-vulkan-drivers`
   (lavapipe), so that job sets the variable and those tests still run there. No
   test was removed and no assertion was weakened.
+- **The VDB byte fixture test holds on Windows.** Its analytic volume now uses
+  a sawtooth and a step instead of sine and cosine, because a C library is
+  allowed to round a transcendant call differently there and the encoded bytes
+  then differ. The fixture was written again from the new field; the test still
+  compares every byte.
 
 ## [0.4.0] — 2026-12-14
 
