@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.8.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.9.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See

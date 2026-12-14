@@ -402,6 +402,9 @@ impl State {
         let mut solver = GpuSolver::new(parts.device.clone(), parts.queue.clone(), grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
         let steps = preset_source::seed(&mut solver, grid, ui.preset, &ui.sim, ui.resolution)?;
+        // The details list shows the memory this solver measured.
+        ui.bytes_per_cell = solver.bytes_per_cell();
+        ui.gpu_budget = solver.buffer_limit();
         ui.frame = steps;
         ui.elapsed = steps as f64 * ui.sim.dt as f64;
         let renderer = VolumeRenderer::new(&parts.device, &parts.queue, parts.format)?;

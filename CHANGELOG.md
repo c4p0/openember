@@ -2,6 +2,53 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.9.0] — 2026-12-14
+
+One copy of the fields, a measured memory figure, and a size list that shows it.
+
+### Added
+
+- **The solver counts its own memory.** `GpuSolver::device_bytes` adds the size
+  of every buffer and every texture it holds, so the memory a cell costs is
+  measured and not estimated. `crates/openember-gpu/tests/memory.rs` prints it
+  for the sizes the list offers.
+- **The size list shows the measured figure.** The Simulation details list asks
+  the solver for its bytes a cell and multiplies, so 128³, 256³, 512³ and 768³
+  each show what this build needs: at 128³ the solver measured 108.7 bytes a
+  cell, which is 13.6 GB at 512³ and 45.9 GB at 768³, where the list used to say
+  20.2 GB and 68.3 GB from a 162 byte estimate.
+
+### Changed
+
+- **One copy of the state.** The solver no longer keeps two copies of velocity
+  and the scalars for ping-pong advection. Advection reads a field and writes
+  one scratch set of five fields, and each pass copies its output back before
+  the next pass reads the velocity it started with; the velocity is the last to
+  be copied, so every pass of a step advects with the velocity of that step.
+  That is seven fields fewer, and the twelve-step sums of the seeded box did not
+  move: density 2392.1367, velocity -44307.55.
+- **No grid velocity field.** The pressure gradient scales the velocity by `k`
+  itself, which removes three more fields; both passes read the same velocity
+  and nothing touches it between them.
+- **Memory a cell, measured at 128³:** 129.0 bytes on the 0.8.0 solver (117.0,
+  which the first change gave, plus the twelve bytes the three grid velocity
+  fields took), 108.7 now. The list's 162 was an estimate and it was high.
+- **256³ step time** (release build, software Vulkan driver, 8 pressure
+  iterations, one substep): 9626 ms, against 9879 ms for 0.8.0. The difference is
+  inside the spread of repeat runs on this machine, so this release does not
+  claim a speed win.
+
+### Notes
+
+- **512³ still does not run on the release machine.** It needs 13.6 GB and the
+  machine has 7 GB, so the process is killed while it builds the fields. The
+  largest buffers left are the seven fields of the state (velocity, density,
+  temperature, fuel, age), the five scratch fields, the curl and its magnitude,
+  the noise, and the two pressure fields and the right-hand side of every
+  multigrid level, at about 1.14 cells a level. Lazy age, noise and curl fields
+  are the next cut and they are not in this release.
+- `docs/ROADMAP.md` keeps the 512³ box open, because no 512³ step finished.
+
 ## [0.8.0] — 2026-12-14
 
 A solver that holds a grid in slabs, and a step that is a little cheaper to run.

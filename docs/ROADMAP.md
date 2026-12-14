@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.8.0** (14 December 2026).
+**Current version: 0.9.0** (14 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -20,8 +20,9 @@ screenshot proves it, and every tick names its proof.
 
 - **0.8.0 — speed.** Frame rate and step time at 256³ and above, with the slab
   solver, measured on one machine and written into the README.
-- **0.9.0 — the node set.** The EmberGen nodes that are still missing, with the
-  same tabs and parameter names, so a preset moves between the two apps.
+- **0.9.0 — the memory a cell.** One copy of the fields, a measured figure in
+  the size list, and no grid velocity field. The lazy age, noise and curl fields
+  follow, and then 512³ on a 7 GB machine.
 - **0.10.0 — the last window boxes.** Panel tabs and the panel swap controls,
   then the remaining hotkeys in group B.
 
@@ -81,9 +82,9 @@ screenshot Cudic sent.
 - [x] Slab solver: every pass of the step runs once a z slab, with two planes of
   halo at each seam, so no single buffer passes the device limit and a cut grid
   gives the same field as a whole one (`crates/openember-gpu/tests/step_slabs.rs`).
-- [ ] 512^3 and 768^3 runs on a card with the memory: the solver needs about
-  162 bytes a cell, so 20 GB at 512³ and 68 GB at 768³, and the software
-  driver of the release machine has 7 GB.
+- [ ] 512^3 and 768^3 runs on a card with the memory: the solver measured 108.7
+  bytes a cell at 0.9.0, so 13.6 GB at 512³ and 45.9 GB at 768³, and the
+  software driver of the release machine has 7 GB.
 
 ## D. Features to reach 100%
 
