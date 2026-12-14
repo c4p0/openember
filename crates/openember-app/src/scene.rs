@@ -55,6 +55,7 @@ impl State {
             .map_err(|err| AppError::Simulation(err.to_string()))?;
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
+        self.ui.bytes_per_cell = self.solver.bytes_per_cell();
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;
@@ -118,6 +119,7 @@ impl State {
             .map_err(|err| AppError::Simulation(err.to_string()))?;
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
+        self.ui.bytes_per_cell = self.solver.bytes_per_cell();
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;

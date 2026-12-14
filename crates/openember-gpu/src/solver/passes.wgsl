@@ -80,9 +80,6 @@ struct Uniforms {
 @group(1) @binding(23) var<storage, read> noise_x: array<f32>;
 @group(1) @binding(24) var<storage, read> noise_y: array<f32>;
 @group(1) @binding(25) var<storage, read> noise_z: array<f32>;
-@group(1) @binding(26) var<storage, read_write> gvx: array<f32>;
-@group(1) @binding(27) var<storage, read_write> gvy: array<f32>;
-@group(1) @binding(28) var<storage, read_write> gvz: array<f32>;
 @group(1) @binding(29) var<storage, read_write> divergence: array<f32>;
 @group(1) @binding(30) var<storage, read> pressure_src: array<f32>;
 @group(1) @binding(31) var<storage, read_write> pressure_dst: array<f32>;
@@ -655,18 +652,6 @@ fn divergence_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let scaled = vec3<f32>(vx[slab_address(i)], vy[slab_address(i)], vz[slab_address(i)]) * u.k;
-    if (!is_finite_value(scaled.x) || !is_finite_value(scaled.y)
-        || !is_finite_value(scaled.z)) {
-        gvx[slab_address(i)] = 0.0;
-        gvy[slab_address(i)] = 0.0;
-        gvz[slab_address(i)] = 0.0;
-    } else {
-        gvx[slab_address(i)] = scaled.x;
-        gvy[slab_address(i)] = scaled.y;
-        gvz[slab_address(i)] = scaled.z;
-    }
-
     let xm = select(i, i - 1u, gid.x > 0u);
     let xp = select(i, i + 1u, gid.x + 1u < u.nx);
     let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
@@ -741,9 +726,12 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         (yp - pressure_final[slab_address(ym)]) * yd,
         (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
     );
+    // The velocity scaled by k, which the divergence pass used to keep in a
+    // field of its own: both passes read the same velocity and nothing touches
+    // it between them.
     let inverse = 1.0 / u.k;
-    let corrected = (vec3<f32>(gvx[slab_address(i)], gvy[slab_address(i)], gvz[slab_address(i)])
-        - gradient) * inverse;
+    let scaled = vec3<f32>(vx[slab_address(i)], vy[slab_address(i)], vz[slab_address(i)]) * u.k;
+    let corrected = (scaled - gradient) * inverse;
     if (!is_finite_value(corrected.x) || !is_finite_value(corrected.y)
         || !is_finite_value(corrected.z)) {
         vx[slab_address(i)] = 0.0;

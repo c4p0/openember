@@ -23,10 +23,13 @@ pub const DOMAIN_SIZE: f32 = 2.16;
 ///
 /// The solver holds two copies of the velocity (three `f32` a cell) and of the
 /// scalars (density, temperature, fuel and age), the curl and its magnitude,
-/// the grid velocity, the noise, the divergence, the pressure fields of every
-/// multigrid level, and the three `R32Float` textures the renderer shows. That
-/// is about 41 `f32` a cell, which measures at 162 bytes.
-pub const GRID_BYTES_PER_CELL: u64 = 162;
+/// the noise, the divergence, the pressure fields of every multigrid level, and
+/// the three `R32Float` textures the renderer shows.
+///
+/// This is the figure measured on the device at 128³ (see
+/// `crates/openember-gpu/tests/memory.rs`). The app overrides it with the
+/// solver's own count, so the list follows the build that is running.
+pub const GRID_BYTES_PER_CELL: f64 = 120.2;
 
 /// Bytes in words, such as `"512 MB"` or `"3.0 GB"`.
 pub fn memory_text(bytes: u64) -> String {
@@ -139,7 +142,22 @@ impl Resolution {
     /// [`GRID_BYTES_PER_CELL`] a cell. The solver cuts a grid that large into
     /// slabs, so this is the total and not the size of one buffer.
     pub fn memory_bytes(self) -> u64 {
-        self.cells() * GRID_BYTES_PER_CELL
+        self.memory_bytes_at(GRID_BYTES_PER_CELL)
+    }
+
+    /// The same at a measured cost a cell, such as the one the solver reports.
+    pub fn memory_bytes_at(self, bytes_per_cell: f64) -> u64 {
+        let per_cell = if bytes_per_cell > 0.0 {
+            bytes_per_cell
+        } else {
+            GRID_BYTES_PER_CELL
+        };
+        (self.cells() as f64 * per_cell) as u64
+    }
+
+    /// The same in words at a measured cost a cell.
+    pub fn memory_text_at(self, bytes_per_cell: f64) -> String {
+        memory_text(self.memory_bytes_at(bytes_per_cell))
     }
 
     /// The same in words, such as `"3.0 GB"`.
@@ -468,6 +486,9 @@ pub struct UiState {
     /// Largest grid memory the device can hold, in bytes. Zero means unknown,
     /// so no size is called out as too large.
     pub gpu_budget: u64,
+    /// The bytes a cell the solver measured on the device. Zero means the
+    /// solver has not counted yet, so the list uses [`GRID_BYTES_PER_CELL`].
+    pub bytes_per_cell: f64,
     /// Slowest of those steps, in milliseconds.
     pub max_step_ms: f32,
     /// Wall time of the last whole frame, in milliseconds.
@@ -499,6 +520,7 @@ impl Default for UiState {
             samples: 0,
             substeps: 1,
             gpu_budget: 0,
+            bytes_per_cell: 0.0,
             step_ms: 0.0,
             max_step_ms: 0.0,
             frame_ms: 0.0,
@@ -776,11 +798,13 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
     }
     // A size that needs more memory than the device allows says so before it
     // is picked, so a run that cannot start is not a surprise.
-    if state.gpu_budget > 0 && state.resolution.memory_bytes() > state.gpu_budget {
+    if state.gpu_budget > 0
+        && state.resolution.memory_bytes_at(state.bytes_per_cell) > state.gpu_budget
+    {
         ui.label(
             egui::RichText::new(format!(
                 "does not fit: needs {}, this device allows {}",
-                state.resolution.memory_text(),
+                state.resolution.memory_text_at(state.bytes_per_cell),
                 memory_text(state.gpu_budget)
             ))
             .size(theme::FONT_SMALL)

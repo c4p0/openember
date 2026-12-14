@@ -128,7 +128,6 @@ struct Buffers {
     divergence: FieldList,
     curl: [FieldList; 3],
     curl_magnitude: FieldList,
-    grid_velocity: [FieldList; 3],
     noise: [FieldList; 3],
 }
 
@@ -476,32 +475,6 @@ impl GpuSolver {
             field_limit,
             field_plane,
         );
-        let grid_velocity = [
-            FieldList::new(
-                &device,
-                "grid velocity x",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
-            FieldList::new(
-                &device,
-                "grid velocity y",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
-            FieldList::new(
-                &device,
-                "grid velocity z",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
-        ];
         let noise_buffers = [
             FieldList::new(
                 &device,
@@ -535,7 +508,6 @@ impl GpuSolver {
             divergence,
             curl,
             curl_magnitude,
-            grid_velocity,
             noise: noise_buffers,
         };
 
@@ -620,15 +592,7 @@ impl GpuSolver {
             divergence: storage_layout(
                 &device,
                 "divergence layout",
-                &[
-                    (12, false),
-                    (13, false),
-                    (14, false),
-                    (26, false),
-                    (27, false),
-                    (28, false),
-                    (29, false),
-                ],
+                &[(12, false), (13, false), (14, false), (29, false)],
             ),
             multigrid: storage_layout(
                 &device,
@@ -639,15 +603,7 @@ impl GpuSolver {
             gradient: storage_layout(
                 &device,
                 "gradient layout",
-                &[
-                    (26, false),
-                    (27, false),
-                    (28, false),
-                    (32, true),
-                    (12, false),
-                    (13, false),
-                    (14, false),
-                ],
+                &[(32, true), (12, false), (13, false), (14, false)],
             ),
             // The outflow, combustion and relax passes read and write the same
             // cells, so one dispatch does all three and the layout holds the
@@ -1451,6 +1407,48 @@ impl GpuSolver {
     ///
     /// The staging buffer is at most one slab, so a readback never wants a
     /// buffer larger than the device allows.
+    /// The bytes the solver holds on the device now, every field and texture
+    /// counted once.
+    ///
+    /// The figure a cell costs is this divided by the cell count. It is
+    /// measured from the buffers, not estimated from a field list, so a change
+    /// that adds or drops a field moves it.
+    pub fn device_bytes(&self) -> u64 {
+        let field = |list: &FieldList| -> u64 { list.buffers().iter().map(|b| b.size()).sum() };
+        let mut total = 0u64;
+        for parity in 0..2 {
+            let v = &self.buffers.velocity[parity];
+            total += field(&v.x) + field(&v.y) + field(&v.z);
+            let s = &self.buffers.scalars[parity];
+            total += field(&s.density) + field(&s.temperature) + field(&s.fuel) + field(&s.age);
+        }
+        for level in &self.buffers.levels {
+            total += field(&level.pressure[0]) + field(&level.pressure[1]) + field(&level.rhs);
+        }
+        total += field(&self.buffers.divergence);
+        for curl in &self.buffers.curl {
+            total += field(curl);
+        }
+        total += field(&self.buffers.curl_magnitude);
+        for noise in &self.buffers.noise {
+            total += field(noise);
+        }
+        let textures = u64::from(self.grid.size[0])
+            * u64::from(self.grid.size[1])
+            * u64::from(self.grid.size[2])
+            * 4
+            * 3;
+        total + textures
+    }
+
+    /// The bytes one cell costs, averaged over the grid.
+    pub fn bytes_per_cell(&self) -> f64 {
+        let cells = u64::from(self.grid.size[0])
+            * u64::from(self.grid.size[1])
+            * u64::from(self.grid.size[2]);
+        self.device_bytes() as f64 / cells as f64
+    }
+
     fn read_chunk(
         &self,
         index: wgpu::SubmissionIndex,
@@ -1861,9 +1859,6 @@ impl GpuSolver {
                     (12, velocity.x.slab(slab)),
                     (13, velocity.y.slab(slab)),
                     (14, velocity.z.slab(slab)),
-                    (26, self.buffers.grid_velocity[0].slab(slab)),
-                    (27, self.buffers.grid_velocity[1].slab(slab)),
-                    (28, self.buffers.grid_velocity[2].slab(slab)),
                     (29, self.buffers.divergence.slab(slab)),
                 ],
             );
@@ -1965,9 +1960,6 @@ impl GpuSolver {
                 &self.device,
                 &self.gradient_layout,
                 &[
-                    (26, self.buffers.grid_velocity[0].slab(slab)),
-                    (27, self.buffers.grid_velocity[1].slab(slab)),
-                    (28, self.buffers.grid_velocity[2].slab(slab)),
                     (32, pressure.slab(slab)),
                     (12, velocity.x.slab(slab)),
                     (13, velocity.y.slab(slab)),

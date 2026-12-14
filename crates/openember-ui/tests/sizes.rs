@@ -28,20 +28,37 @@ fn every_size_is_listed_once_and_in_order() {
 
 #[test]
 fn the_memory_of_a_grid_follows_its_cells() {
-    assert_eq!(Resolution::Final.memory_bytes(), 324 * 1024 * 1024);
-    assert_eq!(Resolution::Final.memory_text(), "324.0 MB");
-    // 512³ is 134,217,728 cells at 162 bytes a cell: about twenty gigabytes.
+    assert_eq!(
+        Resolution::Final.memory_bytes(),
+        (2_097_152f64 * GRID_BYTES_PER_CELL) as u64
+    );
+    assert_eq!(Resolution::Final.memory_text(), "240.4 MB");
+    // 512³ is 134,217,728 cells, so about sixteen gigabytes at this cost.
     assert_eq!(
         Resolution::Quad.memory_bytes(),
-        134_217_728 * GRID_BYTES_PER_CELL
+        (134_217_728f64 * GRID_BYTES_PER_CELL) as u64
     );
-    assert_eq!(Resolution::Quad.memory_text(), "20.2 GB");
-    // 768³ is 452,984,832 cells, so about 68 GB.
+    assert_eq!(Resolution::Quad.memory_text(), "15.0 GB");
+    // 768³ is 452,984,832 cells, so about 51 GB.
     assert_eq!(
         Resolution::Heavy.memory_bytes(),
-        452_984_832 * GRID_BYTES_PER_CELL
+        (452_984_832f64 * GRID_BYTES_PER_CELL) as u64
     );
-    assert_eq!(Resolution::Heavy.memory_text(), "68.3 GB");
+    assert_eq!(Resolution::Heavy.memory_text(), "50.7 GB");
+}
+
+#[test]
+fn the_memory_follows_the_figure_the_solver_measured() {
+    // A solver that measured 56 bytes a cell puts 512³ under 8 GB.
+    let measured = 56.0;
+    let bytes = Resolution::Quad.memory_bytes_at(measured);
+    assert_eq!(bytes, (134_217_728f64 * measured) as u64);
+    assert!(bytes < 8 * 1024 * 1024 * 1024, "512³ needs {bytes} bytes");
+    // Zero means nothing was measured, so the list keeps the built-in figure.
+    assert_eq!(
+        Resolution::Quad.memory_bytes_at(0.0),
+        Resolution::Quad.memory_bytes()
+    );
 }
 
 #[test]
