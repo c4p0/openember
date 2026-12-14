@@ -65,10 +65,14 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "commands" => ShotView::Commands,
                     "parameters" => ShotView::Parameters,
                     "projects" => ShotView::Projects,
+                    "import" => ShotView::Import,
+                    "particles" => ShotView::Particles,
+                    "oscillator" => ShotView::Oscillator,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
-                             shortcuts, tip, menu, overlays, tree, filters, commands, parameters or projects"
+                             shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
+                             projects, import, particles or oscillator"
                         );
                         return None;
                     }

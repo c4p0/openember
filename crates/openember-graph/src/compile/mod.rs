@@ -309,6 +309,12 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
     let node = graph.node(id)?;
     match &node.kind {
         NodeKind::Shape(shape) => Some(shape.clone()),
+        // An import node's mesh stands in as a shape, the same way a mesh
+        // import does.
+        NodeKind::Import(params) if params.mesh_active() => Some(crate::params::ShapeParams {
+            mesh: params.mesh.clone(),
+            ..crate::params::ShapeParams::default()
+        }),
         // A mesh file is a shape: an emitter linked to the import samples its
         // surface, and a collider linked to it becomes a solid.
         NodeKind::MeshImport(params) => {
@@ -485,6 +491,9 @@ fn mesh_solids_in(
                 shape.mesh.scale * shape_scale(shape),
             ),
             NodeKind::MeshImport(params) => {
+                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
+            }
+            NodeKind::Import(params) if params.mesh_active() => {
                 (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
             }
             _ => continue,

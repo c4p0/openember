@@ -1,4 +1,5 @@
-//! The Modulator inspector: its own rows, the live value, and its curve.
+//! The Modulator inspector: its own rows, the live value, its curve and the
+//! parameter of another node that it writes onto.
 //!
 //! The rows write the document. The readout shows what the modulator gives on
 //! the current frame, and the plot draws it over the timeline range, so a wave
@@ -6,12 +7,13 @@
 
 use egui::{RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::{BlendKind, MathOp, ModulatorKind, WaveShape};
-use openember_graph::{Graph, NodeId, NodeKind, PinKind, Timeline};
+use openember_graph::{Graph, NodeId, NodeKind, PinKind, Timeline, WritePath, WriteTarget};
 use openember_ui::theme;
 
 /// Draws the modulator rows. True when something changed.
 pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &Timeline) -> bool {
     let pinned = pinned_targets(graph, id);
+    let writable = writable_nodes(graph, id);
     let value = openember_graph::modulator_value(graph, id, frame, 60.0);
     let curve = openember_graph::modulator_curve(
         graph,
@@ -72,6 +74,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
             );
         }
     }
+    changed |= write_rows(ui, id, &writable, &mut params.target, &mut params.amount);
     ui.separator();
     // The live value on this frame.
     ui.label(
@@ -143,6 +146,143 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
         );
     }
     changed
+}
+
+/// The nodes that hold a parameter a modulator can write, with their names and
+/// the parameters each one owns.
+fn writable_nodes(graph: &Graph, me: NodeId) -> Vec<(NodeId, String, Vec<WritePath>)> {
+    let mut out: Vec<(NodeId, String, Vec<WritePath>)> = graph
+        .nodes()
+        .iter()
+        .filter(|node| node.id != me)
+        .filter_map(|node| {
+            let paths: Vec<WritePath> = WritePath::ALL
+                .iter()
+                .copied()
+                .filter(|path| path.read(&node.kind).is_some())
+                .collect();
+            if paths.is_empty() {
+                return None;
+            }
+            Some((node.id, node.name.clone(), paths))
+        })
+        .collect();
+    out.sort_by_key(|(id, _, _)| *id);
+    out
+}
+
+/// The target node, the parameter and the amount of the write.
+fn write_rows(
+    ui: &mut Ui,
+    id: NodeId,
+    writable: &[(NodeId, String, Vec<WritePath>)],
+    target: &mut Option<WriteTarget>,
+    amount: &mut f32,
+) -> bool {
+    let mut changed = false;
+    ui.separator();
+    ui.label(
+        RichText::new("Write onto")
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::muted()),
+    );
+    ui.label(
+        RichText::new("the output is added to a parameter of the chosen node")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    if writable.is_empty() {
+        ui.label(
+            RichText::new("no node with a writable parameter yet")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        return false;
+    }
+    let chosen = target
+        .and_then(|target| {
+            writable
+                .iter()
+                .find(|(node, _, _)| *node == target.node)
+                .map(|(_, name, _)| name.clone())
+        })
+        .unwrap_or_else(|| "none".to_string());
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Node")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(("modulator_write_node", id.to_string()))
+            .selected_text(chosen)
+            .width(150.0)
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(target.is_none(), "none").clicked() {
+                    *target = None;
+                    changed = true;
+                }
+                for (node, name, paths) in writable {
+                    let picked = target.map(|target| target.node == *node).unwrap_or(false);
+                    if ui.selectable_label(picked, name.as_str()).clicked() {
+                        let path = paths.first().copied().unwrap_or(WritePath::ForceStrength);
+                        *target = Some(WriteTarget { node: *node, path });
+                        changed = true;
+                    }
+                }
+            });
+    });
+    if let Some(mut picked) = *target {
+        let paths = writable
+            .iter()
+            .find(|(node, _, _)| *node == picked.node)
+            .map(|(_, _, paths)| paths.clone())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Parameter")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            egui::ComboBox::from_id_salt(("modulator_write_path", id.to_string()))
+                .selected_text(picked.path.label())
+                .width(160.0)
+                .show_ui(ui, |ui| {
+                    for each in &paths {
+                        if ui
+                            .selectable_label(picked.path == *each, each.label())
+                            .clicked()
+                        {
+                            picked.path = *each;
+                            changed = true;
+                        }
+                    }
+                });
+        });
+        *target = target_after(picked, paths, &mut changed);
+        changed |= row(ui, "Modulator amount", amount, 0.01, -10.0..=10.0);
+    }
+    changed
+}
+
+/// The target with the parameter the combo picked, or `None` when the node no
+/// longer owns it.
+fn target_after(
+    mut target: WriteTarget,
+    paths: Vec<WritePath>,
+    changed: &mut bool,
+) -> Option<WriteTarget> {
+    if paths.is_empty() {
+        *changed = true;
+        return None;
+    }
+    if !paths.contains(&target.path) {
+        target.path = paths[0];
+        *changed = true;
+    }
+    Some(target)
 }
 
 /// Names of the nodes this modulator is wired into.

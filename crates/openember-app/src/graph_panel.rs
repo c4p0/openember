@@ -112,6 +112,28 @@ pub(crate) fn inspector(
             if let Some(id) = id
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::Import(_))
+                )
+            {
+                shape_changed |= crate::import_panel::panel(ui, &mut document.graph, id);
+            }
+            if let Some(id) = id
+                && matches!(
+                    document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::Oscillator(_))
+                )
+            {
+                shape_changed |= crate::oscillator_panel::panel(
+                    ui,
+                    &mut document.graph,
+                    id,
+                    state.frame as f32,
+                    60.0,
+                );
+            }
+            if let Some(id) = id
+                && matches!(
+                    document.graph.node(id).map(|node| &node.kind),
                     Some(kind) if crate::shape_nodes_panel::owns(kind)
                 )
             {

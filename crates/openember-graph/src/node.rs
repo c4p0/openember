@@ -5,10 +5,11 @@ use std::fmt;
 use crate::params::{
     AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
     ColourAdjustParams, ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams,
-    GradientMapParams, GroundParams, MeshImportParams, MidiImportParams, ModulatorParams,
-    ParticleParams, PointLightParams, RemapParams, RenderParams, ShadeParams, ShapeBlendParams,
-    ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams, SimulationParams,
-    SkyboxParams, ToneCurveParams, TransformParams, VdbImportParams, VolumeMaskParams,
+    GradientMapParams, GroundParams, ImportParams, MeshImportParams, MidiImportParams,
+    ModulatorParams, OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
+    ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
+    ShapeTransformParams, SimulationParams, SkyboxParams, ToneCurveParams, TransformParams,
+    VdbImportParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -41,6 +42,8 @@ pub enum NodeKind {
     ParticleEmitter(ParticleParams),
     /// A number that moves over the timeline.
     Modulator(ModulatorParams),
+    /// A wave with a rate and an amplitude.
+    Oscillator(OscillatorParams),
     /// A reusable primitive: box, sphere, cylinder, cone, torus, plane or
     /// capsule.
     Shape(ShapeParams),
@@ -90,6 +93,9 @@ pub enum NodeKind {
     Transform(TransformParams),
     /// A blend of two volumes into one.
     Blend(BlendParams),
+    /// An OBJ mesh and a VDB volume read from files: a shape and a density
+    /// source in one node.
+    Import(ImportParams),
     /// A mesh file used as a solid or as an emitter surface.
     MeshImport(MeshImportParams),
     /// A volume grid read from a file and placed in the box.
@@ -110,6 +116,8 @@ impl NodeKind {
             Self::Emitter(_) => "Emitter",
             Self::ParticleEmitter(_) => "Particle Emitter",
             Self::Modulator(_) => "Modulator",
+            Self::Oscillator(_) => "Oscillator",
+            Self::Import(_) => "Import",
             Self::Shape(_) => "Shape",
             Self::ShapeTransform(_) => "Shape: Transform",
             Self::ShapeBlend(_) => "Shape: Blend",
@@ -190,9 +198,13 @@ impl NodeKind {
                 PinKind::Modulator,
             ],
             Self::Modulator(_) => &[PinKind::Modulator],
+            // An oscillator reads nothing: its own rows are its whole input.
+            Self::Oscillator(_) => &[PinKind::Modulator],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
             Self::VolumeMask(_) => &[PinKind::Shape, PinKind::Mask],
-            Self::MeshImport(_) | Self::VdbImport(_) | Self::CameraImport(_) => &[],
+            Self::Import(_) | Self::MeshImport(_) | Self::VdbImport(_) | Self::CameraImport(_) => {
+                &[]
+            }
             Self::MidiImport(_) => &[],
             Self::Shape(_) => &[PinKind::Modulator],
             Self::ShapeTransform(_)
@@ -207,7 +219,7 @@ impl NodeKind {
         match self {
             Self::Simulation(_) => &[PinKind::Simulation],
             Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
-            Self::Modulator(_) => &[PinKind::Modulator],
+            Self::Modulator(_) | Self::Oscillator(_) => &[PinKind::Modulator],
             Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
                 &[PinKind::Colour]
             }
@@ -234,7 +246,9 @@ impl NodeKind {
                 PinKind::Modulator,
             ],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Collider],
-            // A mesh can stand in as a solid and as an emitter surface.
+            // A mesh can stand in as a solid and as an emitter surface, and an
+            // import node also carries a volume into the render chain.
+            Self::Import(_) => &[PinKind::Shape, PinKind::Collider, PinKind::Volume],
             Self::MeshImport(_) => &[PinKind::Shape, PinKind::Collider],
             Self::VdbImport(_) | Self::CameraImport(_) | Self::MidiImport(_) => &[PinKind::Scene],
             Self::VolumeMask(_) => &[PinKind::Mask],
@@ -280,12 +294,14 @@ impl NodeKind {
             Self::Remap(RemapParams::default()),
             Self::Transform(TransformParams::default()),
             Self::Blend(BlendParams::default()),
+            Self::Import(ImportParams::default()),
             Self::MeshImport(MeshImportParams::default()),
             Self::VdbImport(VdbImportParams::default()),
             Self::CameraImport(CameraImportParams::default()),
             Self::MidiImport(MidiImportParams::default()),
             Self::Render(RenderParams::default()),
             Self::Modulator(ModulatorParams::default()),
+            Self::Oscillator(OscillatorParams::default()),
         ]
     }
 
@@ -301,6 +317,8 @@ impl NodeKind {
             Self::Emitter(params) => params.summary(),
             Self::ParticleEmitter(params) => params.summary(),
             Self::Modulator(params) => params.summary(),
+            Self::Oscillator(params) => params.summary(),
+            Self::Import(params) => params.summary(),
             Self::Shape(params) => params.summary(),
             Self::ShapeTransform(params) => params.summary(),
             Self::ShapeBlend(params) => params.summary(),

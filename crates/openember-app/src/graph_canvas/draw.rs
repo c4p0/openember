@@ -245,6 +245,8 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
         openember_graph::NodeKind::Ground(_) => Some(("ground", theme::notice())),
         openember_graph::NodeKind::VolumeShade(_) => Some(("shade", theme::notice())),
         openember_graph::NodeKind::Blur(_) => Some(("blur", theme::notice())),
+        openember_graph::NodeKind::Import(_) => Some(("import", theme::notice())),
+        openember_graph::NodeKind::Oscillator(_) => Some(("wave", theme::notice())),
         openember_graph::NodeKind::MeshImport(_) => Some(("mesh", theme::notice())),
         openember_graph::NodeKind::VdbImport(_) => Some(("vdb", theme::notice())),
         openember_graph::NodeKind::CameraImport(_) => Some(("shot", theme::notice())),

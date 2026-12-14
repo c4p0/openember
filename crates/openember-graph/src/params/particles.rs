@@ -1,9 +1,38 @@
-//! The particle emitter: a cloud of small puffs that writes into the same
+//! The particles node: a cloud of small puffs that writes into the same
 //! density and temperature fields the solver already reads.
 
 use serde::{Deserialize, Serialize};
 
 use super::ShapeParams;
+
+/// How the viewport draws the puffs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleRender {
+    /// A soft camera-facing card, lit or glowing.
+    #[default]
+    Sprite,
+    /// A hard little dot, for a spark or a grain of dust.
+    Point,
+}
+
+impl ParticleRender {
+    /// Word used in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sprite => "sprite",
+            Self::Point => "point",
+        }
+    }
+
+    /// Every render mode, in menu order.
+    pub const ALL: [ParticleRender; 2] = [Self::Sprite, Self::Point];
+}
+
+/// Longest life the panel offers, in seconds.
+pub const PARTICLE_LIFE_MAX: f32 = 20.0;
+/// Most puffs one emitter may have alive.
+pub const PARTICLE_COUNT_MAX: u32 = 20_000;
 
 /// One stop of the colour over life ramp.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -39,7 +68,9 @@ impl ColourStop {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ParticleParams {
-    /// Puffs alive at any moment.
+    /// Puffs born per second. A rate of zero falls back to `count`.
+    pub rate: f32,
+    /// Puffs alive at any moment, used when `rate` is zero.
     pub count: u32,
     /// Seconds a puff lives.
     pub life: f32,
@@ -53,10 +84,16 @@ pub struct ParticleParams {
     pub velocity: [f32; 3],
     /// Speed of that push, in metres per second.
     pub velocity_rate: f32,
+    /// How much the speed falls each second, in 1/s.
+    pub drag: f32,
+    /// Downward pull on every puff, in m/s².
+    pub gravity: f32,
     /// How far the birth points scatter, in metres.
     pub spread: f32,
     /// Seed of the scatter; the same seed gives the same cloud.
     pub seed: u64,
+    /// How the viewport draws the puffs.
+    pub render: ParticleRender,
     /// Lit puffs catch the light; unlit puffs only glow.
     pub lit: bool,
     /// Puffs cast shadows.
@@ -80,6 +117,7 @@ pub struct ParticleParams {
 impl Default for ParticleParams {
     fn default() -> Self {
         Self {
+            rate: 250.0,
             count: 400,
             life: 1.6,
             size: 0.05,
@@ -87,8 +125,11 @@ impl Default for ParticleParams {
             heat: 1.0,
             velocity: [0.0, 1.0, 0.0],
             velocity_rate: 1.2,
+            drag: 0.4,
+            gravity: 0.15,
             spread: 0.12,
             seed: 7,
+            render: ParticleRender::Sprite,
             lit: true,
             shadows: true,
             roundness: 0.8,
@@ -107,6 +148,17 @@ impl Default for ParticleParams {
 }
 
 impl ParticleParams {
+    /// Puffs alive at one moment: the rate times the life, or the count when
+    /// the rate is zero, kept in a range the splat can afford.
+    pub fn live_count(&self) -> u32 {
+        let rate = if self.rate.is_finite() && self.rate > 0.0 {
+            (self.rate * self.life.max(0.05)).round()
+        } else {
+            self.count as f32
+        };
+        (rate.max(1.0) as u32).min(PARTICLE_COUNT_MAX)
+    }
+
     /// Size multiplier at `life`, 0 at birth and 1 at death.
     pub fn size_at(&self, life: f32) -> f32 {
         let t = life.clamp(0.0, 1.0) * 3.0;
@@ -146,15 +198,60 @@ impl ParticleParams {
     /// One line for the node card.
     pub fn summary(&self) -> String {
         format!(
-            "{} puffs, {:.2}s life, {} · {}",
-            self.count,
+            "{:.0} puffs/s, {:.2}s life, {} · {}",
+            self.rate.max(0.0),
             self.life,
+            self.render.label(),
             if self.lit { "lit" } else { "unlit" },
-            if self.shadows {
-                "shadows"
-            } else {
-                "no shadows"
-            }
         )
+    }
+}
+
+/// One step of a puff: the drag pulls the speed down, the gravity pulls it
+/// down along y, then the puff moves. A fixed step keeps a frame repeatable.
+pub fn step(at: &mut [f32; 3], velocity: &mut [f32; 3], drag: f32, gravity: f32, dt: f32) {
+    let dt = dt.max(0.0);
+    let drag = drag.max(0.0);
+    let damping = (-drag * dt).exp();
+    for speed in velocity.iter_mut() {
+        *speed *= damping;
+    }
+    velocity[1] -= gravity * dt;
+    for (place, speed) in at.iter_mut().zip(velocity.iter()) {
+        *place += speed * dt;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rate_and_the_life_set_how_many_puffs_are_alive() {
+        let params = ParticleParams {
+            rate: 100.0,
+            life: 2.0,
+            ..ParticleParams::default()
+        };
+        assert_eq!(params.live_count(), 200);
+        // A zero rate falls back to the count, and an empty cloud is never
+        // smaller than one puff.
+        let params = ParticleParams {
+            rate: 0.0,
+            count: 37,
+            ..ParticleParams::default()
+        };
+        assert_eq!(params.live_count(), 37);
+        let params = ParticleParams {
+            rate: 0.0,
+            count: 0,
+            ..ParticleParams::default()
+        };
+        assert_eq!(params.live_count(), 1);
+        let params = ParticleParams {
+            rate: 1.0e9,
+            ..ParticleParams::default()
+        };
+        assert_eq!(params.live_count(), PARTICLE_COUNT_MAX);
     }
 }

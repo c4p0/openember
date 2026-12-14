@@ -14,6 +14,7 @@ use super::{link, ranged};
 /// Small, fast, bright sparks that die young and add up to a hot spray.
 pub fn sparks_document() -> Document {
     let puffs = ParticleParams {
+        rate: 1111.0,
         count: 500,
         life: 0.45,
         size: 0.03,
@@ -21,6 +22,9 @@ pub fn sparks_document() -> Document {
         heat: 0.8,
         velocity: [0.0, 1.0, 0.0],
         velocity_rate: 5.5,
+        drag: 1.2,
+        gravity: 5.0,
+        render: crate::params::ParticleRender::Point,
         spread: 0.12,
         seed: 23,
         lit: false,
@@ -52,6 +56,7 @@ pub fn sparks_document() -> Document {
 /// Few, drifting embers that live long and cool from orange to dark.
 pub fn embers_document() -> Document {
     let puffs = ParticleParams {
+        rate: 47.0,
         count: 160,
         life: 3.4,
         size: 0.035,
@@ -59,6 +64,9 @@ pub fn embers_document() -> Document {
         heat: 0.9,
         velocity: [0.0, 1.0, 0.0],
         velocity_rate: 0.35,
+        drag: 0.15,
+        gravity: -0.05,
+        render: crate::params::ParticleRender::Point,
         spread: 0.22,
         seed: 41,
         lit: false,

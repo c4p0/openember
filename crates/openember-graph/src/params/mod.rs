@@ -10,6 +10,7 @@ mod hole;
 mod import;
 mod mask_node;
 pub mod modulator;
+mod oscillator;
 mod particles;
 mod quality;
 mod render;
@@ -31,12 +32,18 @@ pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceParams};
 pub use hole::{Hole, HoleKind};
 pub use import::{
-    CameraImportParams, ChannelRoute, MeshImportParams, MidiImportParams, MidiTarget,
+    CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MidiImportParams, MidiTarget,
     VdbImportParams,
 };
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
-pub use modulator::{BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape};
-pub use particles::{ColourStop, ParticleParams};
+pub use modulator::{
+    BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape, Write, WritePath, WriteTarget,
+};
+pub use oscillator::{OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, OscillatorParams};
+pub use particles::{
+    ColourStop, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX, ParticleParams, ParticleRender,
+    step as particle_step,
+};
 pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
 pub use scene::curve_value;

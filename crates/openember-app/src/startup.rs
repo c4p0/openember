@@ -109,6 +109,25 @@ impl State {
                 view.shapes = true;
                 view.camera_gizmo = true;
             }
+            ShotView::Import => {
+                app.shot_node("import_fire", "volume", |kind| {
+                    matches!(kind, openember_graph::NodeKind::Import(_))
+                });
+            }
+            ShotView::Particles => {
+                app.shot_node("particle_veil", "r", |kind| {
+                    matches!(kind, openember_graph::NodeKind::ParticleEmitter(_))
+                });
+            }
+            ShotView::Oscillator => {
+                app.shot_node("oscillator_breath", "oscillator", |kind| {
+                    matches!(
+                        kind,
+                        openember_graph::NodeKind::Oscillator(_)
+                            | openember_graph::NodeKind::Modulator(_)
+                    )
+                });
+            }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
                 // tip names Space. The tip shows at once, and the coordinates
@@ -122,6 +141,41 @@ impl State {
             }
         }
         Ok(app)
+    }
+
+    /// Opens a preset and picks the first node of a kind, for a headless shot.
+    /// A filter is typed into the node details, so its rows sit at the top of
+    /// the panel instead of under the scene groups.
+    fn shot_node(
+        &mut self,
+        preset: &str,
+        filter: &str,
+        pick: impl Fn(&openember_graph::NodeKind) -> bool,
+    ) {
+        if std::env::var("OPENEMBER_PRESET").is_err()
+            && let Err(error) = self.open_library_preset(preset)
+        {
+            self.menu.message = Some(error);
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| pick(&node.kind))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.details_search = filter.to_string();
+        // The node details take more of the column than the graph, so the rows
+        // of the node being shown fit in the picture.
+        self.library.settings.splits.graph = 0.34;
+        self.library.settings.splits.top = 0.30;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
     }
 
     pub(crate) fn new(event_loop: &ActiveEventLoop) -> Result<Self, AppError> {

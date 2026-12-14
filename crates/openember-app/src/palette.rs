@@ -163,6 +163,33 @@ pub fn node_rows(kind: &NodeKind) -> Vec<(&'static str, &'static str)> {
             crate::keyed_params::COLLIDER.to_vec()
         }
         NodeKind::Shape(_) => openember_graph::shape_keys::SHAPE.to_vec(),
+        NodeKind::ParticleEmitter(_) => vec![
+            ("particle.rate", "Rate (puffs/s)"),
+            ("particle.life", "Life (s)"),
+            ("particle.size", "Size (m)"),
+            ("particle.velocity", "Rate (m/s)"),
+            ("particle.drag", "Drag"),
+            ("particle.gravity", "Gravity (m/s²)"),
+            ("particle.spread", "Spread (m)"),
+            ("particle.count", "Count"),
+        ],
+        NodeKind::Oscillator(_) => vec![
+            ("oscillator.rate", "Oscillator rate"),
+            ("oscillator.amplitude", "Oscillator amplitude"),
+            ("oscillator.phase", "Oscillator phase"),
+            ("oscillator.offset", "Oscillator offset"),
+        ],
+        NodeKind::Modulator(_) => vec![
+            ("modulator.rate", "Rate (Hz)"),
+            ("modulator.value", "Value"),
+            ("modulator.amount", "Modulator amount"),
+        ],
+        NodeKind::Import(_) => vec![
+            ("import.scale", "Import scale"),
+            ("import.samples", "Import samples"),
+            ("import.volume.scale", "Volume scale"),
+            ("import.volume.threshold", "Volume threshold"),
+        ],
         NodeKind::Blur(_) => vec![("blur.radius", "Blur radius")],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => {
             vec![("light.intensity", "Light intensity")]

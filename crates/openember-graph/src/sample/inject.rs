@@ -174,23 +174,36 @@ pub fn sprite_puffs(params: &ParticleParams, time: f32) -> Vec<SpritePuff> {
 }
 
 /// Every puff of a particle emitter at `time`, in seconds.
+///
+/// Each puff flies from its birth point with the emitter's own speed, and the
+/// drag and the gravity of the node act on it over its age. The age is walked
+/// in fixed steps, so the same frame always gives the same cloud.
 fn puffs(params: &ParticleParams, time: f32) -> Vec<Puff> {
-    let count = params.count.clamp(1, 20_000);
+    let count = params.live_count();
     let life = params.life.max(0.05);
     let axis = unit(params.velocity);
     let origin = params.shape.position;
     let mut out = Vec::with_capacity(count as usize);
     for index in 0..count {
         let phase = index as f32 / count as f32;
-        let age = ((time / life) + phase).fract() * life;
+        let age = (time / life + phase).rem_euclid(1.0) * life;
         let life_fraction = age / life;
         let jitter = scatter(params.seed, index);
-        let at = [
-            origin[0] + jitter[0] * params.spread + axis[0] * params.velocity_rate * age,
-            origin[1] + jitter[1] * params.spread + axis[1] * params.velocity_rate * age
-                - 0.15 * age * age,
-            origin[2] + jitter[2] * params.spread + axis[2] * params.velocity_rate * age,
+        let mut at = [
+            origin[0] + jitter[0] * params.spread,
+            origin[1] + jitter[1] * params.spread,
+            origin[2] + jitter[2] * params.spread,
         ];
+        let mut velocity = [
+            axis[0] * params.velocity_rate,
+            axis[1] * params.velocity_rate,
+            axis[2] * params.velocity_rate,
+        ];
+        let steps = ((age * STEP_HZ).ceil() as u32).min(MAX_STEPS);
+        let dt = if steps == 0 { 0.0 } else { age / steps as f32 };
+        for _ in 0..steps {
+            crate::params::particle_step(&mut at, &mut velocity, params.drag, params.gravity, dt);
+        }
         out.push(Puff {
             at,
             radius: (params.size * params.size_at(life_fraction)).max(1.0e-4),
@@ -199,6 +212,11 @@ fn puffs(params: &ParticleParams, time: f32) -> Vec<Puff> {
     }
     out
 }
+
+/// Steps per second the puff flight is walked in.
+const STEP_HZ: f32 = 60.0;
+/// Most steps one puff may take, so a long life stays cheap.
+const MAX_STEPS: u32 = 1_200;
 
 /// A point in a unit ball, the same for the same seed and index every time.
 fn scatter(seed: u64, index: u32) -> [f32; 3] {

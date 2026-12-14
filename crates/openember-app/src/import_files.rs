@@ -236,21 +236,42 @@ pub(crate) struct VolumeSeed {
 
 /// The volume file a document asks for, when one is wired and reads.
 pub(crate) fn volume_seed(document: &Document, root: &Path) -> Option<VolumeSeed> {
-    let params = document
+    // An import node's volume wins over a VDB import, so one node can carry
+    // both files.
+    let found = document
         .graph
         .nodes()
         .iter()
         .find_map(|node| match &node.kind {
+            NodeKind::Import(params) if params.volume_active() => Some(params.volume.clone()),
             NodeKind::VdbImport(params) if params.active() => Some(params.clone()),
             _ => None,
         })?;
-    let grid = read_volume(&resolve(root, &params.path)).ok()?;
+    let grid = read_volume(&resolve(root, &found.path)).ok()?;
     Some(VolumeSeed {
         grid,
-        scale: params.scale,
-        threshold: params.threshold,
-        offset: params.offset,
+        scale: found.scale,
+        threshold: found.threshold,
+        offset: found.offset,
     })
+}
+
+/// True when a panel clicked Reload on an import node. Clears the flags.
+pub(crate) fn take_reload(document: &mut Document) -> bool {
+    let mut asked = false;
+    let ids: Vec<NodeId> = document.graph.nodes().iter().map(|node| node.id).collect();
+    for id in ids {
+        let Some(node) = document.graph.node_mut(id) else {
+            continue;
+        };
+        if let NodeKind::Import(params) = &mut node.kind
+            && params.reload
+        {
+            params.reload = false;
+            asked = true;
+        }
+    }
+    asked
 }
 
 /// Fills `density` from `seed`. True when any cell was written.
@@ -361,6 +382,60 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     }
                 }
             }
+            // The import node reads both files at once, and a click on Reload
+            // clears it back to this pass.
+            NodeKind::Import(params) => {
+                params.reload = false;
+                if params.mesh_active() {
+                    let path = resolve(root, &params.mesh.path);
+                    match openember_mesh::load(&path) {
+                        Ok(triangles) => {
+                            let (low, high) = bounds(&triangles);
+                            params.triangles = triangles.len() as u32;
+                            params.bounds_min = low;
+                            params.bounds_max = high;
+                            params.mesh_error = openember_mesh::load_surface(&path)
+                                .err()
+                                .map(|error| format!("mesh {}: {}", params.mesh.path, error));
+                        }
+                        Err(error) => {
+                            params.clear_loaded();
+                            // One plain line, the same wording the compiler
+                            // uses: a file that cannot be read is missing, and
+                            // a file that reads but does not parse is not an OBJ.
+                            params.mesh_error =
+                                Some(if error.reason.starts_with("cannot read the file") {
+                                    format!("mesh not found: {}", params.mesh.path)
+                                } else {
+                                    format!("mesh is not a valid OBJ: {}", params.mesh.path)
+                                });
+                        }
+                    }
+                } else {
+                    params.clear_loaded();
+                    params.mesh_error = None;
+                }
+                if params.volume_active() {
+                    let path = resolve(root, &params.volume.path);
+                    match read_volume(&path) {
+                        Ok(grid) => {
+                            params.volume.size = grid.size;
+                            params.volume.minimum = grid.minimum();
+                            params.volume.maximum = grid.maximum();
+                            params.volume.error = None;
+                        }
+                        Err(error) => {
+                            params.volume.size = [0; 3];
+                            params.volume.minimum = 0.0;
+                            params.volume.maximum = 0.0;
+                            params.volume.error = Some(error);
+                        }
+                    }
+                } else {
+                    params.volume.size = [0; 3];
+                    params.volume.error = None;
+                }
+            }
             NodeKind::MidiImport(params) => {
                 if !params.active() {
                     params.tempo = 0.0;
@@ -446,6 +521,120 @@ pub(crate) fn apply_camera(document: &mut Document, shot: &CameraShot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openember_graph::{Graph, ImportParams, MeshShape, NodeKind};
+
+    /// The folder the tiny test files live in.
+    fn testdata() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/import")
+    }
+
+    /// A document with one import node, pointing at a mesh and a volume.
+    fn import_document(mesh: &str, volume: &str) -> Document {
+        let mut graph = Graph::default();
+        graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("one simulation");
+        let import = ImportParams {
+            mesh: MeshShape::emit(mesh, 200, [0.0; 3], 1.0),
+            volume: openember_graph::VdbImportParams {
+                path: volume.to_string(),
+                ..openember_graph::VdbImportParams::default()
+            },
+            use_mesh: true,
+            use_volume: true,
+            ..ImportParams::default()
+        };
+        graph
+            .add_node(NodeKind::Import(import))
+            .expect("an import always fits");
+        Document::new("imported", graph)
+    }
+
+    fn import_of(document: &Document) -> ImportParams {
+        document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match &node.kind {
+                NodeKind::Import(params) => Some(params.clone()),
+                _ => None,
+            })
+            .expect("the import node is there")
+    }
+
+    #[test]
+    fn an_import_node_reads_the_mesh_and_the_volume() {
+        let mut document = import_document("tetra.obj", "blob.vdb");
+        load_all(&mut document, &testdata());
+        let params = import_of(&document);
+        assert!(params.mesh_error.is_none(), "{:?}", params.mesh_error);
+        assert_eq!(params.triangles, 4, "the four faces of the test mesh");
+        assert_eq!(params.volume.size, [2, 2, 2]);
+        assert!(params.volume.error.is_none(), "{:?}", params.volume.error);
+        assert!(params.error().is_none());
+        // The same file seeds the density of the box.
+        let seed = volume_seed(&document, &testdata()).expect("the volume reads");
+        assert_eq!(seed.grid.size, [2, 2, 2]);
+        assert!((seed.grid.maximum() - 0.9).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_missing_mesh_names_the_file_in_the_panel() {
+        let mut document = import_document("missing.obj", "blob.vdb");
+        load_all(&mut document, &testdata());
+        let params = import_of(&document);
+        assert_eq!(params.triangles, 0);
+        let error = params.mesh_error.expect("a missing mesh is reported");
+        assert!(error.contains("missing.obj"), "{error}");
+        assert!(error.contains("mesh not found"), "{error}");
+    }
+
+    #[test]
+    fn a_mesh_that_is_not_an_obj_says_so() {
+        let mut document = import_document("not_a_mesh.obj", "blob.vdb");
+        load_all(&mut document, &testdata());
+        let error = import_of(&document)
+            .mesh_error
+            .expect("a broken mesh is reported");
+        assert!(error.contains("not_a_mesh.obj"), "{error}");
+        assert!(
+            error.contains("not a valid OBJ") || error.contains("cannot read"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_volume_that_is_not_vdb_lite_says_so() {
+        let mut document = import_document("tetra.obj", "not_a_volume.vdb");
+        load_all(&mut document, &testdata());
+        let params = import_of(&document);
+        let error = params.volume.error.expect("a broken volume is reported");
+        assert!(error.contains("not_a_volume.vdb"), "{error}");
+        assert!(error.contains("VDB-lite"), "{error}");
+        assert_eq!(params.volume.size, [0, 0, 0]);
+        // The mesh still loaded, so one bad file does not stop the other.
+        assert_eq!(params.triangles, 4);
+    }
+
+    #[test]
+    fn the_reload_flag_is_taken_once() {
+        let mut document = import_document("tetra.obj", "blob.vdb");
+        assert!(!take_reload(&mut document));
+        let id = document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, NodeKind::Import(_)))
+            .expect("the import is there")
+            .id;
+        if let Some(node) = document.graph.node_mut(id)
+            && let NodeKind::Import(params) = &mut node.kind
+        {
+            params.reload = true;
+        }
+        assert!(take_reload(&mut document), "the click is seen");
+        assert!(!take_reload(&mut document), "and only once");
+    }
 
     fn sample() -> VolumeGrid {
         let size = [4u32, 4, 4];

@@ -153,6 +153,7 @@ pub fn apply(view: &mut ViewSettings, command: Command) -> bool {
         Command::Unlit => view.unlit = !view.unlit,
         Command::BoundingBox => view.bounds = !view.bounds,
         Command::ShapesView => view.shapes = !view.shapes,
+        Command::ParticlesView => view.particles = !view.particles,
         Command::Backplates => {
             // There is no backplate in this build, so the key says nothing.
             if !backplate_available() {
@@ -197,6 +198,8 @@ pub enum Field {
     Bounds,
     /// The emitter shapes.
     Shapes,
+    /// The particle puffs.
+    Particles,
     /// The camera backplate.
     Backplates,
     /// The voxel mask.
@@ -264,6 +267,12 @@ pub fn menu_rows(view: &ViewSettings) -> Vec<Row> {
             view.bounds,
         ),
         toggle("Shapes", Field::Shapes, Command::ShapesView, view.shapes),
+        toggle(
+            "Particles",
+            Field::Particles,
+            Command::ParticlesView,
+            view.particles,
+        ),
         Row {
             label: "Backplates",
             field: Field::Backplates,
@@ -321,6 +330,7 @@ pub fn click(view: &mut ViewSettings, row: &Row) {
         Field::Unlit => view.unlit = !view.unlit,
         Field::Bounds => view.bounds = !view.bounds,
         Field::Shapes => view.shapes = !view.shapes,
+        Field::Particles => view.particles = !view.particles,
         Field::Backplates => view.backplates = !view.backplates,
         Field::Masking => view.masking = !view.masking,
         Field::Manipulators => view.manipulators = !view.manipulators,
@@ -829,6 +839,7 @@ mod tests {
             "Shapes",
             "Backplates",
             "Masking",
+            "Particles",
             "Manipulators",
             "Move",
             "Rotate",

@@ -545,6 +545,13 @@ impl State {
         if keys_changed {
             self.save_keys();
         }
+        // A click on Reload in the import panel re-reads both files, so the
+        // panel shows the new triangle count or the new error on this frame.
+        if crate::import_files::take_reload(&mut self.document) {
+            let root = crate::mesh_root::root_for(self.document_path.as_deref());
+            crate::import_files::load_all(&mut self.document, &root);
+            self.graph_dirty = true;
+        }
         if pass_changed {
             self.document.graph.set_render_pass(self.pass.name());
         }

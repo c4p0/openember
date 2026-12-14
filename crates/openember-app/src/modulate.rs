@@ -10,7 +10,7 @@
 
 use openember_graph::params::ShapeParams;
 use openember_graph::{
-    CompiledForce, EmitterSource, Graph, NodeId, NodeKind, Pin, PinKind, PinRef,
+    CompiledForce, EmitterSource, Graph, NodeId, NodeKind, Pin, PinKind, PinRef, WritePath,
 };
 
 /// The value a modulator wired into `target` gives this frame, when one is.
@@ -74,6 +74,66 @@ pub fn apply(
         };
         if let Some(value) = linked(graph, source, frame) {
             emitter.shape = scaled(base, 1.0 + value);
+        }
+    }
+    apply_writes(graph, frame, forces, emitters);
+}
+
+/// Writes every modulator target onto the compiled copies, so a modulator can
+/// move a parameter of another node without changing the document.
+pub fn apply_writes(
+    graph: &Graph,
+    frame: f32,
+    forces: &mut [CompiledForce],
+    emitters: &mut [EmitterSource],
+) {
+    for write in openember_graph::modulator_writes(graph, frame, 60.0) {
+        let value = if write.value.is_finite() {
+            write.value
+        } else {
+            0.0
+        };
+        if write.path == WritePath::ForceStrength {
+            for force in forces.iter_mut().filter(|force| force.node == write.node) {
+                force.strength = value.max(0.0);
+            }
+            continue;
+        }
+        let Some(node) = graph.node(write.node) else {
+            continue;
+        };
+        for emitter in emitters
+            .iter_mut()
+            .filter(|emitter| emitter.node == write.node)
+        {
+            match (&node.kind, write.path) {
+                (NodeKind::Emitter(params), WritePath::EmitterFuel) => {
+                    emitter.fuel = value.max(0.0) * params.rate.max(0.0);
+                }
+                (NodeKind::Emitter(params), WritePath::EmitterRate) => {
+                    emitter.fuel = params.fuel.max(0.0) * value.max(0.0);
+                    emitter.sample_density = params.shape.mesh.density * value.max(0.0);
+                }
+                (NodeKind::Emitter(_), WritePath::EmitterTemperature) => {
+                    emitter.temperature = value.max(0.0);
+                }
+                (NodeKind::ParticleEmitter(_), WritePath::ParticleRate) => {
+                    if let Some(puffs) = emitter.particles.as_mut() {
+                        puffs.rate = value.max(0.0);
+                    }
+                }
+                (NodeKind::ParticleEmitter(_), WritePath::ParticleFuel) => {
+                    if let Some(puffs) = emitter.particles.as_mut() {
+                        puffs.fuel = value.max(0.0);
+                    }
+                }
+                (NodeKind::ParticleEmitter(_), WritePath::ParticleHeat) => {
+                    if let Some(puffs) = emitter.particles.as_mut() {
+                        puffs.heat = value.max(0.0);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -174,6 +234,68 @@ mod tests {
         assert!(
             (emitters[0].shape.radius - 0.4).abs() < 1.0e-3,
             "twice the size"
+        );
+    }
+
+    #[test]
+    fn a_modulator_write_moves_the_compiled_emitter() {
+        use openember_graph::params::{EmitterParams, ModulatorParams};
+        use openember_graph::params::{ModulatorKind, WritePath, WriteTarget};
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("one simulation");
+        let emitter = graph
+            .add_node(NodeKind::Emitter(EmitterParams {
+                fuel: 2.0,
+                rate: 1.0,
+                ..EmitterParams::default()
+            }))
+            .expect("an emitter");
+        graph
+            .add_link(
+                PinRef::new(emitter, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .expect("the emitter links");
+        graph
+            .add_node(NodeKind::Modulator(ModulatorParams {
+                kind: ModulatorKind::Constant,
+                value: 3.0,
+                amount: 0.5,
+                target: Some(WriteTarget {
+                    node: emitter,
+                    path: WritePath::EmitterFuel,
+                }),
+                ..ModulatorParams::default()
+            }))
+            .expect("a modulator");
+        let document = openember_graph::Document::new("written", graph);
+        let compiled = document.compile().expect("the document compiles");
+        let mut forces = compiled.forces;
+        let mut emitters = compiled.emitters;
+        apply(&document.graph, 0.0, &mut forces, &mut emitters);
+        assert!(
+            (emitters[0].fuel - 3.5).abs() < 1.0e-4,
+            "2 of fuel plus 3 at half amount, got {}",
+            emitters[0].fuel
+        );
+        // The same frame again gives the same value, so nothing drifts.
+        apply(&document.graph, 0.0, &mut forces, &mut emitters);
+        assert!((emitters[0].fuel - 3.5).abs() < 1.0e-4);
+        let NodeKind::Emitter(params) = &document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, NodeKind::Emitter(_)))
+            .expect("the emitter is there")
+            .kind
+        else {
+            panic!("the node is an emitter");
+        };
+        assert!(
+            (params.fuel - 2.0).abs() < 1.0e-6,
+            "the document is untouched"
         );
     }
 

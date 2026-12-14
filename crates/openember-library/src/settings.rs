@@ -48,6 +48,8 @@ pub struct ViewSettings {
     pub bounds: bool,
     /// True when the emitter shapes are drawn as wire shapes.
     pub shapes: bool,
+    /// True when the particle puffs are drawn in the viewport.
+    pub particles: bool,
     /// True when a camera backplate is drawn.
     pub backplates: bool,
     /// True when only the voxels that hold something are drawn.
@@ -71,6 +73,7 @@ impl Default for ViewSettings {
             unlit: false,
             bounds: false,
             shapes: true,
+            particles: true,
             backplates: false,
             masking: false,
             manipulators: true,

@@ -98,6 +98,32 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Collider pitch" | "Collider yaw" | "Collider roll" => Spec::new(0.0, -180.0, 180.0),
         "Bounce" => Spec::new(0.0, 0.0, 1.0),
         "Friction" => Spec::new(0.5, 0.0, 1.0),
+        // Particles
+        "Rate (puffs/s)" => Spec::new(250.0, 0.0, 5000.0),
+        "Life (s)" => Spec::new(1.6, 0.05, 20.0),
+        "Size (m)" => Spec::new(0.05, 0.001, 1.0),
+        "Drag" => Spec::new(0.4, 0.0, 10.0),
+        "Gravity (m/s²)" => Spec::new(0.15, -20.0, 20.0),
+        "Count" => Spec::new(400.0, 1.0, 20_000.0),
+        "Size scale" => Spec::new(1.0, 0.0, 4.0),
+        "Brightness" => Spec::new(1.0, 0.0, 8.0),
+        "Roundness" => Spec::new(0.8, 0.0, 1.0),
+        "Sharpness" => Spec::new(0.5, 0.0, 1.0),
+        "Spread (m)" => Spec::new(0.12, 0.0, 2.0),
+        "Heat" => Spec::new(1.0, 0.0, 10.0),
+        // Oscillator and modulator
+        "Oscillator rate" => Spec::new(0.5, 0.0, 20.0),
+        "Oscillator amplitude" => Spec::new(1.0, -100.0, 100.0),
+        "Oscillator phase" => Spec::new(0.0, 0.0, 1.0),
+        "Oscillator offset" => Spec::new(0.0, -100.0, 100.0),
+        "Modulator amount" => Spec::new(1.0, -10.0, 10.0),
+        "Rate (Hz)" => Spec::new(0.5, 0.0, 20.0),
+        "Value" => Spec::new(1.0, -100.0, 100.0),
+        // Import
+        "Import scale" => Spec::new(1.0, 0.01, 20.0),
+        "Import samples" => Spec::new(2000.0, 0.0, 200_000.0),
+        "Volume scale" => Spec::new(1.0, 0.01, 8.0),
+        "Volume threshold" => Spec::new(0.0, 0.0, 1.0),
         // Others
         "Blur radius" => Spec::new(1.0, 0.0, 20.0),
         "Light intensity" => Spec::new(1.0, 0.0, 10.0),
@@ -189,6 +215,27 @@ pub fn write(
                     }
                 }
             }
+            NodeKind::ParticleEmitter(params) => {
+                written |= write_particle(label, value, params);
+            }
+            NodeKind::Oscillator(params) => {
+                written |= write_oscillator(label, value, params);
+            }
+            NodeKind::Modulator(params) => {
+                if label == "Modulator amount" {
+                    params.amount = value;
+                    written = true;
+                } else if label == "Value" {
+                    params.value = value;
+                    written = true;
+                } else if label == "Rate (Hz)" {
+                    params.rate = value;
+                    written = true;
+                }
+            }
+            NodeKind::Import(params) => {
+                written |= write_import(label, value, params);
+            }
             NodeKind::Blur(params) => {
                 if label == "Blur radius" {
                     params.radius = value;
@@ -207,6 +254,60 @@ pub fn write(
         }
     }
     written
+}
+
+/// Writes one particle row. True when the label belongs to the node.
+fn write_particle(
+    label: &str,
+    value: f32,
+    params: &mut openember_graph::params::ParticleParams,
+) -> bool {
+    match label {
+        "Rate (puffs/s)" => params.rate = value.max(0.0),
+        "Life (s)" => params.life = value.max(0.05),
+        "Size (m)" => params.size = value.max(0.0),
+        "Drag" => params.drag = value.max(0.0),
+        "Gravity (m/s²)" => params.gravity = value,
+        "Spread (m)" => params.spread = value.max(0.0),
+        "Count" => params.count = value.max(1.0) as u32,
+        "Size scale" => params.size_scale = value.max(0.0),
+        "Brightness" => params.brightness = value.max(0.0),
+        "Roundness" => params.roundness = value.clamp(0.0, 1.0),
+        "Sharpness" => params.sharpness = value.clamp(0.0, 1.0),
+        "Fuel" => params.fuel = value.max(0.0),
+        "Heat" => params.heat = value.max(0.0),
+        "Rate (m/s)" => params.velocity_rate = value.max(0.0),
+        _ => return false,
+    }
+    true
+}
+
+/// Writes one oscillator row.
+fn write_oscillator(
+    label: &str,
+    value: f32,
+    params: &mut openember_graph::OscillatorParams,
+) -> bool {
+    match label {
+        "Oscillator rate" => params.rate = value.max(0.0),
+        "Oscillator amplitude" => params.amplitude = value,
+        "Oscillator phase" => params.phase = value.clamp(0.0, 1.0),
+        "Oscillator offset" => params.offset = value,
+        _ => return false,
+    }
+    true
+}
+
+/// Writes one import row.
+fn write_import(label: &str, value: f32, params: &mut openember_graph::ImportParams) -> bool {
+    match label {
+        "Import scale" => params.mesh.scale = value.max(0.01),
+        "Import samples" => params.mesh.samples = value.max(0.0) as u32,
+        "Volume scale" => params.volume.scale = value.max(0.01),
+        "Volume threshold" => params.volume.threshold = value.max(0.0),
+        _ => return false,
+    }
+    true
 }
 
 /// The override states with the value every row had before the timeline
@@ -496,6 +597,65 @@ mod tests {
             &mut sim,
             &mut render
         ));
+    }
+
+    #[test]
+    fn the_new_node_rows_have_a_spec_and_write_their_node() {
+        use openember_graph::params::{OscillatorParams, ParticleParams};
+        for label in [
+            "Rate (puffs/s)",
+            "Life (s)",
+            "Size (m)",
+            "Drag",
+            "Gravity (m/s²)",
+            "Count",
+            "Oscillator rate",
+            "Oscillator amplitude",
+            "Oscillator phase",
+            "Oscillator offset",
+            "Modulator amount",
+            "Import scale",
+            "Import samples",
+            "Volume scale",
+            "Volume threshold",
+        ] {
+            assert!(spec(label).is_some(), "{label} has no reset value");
+        }
+        // The rows of the particles node write the node itself.
+        let mut graph = openember_graph::Graph::default();
+        let puffs = graph
+            .add_node(NodeKind::ParticleEmitter(ParticleParams::default()))
+            .expect("a particle emitter always fits");
+        let oscillator = graph
+            .add_node(NodeKind::Oscillator(OscillatorParams::default()))
+            .expect("an oscillator always fits");
+        let mut document = openember_graph::Document::new("new rows", graph);
+        let mut sim = SimParams::default();
+        let mut render = RenderKnobs::default();
+        let drag = spec("Drag").expect("a drag row");
+        assert!(write(
+            "Drag",
+            drag.max,
+            &mut document,
+            &mut sim,
+            &mut render
+        ));
+        let NodeKind::ParticleEmitter(params) = &document.graph.node(puffs).unwrap().kind else {
+            panic!("the node is a particle emitter");
+        };
+        assert!((params.drag - drag.max).abs() < 1.0e-4);
+        let amplitude = spec("Oscillator amplitude").expect("an amplitude row");
+        assert!(write(
+            "Oscillator amplitude",
+            amplitude.default,
+            &mut document,
+            &mut sim,
+            &mut render
+        ));
+        let NodeKind::Oscillator(params) = &document.graph.node(oscillator).unwrap().kind else {
+            panic!("the node is an oscillator");
+        };
+        assert!((params.amplitude - amplitude.default).abs() < 1.0e-4);
     }
 
     #[test]

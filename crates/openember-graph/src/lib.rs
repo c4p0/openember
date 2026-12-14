@@ -47,7 +47,10 @@ pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, m
 pub use node::{Node, NodeId, NodeKind};
 pub use params::MeshMode;
 pub use params::curve_value;
-pub use params::modulator::{curve as modulator_curve, value as modulator_value, wave};
+pub use params::modulator::{
+    Write as ModulatorWrite, WritePath, WriteTarget, curve as modulator_curve,
+    value as modulator_value, wave, writes as modulator_writes,
+};
 pub use params::{
     AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
     TonePreset,
@@ -57,8 +60,8 @@ pub use params::{
     VolumeBlend,
 };
 pub use params::{
-    CameraImportParams, ChannelRoute, MeshImportParams, MeshShape, MidiImportParams, MidiTarget,
-    VdbImportParams,
+    CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MeshShape, MidiImportParams,
+    MidiTarget, VdbImportParams,
 };
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
@@ -68,6 +71,10 @@ pub use params::{
 pub use params::{
     ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
 };
+pub use params::{
+    OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,
+};
+pub use params::{OscillatorParams, ParticleRender, particle_step};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};

@@ -71,6 +71,116 @@ impl MeshImportParams {
     }
 }
 
+/// One import node: an OBJ mesh and a VDB volume, each read from a file.
+///
+/// The mesh stands in the viewport as a shape and can feed an emitter or a
+/// collider. The volume is a density source: its cells are written into the
+/// box before the first step. A missing or broken file puts one plain line in
+/// `mesh_error` or in the volume's `error`, and the rest of the scene runs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImportParams {
+    /// The mesh file and its placement.
+    pub mesh: MeshShape,
+    /// The volume file and how much of it goes into the box.
+    pub volume: VdbImportParams,
+    /// True when the mesh is used.
+    pub use_mesh: bool,
+    /// True when the volume is used.
+    pub use_volume: bool,
+    /// Triangle count of the mesh, 0 until it loads. Not saved.
+    #[serde(skip)]
+    pub triangles: u32,
+    /// Low corner of the mesh's bounds. Not saved.
+    #[serde(skip)]
+    pub bounds_min: [f32; 3],
+    /// High corner of the mesh's bounds. Not saved.
+    #[serde(skip)]
+    pub bounds_max: [f32; 3],
+    /// Why the mesh could not be read, when it could not. Not saved.
+    #[serde(skip)]
+    pub mesh_error: Option<String>,
+    /// True for one frame after a click on Reload. Not saved.
+    #[serde(skip)]
+    pub reload: bool,
+}
+
+impl Default for ImportParams {
+    fn default() -> Self {
+        Self {
+            mesh: MeshShape::emit("assets/meshes/sphere.obj", 2000, [0.0; 3], 1.0),
+            volume: VdbImportParams::default(),
+            use_mesh: true,
+            use_volume: false,
+            triangles: 0,
+            bounds_min: [0.0; 3],
+            bounds_max: [0.0; 3],
+            mesh_error: None,
+            reload: false,
+        }
+    }
+}
+
+impl ImportParams {
+    /// True when the node has a mesh file to read.
+    pub fn mesh_active(&self) -> bool {
+        self.use_mesh && !self.mesh.path.trim().is_empty()
+    }
+
+    /// True when the node has a volume file to read.
+    pub fn volume_active(&self) -> bool {
+        self.use_volume && self.volume.active()
+    }
+
+    /// True when either file failed to load.
+    pub fn error(&self) -> Option<&str> {
+        self.mesh_error.as_deref().or(self.volume.error.as_deref())
+    }
+
+    /// Size of the mesh's bounds along each axis.
+    pub fn extent(&self) -> [f32; 3] {
+        let mut out = [0.0; 3];
+        for axis in 0..3 {
+            out[axis] = (self.bounds_max[axis] - self.bounds_min[axis]).abs();
+        }
+        out
+    }
+
+    /// Clears what a failed or missing file left behind.
+    pub fn clear_loaded(&mut self) {
+        self.triangles = 0;
+        self.bounds_min = [0.0; 3];
+        self.bounds_max = [0.0; 3];
+    }
+
+    /// One line for the node chip.
+    pub fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        if self.mesh_active() {
+            if self.triangles > 0 {
+                parts.push(format!("mesh {} triangles", self.triangles));
+            } else {
+                parts.push(format!("mesh {}", self.mesh.path));
+            }
+        }
+        if self.volume_active() {
+            if self.volume.size[0] > 0 {
+                parts.push(format!(
+                    "volume {}×{}×{}",
+                    self.volume.size[0], self.volume.size[1], self.volume.size[2]
+                ));
+            } else {
+                parts.push(format!("volume {}", self.volume.path));
+            }
+        }
+        if parts.is_empty() {
+            "no file yet".to_string()
+        } else {
+            parts.join(" · ")
+        }
+    }
+}
+
 /// A volume grid read from a file, placed in the box as a starting volume.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

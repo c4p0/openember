@@ -270,6 +270,12 @@ pub(crate) enum ShotView {
     Parameters,
     /// The project palette with a search typed.
     Projects,
+    /// The Import node picked, with its rows in the node details.
+    Import,
+    /// The Particles node picked.
+    Particles,
+    /// The Oscillator node picked.
+    Oscillator,
 }
 
 /// What one drawn frame asked the app to do.

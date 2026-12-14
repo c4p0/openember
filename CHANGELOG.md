@@ -2,6 +2,56 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.4.0] — 2026-12-14
+
+Three node types EmberGen has and this build did not: an import node for an OBJ
+mesh and a VDB volume, a particles node with a real flight step, and an
+oscillator with a modulator that writes onto a parameter of another node.
+
+### Added
+
+- **Import node:** one node that reads an OBJ mesh and a VDB volume from disk.
+  The mesh stands in the viewport as a shape and can feed an emitter or a
+  collider. The volume is a density source: its cells are written into the box
+  before the first step. Both paths are rows, a **Reload** button reads both
+  files again, and a missing or malformed file puts one plain line in the
+  panel: `mesh not found: path`, `mesh is not a valid OBJ: path`, or the reason
+  the volume reader gives.
+- **Particles node:** a birth rate in puffs per second, a lifetime, a size, a
+  start velocity, a drag and a gravity. Each puff flies from its birth point in
+  fixed steps with the drag and gravity acting on it, so the same frame always
+  gives the same cloud. The puffs draw as soft sprites or as hard points, and a
+  **Particles** row in the view menu (key P) shows or hides them.
+- **Oscillator node:** sine, triangle, saw or square at a rate in hertz, an
+  amplitude, a phase and a middle, with the value on this frame and the curve
+  drawn under the rows.
+- **Modulator write:** a modulator can name another node and one of its numeric
+  parameters, and adds `output * amount` to the value that node holds. The
+  write happens on the compiled copies, so the document keeps the value the
+  artist typed and nothing drifts over the frames. Paths: force strength,
+  emitter fuel, rate and temperature, particle rate, fuel and heat.
+- **Node details:** the three nodes have their own rows in the parameter
+  palette, a reset value and a range for every row, so the row menu resets and
+  randomizes them like any other row.
+- **Presets:** `import_fire` (a flame from an OBJ sphere and a VDB volume),
+  `particle_veil` (points that drag to a stop) and `oscillator_breath` (an
+  oscillator on the wind and a modulator on the fuel). The library now holds 61
+  cards over 63 graph presets.
+- **Tests:** the oscillator curves, the modulator write, the particle step and
+  the import error cases, with tiny files in `testdata/`.
+
+### Changed
+
+- The key map gained one command, Particles (P), and still lives in one map
+  that the Shortcuts window lists: 50 commands.
+- The particle emitter's count is now a fallback: the rate times the lifetime
+  sets how many puffs are alive, and the count is used when the rate is zero.
+
+### Notes
+
+- Screenshots were taken with the headless `--ui-shot` hook on lavapipe, the
+  same hook the other screenshots use. No hardware GPU was measured.
+
 ## [0.3.0] — 2026-12-13
 
 Three palettes, a row menu in the node details, and override states that drive

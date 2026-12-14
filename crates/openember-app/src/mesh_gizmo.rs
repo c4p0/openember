@@ -38,10 +38,11 @@ pub(crate) struct Placed {
 pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
     let mut out = Vec::new();
     for node in graph.nodes() {
-        // A Shape node's mesh and a Mesh Import node both draw.
+        // A Shape node's mesh, a Mesh Import node and an Import node all draw.
         let mesh = match &node.kind {
             NodeKind::Shape(shape) => shape.mesh.clone(),
             NodeKind::MeshImport(params) => params.mesh.clone(),
+            NodeKind::Import(params) if params.mesh_active() => params.mesh.clone(),
             _ => continue,
         };
         if mesh.path.is_empty() {

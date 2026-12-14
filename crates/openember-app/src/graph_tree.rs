@@ -58,6 +58,7 @@ pub fn section(kind: &NodeKind) -> Section {
         | NodeKind::ShapeBlend(_)
         | NodeKind::ShapeModifier(_)
         | NodeKind::ShapeNoise(_)
+        | NodeKind::Import(_)
         | NodeKind::MeshImport(_)
         | NodeKind::VdbImport(_)
         | NodeKind::MidiImport(_)
@@ -68,6 +69,7 @@ pub fn section(kind: &NodeKind) -> Section {
         }
         NodeKind::Simulation(_)
         | NodeKind::Modulator(_)
+        | NodeKind::Oscillator(_)
         | NodeKind::Blur(_)
         | NodeKind::Remap(_)
         | NodeKind::Transform(_)

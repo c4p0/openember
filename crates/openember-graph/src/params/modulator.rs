@@ -210,6 +210,110 @@ impl BlendKind {
     ];
 }
 
+/// A numeric parameter of another node that a modulator can write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WritePath {
+    /// Strength of a Force node.
+    ForceStrength,
+    /// Fuel of an Emitter node.
+    EmitterFuel,
+    /// Rate multiplier of an Emitter node.
+    EmitterRate,
+    /// Temperature of an Emitter node.
+    EmitterTemperature,
+    /// Birth rate of a Particles node.
+    ParticleRate,
+    /// Fuel of a Particles node.
+    ParticleFuel,
+    /// Heat of a Particles node.
+    ParticleHeat,
+}
+
+impl WritePath {
+    /// Word used in the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ForceStrength => "force strength",
+            Self::EmitterFuel => "emitter fuel",
+            Self::EmitterRate => "emitter rate",
+            Self::EmitterTemperature => "emitter temperature",
+            Self::ParticleRate => "particle rate",
+            Self::ParticleFuel => "particle fuel",
+            Self::ParticleHeat => "particle heat",
+        }
+    }
+
+    /// Every path, in menu order.
+    pub const ALL: [WritePath; 7] = [
+        WritePath::ForceStrength,
+        WritePath::EmitterFuel,
+        WritePath::EmitterRate,
+        WritePath::EmitterTemperature,
+        WritePath::ParticleRate,
+        WritePath::ParticleFuel,
+        WritePath::ParticleHeat,
+    ];
+
+    /// The field of `kind` behind this path, when the kind owns it.
+    pub fn field(self, kind: &mut NodeKind) -> Option<&mut f32> {
+        match (self, kind) {
+            (Self::ForceStrength, NodeKind::Force(params)) => Some(&mut params.strength),
+            (Self::EmitterFuel, NodeKind::Emitter(params)) => Some(&mut params.fuel),
+            (Self::EmitterRate, NodeKind::Emitter(params)) => Some(&mut params.rate),
+            (Self::EmitterTemperature, NodeKind::Emitter(params)) => Some(&mut params.temperature),
+            (Self::ParticleRate, NodeKind::ParticleEmitter(params)) => Some(&mut params.rate),
+            (Self::ParticleFuel, NodeKind::ParticleEmitter(params)) => Some(&mut params.fuel),
+            (Self::ParticleHeat, NodeKind::ParticleEmitter(params)) => Some(&mut params.heat),
+            _ => None,
+        }
+    }
+
+    /// The value of this path in `kind`, when the kind owns it.
+    pub fn read(self, kind: &NodeKind) -> Option<f32> {
+        match (self, kind) {
+            (Self::ForceStrength, NodeKind::Force(params)) => Some(params.strength),
+            (Self::EmitterFuel, NodeKind::Emitter(params)) => Some(params.fuel),
+            (Self::EmitterRate, NodeKind::Emitter(params)) => Some(params.rate),
+            (Self::EmitterTemperature, NodeKind::Emitter(params)) => Some(params.temperature),
+            (Self::ParticleRate, NodeKind::ParticleEmitter(params)) => Some(params.rate),
+            (Self::ParticleFuel, NodeKind::ParticleEmitter(params)) => Some(params.fuel),
+            (Self::ParticleHeat, NodeKind::ParticleEmitter(params)) => Some(params.heat),
+            _ => None,
+        }
+    }
+}
+
+/// The parameter of another node that a modulator writes onto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WriteTarget {
+    /// The node that holds the parameter.
+    pub node: NodeId,
+    /// The parameter itself.
+    pub path: WritePath,
+}
+
+impl Default for WriteTarget {
+    fn default() -> Self {
+        Self {
+            node: NodeId(0),
+            path: WritePath::ForceStrength,
+        }
+    }
+}
+
+/// One value a modulator wrote onto a parameter of another node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Write {
+    /// The node that holds the parameter.
+    pub node: NodeId,
+    /// The parameter itself.
+    pub path: WritePath,
+    /// The value the parameter takes this frame.
+    pub value: f32,
+}
+
 /// One modulator node.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -218,6 +322,12 @@ pub struct ModulatorParams {
     pub kind: ModulatorKind,
     /// The number a constant gives, and the depth every other kind uses.
     pub value: f32,
+    /// The parameter of another node this modulator writes onto, when one is
+    /// chosen. The write is `base + output * amount`, where the base is the
+    /// value the node holds.
+    pub target: Option<WriteTarget>,
+    /// How much of the output is added to the target.
+    pub amount: f32,
     /// Wave of an oscillator.
     pub shape: WaveShape,
     /// Cycles per second of an oscillator.
@@ -249,6 +359,8 @@ impl Default for ModulatorParams {
         Self {
             kind: ModulatorKind::Oscillator,
             value: 1.0,
+            target: None,
+            amount: 1.0,
             shape: WaveShape::Sine,
             rate: 0.5,
             phase: 0.0,
@@ -355,10 +467,15 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
     let Some(node) = graph.node(id) else {
         return 0.0;
     };
-    let NodeKind::Modulator(params) = &node.kind else {
-        return 0.0;
-    };
     let seconds = frame / fps.max(1.0e-3);
+    // An oscillator node is a wave with its own rate and amplitude, so it
+    // gives its value without a kind or an input.
+    let NodeKind::Modulator(params) = &node.kind else {
+        return match &node.kind {
+            NodeKind::Oscillator(oscillator) => oscillator.value(seconds),
+            _ => 0.0,
+        };
+    };
     let read = |slot: usize| -> f32 {
         inputs(graph, id)
             .get(slot)
@@ -427,6 +544,39 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
             0.0
         }
     }
+}
+
+/// Every value the modulators of `graph` write onto another node at `frame`.
+///
+/// A modulator with no target writes nothing. The base is read from the node
+/// itself, so the write does not build up over the frames: the same frame
+/// always gives the same value, and the document keeps its typed value.
+pub fn writes(graph: &Graph, frame: f32, fps: f32) -> Vec<Write> {
+    let mut out = Vec::new();
+    for node in graph.nodes() {
+        let NodeKind::Modulator(params) = &node.kind else {
+            continue;
+        };
+        let Some(target) = params.target else {
+            continue;
+        };
+        if target.node == node.id {
+            continue;
+        }
+        let Some(target_node) = graph.node(target.node) else {
+            continue;
+        };
+        let Some(base) = target.path.read(&target_node.kind) else {
+            continue;
+        };
+        let output = value(graph, node.id, frame, fps);
+        out.push(Write {
+            node: target.node,
+            path: target.path,
+            value: base + output * params.amount,
+        });
+    }
+    out
 }
 
 /// The modulator's value sampled across a frame range, for a small plot.

@@ -17,6 +17,7 @@ mod library_masks;
 mod library_mesh;
 mod library_midi;
 mod library_motion;
+mod library_nodes;
 mod library_scene;
 mod library_shapes;
 mod library_sky;
@@ -61,6 +62,7 @@ pub use library_masks::{ball_cut_document, half_room_document, hollow_fire_docum
 pub use library_mesh::{CHALICE, FUNNEL, chalice_smoke_document, funnel_flame_document};
 pub use library_midi::midi_pulse_document;
 pub use library_motion::{pulsing_jet_document, sweeping_flame_document};
+pub use library_nodes::{import_fire_document, oscillator_breath_document, particle_veil_document};
 pub use library_scene::single_light_document;
 pub use library_shapes::cone_flame_document;
 pub use library_sky::dusk_plume_document;
@@ -78,7 +80,7 @@ pub use plume::{plume_document, plume_graph, plume_sim};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 60] = [
+pub const GRAPH_PRESET_NAMES: [&str; 63] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -139,6 +141,9 @@ pub const GRAPH_PRESET_NAMES: [&str; 60] = [
     "twin_plumes",
     "twin_wind",
     "twin_colliders",
+    "import_fire",
+    "particle_veil",
+    "oscillator_breath",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -204,6 +209,9 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "twin_wind" => Some(twin_wind_document()),
         "twin_colliders" => Some(twin_colliders_document()),
         "pulsing_jet" => Some(pulsing_jet_document()),
+        "import_fire" => Some(import_fire_document()),
+        "particle_veil" => Some(particle_veil_document()),
+        "oscillator_breath" => Some(oscillator_breath_document()),
         _ => None,
     }?;
     // A shipped preset opens where its effect reads, not on the first frame

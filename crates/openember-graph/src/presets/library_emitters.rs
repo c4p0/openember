@@ -87,6 +87,7 @@ pub fn split_jet_document() -> Document {
 /// and temperature fields, so the solver and the passes read it as smoke.
 pub fn ember_puffs_document() -> Document {
     let puffs = ParticleParams {
+        rate: 389.0,
         count: 700,
         life: 1.8,
         size: 0.055,
@@ -94,6 +95,9 @@ pub fn ember_puffs_document() -> Document {
         heat: 1.6,
         velocity: [0.0, 1.0, 0.0],
         velocity_rate: 0.9,
+        drag: 0.5,
+        gravity: 0.12,
+        render: crate::params::ParticleRender::Sprite,
         spread: 0.16,
         seed: 11,
         lit: true,

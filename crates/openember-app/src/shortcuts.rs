@@ -28,6 +28,7 @@ pub enum Command {
     SimulationView,
     BoundingBox,
     ShapesView,
+    ParticlesView,
     Backplates,
     Manipulators,
     MoveTool,
@@ -111,7 +112,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 49] = [
+    pub const ALL: [Command; 50] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -123,6 +124,7 @@ impl Command {
         Self::SimulationView,
         Self::BoundingBox,
         Self::ShapesView,
+        Self::ParticlesView,
         Self::Backplates,
         Self::Manipulators,
         Self::MoveTool,
@@ -177,6 +179,7 @@ impl Command {
             Self::SimulationView => "simulation_view",
             Self::BoundingBox => "bounding_box",
             Self::ShapesView => "shapes",
+            Self::ParticlesView => "particles",
             Self::Backplates => "backplates",
             Self::Manipulators => "manipulators",
             Self::MoveTool => "move_tool",
@@ -232,6 +235,7 @@ impl Command {
             Self::SimulationView => "Simulation",
             Self::BoundingBox => "Bounding box",
             Self::ShapesView => "Shapes",
+            Self::ParticlesView => "Particles",
             Self::Backplates => "Backplates",
             Self::Manipulators => "Manipulators",
             Self::MoveTool => "Move",
@@ -288,6 +292,7 @@ impl Command {
             Self::SimulationView => "show the simulated density",
             Self::BoundingBox => "show the bounds of the simulation",
             Self::ShapesView => "show the shape outlines",
+            Self::ParticlesView => "show the particle puffs in the viewport",
             Self::Backplates => "show the backplate images",
             Self::Manipulators => "show the transform gizmos",
             Self::MoveTool => "switch to the move tool",
@@ -341,6 +346,7 @@ impl Command {
             | Self::SimulationView
             | Self::BoundingBox
             | Self::ShapesView
+            | Self::ParticlesView
             | Self::Backplates
             | Self::Manipulators
             | Self::MoveTool
@@ -413,6 +419,7 @@ impl Command {
             Self::SimulationView => plain(Key::M),
             Self::BoundingBox => plain(Key::B),
             Self::ShapesView => plain(Key::H),
+            Self::ParticlesView => plain(Key::P),
             Self::Backplates => shift(Key::B),
             Self::Manipulators => shift(Key::Q),
             // egui reads the number row and the numpad as the same key, so the
@@ -1057,6 +1064,7 @@ impl crate::app::State {
             | Command::SimulationView
             | Command::BoundingBox
             | Command::ShapesView
+            | Command::ParticlesView
             | Command::Backplates
             | Command::Manipulators
             | Command::MoveTool
@@ -1072,6 +1080,7 @@ impl crate::app::State {
                         Command::Unlit => state_line("unlit view", view.unlit),
                         Command::BoundingBox => state_line("bounding box", view.bounds),
                         Command::ShapesView => state_line("shapes", view.shapes),
+                        Command::ParticlesView => state_line("particles", view.particles),
                         Command::Manipulators => state_line("manipulators", view.manipulators),
                         Command::Backplates => state_line("backplates", view.backplates),
                         _ => command.label().to_string(),
@@ -1277,6 +1286,7 @@ mod tests {
             (Command::SimulationView, "M"),
             (Command::BoundingBox, "B"),
             (Command::ShapesView, "H"),
+            (Command::ParticlesView, "P"),
             (Command::Backplates, "Shift+B"),
             (Command::Manipulators, "Shift+Q"),
             (Command::FrameShape, "T"),

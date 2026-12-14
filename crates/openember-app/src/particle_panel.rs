@@ -37,8 +37,18 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
             .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
             .changed();
     });
+    changed |= row(ui, "Rate (puffs/s)", &mut params.rate, 1.0, 0.0..=10_000.0);
     changed |= row(ui, "Life (s)", &mut params.life, 0.01, 0.05..=20.0);
     changed |= row(ui, "Size (m)", &mut params.size, 0.002, 0.001..=1.0);
+    changed |= row(ui, "Drag", &mut params.drag, 0.01, 0.0..=10.0);
+    changed |= row(
+        ui,
+        "Gravity (m/s²)",
+        &mut params.gravity,
+        0.01,
+        -20.0..=20.0,
+    );
+    changed |= render_row(ui, id, &mut params.render);
     changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
     changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
     changed |= row(
@@ -63,6 +73,34 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
             .color(theme::muted()),
     );
     changed |= ramp(ui, params);
+    changed
+}
+
+/// The sprite or point render mode of the puffs.
+fn render_row(ui: &mut Ui, id: NodeId, render: &mut openember_graph::ParticleRender) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Render")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for mode in openember_graph::ParticleRender::ALL {
+            if ui
+                .selectable_label(*render == mode, mode.label())
+                .on_hover_text(match mode {
+                    openember_graph::ParticleRender::Sprite => "a soft camera-facing card",
+                    openember_graph::ParticleRender::Point => "a hard little dot",
+                })
+                .clicked()
+            {
+                *render = mode;
+                changed = true;
+            }
+        }
+    });
+    let _ = id;
     changed
 }
 

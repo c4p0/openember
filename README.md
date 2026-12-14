@@ -15,8 +15,8 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.3.0. The core works: the node graph, a GPU
-> simulation, nine render passes, 55 presets and the exports. Expect things to
+> **Status:** early. Version 0.4.0. The core works: the node graph, a GPU
+> simulation, nine render passes, 63 presets and the exports. Expect things to
 > move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
@@ -99,7 +99,7 @@ cargo test --workspace
   one. The arrow keys pick a row and Return runs it.
 - Click a node, edit it in the inspector. Keyable numbers take a key from the
   diamond or from a right-click on the number.
-- 55 graph presets and a library of 53 cards, from a candle flame to a plume
+- 63 graph presets and a library of 61 cards, from a candle flame to a plume
   cut by a box mask. Copy one, change it, save your own.
 
 **Node families**
@@ -116,8 +116,15 @@ cargo test --workspace
   skybox, ground, volume shade.
 - **Volume processing:** blur, remap and transform, chained between the
   solver and the render on a Volume pin.
-- **Import:** an OBJ mesh as a solid or as an emitter surface, a volume grid
-  from a file, a camera shot from JSON, and a MIDI file.
+- **Import:** one node that reads an OBJ mesh and a VDB volume together, with a
+  Reload button and a clear line for a file that is missing or wrong. Also a
+  mesh on its own, a volume on its own, a camera shot from JSON and a MIDI file.
+- **Particles:** a rate in puffs per second, a lifetime, a size, a start
+  velocity, a drag and a gravity, drawn as soft sprites or as hard points, with
+  a Particles row in the view menu.
+- **Oscillator and modulator:** an oscillator that repeats sine, triangle, saw
+  or square at a rate and an amplitude, and a modulator that writes its output
+  onto a chosen parameter of another node.
 - **Timeline:** keys on fuel, rate, temperature, buoyancy, wind, blur radius,
   light intensity and the render values, with linear, smooth and step reaches
   and a curve editor.
@@ -147,6 +154,12 @@ cargo test --workspace
 - PNG flipbook (sprite sheet)
 - EXR, linear HDR, the beauty pass alone or one file with every pass as a layer
 - VDB volume for other 3D tools
+
+![The Import node: the OBJ mesh path, the VDB volume path, Reload and the file report](assets/screenshots/ui_node_import.png)
+
+![The Particles node: rate, lifetime, size, drag, gravity and the render mode](assets/screenshots/ui_node_particles.png)
+
+![The Oscillator node and the modulator write rows](assets/screenshots/ui_node_oscillator.png)
 
 ![The command palette with a search and the key of each command at the right](assets/screenshots/ui_palette_commands.png)
 
