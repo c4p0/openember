@@ -117,8 +117,8 @@ impl ForcePass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &[VelocityBuffers; 2],
-        scalars: &[ScalarBuffers; 2],
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
         density_view: &wgpu::TextureView,
         temperature_view: &wgpu::TextureView,
         uniform_layout: &wgpu::BindGroupLayout,

@@ -37,8 +37,8 @@ pub(crate) struct InjectParts {
 /// Builds the shader, the pipeline, the uniform and the groups.
 pub(crate) fn build(
     device: &wgpu::Device,
-    velocity: &[VelocityBuffers; 2],
-    scalars: &[ScalarBuffers; 2],
+    velocity: &VelocityBuffers,
+    scalars: &ScalarBuffers,
     bytes: u64,
     source_bytes: u64,
     uniform_layout: &wgpu::BindGroupLayout,
@@ -80,16 +80,16 @@ pub(crate) fn build(
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let groups = [0usize, 1].map(|parity| {
+    let groups = [(); 2].map(|()| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("inject group"),
             layout: &layout,
             entries: &[
-                entry(12, &velocity[parity].x),
-                entry(13, &velocity[parity].y),
-                entry(14, &velocity[parity].z),
-                entry(15, &scalars[parity].density),
-                entry(16, &scalars[parity].temperature),
+                entry(12, &velocity.x),
+                entry(13, &velocity.y),
+                entry(14, &velocity.z),
+                entry(15, &scalars.density),
+                entry(16, &scalars.temperature),
                 entry(36, &source),
             ],
         })

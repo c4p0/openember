@@ -64,8 +64,8 @@ impl ColliderPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &[VelocityBuffers; 2],
-        scalars: &[ScalarBuffers; 2],
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
         grid: [u32; 3],
         limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
@@ -184,7 +184,7 @@ impl GpuSolver {
                     pass.set_bind_group(0, &self.collider.parts.uniform_groups[slot], &[]);
                     pass.set_bind_group(
                         1,
-                        &self.collider.parts.groups[slot][slab as usize][self.parity as usize],
+                        &self.collider.parts.groups[slot][slab as usize][0],
                         &[],
                     );
                     pass.dispatch_workgroups(

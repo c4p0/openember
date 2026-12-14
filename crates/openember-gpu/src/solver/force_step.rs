@@ -69,7 +69,7 @@ impl GpuSolver {
             timestamp_writes: None,
         });
         pass.set_pipeline(&self.force.parts.pipeline);
-        pass.set_bind_group(1, &self.force.parts.groups[self.parity as usize], &[]);
+        pass.set_bind_group(1, &self.force.parts.groups[0], &[]);
         for slot in 0..count {
             pass.set_bind_group(0, &self.force.parts.uniform_groups[slot], &[]);
             pass.dispatch_workgroups(

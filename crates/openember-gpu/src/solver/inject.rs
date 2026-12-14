@@ -35,8 +35,8 @@ impl InjectPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &[VelocityBuffers; 2],
-        scalars: &[ScalarBuffers; 2],
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
         bytes: u64,
         source_bytes: u64,
         uniform_layout: &wgpu::BindGroupLayout,
@@ -146,7 +146,7 @@ impl GpuSolver {
                 });
                 pass.set_pipeline(&self.inject.parts.pipeline);
                 pass.set_bind_group(0, &self.inject.parts.uniform_group, &[]);
-                pass.set_bind_group(1, &self.inject.parts.groups[self.parity as usize], &[]);
+                pass.set_bind_group(1, &self.inject.parts.groups[0], &[]);
                 pass.dispatch_workgroups(
                     size[0].div_ceil(WORKGROUP.0),
                     size[1].div_ceil(WORKGROUP.1),

@@ -28,8 +28,8 @@ impl MaskPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &[VelocityBuffers; 2],
-        scalars: &[ScalarBuffers; 2],
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
         grid: [u32; 3],
         limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
@@ -114,11 +114,7 @@ impl GpuSolver {
                     });
                     pass.set_pipeline(&self.mask.parts.pipeline);
                     pass.set_bind_group(0, &self.mask.parts.uniform_groups[ran], &[]);
-                    pass.set_bind_group(
-                        1,
-                        &self.mask.parts.groups[ran][slab as usize][self.parity as usize],
-                        &[],
-                    );
+                    pass.set_bind_group(1, &self.mask.parts.groups[ran][slab as usize][0], &[]);
                     pass.dispatch_workgroups(
                         nx.div_ceil(WORKGROUP.0),
                         ny.div_ceil(WORKGROUP.1),

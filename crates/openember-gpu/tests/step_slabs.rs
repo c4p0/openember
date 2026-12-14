@@ -130,6 +130,58 @@ fn a_grid_steps_the_same_in_slabs_as_in_one_piece() {
     );
 }
 
+/// The sums the ping-pong solver gave on this box: the fields hold one copy
+/// now, and the numbers must not move.
+#[test]
+fn one_copy_of_the_fields_gives_the_sums_ping_pong_gave() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    let Some(gpu) = headless().ok() else {
+        println!("SKIP: no GPU");
+        return;
+    };
+    let size = 32u32;
+    let grid = Grid {
+        size: [size, size, size],
+        cell_size: 0.05,
+    };
+    let mut direct = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid).expect("direct");
+    let mut cut =
+        GpuSolver::with_field_limit(gpu.device.clone(), gpu.queue.clone(), grid, 64 * 1024)
+            .expect("slabbed");
+    assert!(cut.field_slabs() > 1, "the forced limit must cut the grid");
+    let mut one = seeded(size);
+    let mut many = one.clone();
+    for _ in 0..12 {
+        direct.step(&mut one, &params()).expect("direct step");
+        cut.step(&mut many, &params()).expect("slab step");
+    }
+    let (density, velocity) = sums(&one);
+    let (cut_density, cut_velocity) = sums(&many);
+    println!("one copy: density {density} velocity {velocity}");
+    println!("cut:      density {cut_density} velocity {cut_velocity}");
+    // The twelve-step sums the ping-pong solver recorded before 0.9.0, on this
+    // same seeded box and these same parameters.
+    let (ping_pong_density, ping_pong_velocity) = (2384.1301f32, -44626.453f32);
+    assert!(
+        (density - ping_pong_density).abs() < 1.0e-2,
+        "the density sum moved from {ping_pong_density} to {density}"
+    );
+    assert!(
+        (velocity - ping_pong_velocity).abs() < 1.0e-1,
+        "the velocity sum moved from {ping_pong_velocity} to {velocity}"
+    );
+    assert_eq!(
+        cut_density, density,
+        "the cut grid sums a different density"
+    );
+    assert_eq!(
+        cut_velocity, velocity,
+        "the cut grid sums a different velocity"
+    );
+}
+
 /// The step time of a grid, printed so a release build can quote it.
 fn time_steps(size: u32, steps: u32) -> f32 {
     let gpu = headless().expect("a device");
