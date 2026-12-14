@@ -2,6 +2,58 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.11.0] — 2026-12-14
+
+Group D starts: the solver has named projection quality, a MacCormack option and
+sub-grid turbulence. Every one of them is off or at the old value by default.
+
+### Added
+
+- **Projection quality presets.** The Simulation details tab has a preset row
+  next to the Jacobi iterations. Draft smooths the pressure once a level with 6
+  iterations, Normal twice with 20, and High four times with 64 and a relaxation
+  of 0.9. Each preset names both numbers, and a pair no preset names reads as
+  custom. `crates/openember-core/src/projection.rs` holds them.
+- **Projection relaxation.** A row beside the iterations sets how far each
+  Jacobi sweep moves the pressure, from 0.1 to 1.0. One is the plain sweep, and
+  the shader takes that path unchanged, so the default solve is bit-identical to
+  the one 0.10.0 ran.
+- **Sub-grid turbulence.** One strength and one scale row, applied after
+  advection. Each velocity component depends on the two axes it does not run
+  along, so the field adds no divergence. Strength zero skips the pass.
+- **Tests, one per option** (`crates/openember-gpu/tests/options.rs`): the sums
+  of the seeded 32³ box over twelve steps stay at 2392.1367 and -44307.55 with
+  every option at its default; MacCormack on stays finite, on a plain grid and on
+  a field cut into slabs; sub-grid on stays finite; and Draft, Normal and High
+  each complete and give finite fields.
+
+### Changed
+
+- **MacCormack** was already in the parameters and the shader; it is now covered
+  by a test on a cut grid, so the seam path is proven rather than assumed.
+- **A pair of numbers that no preset names keeps two sweeps a level**, the depth
+  every release before the presets used, so a saved project with its own
+  iteration count steps to the numbers it did.
+
+### Notes
+
+- **Memory did not move:** the solver still measures 108.7 bytes a cell at 128³.
+- **256³ step time** (release build, software Vulkan driver, 8 pressure
+  iterations, one substep, one warm step then one timed step, two runs each):
+
+  | Preset | Run 1 | Run 2 |
+  | --- | --- | --- |
+  | Draft (6 iterations, relaxation 1.0) | 10121 ms | 9690 ms |
+  | Normal (20 iterations, relaxation 1.0) | 10924 ms | 9696 ms |
+  | High (64 iterations, relaxation 0.9) | 12286 ms | 10952 ms |
+
+  0.10.0 measured 11226 ms for the same step, and that figure sits inside the
+  spread of the Normal runs (9696 to 10924 ms), so this release does not claim a
+  speed win for Normal or Draft. High is slower than 0.10.0 in both runs, which
+  is the cost of a deeper solve.
+- **512³ still needs a 16 GB machine.** That box stays open and nothing here
+  changes it. No claim is made about 30 fps at 256³.
+
 ## [0.10.0] — 2026-12-14
 
 The extra grids carry what the main grid carries: masks, colliders and their own

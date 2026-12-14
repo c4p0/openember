@@ -12,6 +12,7 @@ mod exporter;
 mod grid;
 mod multigrid;
 mod params;
+mod projection;
 mod solver;
 mod volume;
 
@@ -26,5 +27,6 @@ pub use exporter::Exporter;
 pub use grid::Grid;
 pub use multigrid::{GridPlan, GridRole, GridSpec, MAX_DIVISOR, MIN_AXIS};
 pub use params::SimParams;
+pub use projection::{ProjectionPreset, level_sweeps};
 pub use solver::Solver;
 pub use volume::Volume;

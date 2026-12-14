@@ -302,6 +302,9 @@ pub(crate) enum ShotView {
     Sizes,
     /// The Export window on VDB, with the extra grids of the node listed.
     Export,
+    /// The Simulation details projection rows: the three presets, the
+    /// relaxation and the sub-grid turbulence.
+    Quality,
 }
 
 /// What one drawn frame asked the app to do.

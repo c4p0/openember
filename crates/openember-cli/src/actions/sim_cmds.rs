@@ -164,6 +164,9 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
         "pressure_iterations" => scene.sim.pressure_iterations = parse_u32(key, value)?,
         "mac_cormack" => scene.sim.mac_cormack = parse_bool(key, value)?,
         "turbulence_seed" => scene.sim.turbulence_seed = parse_u32(key, value)?,
+        "projection_relax" => scene.sim.projection_relax = parse_f32(key, value)?,
+        "subgrid_strength" => scene.sim.subgrid_strength = parse_f32(key, value)?,
+        "subgrid_scale" => scene.sim.subgrid_scale = parse_f32(key, value)?,
         "exposure" => scene.render.exposure = parse_f32(key, value)?,
         "smoke_sigma" => scene.render.smoke_sigma = parse_f32(key, value)?,
         "emission" => scene.render.emission = parse_f32(key, value)?,
@@ -225,6 +228,19 @@ fn validate(scene: &Scene) -> Result<(), CliError> {
     }
     if scene.sim.pressure_iterations == 0 {
         return Err(CliError::usage("pressure_iterations must be at least 1"));
+    }
+    if !(0.1..=1.0).contains(&scene.sim.projection_relax) {
+        return Err(CliError::usage("projection_relax must be 0.1 to 1"));
+    }
+    if scene.sim.subgrid_strength < 0.0 || !scene.sim.subgrid_strength.is_finite() {
+        return Err(CliError::usage(
+            "subgrid_strength must be a finite number of zero or more",
+        ));
+    }
+    if !(scene.sim.subgrid_scale.is_finite() && scene.sim.subgrid_scale > 0.0) {
+        return Err(CliError::usage(
+            "subgrid_scale must be a finite number above 0",
+        ));
     }
     Ok(())
 }

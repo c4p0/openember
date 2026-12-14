@@ -29,6 +29,7 @@ mod forces;
 mod noise;
 mod pressure;
 mod solids;
+mod subgrid;
 
 use crate::{ColliderSolid, Grid, SimError, SimParams, Solver, Volume};
 use pressure::PressureLevel;
@@ -298,6 +299,17 @@ impl CpuSolver {
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
+        if p.subgrid_strength != 0.0 {
+            subgrid::apply(
+                &mut vol.velocity,
+                &dims,
+                p.subgrid_strength,
+                p.subgrid_scale,
+                dt,
+            );
+            apply_velocity_boundaries(&mut vol.velocity, &dims);
+        }
+
         forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             forces::curl(
@@ -335,13 +347,14 @@ impl CpuSolver {
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
-        pressure::project(
+        pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
             &mut self.scratch.divergence,
             &mut self.scratch.pressure_levels,
             &dims,
             p.pressure_iterations,
+            p.projection_relax,
             k,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);

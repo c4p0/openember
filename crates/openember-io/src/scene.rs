@@ -69,6 +69,23 @@ pub struct SceneSim {
     /// Extra confinement strength.
     #[serde(default)]
     pub confinement: f32,
+    /// Projection relaxation per sweep.
+    #[serde(default = "default_relax")]
+    pub projection_relax: f32,
+    /// Sub-grid turbulence strength.
+    #[serde(default)]
+    pub subgrid_strength: f32,
+    /// Sub-grid turbulence wavelength, in cells.
+    #[serde(default = "default_subgrid_scale")]
+    pub subgrid_scale: f32,
+}
+
+fn default_relax() -> f32 {
+    1.0
+}
+
+fn default_subgrid_scale() -> f32 {
+    4.0
 }
 
 fn default_burner_holes() -> u32 {
@@ -100,6 +117,9 @@ impl From<&SimParams> for SceneSim {
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
             confinement: params.confinement,
+            projection_relax: params.projection_relax,
+            subgrid_strength: params.subgrid_strength,
+            subgrid_scale: params.subgrid_scale,
         }
     }
 }
@@ -127,6 +147,9 @@ impl SceneSim {
             burner_holes: self.burner_holes,
             burner_spacing: self.burner_spacing,
             confinement: self.confinement,
+            projection_relax: self.projection_relax,
+            subgrid_strength: self.subgrid_strength,
+            subgrid_scale: self.subgrid_scale,
         }
     }
 }

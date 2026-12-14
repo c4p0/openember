@@ -77,9 +77,12 @@ struct Uniforms {
     slab_start_z: u32,
     /// How many planes the slab holds. Zero means the whole grid.
     slab_depth_z: u32,
-    _pad2: f32,
-    _pad3: f32,
-    _pad4: f32,
+    /// Projection relaxation per Jacobi sweep.
+    relax: f32,
+    /// Sub-grid turbulence strength, metres per second squared.
+    subgrid_strength: f32,
+    /// Sub-grid turbulence wavelength, in cells.
+    subgrid_scale: f32,
     _pad5: f32,
     _pad6: f32,
     wind_x: f32,
@@ -99,7 +102,8 @@ struct GridUniform {
     slab_start: u32,
     slab_depth: u32,
     _pad2: u32,
-    _pad3: u32,
+    /// Projection relaxation, carried as bits so the struct stays 32 bytes.
+    relax: f32,
 }
 
 struct Scratch {
@@ -151,6 +155,7 @@ struct Layouts {
     advect_fuel: wgpu::BindGroupLayout,
     advect_age: wgpu::BindGroupLayout,
     boundaries: wgpu::BindGroupLayout,
+    subgrid: wgpu::BindGroupLayout,
     forces: wgpu::BindGroupLayout,
     curl: wgpu::BindGroupLayout,
     turbulence: wgpu::BindGroupLayout,
@@ -168,6 +173,7 @@ struct Pipelines {
     advect_fuel: wgpu::ComputePipeline,
     advect_age: wgpu::ComputePipeline,
     boundaries: wgpu::ComputePipeline,
+    subgrid: wgpu::ComputePipeline,
     forces: wgpu::ComputePipeline,
     curl: wgpu::ComputePipeline,
     vorticity: wgpu::ComputePipeline,
@@ -212,6 +218,8 @@ pub struct GpuSolver {
     emit_origin: [f32; 4],
     emit_phase: u32,
     last_substeps: u32,
+    /// Jacobi sweeps per multigrid level, from the pressure iteration count.
+    sweeps: u32,
     pipelines: Pipelines,
     buffers: Buffers,
     force: force::ForcePass,
@@ -247,6 +255,7 @@ pub struct GpuSolver {
     age_view: wgpu::TextureView,
     /// The layouts the per-slab boundary and gradient groups are built from.
     boundaries_layout: wgpu::BindGroupLayout,
+    subgrid_layout: wgpu::BindGroupLayout,
     gradient_layout: wgpu::BindGroupLayout,
     /// Jacobi runs once a slab at every level: its runs, the grid uniform each
     /// slab owns, and the uniform groups those make.
@@ -598,6 +607,11 @@ impl GpuSolver {
                 "boundaries layout",
                 &[(12, false), (13, false), (14, false)],
             ),
+            subgrid: storage_layout(
+                &device,
+                "subgrid layout",
+                &[(12, false), (13, false), (14, false)],
+            ),
             forces: storage_layout(
                 &device,
                 "forces layout",
@@ -795,6 +809,13 @@ impl GpuSolver {
                 &layouts.boundaries,
                 "boundaries",
             ),
+            subgrid: pipeline(
+                &device,
+                &shader,
+                &uniform_layout,
+                &layouts.subgrid,
+                "subgrid",
+            ),
             forces: pipeline(&device, &shader, &uniform_layout, &layouts.forces, "forces"),
             curl: pipeline(&device, &shader, &uniform_layout, &layouts.curl, "curl"),
             vorticity: pipeline(
@@ -899,6 +920,7 @@ impl GpuSolver {
         let curl_layout = layouts.curl.clone();
         let divergence_layout = layouts.divergence.clone();
         let boundaries_layout = layouts.boundaries.clone();
+        let subgrid_layout = layouts.subgrid.clone();
         let gradient_layout = layouts.gradient.clone();
         let forces_layout = layouts.forces.clone();
         // The passes that run once a slab too keep their layouts, so a bind
@@ -935,7 +957,7 @@ impl GpuSolver {
                         slab_start: run.z_start,
                         slab_depth: run.depth,
                         _pad2: 0,
-                        _pad3: 0,
+                        relax: 1.0,
                     }),
                 );
                 groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1046,6 +1068,7 @@ impl GpuSolver {
             emit_origin: [0.0; 4],
             emit_phase: 0,
             last_substeps: 1,
+            sweeps: 2,
             pipelines,
             buffers,
             force,
@@ -1060,6 +1083,7 @@ impl GpuSolver {
             curl_layout,
             divergence_layout,
             boundaries_layout,
+            subgrid_layout,
             gradient_layout,
             forces_layout,
             turbulence_layout,
@@ -2071,6 +2095,36 @@ impl GpuSolver {
         }
     }
 
+    /// Records the sub-grid turbulence pass once for each slab.
+    ///
+    /// It writes the three velocity fields in place, like the boundary pass, so
+    /// each slab binds its own planes and skips any plane outside its bounds.
+    /// The seam planes are refreshed after it, so the next pass reads them.
+    fn encode_subgrid(&self, encoder: &mut wgpu::CommandEncoder) {
+        let velocity = &self.buffers.velocity;
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.subgrid_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.subgrid,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+        for run in &self.advect_runs {
+            self.encode_velocity_halo(encoder, run);
+        }
+    }
+
     /// Copies the three velocity fields' halo planes into one slab.
     fn encode_velocity_halo(&self, encoder: &mut wgpu::CommandEncoder, run: &slab_pass::SlabRun) {
         let velocity = &self.buffers.velocity;
@@ -2210,6 +2264,7 @@ impl GpuSolver {
     fn prepare(&mut self, p: &SimParams, steps: u32) {
         let sub_dt = p.dt / steps as f32;
         let k = sub_dt / self.grid.cell_size;
+        self.sweeps = openember_core::level_sweeps(p.pressure_iterations, p.projection_relax);
         let uniforms = Uniforms {
             nx: self.grid.size[0],
             ny: self.grid.size[1],
@@ -2243,9 +2298,9 @@ impl GpuSolver {
             // loop hands it a range.
             slab_start_z: 0,
             slab_depth_z: self.grid.size[2],
-            _pad2: 0.0,
-            _pad3: 0.0,
-            _pad4: 0.0,
+            relax: p.projection_relax,
+            subgrid_strength: p.subgrid_strength,
+            subgrid_scale: p.subgrid_scale,
             _pad5: 0.0,
             _pad6: 0.0,
             wind_x: p.wind[0],
@@ -2279,7 +2334,7 @@ impl GpuSolver {
                         slab_start: run.z_start,
                         slab_depth: run.depth,
                         _pad2: 0,
-                        _pad3: 0,
+                        relax: p.projection_relax,
                     }),
                 );
             }
@@ -2426,6 +2481,12 @@ impl GpuSolver {
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
         self.encode_advect(encoder);
 
+        // Sub-grid turbulence sits right after advection, so the flow it makes
+        // travels with the smoke of this substep. Strength zero skips it.
+        if p.subgrid_strength != 0.0 {
+            self.encode_subgrid(encoder);
+        }
+
         self.encode_boundaries(encoder);
         self.encode_force_pass(encoder);
         if p.vorticity != 0.0 || p.confinement != 0.0 {
@@ -2468,7 +2529,7 @@ impl GpuSolver {
     }
 
     fn encode_vcycle(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
-        self.encode_smooth(encoder, level, 2);
+        self.encode_smooth(encoder, level, self.sweeps);
         if level + 1 < self.buffers.levels.len() {
             self.encode_restrict(encoder, level);
             for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
@@ -2481,7 +2542,7 @@ impl GpuSolver {
             self.encode_vcycle(encoder, level + 1);
             self.encode_prolong(encoder, level);
         }
-        self.encode_smooth(encoder, level, 2);
+        self.encode_smooth(encoder, level, self.sweeps);
     }
 
     /// Records the residual restriction once for each slab of a level.

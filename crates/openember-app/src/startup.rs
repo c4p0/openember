@@ -153,6 +153,7 @@ impl State {
             ShotView::Grids => app.shot_grids(),
             ShotView::Sizes => app.shot_sizes(),
             ShotView::Export => app.shot_export(),
+            ShotView::Quality => app.shot_quality(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -283,6 +284,48 @@ impl State {
         self.library.settings.splits.graph = 0.24;
         self.library.settings.splits.top = 0.44;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.rebuild_grids();
+    }
+
+    /// Picks the Simulation node and sets the projection to High, with a
+    /// sub-grid turbulence on, so the details tab shows both rows, for a shot.
+    fn shot_quality(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        let mut sim = self
+            .document
+            .graph
+            .simulation()
+            .map(|node| match &node.kind {
+                openember_graph::NodeKind::Simulation(params) => params.to_sim_params(),
+                _ => openember_core::SimParams::default(),
+            });
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.set_projection_preset(openember_core::ProjectionPreset::High);
+            params.subgrid_strength = 0.6;
+            params.subgrid_scale = 6.0;
+            sim = Some(params.to_sim_params());
+        }
+        if let Some(sim) = sim {
+            self.ui.sim = sim;
+        }
+        // The projection rows sit below the grid rows in the details tab, so
+        // the details take almost the whole column and the rows sit in the
+        // picture.
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.06;
+        // Below the grid rows and the size list, so the tab starts scrolled
+        // down to where the projection and sub-grid rows are.
+        self.ui.details_scroll = 1430.0;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
         self.rebuild_grids();
     }
 

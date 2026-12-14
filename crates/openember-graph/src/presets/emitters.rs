@@ -36,6 +36,9 @@ fn base_sim() -> SimulationParams {
         burner_holes: 1,
         burner_spacing: 0.18,
         grids: crate::params::GridSettings::default(),
+        projection_relax: 1.0,
+        subgrid_strength: 0.0,
+        subgrid_scale: 4.0,
     }
 }
 

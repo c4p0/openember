@@ -13,7 +13,7 @@ pub mod theme_style;
 use std::ops::RangeInclusive;
 
 use egui::{Rect, Sense, Ui};
-use openember_core::{Grid, SimParams};
+use openember_core::{Grid, ProjectionPreset, SimParams};
 
 /// Width of the side panel in logical points.
 pub const PANEL_WIDTH: f32 = 300.0;
@@ -495,6 +495,9 @@ pub struct UiState {
     pub frame_ms: f32,
     /// Cells the solver visits per second at the current step time.
     pub cells_per_s: f32,
+    /// Where the details tab starts scrolled, in points. Zero keeps it at the
+    /// top; a capture sets it to bring a lower row into the picture.
+    pub details_scroll: f32,
     touched: Vec<&'static str>,
 }
 
@@ -525,6 +528,7 @@ impl Default for UiState {
             max_step_ms: 0.0,
             frame_ms: 0.0,
             cells_per_s: 0.0,
+            details_scroll: 0.0,
             touched: Vec::new(),
         }
     }
@@ -653,6 +657,7 @@ pub fn node_info(ui: &mut Ui, state: &mut UiState) {
     egui::ScrollArea::vertical()
         .id_salt("openember_node_info")
         .auto_shrink([false, false])
+        .vertical_scroll_offset(state.details_scroll)
         .show(ui, |ui| inspector(ui, state));
 }
 
@@ -903,10 +908,32 @@ fn turbulence_group(ui: &mut Ui, state: &mut UiState) {
         defaults.turbulence_seed,
     );
     state.touch("turbulence_seed");
+    // The eddies the grid cannot hold, applied after advection. Zero strength
+    // leaves a project exactly as it was.
+    drag_f32(
+        ui,
+        "Sub-grid strength",
+        &mut state.sim.subgrid_strength,
+        0.02,
+        0.0..=10.0,
+        defaults.subgrid_strength,
+    );
+    state.touch("subgrid_strength");
+    drag_f32(
+        ui,
+        "Sub-grid scale (cells)",
+        &mut state.sim.subgrid_scale,
+        0.1,
+        1.0..=64.0,
+        defaults.subgrid_scale,
+    );
+    state.touch("subgrid_scale");
     if reset {
         let defaults = SimParams::default();
         state.sim.turbulence = defaults.turbulence;
         state.sim.turbulence_seed = defaults.turbulence_seed;
+        state.sim.subgrid_strength = defaults.subgrid_strength;
+        state.sim.subgrid_scale = defaults.subgrid_scale;
     }
     ui.add_space(4.0);
 }
@@ -1021,17 +1048,62 @@ fn advection_group(ui: &mut Ui, state: &mut UiState) {
 
 fn projection_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Projection");
+    let defaults = SimParams::default();
     drag_u32(
         ui,
         "Jacobi iterations",
         &mut state.sim.pressure_iterations,
         1.0,
         1..=100,
-        SimParams::default().pressure_iterations,
+        defaults.pressure_iterations,
     );
     state.touch("pressure_iterations");
+    // The three named choices, on the row beside the count they write. A pair
+    // of numbers no preset names lights none of them, so a project with its own
+    // count still reads as its own.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let width = ui.max_rect().width();
+        let label_width = (width * 0.22).clamp(70.0, 140.0);
+        ui.add_sized(
+            [label_width, 18.0],
+            egui::Label::new(
+                egui::RichText::new("Preset")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            )
+            .truncate(),
+        );
+        let named = ProjectionPreset::from_settings(
+            state.sim.pressure_iterations,
+            state.sim.projection_relax,
+        );
+        for preset in ProjectionPreset::ALL {
+            let active = named == Some(preset);
+            if ui
+                .selectable_label(active, preset.label())
+                .on_hover_text(preset.summary())
+                .clicked()
+                && !active
+            {
+                preset.apply(&mut state.sim);
+                state.touch("pressure_iterations");
+                state.touch("projection_relax");
+            }
+        }
+    });
+    drag_f32(
+        ui,
+        "Relaxation",
+        &mut state.sim.projection_relax,
+        0.01,
+        0.1..=1.0,
+        defaults.projection_relax,
+    );
+    state.touch("projection_relax");
     if reset {
-        state.sim.pressure_iterations = SimParams::default().pressure_iterations;
+        state.sim.pressure_iterations = defaults.pressure_iterations;
+        state.sim.projection_relax = defaults.projection_relax;
     }
     ui.add_space(4.0);
 }

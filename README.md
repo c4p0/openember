@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.10.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.11.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -122,6 +122,15 @@ cargo test --workspace
   its own cell size, and a VDB run writes each one's density as its own file
   beside the main one, named after the grid. The export view lists the extra
   grids, off by default.
+- **Solver tuning.** The Simulation details tab has a projection quality row
+  next to the Jacobi iterations: Draft smooths the pressure once a level, Normal
+  twice, and High four times with a gentler relaxation, so a preview runs
+  quicker and a final render runs tighter. A MacCormack checkbox adds the
+  second-order advection correction; its result is clamped to the cells the
+  backtrace came from, so a grid cut into slabs stays bounded too. Sub-grid strength and
+  scale add the eddies a grid cannot hold, after advection. Every one of them is
+  off or at the old value by default, so an older project steps to the same
+  numbers it did.
 - **Grids larger than one buffer.** Every field of the solver is cut into
   slabs along z, and every pass of the step runs once a slab: advection, curl,
   forces, the pressure solve, the gradient, the emitters, the texture copy and
@@ -227,6 +236,8 @@ cargo test --workspace
 ![The Simulation node details tab: six grids, each with its own resolution, size and memory](assets/screenshots/ui_node_grids.png)
 
 ![The export view on VDB: each extra grid of the node listed with its size and cell, off by default](assets/screenshots/ui_export_extra_grids.png)
+
+![The Simulation details tab: the projection preset row with High picked, its relaxation, and the MacCormack checkbox](assets/screenshots/ui_projection_quality.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
 

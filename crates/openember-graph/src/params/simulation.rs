@@ -56,6 +56,14 @@ pub struct SimulationParams {
     pub burner_spacing: f32,
     /// Which fields get their own grid, and at what resolution.
     pub grids: GridSettings,
+    /// How far each pressure sweep moves the pressure, from 0.1 to 1. One is
+    /// the plain sweep, and the default every project used before the presets.
+    pub projection_relax: f32,
+    /// Sub-grid turbulence strength, in metres per second squared. Zero adds
+    /// no velocity, so a project without it steps to the same numbers.
+    pub subgrid_strength: f32,
+    /// Wavelength of the sub-grid turbulence, in cells.
+    pub subgrid_scale: f32,
 }
 
 impl Default for SimulationParams {
@@ -94,6 +102,9 @@ impl SimulationParams {
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
             grids: GridSettings::default(),
+            projection_relax: params.projection_relax,
+            subgrid_strength: params.subgrid_strength,
+            subgrid_scale: params.subgrid_scale,
         }
     }
 
@@ -135,6 +146,9 @@ impl SimulationParams {
             burner_holes: self.burner_holes,
             burner_spacing: self.burner_spacing,
             confinement: self.confinement,
+            projection_relax: self.projection_relax,
+            subgrid_strength: self.subgrid_strength,
+            subgrid_scale: self.subgrid_scale,
         }
     }
 
@@ -142,6 +156,29 @@ impl SimulationParams {
     pub fn set_quality(&mut self, quality: Quality) {
         self.grid_resolution = quality.resolution();
         self.substeps = quality.substeps();
+    }
+
+    /// The projection preset the two stored numbers name, if any.
+    pub fn projection_preset(&self) -> Option<openember_core::ProjectionPreset> {
+        openember_core::ProjectionPreset::from_settings(
+            self.pressure_iterations,
+            self.projection_relax,
+        )
+    }
+
+    /// Writes a preset's iteration count and relaxation.
+    pub fn set_projection_preset(&mut self, preset: openember_core::ProjectionPreset) {
+        self.pressure_iterations = preset.iterations();
+        self.projection_relax = preset.relax();
+    }
+
+    /// Sets the relaxation alone, held to 0.1 through 1.
+    pub fn set_projection_relax(&mut self, relax: f32) {
+        self.projection_relax = if relax.is_finite() {
+            relax.clamp(0.1, 1.0)
+        } else {
+            1.0
+        };
     }
 
     /// The quality level that matches the two stored numbers, if any.

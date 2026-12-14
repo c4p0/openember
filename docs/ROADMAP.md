@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.10.0** (14 December 2026).
+**Current version: 0.11.0** (14 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -13,8 +13,8 @@ screenshot proves it, and every tick names its proof.
 | A | The window: panels, menus, tabs, lists | 9 | 11 | 82% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
 | C | The features that reach 80% of EmberGen | 18 | 20 | 90% |
-| D | The features that reach 100% | 0 | 8 | 0% |
-| **All** | | **32** | **48** | **67%** |
+| D | The features that reach 100% | 1 | 8 | 13% |
+| **All** | | **33** | **48** | **69%** |
 
 ## Next three releases
 
@@ -24,7 +24,9 @@ screenshot proves it, and every tick names its proof.
   the size list, and no grid velocity field. (shipped)
 - **0.10.0 — the extra grids carry what the main one carries.** Masks,
   colliders and the VDB export on every grid. (shipped)
-- **0.11.0 — the last window boxes.** Panel tabs and the panel swap controls,
+- **0.11.0 — solver parity, first box.** Projection quality presets, the
+  MacCormack advection option and sub-grid turbulence. (shipped)
+- **0.12.0 — the last window boxes.** Panel tabs and the panel swap controls,
   then the remaining hotkeys in group B.
 
 ## How this file is kept
@@ -101,7 +103,7 @@ screenshot Cudic sent.
 
 ## D. Features to reach 100%
 
-- [ ] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence.
+- [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
 - [ ] AOVs and render settings parity (shadows, self shadow, scattering, emission ramps, color mapping).
 - [ ] Node set parity: every EmberGen node, with the same tabs and parameter names.
 - [ ] Particle system parity: emission, forces on particles, sprite render.

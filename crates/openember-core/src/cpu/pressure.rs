@@ -61,19 +61,22 @@ impl PressureLevel {
 /// velocity becomes a displacement of cells per substep. Solid walls use a
 /// zero normal velocity and a zero normal pressure gradient. The top uses a
 /// zero pressure and an open outflow.
-pub(crate) fn project(
+/// Makes `velocity` divergence free, with a relaxation per Jacobi sweep.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn project_with_relax(
     velocity: &mut [[f32; 3]],
     grid_velocity: &mut [[f32; 3]],
     divergence: &mut [f32],
     levels: &mut [PressureLevel],
     d: &Dims,
     iterations: u32,
+    relax: f32,
     k: f32,
 ) {
     let coarse_sweeps = if iterations <= 2 { 1 } else { SWEEPS };
     compute_divergence(velocity, grid_velocity, divergence, d, k);
     levels[0].pressure.fill(0.0);
-    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps);
+    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps, relax);
     subtract_gradient(velocity, grid_velocity, &levels[0].pressure, d, 1.0 / k);
 }
 
@@ -83,6 +86,7 @@ fn vcycle(
     divergence: &[f32],
     root_sweeps: u32,
     coarse_sweeps: u32,
+    relax: f32,
 ) {
     let last = levels.len() - 1;
     let sweeps = if level == 0 {
@@ -97,7 +101,7 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps);
+        smooth(pressure, next, divergence, *dims, sweeps, relax);
     } else {
         let PressureLevel {
             dims,
@@ -105,7 +109,7 @@ fn vcycle(
             next,
             rhs,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps);
+        smooth(pressure, next, rhs, *dims, sweeps, relax);
     }
 
     if level < last {
@@ -122,7 +126,14 @@ fn vcycle(
             );
         }
         levels[level + 1].pressure.fill(0.0);
-        vcycle(levels, level + 1, divergence, root_sweeps, coarse_sweeps);
+        vcycle(
+            levels,
+            level + 1,
+            divergence,
+            root_sweeps,
+            coarse_sweeps,
+            relax,
+        );
         {
             let (current, rest) = levels.split_at_mut(level + 1);
             let fine = &mut current[level];
@@ -143,7 +154,7 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps);
+        smooth(pressure, next, divergence, *dims, sweeps, relax);
     } else {
         let PressureLevel {
             dims,
@@ -151,16 +162,17 @@ fn vcycle(
             next,
             rhs,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps);
+        smooth(pressure, next, rhs, *dims, sweeps, relax);
     }
 }
 
-fn smooth(pressure: &mut [f32], next: &mut [f32], rhs: &[f32], d: Dims, sweeps: u32) {
+#[allow(clippy::too_many_arguments)]
+fn smooth(pressure: &mut [f32], next: &mut [f32], rhs: &[f32], d: Dims, sweeps: u32, relax: f32) {
     for sweep in 0..sweeps {
         if sweep.is_multiple_of(2) {
-            jacobi(pressure, next, rhs, &d);
+            jacobi(pressure, next, rhs, &d, relax);
         } else {
-            jacobi(next, pressure, rhs, &d);
+            jacobi(next, pressure, rhs, &d, relax);
         }
     }
 }
@@ -216,7 +228,7 @@ fn compute_divergence(
 
 /// Red-black Jacobi: each colour writes only its own cells and reads the old
 /// pressure, so two colours fill the next buffer without a race.
-fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims) {
+fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32) {
     for color in 0..2u32 {
         parallel_rows(d, next, |z_start, out| {
             let rows = out.len() / d.sz;
@@ -242,7 +254,14 @@ fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims) {
                             + yp
                             + pressure[zm]
                             + pressure[zp];
-                        let value = (sum - rhs[i]) / 6.0;
+                        // A relaxation below one keeps the sweep from
+                        // overshooting; one is the plain sweep, and the
+                        // expression is unchanged then.
+                        let mut value = (sum - rhs[i]) / 6.0;
+                        if relax < 1.0 {
+                            let old = pressure[i];
+                            value = old + relax * (value - old);
+                        }
                         out[(z - z_start) * d.sz + y * d.sy + x] = if value.is_finite() {
                             value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
                         } else {

@@ -35,9 +35,9 @@ struct Uniforms {
     emit_radius: f32,
     slab_start_z: u32,
     slab_depth_z: u32,
-    pad4: f32,
-    pad5: f32,
-    pad6: f32,
+    relax: f32,
+    subgrid_strength: f32,
+    subgrid_scale: f32,
     pad7: f32,
     pad8: f32,
     wind_x: f32,
@@ -499,6 +499,34 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
     age_dst[slab_address(i)] = max(sample_age(back), 0.0) + u.dt;
 }
 
+// Sub-grid turbulence: a small push that stands in for the eddies the grid
+// cannot hold. Each velocity component is a function of the two axes it does
+// not run along, so the field adds no divergence and the projection has little
+// to remove. Strength zero skips the pass, so a project without it is unchanged.
+@compute @workgroup_size(8, 8, 2)
+fn subgrid(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let scale = max(u.subgrid_scale, 1.0);
+    let freq = 6.2831853 / scale;
+    let p = vec3<f32>(gid) + vec3<f32>(0.5);
+    var a = vec3<f32>(
+        sin(p.z * freq) + cos(p.y * freq),
+        sin(p.x * freq) + cos(p.z * freq),
+        sin(p.y * freq) + cos(p.x * freq),
+    ) * (u.subgrid_strength * u.dt);
+    // The same cap the force pass uses, so one substep cannot blow the grid up.
+    let added = length(a);
+    if (added > 1.5) {
+        a = a * (1.5 / added);
+    }
+    let i = slab_address(gid.x + u.nx * (gid.y + u.ny * gid.z));
+    vx[i] = vx[i] + a.x;
+    vy[i] = vy[i] + a.y;
+    vz[i] = vz[i] + a.z;
+}
+
 @compute @workgroup_size(8, 8, 2)
 fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
@@ -692,7 +720,13 @@ fn jacobi(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sum = pressure_src[slab_address(xm)] + pressure_src[slab_address(xp)]
         + pressure_src[slab_address(ym)] + yp
         + pressure_src[slab_address(zm)] + pressure_src[slab_address(zp)];
-    let value = (sum - divergence[slab_address(i)]) / 6.0;
+    var value = (sum - divergence[slab_address(i)]) / 6.0;
+    // A relaxation below one keeps the sweep from overshooting. One takes the
+    // plain expression, unchanged.
+    if (u.relax < 1.0) {
+        let old = pressure_src[slab_address(i)];
+        value = old + u.relax * (value - old);
+    }
     if (!is_finite_value(value)) {
         pressure_dst[slab_address(i)] = 0.0;
     } else {

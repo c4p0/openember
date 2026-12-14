@@ -2,7 +2,7 @@ use egui::{RawInput, Rect, pos2, vec2};
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_ui::{UiState, show};
 
-const FIELDS: [&str; 18] = [
+const FIELDS: [&str; 21] = [
     "dt",
     "substeps",
     "buoyancy",
@@ -21,6 +21,9 @@ const FIELDS: [&str; 18] = [
     "burner_holes",
     "burner_spacing",
     "confinement",
+    "projection_relax",
+    "subgrid_strength",
+    "subgrid_scale",
 ];
 
 #[test]
@@ -163,6 +166,9 @@ fn buoyancy_change_alters_density_within_one_step() {
         burner_holes: 1,
         burner_spacing: 0.22,
         confinement: 0.0,
+        projection_relax: 1.0,
+        subgrid_strength: 0.0,
+        subgrid_scale: 4.0,
     };
     for _ in 0..10 {
         unchanged_solver

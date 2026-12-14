@@ -44,6 +44,14 @@ pub struct SimParams {
     pub burner_spacing: f32,
     /// Extra small-eddy confinement strength on top of `vorticity`.
     pub confinement: f32,
+    /// How far each Jacobi sweep moves the pressure, from 0 to 1. One is the
+    /// plain sweep every release before the projection presets used.
+    pub projection_relax: f32,
+    /// Sub-grid turbulence strength, in metres per second squared. Zero adds
+    /// no velocity, so a project without it steps to the same numbers.
+    pub subgrid_strength: f32,
+    /// Wavelength of the sub-grid turbulence, in cells.
+    pub subgrid_scale: f32,
 }
 
 impl Default for SimParams {
@@ -68,6 +76,9 @@ impl Default for SimParams {
             burner_holes: 1,
             burner_spacing: 0.22,
             confinement: 0.0,
+            projection_relax: 1.0,
+            subgrid_strength: 0.0,
+            subgrid_scale: 4.0,
         }
     }
 }

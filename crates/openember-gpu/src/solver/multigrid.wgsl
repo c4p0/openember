@@ -12,7 +12,8 @@ struct Grid {
     slab_start: u32,
     slab_depth: u32,
     pad2: u32,
-    pad3: u32,
+    // Relaxation per sweep, as bits: one is the plain sweep.
+    relax: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Grid;
@@ -98,7 +99,11 @@ fn smooth_all(gid: vec3<u32>) {
     }
     let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
         + a[level_address(zm)] + a[level_address(zp)];
-    let value = (sum - b[level_address(i)]) / 6.0;
+    var value = (sum - b[level_address(i)]) / 6.0;
+    if (u.relax < 1.0) {
+        let old = a[level_address(i)];
+        value = old + u.relax * (value - old);
+    }
     c[level_address(i)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
@@ -127,7 +132,11 @@ fn smooth_color(color: u32, gid: vec3<u32>) {
     }
     let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
         + a[level_address(zm)] + a[level_address(zp)];
-    let value = (sum - b[level_address(i)]) / 6.0;
+    var value = (sum - b[level_address(i)]) / 6.0;
+    if (u.relax < 1.0) {
+        let old = a[level_address(i)];
+        value = old + u.relax * (value - old);
+    }
     c[level_address(i)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
