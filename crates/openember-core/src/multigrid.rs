@@ -40,6 +40,18 @@ impl GridRole {
         Self::CustomB,
     ];
 
+    /// The name a file takes and the export view lists: `density`, `custom_a`.
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Density => "density",
+            Self::Velocity => "velocity",
+            Self::Temperature => "temperature",
+            Self::Fuel => "fuel",
+            Self::CustomA => "custom_a",
+            Self::CustomB => "custom_b",
+        }
+    }
+
     /// The word the node details list shows.
     pub fn label(self) -> &'static str {
         match self {

@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.9.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.10.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -117,7 +117,11 @@ cargo test --workspace
   has bigger cells, takes a longer step so it stays stable, and costs less. The
   list shows each grid's size and memory, the status bar adds them up, the
   viewport draws a box for each grid you leave on, and the `.ember` project
-  keeps the whole list.
+  keeps the whole list. The extra grids carry what the main grid carries: a mask
+  acts on each of them at its own resolution, a collider pushes each of them at
+  its own cell size, and a VDB run writes each one's density as its own file
+  beside the main one, named after the grid. The export view lists the extra
+  grids, off by default.
 - **Grids larger than one buffer.** Every field of the solver is cut into
   slabs along z, and every pass of the step runs once a slab: advection, curl,
   forces, the pressure solve, the gradient, the emitters, the texture copy and
@@ -221,6 +225,8 @@ cargo test --workspace
 ![A saved preset card that names its folder, presets / fire, under the name](assets/screenshots/ui_preset_folder.png)
 
 ![The Simulation node details tab: six grids, each with its own resolution, size and memory](assets/screenshots/ui_node_grids.png)
+
+![The export view on VDB: each extra grid of the node listed with its size and cell, off by default](assets/screenshots/ui_export_extra_grids.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
 

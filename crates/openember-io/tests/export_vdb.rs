@@ -68,3 +68,143 @@ fn every_frame_becomes_a_vdb_file() {
     assert_ne!(first, second);
     let _ = std::fs::remove_dir_all(folder);
 }
+
+/// A frame that carries one extra grid beside the main one.
+struct TwoGrids;
+
+impl FrameSource for TwoGrids {
+    fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure> {
+        let cells = GRID.cell_count();
+        let volume = Volume {
+            density: vec![0.5; cells],
+            temperature: vec![1.0; cells],
+            velocity: vec![[0.0, 0.0, 0.0]; cells],
+        };
+        // A half-size grid of the same box: its voxels are twice as wide.
+        let half = Grid {
+            size: [4, 4, 4],
+            cell_size: 0.2,
+        };
+        let half_cells = half.cell_count();
+        let mut coarse = Volume {
+            density: vec![0.0; half_cells],
+            temperature: vec![0.0; half_cells],
+            velocity: vec![[0.0, 0.0, 0.0]; half_cells],
+        };
+        coarse.density[21] = 1.0;
+        let _ = index;
+        Ok(Frame {
+            width: 8,
+            height: 8,
+            volume: Some(volume),
+            grid: Some(GRID),
+            extras: vec![openember_io::export::ExtraVolume {
+                name: "density".to_string(),
+                grid: half,
+                volume: coarse,
+            }],
+            ..Frame::default()
+        })
+    }
+}
+
+#[test]
+fn an_extra_grid_writes_its_own_file_at_its_own_voxel_size() {
+    use OpenVDB_rs::io::read_file;
+
+    let folder = scratch("vdb-extra");
+    let settings = ExportSettings {
+        start: 0,
+        end: 0,
+        width: 8,
+        height: 8,
+        format: Format::Vdb,
+        name: "scene".to_string(),
+        folder: folder.clone(),
+        extra_grids: vec!["density".to_string()],
+        ..ExportSettings::default()
+    };
+    let mut source = TwoGrids;
+    let cancel = AtomicBool::new(false);
+    let outcome = export(&settings, &mut source, &cancel, &mut |_| {}).expect("export");
+    assert_eq!(outcome.files.len(), 2, "the main grid and the extra one");
+    let main = outcome
+        .files
+        .iter()
+        .find(|path| path.file_name().unwrap() == "scene_0000.vdb")
+        .expect("the main file keeps its name");
+    let extra = outcome
+        .files
+        .iter()
+        .find(|path| path.file_name().unwrap() == "scene_0000_density.vdb")
+        .expect("the extra file is named after the grid");
+    for path in [main, extra] {
+        let bytes = std::fs::read(path).expect("read vdb");
+        assert_eq!(&bytes[0..4], &[0x20, 0x42, 0x44, 0x56], "VDB magic");
+    }
+    // Read both back: each keeps its own voxel size and the bounds of its data.
+    let (_meta, main_grids) = read_file(main).expect("read main");
+    let (_meta, extra_grids) = read_file(extra).expect("read extra");
+    let main_density = &main_grids[0];
+    let extra_density = &extra_grids[0];
+    let main_size = main_density.transform().voxel_size();
+    let extra_size = extra_density.transform().voxel_size();
+    println!("main voxel {main_size:?}, extra voxel {extra_size:?}");
+    assert!(
+        (main_size.x() - 0.1).abs() < 1.0e-6,
+        "main voxel {main_size:?}"
+    );
+    assert!(
+        (extra_size.x() - 0.2).abs() < 1.0e-6,
+        "extra voxel {extra_size:?}"
+    );
+    // The extra grid's one lit cell sits inside its own 4³ index space, so its
+    // box is one cell and it lies within the grid it was written from.
+    let any: &OpenVDB_rs::grid::AnyGrid = extra_density;
+    let OpenVDB_rs::grid::AnyGrid::Float(coarse) = any else {
+        panic!("the extra density grid should be float");
+    };
+    let mut low = [i32::MAX; 3];
+    let mut high = [i32::MIN; 3];
+    for (coord, _value) in coarse.tree().active_voxels() {
+        let xyz = [coord.x(), coord.y(), coord.z()];
+        for axis in 0..3 {
+            low[axis] = low[axis].min(xyz[axis]);
+            high[axis] = high[axis].max(xyz[axis]);
+        }
+    }
+    println!(
+        "extra bounds {low:?} to {high:?}, meta {:?}",
+        extra_density.metadata().get("file_bbox_max")
+    );
+    assert_eq!(low, [0, 0, 0], "the extra box starts at its own origin");
+    // The extra file's own bounds are the 4³ grid's, not the main 8³ grid's.
+    let bbox = |grid: &OpenVDB_rs::grid::AnyGrid| {
+        grid.metadata()
+            .get("file_bbox_max")
+            .map(|value| format!("{value:?}"))
+    };
+    assert_eq!(bbox(extra_density), Some("Vec3i([3, 3, 3])".to_string()));
+    assert_eq!(bbox(main_density), Some("Vec3i([7, 7, 7])".to_string()));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn an_extra_grid_left_unticked_writes_no_file() {
+    let folder = scratch("vdb-extra-off");
+    let settings = ExportSettings {
+        start: 0,
+        end: 0,
+        width: 8,
+        height: 8,
+        format: Format::Vdb,
+        name: "scene".to_string(),
+        folder: folder.clone(),
+        ..ExportSettings::default()
+    };
+    let mut source = TwoGrids;
+    let cancel = AtomicBool::new(false);
+    let outcome = export(&settings, &mut source, &cancel, &mut |_| {}).expect("export");
+    assert_eq!(outcome.files.len(), 1, "the main grid alone");
+    let _ = std::fs::remove_dir_all(folder);
+}

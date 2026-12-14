@@ -6,12 +6,14 @@
 //! export a sequence.
 
 use crate::export_util::{exposed, pass_for, resolution_grid, samples_for};
-use openember_core::{Grid, SimParams, Volume};
+use openember_core::{Grid, GridPlan, SimParams, Volume};
 use openember_gpu::{GpuSolver, HeadlessGpu};
 use openember_graph::{
     CompiledForce, Document, EmitterSource, MaskGrid, Timeline, force_scale, mask_fields,
 };
-use openember_io::export::{ExportFailure, ExportSettings, Format, Frame, FrameSource};
+use openember_io::export::{
+    ExportFailure, ExportSettings, ExtraVolume, Format, Frame, FrameSource,
+};
 use openember_render::{
     LookSettings, Pass, RenderSettings, VolumeRenderer, pressure_scale, render_frame_to_buffer,
 };
@@ -22,6 +24,24 @@ use crate::subject_fit::{self, frame, subject_box};
 
 /// How many frames the viewport runs before it shows a scene.
 const SEED_FRAMES: u64 = graph_scene::SEED_FRAMES;
+
+/// One extra grid of the node, stepping beside the main grid.
+struct ExtraRun {
+    /// The grid's name, from its role.
+    name: String,
+    /// Its grid, at its own resolution.
+    grid: Grid,
+    /// Its own solver.
+    solver: GpuSolver,
+    /// The main parameters with this grid's own step.
+    params: SimParams,
+    /// Its masks, sampled at its own resolution.
+    masks: Vec<MaskGrid>,
+    /// Its force scale, from the masks of that grid.
+    force_scale: f32,
+    /// Its colliders, voxelised at its own cell size.
+    colliders: Vec<SolidField>,
+}
 
 /// A document that solves and renders on its own device.
 pub struct SceneSource {
@@ -59,6 +79,9 @@ pub struct SceneSource {
     wants_hdr: bool,
     /// True when the run writes one EXR with every pass as a layer.
     wants_layers: bool,
+    /// The extra grids this run writes, each with its own solver. Empty unless
+    /// the run writes VDB and the export view ticked a grid.
+    extras: Vec<ExtraRun>,
 }
 
 impl SceneSource {
@@ -108,6 +131,43 @@ impl SceneSource {
         };
         let colliders = graph_scene::load_colliders(grid, &compiled.colliders, None)?;
         let samples = samples_for(&settings.quality);
+        // Each ticked extra grid gets a solver of its own, at its own
+        // resolution, with its mask and colliders built for that grid.
+        let extras = if settings.format == Format::Vdb && !settings.extra_grids.is_empty() {
+            let specs = document
+                .graph
+                .simulation()
+                .and_then(|node| match &node.kind {
+                    openember_graph::NodeKind::Simulation(params) => Some(params.grids.specs()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let plan = GridPlan::build(grid, &specs);
+            let mut extras = Vec::new();
+            for (spec, extra_grid) in &plan.extra {
+                let name = spec.role.slug().to_string();
+                if !settings.extra_grids.iter().any(|asked| asked == &name) {
+                    continue;
+                }
+                let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), *extra_grid)
+                    .map_err(|error| error.to_string())?;
+                let masks = mask_fields(*extra_grid, &compiled.masks);
+                let mut params = compiled.params;
+                params.dt = compiled.params.dt * spec.divisor as f32;
+                extras.push(ExtraRun {
+                    name,
+                    grid: *extra_grid,
+                    solver,
+                    params,
+                    force_scale: force_scale(&compiled.masks),
+                    masks,
+                    colliders: graph_scene::load_colliders(*extra_grid, &compiled.colliders, None)?,
+                });
+            }
+            extras
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             gpu,
             solver,
@@ -144,6 +204,7 @@ impl SceneSource {
             fit_subject: settings.fit_subject,
             wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
             wants_layers: settings.format == Format::ExrLayers,
+            extras,
         })
     }
 
@@ -170,6 +231,26 @@ impl SceneSource {
             };
             graph_scene::seed(&mut self.solver, grid, &scene, &sim, SEED_FRAMES)
                 .map_err(ExportFailure::Frames)?;
+            for extra in &mut self.extras {
+                let masks = std::mem::take(&mut extra.masks);
+                let scene = GraphScene {
+                    emitters: &self.emitters,
+                    timeline: &self.timeline,
+                    forces: &self.forces,
+                    masks: &masks,
+                    force_scale: extra.force_scale,
+                    colliders: &extra.colliders,
+                };
+                graph_scene::seed(
+                    &mut extra.solver,
+                    extra.grid,
+                    &scene,
+                    &extra.params,
+                    SEED_FRAMES,
+                )
+                .map_err(ExportFailure::Frames)?;
+                extra.masks = masks;
+            }
             self.frame = SEED_FRAMES as u32;
         }
         while self.frame <= index {
@@ -191,6 +272,30 @@ impl SceneSource {
                 self.frame as f32,
             )
             .map_err(ExportFailure::Frames)?;
+            // Each extra grid runs its own step after the main grid, as the
+            // viewport does.
+            for extra in &mut self.extras {
+                let masks = std::mem::take(&mut extra.masks);
+                let scene = GraphScene {
+                    emitters: &self.emitters,
+                    timeline: &self.timeline,
+                    forces: &self.forces,
+                    masks: &masks,
+                    force_scale: extra.force_scale,
+                    colliders: &extra.colliders,
+                };
+                let extra_time = self.frame as f32 * extra.params.dt;
+                graph_scene::step(
+                    &mut extra.solver,
+                    extra.grid,
+                    &scene,
+                    &extra.params,
+                    extra_time,
+                    self.frame as f32,
+                )
+                .map_err(ExportFailure::Frames)?;
+                extra.masks = masks;
+            }
             self.frame += 1;
         }
         Ok(())
@@ -270,6 +375,18 @@ impl SceneSource {
         } else {
             None
         };
+        let mut extras = Vec::with_capacity(self.extras.len());
+        for extra in &mut self.extras {
+            let volume = extra
+                .solver
+                .read_volume()
+                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            extras.push(ExtraVolume {
+                name: extra.name.clone(),
+                grid: extra.grid,
+                volume,
+            });
+        }
         Ok(Frame {
             width: self.width,
             height: self.height,
@@ -278,6 +395,7 @@ impl SceneSource {
             layers,
             volume: Some(volume),
             grid: Some(self.grid),
+            extras,
         })
     }
 }

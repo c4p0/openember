@@ -51,6 +51,19 @@ pub struct Frame {
     pub volume: Option<Volume>,
     /// Grid of [`Frame::volume`].
     pub grid: Option<Grid>,
+    /// The volume of every extra grid of the node, for the VDB writer.
+    pub extras: Vec<ExtraVolume>,
+}
+
+/// One extra grid's volume, beside the main one.
+#[derive(Clone, Debug)]
+pub struct ExtraVolume {
+    /// Name of the grid, from its role: `density`, `velocity` and so on.
+    pub name: String,
+    /// Its grid, with its own voxel size.
+    pub grid: Grid,
+    /// Its density, temperature and velocity.
+    pub volume: Volume,
 }
 
 /// Something that can render frame `index`.

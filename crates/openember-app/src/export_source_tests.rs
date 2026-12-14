@@ -326,3 +326,59 @@ fn a_dry_run_renders_a_frame_and_writes_no_file() {
     assert!(written.is_empty(), "a dry run writes nothing");
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// A VDB run that ticks an extra grid carries that grid's density, at its own
+/// resolution, in every frame, so the writer has a file to write.
+#[test]
+fn a_vdb_run_fills_each_ticked_extra_grid() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    let mut document = presets::plume_document();
+    let id = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+        .map(|node| node.id)
+        .expect("a Simulation node");
+    if let Some(node) = document.graph.node_mut(id)
+        && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+    {
+        params.grid_resolution = 32;
+        params
+            .grids
+            .set_divisor(openember_core::GridRole::Density, 2);
+        params.grids.set_divisor(openember_core::GridRole::Fuel, 4);
+    }
+    let settings = ExportSettings {
+        format: Format::Vdb,
+        start: 0,
+        end: 0,
+        extra_grids: vec!["density".to_string()],
+        ..ExportSettings::default()
+    };
+    let mut source = SceneSource::new(&document, &settings).expect("a source");
+    let frame = source.frame(0).expect("frame");
+    let main = frame.grid.expect("a main grid");
+    assert_eq!(main.size[0], 32);
+    assert_eq!(frame.extras.len(), 1, "only the ticked grid is carried");
+    let extra = &frame.extras[0];
+    assert_eq!(extra.name, "density");
+    assert_eq!(extra.grid.size[0], 16, "a half grid");
+    assert!(
+        (extra.grid.cell_size - main.cell_size * 2.0).abs() < 1.0e-6,
+        "its own voxel size: {} against {}",
+        extra.grid.cell_size,
+        main.cell_size
+    );
+    assert_eq!(extra.volume.density.len(), extra.grid.cell_count());
+
+    // With no grid ticked the frame carries none, so the run writes the main
+    // grid alone.
+    let mut plain = settings.clone();
+    plain.extra_grids.clear();
+    let mut source = SceneSource::new(&document, &plain).expect("a source");
+    let frame = source.frame(0).expect("frame");
+    assert!(frame.extras.is_empty(), "off by default");
+}

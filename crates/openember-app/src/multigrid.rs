@@ -6,8 +6,9 @@
 //! twice as long and stays as stable as the main one. The main grid steps first
 //! and the extras after it, finest first.
 //!
-//! The extras carry no masks or colliders: those are voxel fields of the main
-//! grid, and a coarse grid shaped by a fine mask would be wrong.
+//! Masks and colliders reach the extras too: each grid samples its own, at its
+//! own resolution, so a half grid reads the mask at half size and a collider is
+//! voxelised at that grid's cell size.
 
 use std::time::Instant;
 
@@ -24,6 +25,10 @@ pub(crate) struct ExtraGrid {
     pub solver: openember_gpu::GpuSolver,
     /// The main parameters with this grid's own step.
     pub params: SimParams,
+    /// The mask chains sampled at this grid's own resolution.
+    pub masks: Vec<openember_graph::MaskGrid>,
+    /// The colliders voxelised at this grid's own cell size.
+    pub colliders: Vec<crate::graph_scene::SolidField>,
 }
 
 /// Everything the extra grids need between frames.
@@ -95,10 +100,23 @@ impl State {
                 dt: spec.dt(self.ui.sim.dt),
                 ..self.ui.sim
             };
+            // This grid's own masks and colliders: the same nodes, sampled at
+            // this resolution and voxelised at this cell size.
+            let masks = openember_graph::mask_fields(grid, &self.graph_masks);
+            let colliders = match crate::mesh_root::compile(
+                &mut self.document,
+                self.document_path.as_deref(),
+            ) {
+                Ok(compiled) => crate::graph_scene::load_colliders(grid, &compiled.colliders, None)
+                    .unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
             extra.push(ExtraGrid {
                 grid,
                 solver,
                 params,
+                masks,
+                colliders,
             });
         }
         self.grids.extra = extra;
@@ -117,15 +135,16 @@ impl State {
         let emitters = self.graph_emitters.clone();
         let mut cells = 0;
         for entry in &mut self.grids.extra {
-            // A mask or collider field belongs to the main grid, so it is left
-            // out here; the emitters and the forces reach every grid.
+            // The masks and colliders are this grid's own, sampled and
+            // voxelised at its resolution, so a half grid is shaped at half
+            // size by the same nodes.
             let scene = graph_scene::GraphScene {
                 emitters: &emitters,
                 timeline: &self.document.timeline,
                 forces: &self.graph_forces,
-                masks: &[],
+                masks: &entry.masks,
                 force_scale: 1.0,
-                colliders: &[],
+                colliders: &entry.colliders,
             };
             graph_scene::step(
                 &mut entry.solver,

@@ -157,6 +157,8 @@ pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
         fit_subject: file.fit_subject,
         bit_depth: file.bit_depth,
         pass_kinds: std::collections::BTreeMap::new(),
+        // The ticked extra grids belong to the run, not to the file.
+        extra_grids: Vec::new(),
     }
 }
 

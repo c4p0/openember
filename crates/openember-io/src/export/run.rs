@@ -45,8 +45,7 @@ pub fn export(
             let name =
                 naming::file_name(&settings.pattern, &settings.name, *frame_number, extension);
             let path = folder.join(name);
-            writer::write_frame(settings, &frame, &path)?;
-            files.push(path);
+            files.extend(writer::write_frame(settings, &frame, &path)?);
         }
         let done = done as u32 + 1;
         let elapsed = started.elapsed();

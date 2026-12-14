@@ -1,6 +1,6 @@
 //! Writes one [`Frame`] in the chosen format.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{ExportFailure, ExportSettings, Format, Frame, exr};
 use crate::{write_rgba_png, write_vdb};
@@ -15,7 +15,7 @@ pub fn write_frame(
     settings: &ExportSettings,
     frame: &Frame,
     path: &Path,
-) -> Result<(), ExportFailure> {
+) -> Result<Vec<PathBuf>, ExportFailure> {
     match settings.format {
         Format::Png => write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?,
         Format::Exr => {
@@ -43,6 +43,23 @@ pub fn write_frame(
                 ));
             };
             write_vdb(path, grid, volume)?;
+            // Each extra grid of the node is a file of its own beside this
+            // one, named after the grid and written at its own voxel size.
+            let mut written = vec![path.to_path_buf()];
+            for extra in &frame.extras {
+                if !settings.extra_grids.iter().any(|name| name == &extra.name) {
+                    continue;
+                }
+                let beside = path.with_file_name(format!(
+                    "{}_{}.{}",
+                    path.file_stem().unwrap_or_default().to_string_lossy(),
+                    extra.name,
+                    path.extension().unwrap_or_default().to_string_lossy()
+                ));
+                write_vdb(&beside, &extra.grid, &extra.volume)?;
+                written.push(beside);
+            }
+            return Ok(written);
         }
         Format::Flipbook => {
             return Err(ExportFailure::Frames(
@@ -60,7 +77,7 @@ pub fn write_frame(
             ));
         }
     }
-    Ok(())
+    Ok(vec![path.to_path_buf()])
 }
 
 /// Linear floats of a frame. Display bytes are raised with display gamma 2.2.

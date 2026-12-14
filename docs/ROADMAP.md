@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.9.0** (14 December 2026).
+**Current version: 0.10.0** (14 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -12,18 +12,19 @@ screenshot proves it, and every tick names its proof.
 | --- | --- | --- | --- | --- |
 | A | The window: panels, menus, tabs, lists | 9 | 11 | 82% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
-| C | The features that reach 80% of EmberGen | 17 | 19 | 89% |
+| C | The features that reach 80% of EmberGen | 18 | 20 | 90% |
 | D | The features that reach 100% | 0 | 8 | 0% |
-| **All** | | **31** | **47** | **66%** |
+| **All** | | **32** | **48** | **67%** |
 
 ## Next three releases
 
 - **0.8.0 — speed.** Frame rate and step time at 256³ and above, with the slab
   solver, measured on one machine and written into the README.
 - **0.9.0 — the memory a cell.** One copy of the fields, a measured figure in
-  the size list, and no grid velocity field. The lazy age, noise and curl fields
-  follow, and then 512³ on a 7 GB machine.
-- **0.10.0 — the last window boxes.** Panel tabs and the panel swap controls,
+  the size list, and no grid velocity field. (shipped)
+- **0.10.0 — the extra grids carry what the main one carries.** Masks,
+  colliders and the VDB export on every grid. (shipped)
+- **0.11.0 — the last window boxes.** Panel tabs and the panel swap controls,
   then the remaining hotkeys in group B.
 
 ## How this file is kept
@@ -75,6 +76,15 @@ screenshot Cudic sent.
 - [x] Import node for OBJ/VDB (tests in `tests/import_node.rs` and `import_files.rs`, `ui_node_import.png`).
 - [x] Oscillator and modulator nodes (pin override) (tests in `tests/oscillator_node.rs` and `tests/modulator_write.rs`, `ui_node_oscillator.png`).
 - [x] Export variations (randomized) window (tests in `crates/openember-graph/src/variations.rs` and `document.rs`, `ui_variations.png`).
+- [x] Masks, colliders and the VDB export on every extra grid, each sampled or
+  voxelised at its own resolution and written as its own file (0.10.0). (proof:
+  `crates/openember-app/src/multigrid.rs`, `crates/openember-io/src/export/writer.rs`,
+  tests `a_mask_blocks_the_same_region_on_every_grid`,
+  `a_collider_solidifies_the_same_region_on_every_grid`,
+  `a_ball_stops_on_the_box_on_every_grid`,
+  `an_extra_grid_writes_its_own_file_at_its_own_voxel_size`,
+  `an_extra_grid_left_unticked_writes_no_file`, `a_vdb_run_fills_each_ticked_extra_grid`,
+  `ui_export_extra_grids.png`)
 - [x] Dynamic simulation: the Simulation node over several grids, each at its own resolution and step. (proof: `crates/openember-core/src/multigrid.rs`, `crates/openember-graph/src/params/grids.rs`, `crates/openember-app/src/multigrid.rs`, tests `a_half_grid_gets_its_own_cell_size_and_step`, `the_plan_runs_the_main_grid_first_then_finest_to_coarsest`, `the_memory_of_every_grid_is_counted`, `an_old_document_gets_one_grid_on_its_simulation`, `a_half_grid_steps_by_itself_with_its_own_cell_size`, `ui_node_grids.png`)
 - [x] Presets saved as .ember-compatible names and folders. (proof: `crates/openember-library/src/save.rs`, `crates/openember-library/src/library.rs`, tests `a_preset_lands_in_its_folder_as_a_project_file`, `a_preset_in_a_sub_folder_is_listed_with_its_folder`, `an_old_oeg_preset_still_loads`, `ui_preset_folder.png`)
 - [x] A `.ember` project file for the whole window, with a version in it. (proof: `crates/openember-graph/src/project.rs`, `crates/openember-app/src/project_file.rs`, tests `a_project_round_trips_through_one_file`, `a_project_survives_a_trip_through_disk`, `an_old_small_file_loads_with_defaults`, `a_file_from_a_newer_build_says_so_in_one_line`, `the_export_window_round_trips_through_the_file`)
@@ -83,8 +93,11 @@ screenshot Cudic sent.
   halo at each seam, so no single buffer passes the device limit and a cut grid
   gives the same field as a whole one (`crates/openember-gpu/tests/step_slabs.rs`).
 - [ ] 512^3 and 768^3 runs on a card with the memory: the solver measured 108.7
-  bytes a cell at 0.9.0, so 13.6 GB at 512³ and 45.9 GB at 768³, and the
-  software driver of the release machine has 7 GB.
+  bytes a cell at 0.10.0, so the 512³ step needs about 13.6 GB and must run on a
+  16 GB machine, and 768³ needs 45.9 GB. The software driver of the release
+  machine keeps its buffers in RAM, of which there are 7 GB, so neither size has
+  run here yet. The slab solver is in place (`step_slabs.rs`), so only the
+  memory of the card stands in the way.
 
 ## D. Features to reach 100%
 

@@ -114,6 +114,9 @@ pub struct ExportSettings {
     pub fit_subject: bool,
     /// Bits per channel of an EXR file: 16 or 32.
     pub bit_depth: u32,
+    /// Names of the extra grids this run writes as their own VDB files. Empty
+    /// by default, so a run writes the main grid alone unless asked.
+    pub extra_grids: Vec<String>,
     /// The EmberGen output chosen for each pass name, for example
     /// `velocity` to `motion-vector`. A pass that is not here keeps the kind
     /// its name gives it, so a velocity pass still writes motion vectors.
@@ -140,6 +143,7 @@ impl Default for ExportSettings {
             fit_subject: false,
             bit_depth: 32,
             pass_kinds: std::collections::BTreeMap::new(),
+            extra_grids: Vec::new(),
         }
     }
 }

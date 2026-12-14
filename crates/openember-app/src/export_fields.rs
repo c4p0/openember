@@ -5,12 +5,16 @@
 //! the run will ignore.
 
 use egui::Ui;
+use openember_core::Grid;
 use openember_io::export::{ExportSettings, Format};
 use openember_render::Pass;
 
 /// Draws the settings. `sim_size` is the solver's grid size, offered as one of
 /// the resolution presets.
-pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32) {
+///
+/// `extras` is every extra grid of the Simulation node, as its name and its
+/// grid, for the VDB format's list of files.
+pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(String, Grid)]) {
     egui::Grid::new("export_grid")
         .num_columns(2)
         .spacing([8.0, 4.0])
@@ -42,7 +46,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32) {
                     }
                 });
             ui.end_row();
-            format_options(ui, s);
+            format_options(ui, s, extras);
             ui.label("Pattern");
             ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
             ui.end_row();
@@ -114,7 +118,7 @@ fn frames(ui: &mut Ui, s: &mut ExportSettings) {
 }
 
 /// The rows that belong to one format only.
-fn format_options(ui: &mut Ui, s: &mut ExportSettings) {
+fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]) {
     match s.format {
         Format::Flipbook => {
             ui.label("Tiles");
@@ -148,6 +152,36 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings) {
             });
             ui.end_row();
         }
-        Format::Png | Format::Vdb => {}
+        Format::Vdb => {
+            ui.label("Extra grids");
+            ui.vertical(|ui| {
+                if extras.is_empty() {
+                    ui.label(
+                        egui::RichText::new("the Simulation node has no extra grid")
+                            .size(openember_ui::theme::FONT_SMALL)
+                            .color(openember_ui::theme::muted()),
+                    );
+                }
+                // Off by default: a run writes the main grid alone until a
+                // grid here is ticked, then that grid gets a file beside it.
+                for (name, grid) in extras {
+                    let mut on = s.extra_grids.iter().any(|asked| asked == name);
+                    let label = format!("{name}  {}³ at {:.4} m", grid.size[0], grid.cell_size);
+                    if ui
+                        .checkbox(&mut on, label)
+                        .on_hover_text("its own VDB file, named after the grid")
+                        .changed()
+                    {
+                        if on {
+                            s.extra_grids.push(name.clone());
+                        } else {
+                            s.extra_grids.retain(|asked| asked != name);
+                        }
+                    }
+                }
+            });
+            ui.end_row();
+        }
+        Format::Png => {}
     }
 }

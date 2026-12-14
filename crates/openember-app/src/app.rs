@@ -300,6 +300,8 @@ pub(crate) enum ShotView {
     Grids,
     /// The grid size list, with the large sizes and the memory each needs.
     Sizes,
+    /// The Export window on VDB, with the extra grids of the node listed.
+    Export,
 }
 
 /// What one drawn frame asked the app to do.

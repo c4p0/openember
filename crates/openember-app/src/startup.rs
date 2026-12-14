@@ -152,6 +152,7 @@ impl State {
             }
             ShotView::Grids => app.shot_grids(),
             ShotView::Sizes => app.shot_sizes(),
+            ShotView::Export => app.shot_export(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -283,6 +284,16 @@ impl State {
         self.library.settings.splits.top = 0.44;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.rebuild_grids();
+    }
+
+    /// Opens the Export window on VDB with the extra grids of the node listed,
+    /// each off, for a shot.
+    fn shot_export(&mut self) {
+        self.shot_grids();
+        self.export.open_on(openember_io::export::Format::Vdb);
+        // The window sits at the left of the viewport, clear of the details.
+        self.library.settings.splits.graph = 0.3;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
     /// Opens the grid size list at the top of the Simulation details, for a shot.

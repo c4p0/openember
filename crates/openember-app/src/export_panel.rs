@@ -101,6 +101,12 @@ struct Previewed {
 impl ExportPanel {
     /// Opens the window with the range of the timeline and the scene's choice
     /// of one file with all passes or beauty only.
+    /// Opens the window on one format, for a shot.
+    pub(crate) fn open_on(&mut self, format: Format) {
+        self.open = true;
+        self.settings.format = format;
+    }
+
     pub fn open_at(&mut self, timeline: &openember_graph::Timeline, document: &Document) {
         self.open = true;
         self.settings.start = timeline.start;
@@ -161,7 +167,8 @@ impl ExportPanel {
             .show(ui.ctx(), |ui| {
                 let before = self.settings.format;
                 let sim_size = simulation_size(document);
-                crate::export_fields::draw(ui, &mut self.settings, sim_size);
+                let extras = extra_grids(document, sim_size);
+                crate::export_fields::draw(ui, &mut self.settings, sim_size, &extras);
                 // One setting behind both: a change in the format combo writes
                 // the scene, and the row below is the saved value.
                 if self.settings.format != before
@@ -401,6 +408,24 @@ impl ExportPanel {
 }
 
 /// Simulator grid size of the scene, or the default 128 when there is none.
+/// Every extra grid of the Simulation node, by name and grid, finest first.
+fn extra_grids(document: &Document, sim_size: u32) -> Vec<(String, openember_core::Grid)> {
+    let main = crate::export_util::resolution_grid(sim_size);
+    let specs = document
+        .graph
+        .simulation()
+        .and_then(|node| match &node.kind {
+            openember_graph::NodeKind::Simulation(params) => Some(params.grids.specs()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    openember_core::GridPlan::build(main, &specs)
+        .extra
+        .iter()
+        .map(|(spec, grid)| (spec.role.slug().to_string(), *grid))
+        .collect()
+}
+
 fn simulation_size(document: &Document) -> u32 {
     document
         .graph

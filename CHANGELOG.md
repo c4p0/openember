@@ -2,6 +2,52 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.10.0] — 2026-12-14
+
+The extra grids carry what the main grid carries: masks, colliders and their own
+VDB files.
+
+### Added
+
+- **Masks reach every grid.** A mask node acts on each ticked extra grid as well
+  as the main one, and each extra grid samples the mask at its own resolution,
+  so a half grid reads it at half size and a quarter grid at a quarter.
+  `crates/openember-graph/tests/grid_fields.rs` shows the same blocked region on
+  64³, 32³ and 16³: 2.6%, 2.8% and 3.3% of each grid is blocked, and the mean
+  height of the smoke is 0.000 m on all three.
+- **Colliders reach every grid.** A plane, a box or a sphere pushes the velocity
+  of every ticked extra grid, voxelised at that grid's own cell size and applied
+  in that grid's own step. `crates/openember-gpu/tests/grid_colliders.rs` drops a
+  ball of smoke on a box at 32³, 16³ and 8³: it falls from 0.434 m to −0.196 m at
+  32³, from 0.439 m to −0.132 m at 16³ and from 0.540 m to 0.127 m at 8³, all
+  above the box top at −0.4 m.
+- **VDB export of every grid.** A VDB run writes each extra grid's density as
+  its own file beside the main one, named after the grid and written at its own
+  voxel size: `plume_0000.vdb` and `plume_0000_density.vdb`. The export view
+  lists the extra grids of the node with their size and cell, off by default, so
+  a run writes the main grid alone until a grid is ticked.
+  `crates/openember-io/tests/export_vdb.rs` reads both files back with an
+  independent OpenVDB reader: the main grid's voxel is 0.1 m and the half grid's
+  0.2 m, and each file's bounds are its own grid's.
+
+### Changed
+
+- **The export source runs the extras.** A VDB run that ticks an extra grid
+  builds a solver for it, seeds it from the same emitters and steps it after the
+  main grid with its own step, so the file holds the same simulation the viewport
+  shows.
+
+### Notes
+
+- **Memory did not move.** The solver still measures 108.7 bytes a cell at 128³:
+  217.4 MB at 128³, 1.7 GB at 256³, 13.6 GB at 512³ and 45.9 GB at 768³.
+- **256³ step time** (release build, software Vulkan driver, 8 pressure
+  iterations, one substep): 11226 ms, against 9626 ms for 0.9.0. The two runs are
+  on the same 7 GB software driver and the spread between repeat runs on this
+  machine is wide, so this release does not claim a change.
+- **512³ still does not run here.** It needs 13.6 GB and the software driver of
+  this machine keeps its buffers in RAM, of which there are 7 GB.
+
 ## [0.9.0] — 2026-12-14
 
 One copy of the fields, a measured memory figure, and a size list that shows it.
