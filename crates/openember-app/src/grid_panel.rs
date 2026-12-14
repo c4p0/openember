@@ -17,9 +17,35 @@ const BYTES_PER_CELL: u64 = 24;
 /// The divisors the dropdown offers, with their words.
 const SCALES: [(u32, &str); 3] = [(1, "1× main"), (2, "½ half"), (4, "¼ quarter")];
 
-/// Draws the grid list of the selected Simulation node. True when a value on
-/// the node changed.
-pub(crate) fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, main: Grid) -> bool {
+/// The same list, with the memory the device allows.
+///
+/// A `budget` of zero means the limit is not known, so nothing is called out as
+/// too large. The panel calls this once the app passes the solver's limit; until
+/// then `panel` draws the list with no budget.
+#[allow(dead_code)]
+pub(crate) fn panel_with_budget(
+    ui: &mut Ui,
+    graph: &mut Graph,
+    id: NodeId,
+    main: Grid,
+    budget: u64,
+) -> bool {
+    draw(ui, graph, id, main, budget)
+}
+
+/// The warning under the total, when the grids need more than the device has.
+pub(crate) fn warning(total: u64, budget: u64) -> Option<String> {
+    if budget == 0 || total <= budget {
+        return None;
+    }
+    Some(format!(
+        "does not fit: needs {}, this device allows {}",
+        openember_ui::memory_text(total),
+        openember_ui::memory_text(budget)
+    ))
+}
+
+fn draw(ui: &mut Ui, graph: &mut Graph, id: NodeId, main: Grid, budget: u64) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -111,6 +137,13 @@ pub(crate) fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, main: Grid) -> b
         .size(theme::FONT_SMALL)
         .color(theme::muted()),
     );
+    if let Some(text) = warning(total, budget) {
+        ui.label(
+            RichText::new(text)
+                .size(theme::FONT_SMALL)
+                .color(theme::danger()),
+        );
+    }
     if changed {
         params.grids = settings;
     }
@@ -128,4 +161,22 @@ fn memory_text_for(divisor: u32, main: Grid) -> String {
         bytes as f32 / (1024.0 * 1024.0),
         divisor.max(1)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_total_over_the_limit_warns_with_both_figures() {
+        let text = warning(3 * 1024 * 1024 * 1024, 512 * 1024 * 1024).expect("a warning");
+        assert!(text.starts_with("does not fit: needs 3.0 GB"), "{text}");
+        assert!(text.ends_with("this device allows 512.0 MB"), "{text}");
+    }
+
+    #[test]
+    fn a_total_that_fits_or_an_unknown_limit_stays_quiet() {
+        assert!(warning(1024, 2048).is_none());
+        assert!(warning(1024, 0).is_none(), "an unknown limit says nothing");
+    }
 }

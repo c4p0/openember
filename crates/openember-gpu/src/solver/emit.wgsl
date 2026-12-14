@@ -70,7 +70,14 @@ fn slab_address(global: u32) -> u32 {
     if (z < u.slab_start_z) {
         return body + (u.slab_start_z - 1u - z) * plane + in_plane;
     }
-    return body + plane + (z - u.slab_start_z - depth) * plane + in_plane;
+    return body + 2u * plane + (z - u.slab_start_z - depth) * plane + in_plane;
+}
+
+// True when a plane belongs to the slab this dispatch was handed. A grid in
+// one slab covers every plane, so the test is always true for it.
+fn in_slab(z: u32) -> bool {
+    let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
+    return z >= u.slab_start_z && z < u.slab_start_z + depth;
 }
 
 fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
@@ -83,7 +90,7 @@ fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
 
 @compute @workgroup_size(8, 8, 2)
 fn emit(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let base = vec3<f32>(u.origin_x, u.origin_y, u.origin_z);
@@ -129,7 +136,7 @@ fn emit(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let i = slab_address(gid.x + u.nx * (gid.y + u.ny * gid.z));
     let n = noise_x[i] + noise_y[i] + noise_z[i];
     let phase = hash01(gid.x / 2u, gid.y, gid.z / 2u, u.seed + hole * 131u + u.emit_phase * 977u);
     let ragged = hash01(gid.x, gid.y, gid.z, u.seed + hole * 313u + u.emit_phase);
@@ -148,7 +155,7 @@ fn emit(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn field_to_texture(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);

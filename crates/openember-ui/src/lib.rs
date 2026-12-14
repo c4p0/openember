@@ -19,6 +19,30 @@ use openember_core::{Grid, SimParams};
 pub const PANEL_WIDTH: f32 = 300.0;
 /// Physical width of the simulation box in metres, at every resolution.
 pub const DOMAIN_SIZE: f32 = 2.16;
+/// Bytes one cell of a grid costs on the GPU.
+///
+/// The solver holds two copies of the velocity (three `f32` a cell) and of the
+/// scalars (density, temperature, fuel and age), the curl and its magnitude,
+/// the grid velocity, the noise, the divergence, the pressure fields of every
+/// multigrid level, and the three `R32Float` textures the renderer shows. That
+/// is about 41 `f32` a cell, which measures at 162 bytes.
+pub const GRID_BYTES_PER_CELL: u64 = 162;
+
+/// Bytes in words, such as `"512 MB"` or `"3.0 GB"`.
+pub fn memory_text(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = 1024 * KIB;
+    const GIB: u64 = 1024 * MIB;
+    if bytes >= GIB {
+        format!("{:.1} GB", bytes as f64 / GIB as f64)
+    } else if bytes >= MIB {
+        format!("{:.1} MB", bytes as f64 / MIB as f64)
+    } else if bytes >= KIB {
+        format!("{:.0} KB", bytes as f64 / KIB as f64)
+    } else {
+        format!("{bytes} B")
+    }
+}
 
 /// The quality levels: label, cells on the longest axis, substeps, cost line.
 ///
@@ -92,8 +116,8 @@ impl Resolution {
             Self::Large => "Large",
             Self::Final => "Final",
             Self::Double => "Double",
-            Self::Quad => "Quad",
-            Self::Heavy => "Heavy",
+            Self::Quad => "Huge",
+            Self::Heavy => "Colossal",
             Self::Max => "Max",
         }
     }
@@ -107,6 +131,20 @@ impl Resolution {
     pub fn cells(self) -> u64 {
         let n = self.size() as u64;
         n * n * n
+    }
+
+    /// The GPU memory a grid of this size needs, in bytes.
+    ///
+    /// A grid holds six `f32` fields a cell, so it costs
+    /// [`GRID_BYTES_PER_CELL`] a cell. The solver cuts a grid that large into
+    /// slabs, so this is the total and not the size of one buffer.
+    pub fn memory_bytes(self) -> u64 {
+        self.cells() * GRID_BYTES_PER_CELL
+    }
+
+    /// The same in words, such as `"3.0 GB"`.
+    pub fn memory_text(self) -> String {
+        memory_text(self.memory_bytes())
     }
 
     /// Cell edge in metres, chosen so the box keeps the same physical size.
@@ -427,6 +465,9 @@ pub struct UiState {
     pub substeps: u32,
     /// Mean solver step time over the last 30 steps, in milliseconds.
     pub step_ms: f32,
+    /// Largest grid memory the device can hold, in bytes. Zero means unknown,
+    /// so no size is called out as too large.
+    pub gpu_budget: u64,
     /// Slowest of those steps, in milliseconds.
     pub max_step_ms: f32,
     /// Wall time of the last whole frame, in milliseconds.
@@ -457,6 +498,7 @@ impl Default for UiState {
             detail: 1.0,
             samples: 0,
             substeps: 1,
+            gpu_budget: 0,
             step_ms: 0.0,
             max_step_ms: 0.0,
             frame_ms: 0.0,
@@ -723,9 +765,27 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
                 format!("{} {}³", resolution.label(), resolution.size()),
             );
             ui.label(
-                egui::RichText::new(format!("{} cells", thousands(resolution.cells()))).small(),
+                egui::RichText::new(format!(
+                    "{} cells · {}",
+                    thousands(resolution.cells()),
+                    resolution.memory_text()
+                ))
+                .small(),
             );
         });
+    }
+    // A size that needs more memory than the device allows says so before it
+    // is picked, so a run that cannot start is not a surprise.
+    if state.gpu_budget > 0 && state.resolution.memory_bytes() > state.gpu_budget {
+        ui.label(
+            egui::RichText::new(format!(
+                "does not fit: needs {}, this device allows {}",
+                state.resolution.memory_text(),
+                memory_text(state.gpu_budget)
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::danger()),
+        );
     }
     state.touch("resolution");
     ui.label(

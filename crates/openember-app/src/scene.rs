@@ -53,6 +53,8 @@ impl State {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        // The grid list warns when the grids it plans would not fit the device.
+        self.ui.gpu_budget = self.solver.buffer_limit();
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;
@@ -114,6 +116,8 @@ impl State {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        // The grid list warns when the grids it plans would not fit the device.
+        self.ui.gpu_budget = self.solver.buffer_limit();
         self.upload_volume_import()?;
         let steps = self.seed()?;
         self.rebuild_second()?;

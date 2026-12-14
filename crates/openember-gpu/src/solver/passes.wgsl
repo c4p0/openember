@@ -175,7 +175,7 @@ fn slab_address(global: u32) -> u32 {
     if (z < u.slab_start_z) {
         return body + (u.slab_start_z - 1u - z) * plane + in_plane;
     }
-    return body + plane + (z - u.slab_start_z - depth) * plane + in_plane;
+    return body + 2u * plane + (z - u.slab_start_z - depth) * plane + in_plane;
 }
 
 // True when a plane belongs to the slab this dispatch was handed. A grid in
@@ -639,14 +639,14 @@ fn confinement_force(gid: vec3<u32>, strength: f32) {
 
 @compute @workgroup_size(8, 8, 2)
 fn turbulence(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let gain = u.turbulence * u.dt;
-    vx[i] = vx[i] + noise_x[i] * gain;
-    vy[i] = vy[i] + noise_y[i] * gain;
-    vz[i] = vz[i] + noise_z[i] * gain;
+    vx[slab_address(i)] = vx[slab_address(i)] + noise_x[slab_address(i)] * gain;
+    vy[slab_address(i)] = vy[slab_address(i)] + noise_y[slab_address(i)] * gain;
+    vz[slab_address(i)] = vz[slab_address(i)] + noise_z[slab_address(i)] * gain;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -756,30 +756,27 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
+// The three in-place scalar passes, in the order the step runs them: the top
+// plane loses the smoke that leaves, the fuel burns and cools the flow, then
+// the cooling and damping settle it. Every cell reads and writes only itself,
+// so one dispatch does all three and the result is the same.
 @compute @workgroup_size(8, 8, 2)
-fn outflow(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+fn scalars_step(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
-    if (gid.y + 1u != u.ny) {
-        return;
+    let i = slab_address(gid.x + u.nx * (gid.y + u.ny * gid.z));
+    // Outflow: the top plane keeps less of what it holds as the flow leaves.
+    if (gid.y + 1u == u.ny) {
+        let out = clamp(vy[i] * u.k, 0.0, 1.0);
+        if (out > 0.0) {
+            let keep = 1.0 - out;
+            rho[i] = rho[i] * keep;
+            temp[i] = temp[i] * keep;
+            fuel[i] = fuel[i] * keep;
+        }
     }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let out = clamp(vy_ro[i] * u.k, 0.0, 1.0);
-    if (out > 0.0) {
-        let keep = 1.0 - out;
-        rho[i] = rho[i] * keep;
-        temp[i] = temp[i] * keep;
-        fuel[i] = fuel[i] * keep;
-    }
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn combustion(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    // Combustion: the fuel above the ignition point burns into heat and smoke.
     let burn = min(3.0 * u.dt, 1.0);
     if (fuel[i] > 0.0 && temp[i] >= u.ignition) {
         let burned = fuel[i] * burn;
@@ -787,14 +784,7 @@ fn combustion(@builtin(global_invocation_id) gid: vec3<u32>) {
         temp[i] = temp[i] + burned * 4.0;
         rho[i] = rho[i] + burned * 0.5;
     }
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn relax(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    // Relax: cooling, density dissipation and velocity damping.
     let cooling = clamp(1.0 - u.cooling * u.dt, 0.0, 1.0);
     let dissipation = clamp(1.0 - u.density_dissipation * u.dt, 0.0, 1.0);
     let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
@@ -813,10 +803,10 @@ fn relax(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 2)
 fn sanitize(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let i = slab_address(gid.x + u.nx * (gid.y + u.ny * gid.z));
     if (!is_finite_value(rho[i])) {
         rho[i] = 0.0;
     }

@@ -15,10 +15,11 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.7.0. The core works: the node graph, a GPU
-> simulation over several grids, nine render passes, 63 presets, export
-> variations, the exports, a project file and the Project manager. Expect
-> things to move. See [Roadmap](#roadmap).
+> **Status:** early. Version 0.8.0. The core works: the node graph, a GPU
+> simulation over several grids, a solver that cuts a grid into slabs so a
+> large one fits, nine render passes, 63 presets, export variations, the
+> exports, a project file and the Project manager. Expect things to move. See
+> [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
 
@@ -117,6 +118,13 @@ cargo test --workspace
   list shows each grid's size and memory, the status bar adds them up, the
   viewport draws a box for each grid you leave on, and the `.ember` project
   keeps the whole list.
+- **Grids larger than one buffer.** Every field of the solver is cut into
+  slabs along z, and every pass of the step runs once a slab: advection, curl,
+  forces, the pressure solve, the gradient, the emitters, the texture copy and
+  the CFL reduction. A slab carries two planes of halo from the slab beside it,
+  so a seam reads the real cells, and a grid cut into slabs gives exactly the
+  same field as a grid that fits one buffer. The grid size list shows the
+  memory each size needs and warns when the grids would not fit the device.
 - **A key list beside the curves.** With the Curves window open, the left side
   lists the picked node's keyed parameters, one line per key with its frame and
   value. A click on a key moves the playhead to it, the cross deletes it, and

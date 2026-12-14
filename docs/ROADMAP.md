@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.7.0** (14 December 2026).
+**Current version: 0.8.0** (14 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -78,7 +78,12 @@ screenshot Cudic sent.
 - [x] Presets saved as .ember-compatible names and folders. (proof: `crates/openember-library/src/save.rs`, `crates/openember-library/src/library.rs`, tests `a_preset_lands_in_its_folder_as_a_project_file`, `a_preset_in_a_sub_folder_is_listed_with_its_folder`, `an_old_oeg_preset_still_loads`, `ui_preset_folder.png`)
 - [x] A `.ember` project file for the whole window, with a version in it. (proof: `crates/openember-graph/src/project.rs`, `crates/openember-app/src/project_file.rs`, tests `a_project_round_trips_through_one_file`, `a_project_survives_a_trip_through_disk`, `an_old_small_file_loads_with_defaults`, `a_file_from_a_newer_build_says_so_in_one_line`, `the_export_window_round_trips_through_the_file`)
 - [ ] Real GPU performance: target 30 fps at 256^3 on hardware.
-- [ ] 512^3 and 768^3 grids via slab solver (in progress).
+- [x] Slab solver: every pass of the step runs once a z slab, with two planes of
+  halo at each seam, so no single buffer passes the device limit and a cut grid
+  gives the same field as a whole one (`crates/openember-gpu/tests/step_slabs.rs`).
+- [ ] 512^3 and 768^3 runs on a card with the memory: the solver needs about
+  162 bytes a cell, so 20 GB at 512³ and 68 GB at 768³, and the software
+  driver of the release machine has 7 GB.
 
 ## D. Features to reach 100%
 

@@ -298,6 +298,8 @@ pub(crate) enum ShotView {
     KeyList,
     /// The grid list of the Simulation node, with a half and a quarter grid.
     Grids,
+    /// The grid size list, with the large sizes and the memory each needs.
+    Sizes,
 }
 
 /// What one drawn frame asked the app to do.

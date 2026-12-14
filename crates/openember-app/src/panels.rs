@@ -300,7 +300,13 @@ impl State {
                             Some(openember_graph::NodeKind::Simulation(_))
                         )
                     {
-                        let _ = crate::grid_panel::panel(&mut child, &mut document.graph, id, grid);
+                        let _ = crate::grid_panel::panel_with_budget(
+                            &mut child,
+                            &mut document.graph,
+                            id,
+                            grid,
+                            ui_state.gpu_budget,
+                        );
                         child.separator();
                     }
                     // The scene groups first, with a section header each, then

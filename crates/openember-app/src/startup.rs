@@ -151,6 +151,7 @@ impl State {
                 app.shot_key_list();
             }
             ShotView::Grids => app.shot_grids(),
+            ShotView::Sizes => app.shot_sizes(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -282,6 +283,22 @@ impl State {
         self.library.settings.splits.top = 0.44;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.rebuild_grids();
+    }
+
+    /// Opens the grid size list at the top of the Simulation details, for a shot.
+    ///
+    /// The details column takes most of the height, so the sizes the slab
+    /// solver makes real - 512³ and 768³ - sit in the picture with the memory
+    /// each one needs.
+    fn shot_sizes(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.library.settings.splits.graph = 0.24;
+        // `top` is the share of the column the node graph takes, so a small
+        // share leaves the details tall enough for the whole size list.
+        self.library.settings.splits.top = 0.08;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
     /// Opens the Curves window with a few keys on the picked node, for a shot.

@@ -2,6 +2,61 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.8.0] — 2026-12-14
+
+A solver that holds a grid in slabs, and a step that is a little cheaper to run.
+
+### Added
+
+- **Every pass of the step runs once a slab.** The fields were already cut into
+  z slabs; the passes that still bound a whole field are now dispatched slab by
+  slab too: turbulence, outflow, combustion, relax, sanitize, the emitter, the
+  field copy into the render textures and the CFL reduction. A grid whose fields
+  fit one buffer keeps one buffer a field and runs the same code once, so the
+  32³ twelve-step sums are unchanged (density 2392.1367, velocity -44307.55).
+- **Two planes of halo at every seam.** A slab carries the two cells either side
+  of it, not one, because advection samples two cells away. With one plane a
+  seam read a stale cell, which showed up as a small drift in the velocity.
+- **A proof that a cut grid is the same grid.** `crates/openember-gpu/tests/step_slabs.rs`
+  runs the same seeded 32³ box twice, once as one buffer a field and once cut
+  into slabs at a 64 KB limit, for twelve steps. The two fields agree at every
+  cell (largest difference 0) and the sums are equal.
+- **A readback that never needs a whole field.** `read_volume` and `read_field`
+  copy one slab at a time, so a readback no longer wants a staging buffer the
+  size of the grid. The host scratch of the solver (velocity copy, noise,
+  potential) grows only when it is used.
+- **The memory a grid needs, in the size list.** The Simulation details size
+  list now shows the memory each size needs, at the solver's real 162 bytes a
+  cell, and the grid list warns when the grids of the node would not fit the
+  device it runs on.
+
+### Changed
+
+- **Outflow, combustion and relax are one dispatch.** They read and write only
+  the cell they are handed, so one shader runs all three in the same order and
+  the step saves two dispatches a substep.
+- **The CFL reduction runs once a slab**, so the adaptive substep count works on
+  a grid that is cut into slabs.
+- **256³ step time** (release build, software Vulkan driver, 8 pressure
+  iterations, one substep, three steps after a warm one): 9687 ms before this
+  work and 9879 ms after, which is inside the run-to-run spread of this machine
+  (repeat runs of one build moved by up to 7%). The step does two dispatches
+  fewer a substep, but the software driver spends its time in the memory traffic
+  of the volume, not in the dispatches, so the win does not show at 256³. The
+  wins this release does prove are the ones that make a cut grid correct and a
+  readback small; they are not speed wins.
+
+### Notes
+
+- **512³ and 768³ build and cut into slabs, but no run of them finished on the
+  release machine.** A 512³ grid is 134 million cells, which the solver needs
+  about 20 GB for, and 768³ needs about 68 GB; the software driver keeps every
+  buffer in the 7 GB of memory this machine has. The 512³ test is in
+  `step_slabs.rs` behind `OPENEMBER_GPU_BIG_TESTS=1`, so a machine with the
+  memory can run it. The size list warns instead of pretending.
+- Nothing in this release reduces the memory a grid needs; that is the next
+  piece, and it is what 512³ and 768³ wait for.
+
 ## [0.7.0] — 2026-12-14
 
 A simulation over several grids, a key list beside the curves, and a roadmap a

@@ -42,6 +42,9 @@ pub enum GpuError {
     /// One field buffer would exceed the device buffer limit.
     #[error("the grid needs {size} bytes per field, above the device limit of {limit}")]
     BufferTooLarge { size: u64, limit: u64 },
+    /// The grid is wider than the device's 3D texture along an axis.
+    #[error("the grid is {axis} cells along an axis, above the device texture limit of {limit}")]
+    TextureTooLarge { axis: u32, limit: u32 },
 }
 
 /// A device and queue with no window, for tests and batch work.

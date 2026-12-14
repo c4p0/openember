@@ -145,9 +145,7 @@ struct Layouts {
     multigrid: wgpu::BindGroupLayout,
     multigrid_uniform: wgpu::BindGroupLayout,
     gradient: wgpu::BindGroupLayout,
-    outflow: wgpu::BindGroupLayout,
-    combustion: wgpu::BindGroupLayout,
-    relax: wgpu::BindGroupLayout,
+    scalars_step: wgpu::BindGroupLayout,
     sanitize: wgpu::BindGroupLayout,
 }
 
@@ -167,26 +165,11 @@ struct Pipelines {
     restrict: wgpu::ComputePipeline,
     prolong: wgpu::ComputePipeline,
     gradient: wgpu::ComputePipeline,
-    outflow: wgpu::ComputePipeline,
-    combustion: wgpu::ComputePipeline,
-    relax: wgpu::ComputePipeline,
+    scalars_step: wgpu::ComputePipeline,
     sanitize: wgpu::ComputePipeline,
     emit: wgpu::ComputePipeline,
     field_to_texture: wgpu::ComputePipeline,
     max_speed: wgpu::ComputePipeline,
-}
-
-struct BindGroups {
-    turbulence: [wgpu::BindGroup; 2],
-    outflow: [wgpu::BindGroup; 2],
-    combustion: [wgpu::BindGroup; 2],
-    relax: [wgpu::BindGroup; 2],
-    sanitize: [wgpu::BindGroup; 2],
-    emit: [wgpu::BindGroup; 2],
-    field_density: [wgpu::BindGroup; 2],
-    field_temperature: [wgpu::BindGroup; 2],
-    field_age: [wgpu::BindGroup; 2],
-    max_speed: [wgpu::BindGroup; 2],
 }
 
 /// The layouts the advection bind groups are built from, one a slab.
@@ -204,7 +187,6 @@ pub struct GpuSolver {
     grid: Grid,
     cells: u32,
     uniform: wgpu::Buffer,
-    uniform_group: wgpu::BindGroup,
     level_dims: Vec<[u32; 3]>,
     density_texture: wgpu::Texture,
     temperature_texture: wgpu::Texture,
@@ -219,7 +201,6 @@ pub struct GpuSolver {
     last_substeps: u32,
     pipelines: Pipelines,
     buffers: Buffers,
-    bindings: BindGroups,
     force: force::ForcePass,
     inject: inject::InjectPass,
     /// The largest storage buffer the device allows, capped by the slab limit.
@@ -239,6 +220,18 @@ pub struct GpuSolver {
     forces_layout: wgpu::BindGroupLayout,
     curl_layout: wgpu::BindGroupLayout,
     divergence_layout: wgpu::BindGroupLayout,
+    /// The layouts the per-slab turbulence, outflow, combustion, relax,
+    /// sanitize, emit, field copy and CFL groups are built from.
+    turbulence_layout: wgpu::BindGroupLayout,
+    scalars_step_layout: wgpu::BindGroupLayout,
+    sanitize_layout: wgpu::BindGroupLayout,
+    emit_layout: wgpu::BindGroupLayout,
+    field_layout: wgpu::BindGroupLayout,
+    max_speed_layout: wgpu::BindGroupLayout,
+    /// The texture each field is copied into for the renderer, one slab a pass.
+    density_view: wgpu::TextureView,
+    temperature_view: wgpu::TextureView,
+    age_view: wgpu::TextureView,
     /// The layouts the per-slab boundary and gradient groups are built from.
     boundaries_layout: wgpu::BindGroupLayout,
     gradient_layout: wgpu::BindGroupLayout,
@@ -325,10 +318,14 @@ impl GpuSolver {
         let cells_u32 = u32::try_from(cells)
             .map_err(|_| GpuError::Sim(SimError::InvalidParameter { field: "grid.size" }))?;
         let bytes = cells as u64 * 4;
-        if bytes > device.limits().max_buffer_size {
-            return Err(GpuError::BufferTooLarge {
-                size: bytes,
-                limit: device.limits().max_buffer_size,
+        // Every field is cut into z slabs, so a grid may hold far more than one
+        // buffer. What still has to fit is the 3D texture each field is copied
+        // into for the renderer, and the 32 bits a cell index needs.
+        let texture_limit = device.limits().max_texture_dimension_3d;
+        if let Some(&axis) = grid.size.iter().find(|&&n| n > texture_limit) {
+            return Err(GpuError::TextureTooLarge {
+                axis,
+                limit: texture_limit,
             });
         }
         // One field a cell. A field's slabs follow the device's own limits, not
@@ -364,15 +361,6 @@ impl GpuSolver {
                 count: None,
             }],
         });
-        let uniform_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("solver uniform group"),
-            layout: &uniform_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
-
         let mut level_dims = vec![grid.size];
         loop {
             let current = *level_dims.last().expect("level");
@@ -540,12 +528,6 @@ impl GpuSolver {
                 field_plane,
             ),
         ];
-        // The noise fields bound as a fixed three-buffer array by the emitter.
-        let noise_singles = [
-            noise_buffers[0].single().clone(),
-            noise_buffers[1].single().clone(),
-            noise_buffers[2].single().clone(),
-        ];
         let buffers = Buffers {
             velocity,
             scalars,
@@ -667,25 +649,19 @@ impl GpuSolver {
                     (14, false),
                 ],
             ),
-            outflow: storage_layout(
+            // The outflow, combustion and relax passes read and write the same
+            // cells, so one dispatch does all three and the layout holds the
+            // union of what they touch.
+            scalars_step: storage_layout(
                 &device,
-                "outflow layout",
-                &[(15, false), (16, false), (17, false), (33, true)],
-            ),
-            combustion: storage_layout(
-                &device,
-                "combustion layout",
-                &[(15, false), (16, false), (17, false)],
-            ),
-            relax: storage_layout(
-                &device,
-                "relax layout",
+                "scalars step layout",
                 &[
                     (12, false),
                     (13, false),
                     (14, false),
                     (15, false),
                     (16, false),
+                    (17, false),
                 ],
             ),
             sanitize: storage_layout(
@@ -882,21 +858,13 @@ impl GpuSolver {
                 &layouts.gradient,
                 "gradient",
             ),
-            outflow: pipeline(
+            scalars_step: pipeline(
                 &device,
                 &shader,
                 &uniform_layout,
-                &layouts.outflow,
-                "outflow",
+                &layouts.scalars_step,
+                "scalars_step",
             ),
-            combustion: pipeline(
-                &device,
-                &shader,
-                &uniform_layout,
-                &layouts.combustion,
-                "combustion",
-            ),
-            relax: pipeline(&device, &shader, &uniform_layout, &layouts.relax, "relax"),
             sanitize: pipeline(
                 &device,
                 &shader,
@@ -938,6 +906,11 @@ impl GpuSolver {
         let boundaries_layout = layouts.boundaries.clone();
         let gradient_layout = layouts.gradient.clone();
         let forces_layout = layouts.forces.clone();
+        // The passes that run once a slab too keep their layouts, so a bind
+        // group can be made for each slab of a cut field.
+        let turbulence_layout = layouts.turbulence.clone();
+        let scalars_step_layout = layouts.scalars_step.clone();
+        let sanitize_layout = layouts.sanitize.clone();
         // Jacobi runs once a slab at every level. Each slab owns a grid uniform
         // with its first plane and its depth, and a uniform group over it; the
         // bind groups over pressure and right-hand side are built per sweep.
@@ -1019,205 +992,6 @@ impl GpuSolver {
             })
             .collect();
 
-        let bindings = BindGroups {
-            turbulence: [
-                bind_group(
-                    &device,
-                    &layouts.turbulence,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (23, &buffers.noise[0]),
-                        (24, &buffers.noise[1]),
-                        (25, &buffers.noise[2]),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.turbulence,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (23, &buffers.noise[0]),
-                        (24, &buffers.noise[1]),
-                        (25, &buffers.noise[2]),
-                    ],
-                ),
-            ],
-            outflow: [
-                bind_group(
-                    &device,
-                    &layouts.outflow,
-                    &[
-                        (15, &buffers.scalars[0].density),
-                        (16, &buffers.scalars[0].temperature),
-                        (17, &buffers.scalars[0].fuel),
-                        (33, &buffers.velocity[0].y),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.outflow,
-                    &[
-                        (15, &buffers.scalars[1].density),
-                        (16, &buffers.scalars[1].temperature),
-                        (17, &buffers.scalars[1].fuel),
-                        (33, &buffers.velocity[1].y),
-                    ],
-                ),
-            ],
-            combustion: [
-                bind_group(
-                    &device,
-                    &layouts.combustion,
-                    &[
-                        (15, &buffers.scalars[0].density),
-                        (16, &buffers.scalars[0].temperature),
-                        (17, &buffers.scalars[0].fuel),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.combustion,
-                    &[
-                        (15, &buffers.scalars[1].density),
-                        (16, &buffers.scalars[1].temperature),
-                        (17, &buffers.scalars[1].fuel),
-                    ],
-                ),
-            ],
-            relax: [
-                bind_group(
-                    &device,
-                    &layouts.relax,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (15, &buffers.scalars[0].density),
-                        (16, &buffers.scalars[0].temperature),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.relax,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (15, &buffers.scalars[1].density),
-                        (16, &buffers.scalars[1].temperature),
-                    ],
-                ),
-            ],
-            sanitize: [
-                bind_group(
-                    &device,
-                    &layouts.sanitize,
-                    &[
-                        (12, &buffers.velocity[0].x),
-                        (13, &buffers.velocity[0].y),
-                        (14, &buffers.velocity[0].z),
-                        (15, &buffers.scalars[0].density),
-                        (16, &buffers.scalars[0].temperature),
-                        (17, &buffers.scalars[0].fuel),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &layouts.sanitize,
-                    &[
-                        (12, &buffers.velocity[1].x),
-                        (13, &buffers.velocity[1].y),
-                        (14, &buffers.velocity[1].z),
-                        (15, &buffers.scalars[1].density),
-                        (16, &buffers.scalars[1].temperature),
-                        (17, &buffers.scalars[1].fuel),
-                    ],
-                ),
-            ],
-            emit: [
-                emit_bind_group(
-                    &device,
-                    &emit_layout,
-                    &buffers.scalars[0].density,
-                    &buffers.scalars[0].temperature,
-                    &buffers.velocity[0].y,
-                    &buffers.scalars[0].age,
-                    &noise_singles,
-                    &buffers.noise[0],
-                    &density_view,
-                ),
-                emit_bind_group(
-                    &device,
-                    &emit_layout,
-                    &buffers.scalars[1].density,
-                    &buffers.scalars[1].temperature,
-                    &buffers.velocity[1].y,
-                    &buffers.scalars[1].age,
-                    &noise_singles,
-                    &buffers.noise[0],
-                    &density_view,
-                ),
-            ],
-            field_density: [
-                field_bind_group(
-                    &device,
-                    &field_layout,
-                    &buffers.scalars[0].density,
-                    &density_view,
-                ),
-                field_bind_group(
-                    &device,
-                    &field_layout,
-                    &buffers.scalars[1].density,
-                    &density_view,
-                ),
-            ],
-            field_temperature: [
-                field_bind_group(
-                    &device,
-                    &field_layout,
-                    &buffers.scalars[0].temperature,
-                    &temperature_view,
-                ),
-                field_bind_group(
-                    &device,
-                    &field_layout,
-                    &buffers.scalars[1].temperature,
-                    &temperature_view,
-                ),
-            ],
-            field_age: [
-                field_bind_group(&device, &field_layout, &buffers.scalars[0].age, &age_view),
-                field_bind_group(&device, &field_layout, &buffers.scalars[1].age, &age_view),
-            ],
-            max_speed: [
-                bind_group(
-                    &device,
-                    &max_speed_layout,
-                    &[
-                        (0, &buffers.velocity[0].x),
-                        (1, &buffers.velocity[0].y),
-                        (2, &buffers.velocity[0].z),
-                        (3, &max_speed_buffer),
-                    ],
-                ),
-                bind_group(
-                    &device,
-                    &max_speed_layout,
-                    &[
-                        (0, &buffers.velocity[1].x),
-                        (1, &buffers.velocity[1].y),
-                        (2, &buffers.velocity[1].z),
-                        (3, &max_speed_buffer),
-                    ],
-                ),
-            ],
-        };
-
         let force = force::ForcePass::new(
             &device,
             &buffers.velocity,
@@ -1258,14 +1032,13 @@ impl GpuSolver {
             buffer_limit,
             &uniform_layout,
         );
-        let zero = vec![0.0f32; cells];
+        let zero = Vec::new();
         Ok(Self {
             device,
             queue,
             grid,
             cells: cells_u32,
             uniform,
-            uniform_group,
             level_dims,
             density_texture,
             temperature_texture,
@@ -1280,7 +1053,6 @@ impl GpuSolver {
             last_substeps: 1,
             pipelines,
             buffers,
-            bindings,
             force,
             inject,
             buffer_limit,
@@ -1295,6 +1067,15 @@ impl GpuSolver {
             boundaries_layout,
             gradient_layout,
             forces_layout,
+            turbulence_layout,
+            scalars_step_layout,
+            sanitize_layout,
+            emit_layout,
+            field_layout,
+            max_speed_layout,
+            density_view: density_view.clone(),
+            temperature_view: temperature_view.clone(),
+            age_view: age_view.clone(),
             smooth_runs,
             smooth_uniforms,
             smooth_groups,
@@ -1304,12 +1085,12 @@ impl GpuSolver {
             mask,
             parity: false,
             noise_seed: None,
-            noise_potential: vec![[0.0; 3]; cells],
-            noise_field: vec![[0.0; 3]; cells],
+            noise_potential: Vec::new(),
+            noise_field: Vec::new(),
             host_x: zero.clone(),
             host_y: zero.clone(),
             host_z: zero.clone(),
-            host_noise: [vec![0.0; cells], vec![0.0; cells], vec![0.0; cells]],
+            host_noise: [Vec::new(), Vec::new(), Vec::new()],
         })
     }
 
@@ -1401,11 +1182,7 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("plume emitter"),
             });
-        self.run(
-            &mut encoder,
-            &self.pipelines.emit,
-            &self.bindings.emit[self.parity as usize],
-        );
+        self.encode_emit(&mut encoder);
         self.queue.submit(Some(encoder.finish()));
     }
 
@@ -1445,11 +1222,7 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("CFL reduction"),
             });
-        self.run(
-            &mut encoder,
-            &self.pipelines.max_speed,
-            &self.bindings.max_speed[self.parity as usize],
-        );
+        self.encode_max_speed(&mut encoder);
         encoder.copy_buffer_to_buffer(&self.max_speed_buffer, 0, &self.max_speed_readback, 0, 4);
         let index = self.queue.submit(Some(encoder.finish()));
         let slice = self.max_speed_readback.slice(..);
@@ -1481,23 +1254,90 @@ impl GpuSolver {
         Ok(((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1)))
     }
 
+    /// Records the CFL reduction once for each slab.
+    ///
+    /// The pass reads the velocity of the cell it is handed and folds its speed
+    /// into one atomic maximum, so every slab writes the same place.
+    fn encode_max_speed(&self, encoder: &mut wgpu::CommandEncoder) {
+        let current = self.parity as usize;
+        let velocity = &self.buffers.velocity[current];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.max_speed_layout,
+                &[
+                    (0, velocity.x.slab(slab)),
+                    (1, velocity.y.slab(slab)),
+                    (2, velocity.z.slab(slab)),
+                    (3, &self.max_speed_buffer),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.max_speed,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+    }
+
+    /// Copies the three fields the renderer shows into their textures, one
+    /// slab a dispatch.
+    ///
+    /// The shader writes the texture at the cell's own place, so a slab fills
+    /// its own stretch of the texture and nothing is copied twice.
     fn encode_fields(&self, encoder: &mut wgpu::CommandEncoder) {
         let parity = self.parity as usize;
-        self.run(
-            encoder,
-            &self.pipelines.field_to_texture,
-            &self.bindings.field_density[parity],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.field_to_texture,
-            &self.bindings.field_temperature[parity],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.field_to_texture,
-            &self.bindings.field_age[parity],
-        );
+        let scalars = &self.buffers.scalars[parity];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let uniform = &self.advect_groups[slab as usize];
+            for (field, view) in [
+                (&scalars.density, &self.density_view),
+                (&scalars.temperature, &self.temperature_view),
+                (&scalars.age, &self.age_view),
+            ] {
+                let group =
+                    field_bind_group(&self.device, &self.field_layout, field.slab(slab), view);
+                self.run_with(encoder, &self.pipelines.field_to_texture, uniform, &group);
+            }
+        }
+    }
+
+    /// Records the emitter once for each slab.
+    ///
+    /// The emitter writes the cells around its source, so each slab takes its
+    /// noise and its scalars from its own buffers, and the shader skips the
+    /// planes that are not its own.
+    fn encode_emit(&self, encoder: &mut wgpu::CommandEncoder) {
+        let current = self.parity as usize;
+        let scalars = &self.buffers.scalars[current];
+        let velocity_y = &self.buffers.velocity[current].y;
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = emit_bind_group(
+                &self.device,
+                &self.emit_layout,
+                scalars.density.slab(slab),
+                scalars.temperature.slab(slab),
+                velocity_y.slab(slab),
+                scalars.age.slab(slab),
+                [
+                    self.buffers.noise[0].slab(slab),
+                    self.buffers.noise[1].slab(slab),
+                    self.buffers.noise[2].slab(slab),
+                ],
+                self.buffers.noise[0].slab(slab),
+                &self.density_view,
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.emit,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
     }
 
     /// The density buffer for the current ping-pong parity, as an `f32`
@@ -1561,26 +1401,30 @@ impl GpuSolver {
     /// once for the mapping callback instead of spinning.
     pub fn read_volume(&self) -> Result<Volume, GpuError> {
         let cells = self.cells as usize;
-        let field_bytes = cells as u64 * 4;
-        let total = field_bytes * 5;
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("volume readback"),
-            size: total,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let current = self.parity as usize;
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("volume readback copy"),
-            });
         let plan = self.buffers.scalars[current].density.slabs();
         let cell_count = self.cells as u64;
+        let mut volume = Volume {
+            density: vec![0.0; cells],
+            temperature: vec![0.0; cells],
+            velocity: vec![[0.0; 3]; cells],
+        };
+        // One slab a staging round, so the copy never needs a buffer as large as
+        // the whole field. A grid cut into slabs stays under the device limit.
         for index in 0..plan.count {
             let (start, length) = plan.range(index, cell_count);
-            let offset = start * 4;
             let bytes = length * 4;
+            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("volume readback"),
+                size: (bytes * 5).max(4),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("volume readback copy"),
+                });
             for (field, layer) in [
                 (&self.buffers.velocity[current].x, 0u64),
                 (&self.buffers.velocity[current].y, 1),
@@ -1588,17 +1432,30 @@ impl GpuSolver {
                 (&self.buffers.scalars[current].density, 3),
                 (&self.buffers.scalars[current].temperature, 4),
             ] {
-                encoder.copy_buffer_to_buffer(
-                    field.slab(index),
-                    0,
-                    &staging,
-                    layer * field_bytes + offset,
-                    bytes,
-                );
+                encoder.copy_buffer_to_buffer(field.slab(index), 0, &staging, layer * bytes, bytes);
+            }
+            let index = self.queue.submit(Some(encoder.finish()));
+            let floats = self.read_chunk(index, &staging)?;
+            let count = length as usize;
+            for i in 0..count {
+                let at = start as usize + i;
+                volume.velocity[at] = [floats[i], floats[count + i], floats[2 * count + i]];
+                volume.density[at] = floats[3 * count + i];
+                volume.temperature[at] = floats[4 * count + i];
             }
         }
-        let index = self.queue.submit(Some(encoder.finish()));
+        Ok(volume)
+    }
 
+    /// Submits the copies already recorded into `staging` and reads it back.
+    ///
+    /// The staging buffer is at most one slab, so a readback never wants a
+    /// buffer larger than the device allows.
+    fn read_chunk(
+        &self,
+        index: wgpu::SubmissionIndex,
+        staging: &wgpu::Buffer,
+    ) -> Result<Vec<f32>, GpuError> {
         let slice = staging.slice(..);
         let (sender, receiver) = mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
@@ -1614,25 +1471,14 @@ impl GpuSolver {
             .recv()
             .map_err(|error| GpuError::Readback(error.to_string()))?
             .map_err(|error| GpuError::Readback(format!("{error:?}")))?;
-
         let view = slice
             .get_mapped_range()
             .map_err(|error| GpuError::Readback(error.to_string()))?;
         let floats: &[f32] = bytemuck::cast_slice(&view[..]);
-        let density = floats[3 * cells..4 * cells].to_vec();
-        let temperature = floats[4 * cells..5 * cells].to_vec();
-        let mut velocity = Vec::with_capacity(cells);
-        for i in 0..cells {
-            velocity.push([floats[i], floats[cells + i], floats[2 * cells + i]]);
-        }
+        let out = floats.to_vec();
         drop(view);
         staging.unmap();
-
-        Ok(Volume {
-            density,
-            temperature,
-            velocity,
-        })
+        Ok(out)
     }
 
     /// The pressure of the last projection, one entry per cell, in grid units.
@@ -2049,10 +1895,11 @@ impl GpuSolver {
     ///
     /// `runs` are the runs of the field's own level, so a coarse level takes
     /// its haloes from its own slabs and not from the fine ones. The low halo
-    /// is the last plane of the slab before it, and the high halo is the first
-    /// plane of the slab after it. At the ends of the grid there is no
-    /// neighbour, and the sampler clamps to the edge, so that halo is left as
-    /// it is.
+    /// is the last planes of the slab before it, and the high halo is the first
+    /// planes of the slab after it. Two planes are copied each way: advection
+    /// samples up to two cells away, so one plane is not always enough. At the
+    /// ends of the grid there is no neighbour, and the sampler clamps to the
+    /// edge, so that halo is left as it is.
     fn encode_field_halo(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -2060,30 +1907,44 @@ impl GpuSolver {
         run: &slab_pass::SlabRun,
         runs: &[slab_pass::SlabRun],
     ) {
+        /// Planes copied at each end of a slab.
+        const HALO_PLANES: u64 = 2;
         let plane = field.plane();
         let plane_bytes = plane * 4;
         let body = u64::from(run.depth) * plane;
         let target = field.slab(run.index);
-        // The plane below the slab is the last plane of the slab before it.
+        // The planes below the slab are the last planes of the slab before it,
+        // nearest plane first.
         if let Some(previous) = run.index.checked_sub(1) {
             let depth = u64::from(runs[previous as usize].depth);
             let source = field.slab(previous);
-            if !std::ptr::eq(source, target) && depth > 0 {
-                encoder.copy_buffer_to_buffer(
-                    source,
-                    (depth - 1) * plane * 4,
-                    target,
-                    body * 4,
-                    plane_bytes,
-                );
+            if !std::ptr::eq(source, target) {
+                for step in 0..HALO_PLANES.min(depth) {
+                    encoder.copy_buffer_to_buffer(
+                        source,
+                        (depth - 1 - step) * plane * 4,
+                        target,
+                        (body + step * plane) * 4,
+                        plane_bytes,
+                    );
+                }
             }
         }
-        // The plane above the slab is the first plane of the slab after it.
+        // The planes above the slab are the first planes of the slab after it.
         let next = run.index + 1;
         if (next as usize) < runs.len() {
+            let depth = u64::from(runs[next as usize].depth);
             let source = field.slab(next);
             if !std::ptr::eq(source, target) {
-                encoder.copy_buffer_to_buffer(source, 0, target, (body + plane) * 4, plane_bytes);
+                for step in 0..HALO_PLANES.min(depth) {
+                    encoder.copy_buffer_to_buffer(
+                        source,
+                        step * plane * 4,
+                        target,
+                        (body + (HALO_PLANES + step) * plane) * 4,
+                        plane_bytes,
+                    );
+                }
             }
         }
     }
@@ -2259,46 +2120,29 @@ impl GpuSolver {
     /// Reads one f32 field back, slab by slab, into grid order.
     fn read_field(&self, field: &field_list::FieldList) -> Result<Vec<f32>, GpuError> {
         let cells = self.cells as usize;
-        let bytes = cells as u64 * 4;
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("field readback"),
-            size: bytes,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("field readback copy"),
-            });
         let plan = field.slabs();
+        let mut out = vec![0.0f32; cells];
+        // One slab a staging round, so the copy stays under the device limit.
         for index in 0..plan.count {
             let (start, length) = plan.range(index, cells as u64);
-            encoder.copy_buffer_to_buffer(field.slab(index), 0, &staging, start * 4, length * 4);
+            let bytes = length * 4;
+            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("field readback"),
+                size: bytes.max(4),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("field readback copy"),
+                });
+            encoder.copy_buffer_to_buffer(field.slab(index), 0, &staging, 0, bytes);
+            let submission = self.queue.submit(Some(encoder.finish()));
+            let floats = self.read_chunk(submission, &staging)?;
+            let count = length as usize;
+            out[start as usize..start as usize + count].copy_from_slice(&floats[..count]);
         }
-        let index = self.queue.submit(Some(encoder.finish()));
-        let slice = staging.slice(..);
-        let (sender, receiver) = mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: None,
-            })
-            .map_err(|error| GpuError::Readback(error.to_string()))?;
-        receiver
-            .recv()
-            .map_err(|error| GpuError::Readback(error.to_string()))?
-            .map_err(|error| GpuError::Readback(format!("{error:?}")))?;
-        let view = slice
-            .get_mapped_range()
-            .map_err(|error| GpuError::Readback(error.to_string()))?;
-        let floats: &[f32] = bytemuck::cast_slice(&view[..]);
-        let out = floats[..cells.min(floats.len())].to_vec();
-        drop(view);
-        staging.unmap();
         Ok(out)
     }
 
@@ -2395,6 +2239,12 @@ impl GpuSolver {
         }
 
         if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
+            let cells = self.cells as usize;
+            self.noise_potential.resize(cells, [0.0; 3]);
+            self.noise_field.resize(cells, [0.0; 3]);
+            for host in &mut self.host_noise {
+                host.resize(cells, 0.0);
+            }
             noise::build(
                 self.grid.size,
                 p.turbulence_seed,
@@ -2419,6 +2269,9 @@ impl GpuSolver {
 
     fn upload_volume(&mut self, vol: &Volume) {
         let cells = self.cells as usize;
+        for host in [&mut self.host_x, &mut self.host_y, &mut self.host_z] {
+            host.resize(cells, 0.0);
+        }
         for i in 0..cells {
             self.host_x[i] = vol.velocity[i][0];
             self.host_y[i] = vol.velocity[i][1];
@@ -2435,14 +2288,96 @@ impl GpuSolver {
         write_field(&self.queue, &scalars.temperature, cells, &vol.temperature);
     }
 
+    /// Records the sanitize pass once for each slab.
+    ///
+    /// The pass only reads and writes the cell it is handed, so it needs no
+    /// halo planes and only its own bounds.
     fn encode_sanitize(&self, encoder: &mut wgpu::CommandEncoder) {
-        self.run(
-            encoder,
-            &self.pipelines.sanitize,
-            &self.bindings.sanitize[self.parity as usize],
-        );
+        let current = self.parity as usize;
+        let velocity = &self.buffers.velocity[current];
+        let scalars = &self.buffers.scalars[current];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.sanitize_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (15, scalars.density.slab(slab)),
+                    (16, scalars.temperature.slab(slab)),
+                    (17, scalars.fuel.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.sanitize,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
     }
 
+    /// Records the turbulence pass once for each slab.
+    ///
+    /// The pass adds the noise of the same cell to the velocity, so it reads no
+    /// neighbour and needs no halo planes.
+    fn encode_turbulence(&self, encoder: &mut wgpu::CommandEncoder, current: usize) {
+        let velocity = &self.buffers.velocity[current];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.turbulence_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (23, self.buffers.noise[0].slab(slab)),
+                    (24, self.buffers.noise[1].slab(slab)),
+                    (25, self.buffers.noise[2].slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.turbulence,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+    }
+
+    /// Records the outflow, combustion and cooling passes once for each slab.
+    ///
+    /// The three passes read and write only the cell they are handed, so one
+    /// dispatch runs all three in the order the step needs: the top plane
+    /// loses what leaves, the fuel burns, then the flow cools and damps.
+    fn encode_scalars_step(&self, encoder: &mut wgpu::CommandEncoder, current: usize) {
+        let velocity = &self.buffers.velocity[current];
+        let scalars = &self.buffers.scalars[current];
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.scalars_step_layout,
+                &[
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (15, scalars.density.slab(slab)),
+                    (16, scalars.temperature.slab(slab)),
+                    (17, scalars.fuel.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.scalars_step,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+    }
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
         self.encode_advect(encoder);
         self.parity = !self.parity;
@@ -2460,11 +2395,7 @@ impl GpuSolver {
             }
         }
         if p.turbulence != 0.0 {
-            self.run(
-                encoder,
-                &self.pipelines.turbulence,
-                &self.bindings.turbulence[current],
-            );
+            self.encode_turbulence(encoder, current);
         }
         self.encode_boundaries(encoder, current);
 
@@ -2474,6 +2405,14 @@ impl GpuSolver {
             &self.buffers.divergence,
             &self.buffers.levels[0].rhs,
         );
+        for run in &self.smooth_runs[0] {
+            self.encode_field_halo(
+                encoder,
+                &self.buffers.levels[0].rhs,
+                run,
+                &self.smooth_runs[0],
+            );
+        }
         for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
             encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
         }
@@ -2481,21 +2420,7 @@ impl GpuSolver {
         self.encode_gradient(encoder, current);
         self.encode_boundaries(encoder, current);
 
-        self.run(
-            encoder,
-            &self.pipelines.outflow,
-            &self.bindings.outflow[current],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.combustion,
-            &self.bindings.combustion[current],
-        );
-        self.run(
-            encoder,
-            &self.pipelines.relax,
-            &self.bindings.relax[current],
-        );
+        self.encode_scalars_step(encoder, current);
         self.encode_boundaries(encoder, current);
     }
 
@@ -2704,25 +2629,6 @@ impl GpuSolver {
         );
     }
 
-    fn run(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        pipeline: &wgpu::ComputePipeline,
-        bind_group: &wgpu::BindGroup,
-    ) {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: None,
-            timestamp_writes: None,
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &self.uniform_group, &[]);
-        pass.set_bind_group(1, bind_group, &[]);
-        let dispatch_x = self.grid.size[0].div_ceil(WORKGROUP.0);
-        let dispatch_y = self.grid.size[1].div_ceil(WORKGROUP.1);
-        let dispatch_z = self.grid.size[2].div_ceil(WORKGROUP.2);
-        pass.dispatch_workgroups(dispatch_x, dispatch_y, dispatch_z);
-    }
-
     fn wait(&self, index: wgpu::SubmissionIndex) -> Result<(), GpuError> {
         self.device
             .poll(wgpu::PollType::Wait {
@@ -2853,7 +2759,7 @@ fn emit_bind_group(
     temperature: &wgpu::Buffer,
     velocity_y: &wgpu::Buffer,
     age: &wgpu::Buffer,
-    noise: &[wgpu::Buffer; 3],
+    noise: [&wgpu::Buffer; 3],
     field: &wgpu::Buffer,
     texture: &wgpu::TextureView,
 ) -> wgpu::BindGroup {

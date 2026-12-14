@@ -45,7 +45,7 @@ fn cell_address(global: u32) -> u32 {
     if (z < u.slab_start) {
         return body + (u.slab_start - 1u - z) * plane + in_plane;
     }
-    return body + plane + (z - u.slab_start - depth) * plane + in_plane;
+    return body + 2u * plane + (z - u.slab_start - depth) * plane + in_plane;
 }
 
 @compute @workgroup_size(8, 8, 2)

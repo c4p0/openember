@@ -28,8 +28,8 @@ impl FieldList {
     /// The limit is held under [`SLAB_LIMIT`] too, so a device that allows
     /// more still gets slabs of a sane size.
     ///
-    /// A slab keeps room for its two halo planes, so its planes are what is
-    /// left of the limit after those two. The depth is even, so a coarser
+    /// A slab keeps room for its halo planes, two at each end, so its planes
+    /// are what is left of the limit after those four. The depth is even, so a coarser
     /// multigrid level can halve it and stay a whole number of planes: its
     /// slabs then hold the coarse planes of one slab of the level below.
     pub fn plan(cells: u64, bytes_per_cell: u64, limit: u64, plane: u64) -> SlabPlan {
@@ -46,7 +46,10 @@ impl FieldList {
             .checked_div(plane_cells)
             .unwrap_or(0)
             .max(1);
-        let mut depth = usable.saturating_sub(2).max(1).min(planes);
+        let mut depth = usable
+            .saturating_sub(2 * super::fields::HALO_CELLS)
+            .max(1)
+            .min(planes);
         if depth > 1 {
             depth -= depth % 2;
         }
@@ -110,7 +113,8 @@ impl FieldList {
             } else {
                 label.to_string()
             };
-            let block = length + 2 * plane_cells;
+            // Two planes of halo at each end: advection samples two cells away.
+            let block = length + 2 * super::fields::HALO_CELLS * plane_cells;
             buffers.push(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(&suffix),
                 size: (block * bytes_per_cell).max(4),
@@ -144,7 +148,7 @@ impl FieldList {
 
     /// Where a slab's high halo plane starts, in cells.
     pub fn high_halo(&self, index: u32, cells: u64) -> u64 {
-        self.low_halo(index, cells) + self.plane
+        self.low_halo(index, cells) + super::fields::HALO_CELLS * self.plane
     }
 
     /// The plan the list was built from.
@@ -229,10 +233,11 @@ mod tests {
 
     #[test]
     fn a_coarse_level_halves_the_planes_of_the_level_below() {
-        // The fine level gets 14 planes a slab at 64 KB and 32³.
+        // The fine level gets 12 planes a slab at 64 KB and 32³: 16 planes fit
+        // the limit and four of them are halo.
         let fine = FieldList::plan(cells(32), 4, 64 * 1024, 32 * 32);
         let planes = fine.cells_per_slab / (32 * 32);
-        assert_eq!(planes, 14);
+        assert_eq!(planes, 12);
         // A 16³ level planned at half that depth has the same number of slabs
         // as the fine level, one for each fine slab.
         let half = (planes / 2) as u32;

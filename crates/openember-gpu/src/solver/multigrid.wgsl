@@ -36,7 +36,7 @@ fn slab_address(grid: vec3<u32>, slab_start: u32, slab_depth: u32, global: u32) 
     if (z < slab_start) {
         return body + (slab_start - 1u - z) * plane + in_plane;
     }
-    return body + plane + (z - slab_start - depth) * plane + in_plane;
+    return body + 2u * plane + (z - slab_start - depth) * plane + in_plane;
 }
 
 // The fine level of the pair: the grid this pass reads and writes.
