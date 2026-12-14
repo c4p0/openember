@@ -188,6 +188,109 @@ fn a_duplicate_gets_a_unique_title() {
 }
 
 #[test]
+fn a_preset_in_a_sub_folder_is_listed_with_its_folder() {
+    let dir = folder("subfolders");
+    let settings = Settings::default();
+    let document = presets::candle_document();
+    let path = openember_library::save::save_preset_in(
+        &dir,
+        "fire",
+        &document,
+        "Nested Candle",
+        "in a folder",
+        &["fire".to_string()],
+    )
+    .expect("save");
+    assert!(path.starts_with(dir.join("fire")), "{}", path.display());
+
+    let library = Library::load(&dir, &settings);
+    let saved = library
+        .presets
+        .iter()
+        .find(|preset| preset.title == "Nested Candle")
+        .expect("the nested preset is listed");
+    assert_eq!(saved.folder, "fire");
+    assert!(!saved.builtin);
+    // A shipped preset has no folder of its own.
+    let builtin = library
+        .presets
+        .iter()
+        .find(|preset| preset.builtin)
+        .expect("a shipped preset");
+    assert_eq!(builtin.folder, "");
+    // The document of the nested preset loads through the same call.
+    let again = library.document(&saved.id).expect("read the nested preset");
+    assert_eq!(again.name, "Nested Candle");
+}
+
+/// The older build wrote the bare document into a `.oeg` file. It still lists
+/// and still opens.
+#[test]
+fn an_old_oeg_preset_still_loads() {
+    let dir = folder("oldfiles");
+    let document = presets::candle_document();
+    let old = dir.join("old_candle.oeg");
+    std::fs::write(&old, document.to_json().expect("json")).expect("write");
+
+    let library = Library::load(&dir, &Settings::default());
+    let listed = library
+        .presets
+        .iter()
+        .find(|preset| preset.id == "old_candle")
+        .expect("the old file is listed");
+    assert_eq!(listed.folder, "");
+    let loaded = library.document("old_candle").expect("the old file opens");
+    assert_eq!(loaded.name, document.name);
+    assert_eq!(loaded.graph.nodes().len(), document.graph.nodes().len());
+}
+
+/// A `.ember` file written by the project saver is a preset too.
+#[test]
+fn a_project_file_is_a_preset() {
+    let dir = folder("projects");
+    std::fs::create_dir_all(dir.join("smoke")).expect("folder");
+    let mut document = presets::candle_document();
+    document.name = "Project Preset".to_string();
+    openember_graph::Project::new(document)
+        .save(&dir.join("smoke/project_preset.ember"))
+        .expect("save");
+
+    let library = Library::load(&dir, &Settings::default());
+    let listed = library
+        .presets
+        .iter()
+        .find(|preset| preset.id == "project_preset")
+        .expect("the project file is listed");
+    assert_eq!(listed.folder, "smoke");
+    assert_eq!(listed.title, "Project Preset");
+    let loaded = library.document("project_preset").expect("read the file");
+    assert_eq!(loaded.name, "Project Preset");
+}
+
+/// One broken file never hides the rest of the library.
+#[test]
+fn a_broken_file_is_skipped() {
+    let dir = folder("broken");
+    std::fs::write(dir.join("broken.ember"), "{not json").expect("write");
+    let document = presets::candle_document();
+    openember_library::save::save_preset(&dir, &document, "Good One", "fine", &[]).expect("save");
+
+    let library = Library::load(&dir, &Settings::default());
+    assert_eq!(
+        library.presets.len(),
+        presets::catalogue().len() + 1,
+        "the broken file is not listed"
+    );
+    assert!(
+        library
+            .presets
+            .iter()
+            .any(|preset| preset.title == "Good One"),
+        "the good file is still there"
+    );
+}
+
+#[test]
 fn a_thumbnail_key_changes_when_the_scene_changes() {
     let document = presets::candle_document();
     let key = thumbnail_key(&document);

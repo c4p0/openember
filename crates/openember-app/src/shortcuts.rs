@@ -64,6 +64,11 @@ pub enum Command {
     OpenCommands,
     OpenParameters,
     OpenProjects,
+    // Project files
+    NewProject,
+    OpenProject,
+    SaveProject,
+    SaveProjectAs,
     // Edit and app
     Undo,
     Redo,
@@ -84,17 +89,20 @@ pub enum Section {
     Camera,
     /// The node graph and the node details.
     Graph,
+    /// The project file.
+    Project,
     /// Editing and the app.
     Edit,
 }
 
 impl Section {
     /// The sections in display order.
-    pub const ALL: [Section; 5] = [
+    pub const ALL: [Section; 6] = [
         Self::Timeline,
         Self::Viewport,
         Self::Camera,
         Self::Graph,
+        Self::Project,
         Self::Edit,
     ];
 
@@ -105,6 +113,7 @@ impl Section {
             Self::Viewport => "Viewport",
             Self::Camera => "Camera",
             Self::Graph => "Node graph",
+            Self::Project => "Project",
             Self::Edit => "Edit",
         }
     }
@@ -112,7 +121,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 50] = [
+    pub const ALL: [Command; 54] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -157,6 +166,10 @@ impl Command {
         Self::OpenCommands,
         Self::OpenParameters,
         Self::OpenProjects,
+        Self::NewProject,
+        Self::OpenProject,
+        Self::SaveProject,
+        Self::SaveProjectAs,
         Self::Undo,
         Self::Redo,
         Self::RedoAlt,
@@ -212,6 +225,10 @@ impl Command {
             Self::OpenCommands => "command_palette",
             Self::OpenParameters => "parameter_palette",
             Self::OpenProjects => "project_palette",
+            Self::NewProject => "new_project",
+            Self::OpenProject => "open_project",
+            Self::SaveProject => "save_project",
+            Self::SaveProjectAs => "save_project_as",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
@@ -268,6 +285,10 @@ impl Command {
             Self::OpenCommands => "Command palette",
             Self::OpenParameters => "Parameter palette",
             Self::OpenProjects => "Project palette",
+            Self::NewProject => "New project",
+            Self::OpenProject => "Open project",
+            Self::SaveProject => "Save project",
+            Self::SaveProjectAs => "Save project as",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (second key)",
@@ -325,6 +346,10 @@ impl Command {
             Self::OpenCommands => "search and run any command",
             Self::OpenParameters => "search a parameter on any node",
             Self::OpenProjects => "search and open a preset",
+            Self::NewProject => "start a new project",
+            Self::OpenProject => "open a .ember project file",
+            Self::SaveProject => "save the project, with every setting in it",
+            Self::SaveProjectAs => "save the project to another file",
             Self::Undo => "undo the last graph change",
             Self::Redo | Self::RedoAlt => "redo the last graph change",
             Self::Delete | Self::DeleteBack => "delete the selected nodes",
@@ -377,6 +402,9 @@ impl Command {
             | Self::KeyFilter
             | Self::RandomSeeds => Section::Graph,
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
+            Self::NewProject | Self::OpenProject | Self::SaveProject | Self::SaveProjectAs => {
+                Section::Project
+            }
             Self::Undo
             | Self::Redo
             | Self::RedoAlt
@@ -461,8 +489,10 @@ impl Command {
                 alt: false,
             },
             Self::KeyFilter => ctrl(Key::K),
+            // EmberGen saves a project with Ctrl+S, so the random seeds moved
+            // to Ctrl+Shift+R, next to Redo.
             Self::RandomSeeds => Binding {
-                key: Key::S,
+                key: Key::R,
                 ctrl: true,
                 shift: true,
                 alt: false,
@@ -476,6 +506,11 @@ impl Command {
                 shift: true,
                 alt: false,
             },
+            // The project keys, as EmberGen binds them.
+            Self::NewProject => ctrl_shift(Key::N),
+            Self::OpenProject => ctrl(Key::O),
+            Self::SaveProject => ctrl(Key::S),
+            Self::SaveProjectAs => ctrl_shift(Key::S),
             Self::Undo => ctrl(Key::Z),
             Self::Redo => ctrl(Key::Y),
             Self::RedoAlt => Binding {
@@ -939,6 +974,10 @@ impl crate::app::State {
         if self.shortcuts.capture.is_some() || self.egui_ctx.egui_wants_keyboard_input() {
             return;
         }
+        // A delete that waits for an answer takes the keys, not the canvas.
+        if self.project_manager.confirming() {
+            return;
+        }
         let commands = self.keys.pressed(&self.egui_ctx);
         for command in commands {
             self.run_shortcut(command);
@@ -1030,6 +1069,24 @@ impl crate::app::State {
             Command::OpenCommands => self.palette.open(crate::palette::Kind::Command),
             Command::OpenParameters => self.palette.open(crate::palette::Kind::Parameter),
             Command::OpenProjects => self.palette.open(crate::palette::Kind::Project),
+            Command::NewProject => match self.new_project() {
+                Ok(line) => self.menu.message = Some(line),
+                Err(error) => self.menu.message = Some(error),
+            },
+            Command::SaveProject => match self.document_path.clone() {
+                Some(path) => match self.save_project(&path) {
+                    Ok(line) => {
+                        self.recents.touch(&path, &self.document.name, "project");
+                        self.save_recents();
+                        self.menu.message = Some(line);
+                    }
+                    Err(error) => self.menu.message = Some(error),
+                },
+                // No file behind the project yet: the dialog asks for one.
+                None => self.menu.open(crate::app::DialogKind::SaveProject),
+            },
+            Command::SaveProjectAs => self.menu.open(crate::app::DialogKind::SaveProject),
+            Command::OpenProject => self.menu.open(crate::app::DialogKind::OpenProject),
             Command::Quit => self
                 .egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Close),
@@ -1178,6 +1235,33 @@ mod tests {
             }
         }
         assert_eq!(seen.len(), Command::ALL.len());
+    }
+
+    #[test]
+    fn the_project_keys_are_the_embergen_ones() {
+        let keys = KeyMap::default();
+        let text = |command: Command| {
+            keys.binding(command)
+                .map(|binding| binding.label())
+                .unwrap_or_default()
+        };
+        assert_eq!(text(Command::SaveProject), "Ctrl+S");
+        assert_eq!(text(Command::SaveProjectAs), "Ctrl+Shift+S");
+        assert_eq!(text(Command::OpenProject), "Ctrl+O");
+        assert_eq!(text(Command::NewProject), "Ctrl+Shift+N");
+        assert_eq!(text(Command::OpenProjects), "Ctrl+Shift+O");
+        // Random seeds gave Ctrl+Shift+S up to Save project as.
+        assert_eq!(text(Command::RandomSeeds), "Ctrl+Shift+R");
+        for command in [
+            Command::NewProject,
+            Command::OpenProject,
+            Command::SaveProject,
+            Command::SaveProjectAs,
+        ] {
+            assert_eq!(command.section(), Section::Project, "{}", command.label());
+        }
+        // The Shortcuts window lists the section.
+        assert!(Section::ALL.contains(&Section::Project));
     }
 
     #[test]

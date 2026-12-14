@@ -22,11 +22,11 @@ Where everything lives. Start at the top, go down when you need one file.
 | `openember-core` | The grid, the volume arrays and the simulation parameters. No device. |
 | `openember-gpu` | The wgpu solver, the compute passes and `headless()` for a device without a window. |
 | `openember-render` | The raymarch, the nine passes (`pass.rs`), the look settings and the readback. |
-| `openember-graph` | Nodes, links, the document (`document.rs`), presets, compile, particles and variations. |
+| `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`), presets, compile, particles and variations. |
 | `openember-io` | Scene JSON, VDB read and write, and the export loop (`export/`). |
 | `openember-mesh` | Reads an OBJ file into triangles. |
 | `openember-ui` | The Meridian theme pieces that more than one crate draws. |
-| `openember-library` | The preset library, thumbnails and the settings file (`settings.rs`). |
+| `openember-library` | The preset library and its folders, preset saving (`save.rs`), the recent list (`recent.rs`), thumbnails and the settings file (`settings.rs`). |
 | `openember-look` | Reference stills for the look. |
 | `openember-cli` | The `openember-cli` binary, one JSON object a command. |
 | `openember-mcp` | MCP tools over stdio around the CLI. |
@@ -36,7 +36,11 @@ Where everything lives. Start at the top, go down when you need one file.
 
 | File | What it draws or does |
 | --- | --- |
-| `app.rs` | `State`, the tabs, the view modes and `ShotView`. |
+| `app.rs` | `State`, the tabs, the view modes, the menu actions and `ShotView`. |
+| `project_file.rs` | Saves and opens the `.ember` project, and the export window inside it. |
+| `project_manager.rs` | The Project manager window: the grid, the search box, New and Delete. |
+| `start_state.rs` | The start card: Project manager, New project and the recent projects. |
+| `save_preset.rs` | The save-as-preset dialog, with the folder field. |
 | `startup.rs` | Builds the state, opens a preset and sets up a headless picture. |
 | `window.rs` | The event loop and the winit window. |
 | `panels.rs` | The splits, the menu bar, the viewport area, the floating windows. |

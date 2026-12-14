@@ -33,6 +33,23 @@ impl State {
                 self.apply_scene(scene)?;
                 Ok(format!("opened {}", path.display()))
             }
+            MenuAction::SaveProject(path) => {
+                let line = self.save_project(&path)?;
+                self.recents.touch(&path, &self.document.name, "project");
+                self.save_recents();
+                Ok(line)
+            }
+            MenuAction::OpenProject(path) => {
+                let line = self.open_project(path.clone())?;
+                self.recents.touch(&path, &self.document.name, "project");
+                self.save_recents();
+                Ok(line)
+            }
+            MenuAction::NewProject => self.new_project(),
+            MenuAction::OpenManager => {
+                self.project_manager.open = true;
+                Ok("project manager".to_string())
+            }
             MenuAction::ExportVdb(path) => {
                 let volume = self
                     .solver

@@ -17,11 +17,43 @@ pub(crate) fn menu_bar(
     use crate::shortcuts::{Command, tip};
     ui.horizontal(|ui| {
         ui.menu_button("File", |ui| {
-            if ui.button("Save scene…").clicked() {
-                menu.open(DialogKind::SaveScene);
+            if ui
+                .button("New project")
+                .on_hover_text(tip(keys, Command::NewProject, "start a new project"))
+                .clicked()
+            {
+                menu.pending = Some(crate::app::MenuAction::NewProject);
                 ui.close();
             }
-            if ui.button("Open scene…").clicked() {
+            if ui
+                .button("Open project…")
+                .on_hover_text(tip(keys, Command::OpenProject, "open a .ember project"))
+                .clicked()
+            {
+                menu.open(DialogKind::OpenProject);
+                ui.close();
+            }
+            if ui
+                .button("Save project…")
+                .on_hover_text(tip(keys, Command::SaveProject, "save the whole project"))
+                .clicked()
+            {
+                menu.open(DialogKind::SaveProject);
+                ui.close();
+            }
+            if ui
+                .button("Project manager…")
+                .on_hover_text("recent projects and presets, in one window")
+                .clicked()
+            {
+                menu.pending = Some(crate::app::MenuAction::OpenManager);
+                ui.close();
+            }
+            if ui
+                .button("Open scene (.json)…")
+                .on_hover_text("a scene file from before 0.6.0")
+                .clicked()
+            {
                 menu.open(DialogKind::OpenScene);
                 ui.close();
             }

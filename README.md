@@ -15,9 +15,10 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.5.0. The core works: the node graph, a GPU
-> simulation, nine render passes, 63 presets, export variations and the
-> exports. Expect things to move. See [Roadmap](#roadmap).
+> **Status:** early. Version 0.6.0. The core works: the node graph, a GPU
+> simulation, nine render passes, 63 presets, export variations, the exports,
+> a project file and the Project manager. Expect things to move. See
+> [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
 
@@ -93,6 +94,22 @@ cargo test --workspace
   timeline row follows its keys, and a row with no state goes back to the
   untracked value. The `⋮` menu of a row resets it to its default or randomizes
   it inside its range.
+- **One project file.** Ctrl+S saves everything the window knows into one
+  `.ember` file: the nodes and links, the notes, the timeline and its keys, the
+  render passes and the output of each, the export window, the variations, the
+  camera and the viewport. A file from a newer build says so in one line
+  instead of failing, and an older file fills the missing parts with their
+  defaults. Ctrl+Shift+S saves to another file and Ctrl+O opens one.
+- **Project manager** (File → **Project manager…**, or the button on the start
+  card): one window with a search box, a grid of recent projects and recent
+  presets — thumbnail, name, size and when it was last opened — a **New
+  project** button and a **Delete** that asks first. A path that has gone is
+  marked and can be taken off the list.
+- **Presets in folders.** The library reads the presets folder and the folders
+  inside it, each preset a `.ember` file with the EmberGen-style name. Saving a
+  preset writes that file, the save dialog names its folder, and the card shows
+  the folder under the name. A preset saved under the older `.oeg` name still
+  loads.
 - Three palettes: Ctrl+Return searches every command by name or by what it does
   and shows the key beside each one, Ctrl+P searches every parameter of every
   node and jumps to the row, and Ctrl+Shift+O searches the presets and opens
@@ -180,6 +197,10 @@ cargo test --workspace
 
 ![The project palette, recent presets first, then the built in ones](assets/screenshots/ui_palette_projects.png)
 
+![The Project manager: a search box, recent projects, and recent presets with their thumbnails, sizes and times](assets/screenshots/ui_project_manager.png)
+
+![A saved preset card that names its folder, presets / fire, under the name](assets/screenshots/ui_preset_folder.png)
+
 ![The node graph with the node tree on the left and the minimap in the corner](assets/screenshots/ui_graph_tree_minimap.png)
 
 ![The node details panel with a name filter and the three override chips](assets/screenshots/ui_details_filters.png)
@@ -190,6 +211,7 @@ The plan to EmberGen parity is one checkbox per item in
 [docs/ROADMAP.md](docs/ROADMAP.md). The next large pieces:
 
 - [ ] Multi-emitter blending weights
+- [ ] A project file that keeps the undo stack
 - [ ] Turbulence presets and a noise library
 - [ ] Faster solver at 256³ and above
 - [ ] Blender bridge

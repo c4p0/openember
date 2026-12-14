@@ -70,11 +70,14 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "oscillator" => ShotView::Oscillator,
                     "render" => ShotView::Render,
                     "variations" => ShotView::Variations,
+                    "manager" => ShotView::Manager,
+                    "preset-card" => ShotView::PresetCard,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
-                             projects, import, particles, oscillator, render or variations"
+                             projects, import, particles, oscillator, render, variations, \
+                             manager or preset-card"
                         );
                         return None;
                     }
@@ -120,7 +123,12 @@ pub fn run(options: &Options) -> Result<(), String> {
     {
         state.seek(target);
     }
-    if options.view == ShotView::Library {
+    if matches!(
+        options.view,
+        ShotView::Library | ShotView::PresetCard | ShotView::Manager
+    ) {
+        // The saved preset of the shot needs its own picture, so warm after the
+        // window has read the folder again.
         warm(&state)?;
     }
     let rgba = state

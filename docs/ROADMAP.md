@@ -19,7 +19,7 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Node Details: search, key filter, reset/randomize menu per row, override state per row (none / timeline / pin).
 - [ ] Node Details: parameter tabs (the rows are one list, not tabs yet).
 - [ ] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list.
-- [ ] Project Manager window with recent presets.
+- [x] Project Manager window with recent presets. (proof: `crates/openember-app/src/project_manager.rs`, `crates/openember-library/src/recent.rs`, tests `the_window_starts_closed_and_asks_nothing`, `the_search_matches_a_title_ignoring_case`, `a_touched_file_goes_to_the_front_when_it_is_touched_again`, `a_path_that_is_gone_is_marked_and_can_be_removed`, `ui_project_manager.png`)
 
 ## B. Hotkeys (exact EmberGen bindings)
 - [x] Space play/pause. R reset. Z next frame. Left/Right previous/next key. L toggle loop. Shift+F frames vs seconds.
@@ -27,6 +27,7 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [ ] U unlit, M simulation, B bounding box, H shapes, Shift+B backplates, Shift+Q manipulators, 8/9/10 move/rotate/scale.
 - [x] Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Delete/Backspace delete, Ctrl+Q quit.
 - [x] Ctrl+Return command palette, Ctrl+P parameter palette, Ctrl+Shift+O project palette.
+- [x] Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+Shift+N new project. (proof: `crates/openember-app/src/shortcuts.rs`, tests `the_project_keys_are_the_embergen_ones` and `no_two_commands_share_a_binding`)
 - [ ] Ctrl+H create note.
 - [ ] Node toggle with Shift+click; multi-select with Shift+LMB.
 - [x] Shortcuts window in Preferences: search, rebind, reset one, reset all.
@@ -47,7 +48,8 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Oscillator and modulator nodes (pin override) (tests in `tests/oscillator_node.rs` and `tests/modulator_write.rs`, `ui_node_oscillator.png`).
 - [x] Export variations (randomized) window (tests in `crates/openember-graph/src/variations.rs` and `document.rs`, `ui_variations.png`).
 - [ ] Dynamic simulation (simulation node over several grids).
-- [ ] Presets saved as .ember-compatible names and folders.
+- [x] Presets saved as .ember-compatible names and folders. (proof: `crates/openember-library/src/save.rs`, `crates/openember-library/src/library.rs`, tests `a_preset_lands_in_its_folder_as_a_project_file`, `a_preset_in_a_sub_folder_is_listed_with_its_folder`, `an_old_oeg_preset_still_loads`, `ui_preset_folder.png`)
+- [x] A `.ember` project file for the whole window, with a version in it. (proof: `crates/openember-graph/src/project.rs`, `crates/openember-app/src/project_file.rs`, tests `a_project_round_trips_through_one_file`, `a_project_survives_a_trip_through_disk`, `an_old_small_file_loads_with_defaults`, `a_file_from_a_newer_build_says_so_in_one_line`, `the_export_window_round_trips_through_the_file`)
 - [ ] Real GPU performance: target 30 fps at 256^3 on hardware.
 - [ ] 512^3 and 768^3 grids via slab solver (in progress).
 

@@ -49,6 +49,9 @@ impl State {
         let pass = &mut self.pass;
         let export = &mut self.export;
         let variations = &mut self.variations;
+        let project_manager = &mut self.project_manager;
+        let recents = &mut self.recents;
+        let start_state = &mut self.start_state;
         let selected_node = &mut self.selected_node;
         let canvas = &mut self.canvas;
         let mode = &mut self.mode;
@@ -342,6 +345,7 @@ impl State {
 
         // The viewport, with its tab row.
         let mut pass_changed = false;
+        let mut manager_action = None;
         if frame.viewport.width() > 1.0 && frame.viewport.height() > 1.0 {
             let (head, rest) = split_header(frame.viewport);
             ui.painter().rect_filled(head, 0.0, theme::surface());
@@ -433,6 +437,18 @@ impl State {
             }
         }
 
+        // The start card, until a project is opened.
+        if *start_state && *mode == ViewMode::Viewport {
+            let asked = crate::start_state::card(
+                ui,
+                frame.viewport,
+                recents,
+                &mut project_manager.open,
+                start_state,
+            );
+            manager_action = manager_action.or(asked);
+        }
+
         // The timeline editor across the bottom.
         let mut timeline_actions = Vec::new();
         if frame.timeline.width() > 1.0 && frame.timeline.height() > 1.0 {
@@ -492,6 +508,17 @@ impl State {
         let base_settings = export.settings().clone();
         let export_changed = export.show(ui, document);
         let variations_changed = variations.show(ui, document, &base_settings);
+        // The Project manager: recent projects and presets in one window.
+        // It shows the same pictures as the library, so the same cache serves it.
+        library.prepare(ui.ctx());
+        let presets = library.presets();
+        manager_action = manager_action.or(project_manager.show(
+            ui,
+            recents,
+            &presets,
+            &library.thumbs,
+            &library.keys,
+        ));
         let library_actions = crate::library_view::window(ui, library);
         shortcuts.open |= shortcuts_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
@@ -521,6 +548,7 @@ impl State {
             graph_changed: graph_changed || export_changed || variations_changed,
             keys_changed,
             palette_action,
+            manager_action,
         }
     }
 
@@ -567,9 +595,13 @@ impl State {
             graph_changed,
             keys_changed,
             palette_action,
+            manager_action,
         } = out;
         if let Some(action) = palette_action {
             self.run_palette(action);
+        }
+        if let Some(action) = manager_action {
+            self.apply_manager_action(action);
         }
         if keys_changed {
             self.save_keys();

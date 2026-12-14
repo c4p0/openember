@@ -139,6 +139,14 @@ impl State {
                 );
                 crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
             }
+            ShotView::Manager => {
+                app.project_manager.open = true;
+                app.start_state = false;
+                app.shot_manager_recents();
+            }
+            ShotView::PresetCard => {
+                app.shot_saved_preset();
+            }
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -159,6 +167,91 @@ impl State {
             }
         }
         Ok(app)
+    }
+
+    /// Fills the recent list of the manager shot with real files: two presets
+    /// in their folders, two projects on disk and one path that has gone.
+    fn shot_manager_recents(&mut self) {
+        let root = openember_library::presets_folder();
+        let document = self.document.clone();
+        let mut saved = Vec::new();
+        for (folder, title, line, tag) in [
+            (
+                "fire",
+                "Ember column",
+                "a slow flame in a column of smoke",
+                "fire",
+            ),
+            ("smoke", "Cool smoke", "cold smoke that drifts", "smoke"),
+        ] {
+            // A second run finds the file already there, which is fine.
+            let _ = openember_library::save_preset_in(
+                &root,
+                folder,
+                &document,
+                title,
+                line,
+                &[tag.to_string()],
+            );
+            let path = root
+                .join(folder)
+                .join(format!("{}.ember", openember_library::slug(title)));
+            if path.exists() {
+                saved.push((path, title.to_string()));
+            }
+        }
+        self.library.reload();
+        let folder = std::env::temp_dir().join("openember-shots");
+        let _ = std::fs::create_dir_all(&folder);
+        let mut files = Vec::new();
+        for name in ["ember check", "plume study"] {
+            let path = openember_graph::project::with_project_extension(&folder.join(name));
+            if openember_graph::Project::new(document.clone())
+                .save(&path)
+                .is_ok()
+            {
+                files.push((path, name.to_string()));
+            }
+        }
+        // Newest first: the last touch sits at the top of the grid.
+        self.recents = openember_library::Recents::default();
+        self.recents.touch(
+            std::path::Path::new("projects/gone.ember"),
+            "gone project",
+            "project",
+        );
+        for (path, title) in &files {
+            self.recents.touch(path, title, "project");
+        }
+        for (path, title) in &saved {
+            self.recents.touch(path, title, "preset");
+        }
+    }
+
+    /// Saves one preset into a sub-folder of the presets folder and shows it,
+    /// so a picture can prove that a card names its folder.
+    fn shot_saved_preset(&mut self) {
+        let root = openember_library::presets_folder();
+        let document = self.document.clone();
+        let title = "Ember column";
+        // A second run finds the file already there, which is fine.
+        let _ = openember_library::save_preset_in(
+            &root,
+            "fire",
+            &document,
+            title,
+            "a slow flame in a column of smoke",
+            &["fire".to_string()],
+        );
+        let path = root
+            .join("fire")
+            .join(format!("{}.ember", openember_library::slug(title)));
+        if path.exists() {
+            self.library.reload();
+            self.library.open = true;
+            self.library.filter.query = "ember column".to_string();
+            self.library.mark_open(&openember_library::slug(title));
+        }
     }
 
     /// Opens a preset and picks the first node of a kind, for a headless shot.
@@ -215,6 +308,8 @@ impl State {
             frame: None,
         };
         let mut app = Self::assemble(parts)?;
+        // Only the window shows the start card; a capture shows the panels.
+        app.start_state = true;
         app.egui_winit = Some(egui_winit::State::new(
             app.egui_ctx.clone(),
             egui::ViewportId::ROOT,
@@ -306,6 +401,9 @@ impl State {
             pass: openember_render::Pass::Beauty,
             export: crate::export_panel::ExportPanel::default(),
             variations: crate::variations_panel::VariationsPanel::default(),
+            project_manager: crate::project_manager::ProjectManager::default(),
+            recents: openember_library::Recents::load(&openember_library::recents_path()),
+            start_state: false,
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             timing: crate::timing::Timing::default(),

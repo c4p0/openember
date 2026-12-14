@@ -27,8 +27,10 @@ impl State {
     pub(crate) fn library_save_dialog(&mut self) {
         if let Some(saved) = self.library.save.show(&self.egui_ctx) {
             let folder = self.library.folder.clone();
-            match openember_library::save_preset(
+            // The dialog names the sub-folder; an empty one means the root.
+            match openember_library::save_preset_in(
                 &folder,
+                &saved.folder,
                 &self.document,
                 &saved.title,
                 &saved.description,

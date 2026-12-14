@@ -111,6 +111,12 @@ pub(crate) struct State {
     pub(crate) export: crate::export_panel::ExportPanel,
     /// The export variations window.
     pub(crate) variations: crate::variations_panel::VariationsPanel,
+    /// The Project manager window.
+    pub(crate) project_manager: crate::project_manager::ProjectManager,
+    /// The recent projects and presets, kept beside the settings file.
+    pub(crate) recents: openember_library::Recents,
+    /// The start card is up: the window has not opened a project yet.
+    pub(crate) start_state: bool,
     /// Timeline bar state.
     pub(crate) timeline_ui: crate::timeline_bar::TimelineUi,
     /// Rolling step and frame timings.
@@ -282,6 +288,10 @@ pub(crate) enum ShotView {
     Render,
     /// The export variations window with four rows.
     Variations,
+    /// The Project manager window with recent projects and presets.
+    Manager,
+    /// The library with a saved preset, whose card names its folder.
+    PresetCard,
 }
 
 /// What one drawn frame asked the app to do.
@@ -297,6 +307,8 @@ pub(crate) struct DrawOut {
     pub(crate) keys_changed: bool,
     /// The row a palette picked this frame.
     pub(crate) palette_action: Option<crate::palette::Action>,
+    /// What the Project manager asked for this frame.
+    pub(crate) manager_action: Option<crate::project_manager::Action>,
 }
 
 /// What the central area shows.
@@ -350,6 +362,10 @@ pub(crate) enum DialogKind {
     SaveScene,
     OpenScene,
     ExportVdb,
+    /// Save the project, with the `.ember` extension put on.
+    SaveProject,
+    /// Open a project file.
+    OpenProject,
 }
 
 impl DialogKind {
@@ -358,6 +374,8 @@ impl DialogKind {
             Self::SaveScene => "Save scene",
             Self::OpenScene => "Open scene",
             Self::ExportVdb => "Export VDB",
+            Self::SaveProject => "Save project",
+            Self::OpenProject => "Open project",
         }
     }
 
@@ -366,6 +384,8 @@ impl DialogKind {
             Self::SaveScene => "scenes/scene.json",
             Self::OpenScene => "scenes/scene.json",
             Self::ExportVdb => "exports/plume.vdb",
+            Self::SaveProject => "projects/untitled.ember",
+            Self::OpenProject => "projects/untitled.ember",
         }
     }
 
@@ -374,6 +394,8 @@ impl DialogKind {
             Self::SaveScene => MenuAction::SaveScene(path),
             Self::OpenScene => MenuAction::OpenScene(path),
             Self::ExportVdb => MenuAction::ExportVdb(path),
+            Self::SaveProject => MenuAction::SaveProject(path),
+            Self::OpenProject => MenuAction::OpenProject(path),
         }
     }
 }
@@ -382,6 +404,14 @@ pub(crate) enum MenuAction {
     SaveScene(PathBuf),
     OpenScene(PathBuf),
     ExportVdb(PathBuf),
+    /// Save the whole project to this file.
+    SaveProject(PathBuf),
+    /// Open this project file.
+    OpenProject(PathBuf),
+    /// Start a new project from the plume.
+    NewProject,
+    /// Open the Project manager window.
+    OpenManager,
     SavePreset,
     LoadPreset(&'static str),
     LoadGraphPreset(&'static str),

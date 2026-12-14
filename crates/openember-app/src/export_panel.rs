@@ -52,6 +52,11 @@ impl ExportPanel {
         &self.settings
     }
 
+    /// Puts the settings of a project file back in the window.
+    pub fn set_settings(&mut self, settings: ExportSettings) {
+        self.settings = settings;
+    }
+
     /// The size the export writes, in pixels.
     pub fn size(&self) -> [u32; 2] {
         [self.settings.width.max(1), self.settings.height.max(1)]

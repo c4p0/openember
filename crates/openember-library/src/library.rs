@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use openember_graph::Project;
 use openember_graph::document::Document;
 use openember_graph::presets;
 
@@ -20,8 +21,14 @@ pub struct Library {
     pub folder: PathBuf,
 }
 
+/// The extension of a preset file this build writes.
+const PRESET_EXTENSION: &str = openember_graph::PROJECT_EXTENSION;
+
+/// The extension of a preset file the older build wrote.
+const OLD_PRESET_EXTENSION: &str = "oeg";
+
 impl Library {
-    /// Reads the catalogue and every `.oeg` file in `folder`.
+    /// Reads the catalogue and every preset file under `folder`.
     pub fn load(folder: &Path, settings: &Settings) -> Self {
         let mut presets: Vec<PresetInfo> = presets::catalogue()
             .iter()
@@ -34,6 +41,7 @@ impl Library {
                 frames: meta.frames,
                 builtin: true,
                 path: None,
+                folder: String::new(),
                 favourite: settings.is_favourite(meta.name),
                 uses: settings.uses_of(meta.name),
                 modified: 0,
@@ -67,7 +75,11 @@ impl Library {
             .and_then(|preset| preset.path.clone());
         if let Some(path) = saved {
             let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-            return Document::parse_json(&text).map_err(|error| error.to_string());
+            // A preset file is a project file now, and the older `.oeg` file
+            // was the bare document. One call reads both.
+            return Project::parse_json(&text)
+                .map(|project| project.document)
+                .map_err(|error| error.to_string());
         }
         presets::graph_preset(id).ok_or_else(|| format!("unknown preset {id}"))
     }
@@ -114,23 +126,57 @@ impl Library {
     }
 }
 
-/// Reads every `.oeg` file in a folder. A broken file is skipped.
+/// Reads every preset file under a folder, and under its sub-folders. A
+/// broken file is skipped, so one bad save never hides the rest.
 fn read_folder(folder: &Path, settings: &Settings) -> Vec<PresetInfo> {
-    let Ok(entries) = std::fs::read_dir(folder) else {
-        return Vec::new();
-    };
     let mut found = Vec::new();
+    read_into(folder, folder, 0, settings, &mut found);
+    found
+}
+
+/// True for a preset file: `.ember` now, `.oeg` from the older build.
+fn is_preset_file(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|extension| extension.to_str()),
+        Some(PRESET_EXTENSION) | Some(OLD_PRESET_EXTENSION)
+    )
+}
+
+/// Walks one folder, then the folders inside it, up to three levels deep.
+fn read_into(
+    root: &Path,
+    folder: &Path,
+    depth: u8,
+    settings: &Settings,
+    found: &mut Vec<PresetInfo>,
+) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("oeg") {
+        if path.is_dir() {
+            read_into(root, &path, depth + 1, settings, found);
+            continue;
+        }
+        if !is_preset_file(&path) {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(mut document) = Document::parse_json(&text) else {
+        let Ok(mut document) = Project::parse_json(&text).map(|project| project.document) else {
             continue;
         };
+        // The folder the file sits in, named from the presets folder down.
+        let folder_name = path
+            .parent()
+            .and_then(|parent| parent.strip_prefix(root).ok())
+            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
         let id = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -157,10 +203,10 @@ fn read_folder(folder: &Path, settings: &Settings) -> Vec<PresetInfo> {
             frames: document.timeline.frame_count(),
             builtin: false,
             path: Some(path),
+            folder: folder_name,
             favourite: settings.is_favourite(&id),
             uses: settings.uses_of(&id),
             modified,
         });
     }
-    found
 }

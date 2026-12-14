@@ -11,6 +11,8 @@ pub struct SavedPreset {
     pub description: String,
     /// Tags, split on commas.
     pub tags: Vec<String>,
+    /// Sub-folder of the presets folder. Empty means the root.
+    pub folder: String,
 }
 
 /// The dialog's fields.
@@ -24,6 +26,8 @@ pub struct SaveDialog {
     pub description: String,
     /// Comma separated tags.
     pub tags: String,
+    /// Sub-folder of the presets folder, for example `fire`.
+    pub folder: String,
 }
 
 impl SaveDialog {
@@ -53,6 +57,8 @@ impl SaveDialog {
                 ui.add(egui::TextEdit::singleline(&mut self.description).desired_width(280.0));
                 ui.label(RichText::new("Tags, comma separated").size(theme::FONT_SMALL));
                 ui.add(egui::TextEdit::singleline(&mut self.tags).desired_width(280.0));
+                ui.label(RichText::new("Folder in the presets folder").size(theme::FONT_SMALL));
+                ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(280.0));
                 ui.horizontal(|ui| {
                     let ready = !self.title.trim().is_empty();
                     if ui.add_enabled(ready, egui::Button::new("Save")).clicked() {
@@ -65,6 +71,7 @@ impl SaveDialog {
                                 .map(|tag| tag.trim().to_lowercase())
                                 .filter(|tag| !tag.is_empty())
                                 .collect(),
+                            folder: self.folder.trim().to_string(),
                         });
                     }
                     if ui.button("Cancel").clicked() {

@@ -1,14 +1,15 @@
 //! The preset library: what the app browses, searches and opens.
 //!
-//! A library is the shipped catalogue plus every `.oeg` file in the user's
-//! preset folder. Favourites, use counts and recent files live in a small
-//! settings file, and a thumbnail per scene is cached under a hash of the
-//! scene, so a changed scene gets a new picture.
+//! A library is the shipped catalogue plus every `.ember` or `.oeg` file in the
+//! user's preset folder and its sub-folders. Favourites, use counts and recent
+//! files live in a small settings file, and a thumbnail per scene is cached
+//! under a hash of the scene, so a changed scene gets a new picture.
 
 pub mod library;
 pub mod look;
 pub mod mesh_root;
 pub mod meta;
+pub mod recent;
 pub mod save;
 pub mod scene;
 pub mod search;
@@ -20,7 +21,8 @@ pub mod thumb_batch;
 
 pub use library::Library;
 pub use meta::{Filter, Kind, PresetInfo, Sort};
-pub use save::{duplicate_title, save_preset, slug};
+pub use recent::{RECENTS_LIMIT, RecentItem, Recents, recents_path, size_text};
+pub use save::{duplicate_title, save_preset, save_preset_in, slug};
 pub use settings::{RecentFile, Settings, presets_folder, settings_path};
 pub use thumb::{render_thumbnail, thumbnail_key, thumbnail_path};
 pub use thumb_batch::{ThumbnailRenderer, render_thumbnails};

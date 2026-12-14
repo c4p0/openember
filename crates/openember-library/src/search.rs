@@ -60,6 +60,7 @@ mod tests {
 
     fn preset(title: &str, description: &str, tags: &[&str], size: u32) -> PresetInfo {
         PresetInfo {
+            folder: String::new(),
             id: title.to_lowercase(),
             title: title.to_string(),
             description: description.to_string(),

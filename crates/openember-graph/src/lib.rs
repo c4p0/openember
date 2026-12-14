@@ -26,6 +26,7 @@ mod node;
 pub mod params;
 mod pin;
 pub mod presets;
+pub mod project;
 pub mod sample;
 pub mod timeline;
 pub mod variations;
@@ -77,6 +78,9 @@ pub use params::{
 };
 pub use params::{OscillatorParams, ParticleRender, particle_step};
 pub use pin::{Direction, Pin, PinKind, PinRef};
+pub use project::{
+    PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION, Project, ProjectExport, ProjectRender,
+};
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};
 pub use shape_keys::SHAPE as SHAPE_KEYS;

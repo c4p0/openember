@@ -21,6 +21,9 @@ pub struct PresetInfo {
     pub builtin: bool,
     /// File on disk, for a user preset.
     pub path: Option<PathBuf>,
+    /// Folder of a saved preset under the presets folder, `""` for a shipped
+    /// preset or a file directly in the presets folder.
+    pub folder: String,
     /// True when the preset has a star.
     pub favourite: bool,
     /// How many times it was opened.

@@ -1,0 +1,386 @@
+//! The project file: one `.ember` file with everything the app knows.
+//!
+//! A project holds the document (nodes, links, notes, the timeline with its
+//! keys, the variations and the camera), the render choices (the current pass
+//! and the output chosen for each pass, plus the viewport) and the export
+//! settings. The file names the format and the version that wrote it, so a
+//! file from a newer build says so in one line instead of failing with a
+//! parse error.
+//!
+//! An older file, even one written before this format with the bare document
+//! in it, still loads: every missing field takes its default.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Document, GraphError, Timeline, variations::Variation};
+
+/// What the file says it is.
+pub const PROJECT_FORMAT: &str = "ember-project";
+
+/// The format version this build writes.
+pub const PROJECT_VERSION: u32 = 3;
+
+/// The extension of a project file.
+pub const PROJECT_EXTENSION: &str = "ember";
+
+/// Everything the app keeps for one scene.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    /// `ember-project`, so a bare document is told apart.
+    pub format: String,
+    /// Format version of the file.
+    pub version: u32,
+    /// The build that wrote the file, for example `0.6.0`.
+    pub saved_by: String,
+    /// Nodes, links, notes, the timeline, the variations and the camera.
+    pub document: Document,
+    /// The render tab: the pass, the output of each pass and the viewport.
+    pub render: ProjectRender,
+    /// The export window.
+    pub export: ProjectExport,
+}
+
+/// The render choices: which pass is shown, what each pass writes, and where
+/// the viewport camera stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectRender {
+    /// The pass the viewport shows.
+    pub pass: String,
+    /// Pass name to output name, for the four EmberGen outputs.
+    pub pass_kinds: BTreeMap<String, String>,
+    /// Camera yaw in radians.
+    pub yaw: f32,
+    /// Camera pitch in radians.
+    pub pitch: f32,
+    /// Camera zoom.
+    pub zoom: f32,
+}
+
+impl Default for ProjectRender {
+    fn default() -> Self {
+        Self {
+            pass: "beauty".to_string(),
+            pass_kinds: BTreeMap::new(),
+            yaw: 0.7,
+            pitch: 0.35,
+            zoom: 1.0,
+        }
+    }
+}
+
+/// The export window, as plain fields so this crate needs no exporter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectExport {
+    /// Scene name.
+    pub name: String,
+    /// Folder the run writes into.
+    pub folder: String,
+    /// First frame.
+    pub start: u32,
+    /// Last frame.
+    pub end: u32,
+    /// Frames between two written frames.
+    pub step: u32,
+    /// Image width.
+    pub width: u32,
+    /// Image height.
+    pub height: u32,
+    /// Render pass name.
+    pub pass: String,
+    /// Quality name.
+    pub quality: String,
+    /// Frames per second.
+    pub fps: u32,
+    /// Format name, for example `png` or `exr-layers`.
+    pub format: String,
+    /// File name pattern.
+    pub pattern: String,
+    /// Flipbook columns.
+    pub columns: u32,
+    /// Flipbook rows.
+    pub rows: u32,
+    /// True to fit the camera to the subject.
+    pub fit_subject: bool,
+    /// Bits a channel of an EXR file.
+    pub bit_depth: u32,
+}
+
+impl Default for ProjectExport {
+    fn default() -> Self {
+        Self {
+            name: "plume".to_string(),
+            folder: "assets/exports".to_string(),
+            start: 0,
+            end: 7,
+            step: 1,
+            width: 512,
+            height: 288,
+            pass: "beauty".to_string(),
+            quality: "high".to_string(),
+            fps: 60,
+            format: "png".to_string(),
+            pattern: "{name}_{frame:04}.{ext}".to_string(),
+            columns: 4,
+            rows: 4,
+            fit_subject: false,
+            bit_depth: 32,
+        }
+    }
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            format: PROJECT_FORMAT.to_string(),
+            version: PROJECT_VERSION,
+            saved_by: env!("CARGO_PKG_VERSION").to_string(),
+            document: Document::default(),
+            render: ProjectRender::default(),
+            export: ProjectExport::default(),
+        }
+    }
+}
+
+impl Project {
+    /// A project around one document, with the defaults for the rest.
+    pub fn new(document: Document) -> Self {
+        Self {
+            document,
+            ..Self::default()
+        }
+    }
+
+    /// The project the app opens on with no file: a plume, ready to play.
+    pub fn new_empty(name: &str) -> Self {
+        let mut document = crate::presets::plume_document();
+        document.name = name.to_string();
+        Self::new(document)
+    }
+
+    /// The timeline of the project, for a caller that only wants the keys.
+    pub fn timeline(&self) -> &Timeline {
+        &self.document.timeline
+    }
+
+    /// The variations of the project, with their seeds and settings.
+    pub fn variations(&self) -> &[Variation] {
+        &self.document.variations
+    }
+
+    /// True when the file was written by a newer build than this one.
+    pub fn is_newer(&self) -> bool {
+        self.version > PROJECT_VERSION
+    }
+
+    /// Pretty JSON, with a final newline.
+    pub fn to_json(&self) -> Result<String, GraphError> {
+        let mut text = serde_json::to_string_pretty(self)?;
+        text.push('\n');
+        Ok(text)
+    }
+
+    /// Reads a project.
+    ///
+    /// A file of this format goes through the version check. A bare document,
+    /// which is what the older `.oeg` save wrote, becomes a project with the
+    /// defaults of everything the old format did not have.
+    pub fn parse_json(text: &str) -> Result<Self, GraphError> {
+        let value: serde_json::Value = serde_json::from_str(text)?;
+        let format = value
+            .get("format")
+            .and_then(|entry| entry.as_str())
+            .unwrap_or_default();
+        if format != PROJECT_FORMAT {
+            // An older file: the document alone.
+            let document = Document::parse_json(text)?;
+            return Ok(Self::new(document));
+        }
+        let mut project: Self = serde_json::from_value(value)?;
+        if project.version > PROJECT_VERSION {
+            return Err(GraphError::Version {
+                found: project.version,
+            });
+        }
+        // The document inside keeps its own version rule, and an older one is
+        // upgraded there, so the next save is current.
+        let document = std::mem::take(&mut project.document);
+        project.document = Document::parse_json(&document.to_json()?)?;
+        project.format = PROJECT_FORMAT.to_string();
+        project.version = PROJECT_VERSION;
+        Ok(project)
+    }
+
+    /// Writes the project to `path`, making the parent folder first.
+    pub fn save(&self, path: &Path) -> Result<(), GraphError> {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent).map_err(|source| GraphError::Write {
+                path: path.display().to_string(),
+                source,
+            })?;
+        }
+        fs::write(path, self.to_json()?).map_err(|source| GraphError::Write {
+            path: path.display().to_string(),
+            source,
+        })
+    }
+
+    /// Reads the project at `path`.
+    pub fn load(path: &Path) -> Result<Self, GraphError> {
+        let text = fs::read_to_string(path).map_err(|source| GraphError::Read {
+            path: path.display().to_string(),
+            source,
+        })?;
+        Self::parse_json(&text)
+    }
+}
+
+/// The path as text, with the `.ember` extension put on when it has no
+/// extension of the app's own.
+pub fn with_project_extension(path: &Path) -> std::path::PathBuf {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(PROJECT_EXTENSION) | Some(crate::document::DOCUMENT_EXTENSION) => path.to_path_buf(),
+        _ => path.with_extension(PROJECT_EXTENSION),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::presets;
+
+    /// A project with something in every part of the file.
+    fn filled() -> Project {
+        let mut document = presets::plume_document();
+        document.name = "ember-check".to_string();
+        document.timeline.set_key("sim.buoyancy", 0, 1.25);
+        document.timeline.set_key("sim.buoyancy", 30, 3.5);
+        document.add_variation(11);
+        document.add_variation(23);
+        document.description = "a test scene".to_string();
+        document.tags = vec!["fire".to_string(), "test".to_string()];
+        document.camera.yaw = 1.1;
+        document.camera.pitch = 0.2;
+        document.camera.zoom = 1.4;
+        let mut project = Project::new(document);
+        project.render.pass = "velocity".to_string();
+        project
+            .render
+            .pass_kinds
+            .insert("velocity".to_string(), "motion-vector".to_string());
+        project
+            .render
+            .pass_kinds
+            .insert("density".to_string(), "data".to_string());
+        project.render.yaw = 1.1;
+        project.render.pitch = 0.2;
+        project.render.zoom = 1.4;
+        project.export.name = "check".to_string();
+        project.export.format = "exr-layers".to_string();
+        project.export.width = 320;
+        project.export.height = 180;
+        project.export.start = 4;
+        project.export.end = 12;
+        project.export.folder = "exports".to_string();
+        project
+    }
+
+    #[test]
+    fn a_project_round_trips_through_one_file() {
+        let project = filled();
+        let text = project.to_json().expect("json");
+        assert!(text.contains("\"format\": \"ember-project\""));
+        let back = Project::parse_json(&text).expect("read back");
+        assert_eq!(back, project, "every part of the project survives");
+        assert_eq!(back.saved_by, env!("CARGO_PKG_VERSION"));
+        assert_eq!(back.version, PROJECT_VERSION);
+        assert_eq!(back.document.variations.len(), 2);
+        assert_eq!(back.timeline(), project.timeline());
+        assert_eq!(
+            back.render.pass_kinds.get("velocity").map(String::as_str),
+            Some("motion-vector")
+        );
+        assert_eq!(back.export.format, "exr-layers");
+        assert!(!back.is_newer());
+    }
+
+    #[test]
+    fn a_project_survives_a_trip_through_disk() {
+        let dir = std::env::temp_dir().join(format!("openember-project-{}", std::process::id()));
+        let path = with_project_extension(&dir.join("check"));
+        assert_eq!(path.extension().and_then(|ext| ext.to_str()), Some("ember"));
+        let project = filled();
+        project.save(&path).expect("save");
+        let back = Project::load(&path).expect("load");
+        assert_eq!(back, project);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The oldest save in the wild: a small document with only a few fields.
+    #[test]
+    fn an_old_small_file_loads_with_defaults() {
+        let old = r#"{
+  "version": 1,
+  "name": "old candle",
+  "graph": {
+    "nodes": [],
+    "links": []
+  }
+}"#;
+        let project = Project::parse_json(old).expect("an old file loads");
+        assert_eq!(project.document.name, "old candle");
+        assert_eq!(project.format, PROJECT_FORMAT);
+        assert_eq!(project.version, PROJECT_VERSION);
+        assert_eq!(project.render, ProjectRender::default());
+        assert_eq!(project.export, ProjectExport::default());
+        assert!(project.document.variations.is_empty());
+        assert_eq!(project.document.timeline, Timeline::default());
+    }
+
+    #[test]
+    fn a_file_from_a_newer_build_says_so_in_one_line() {
+        let text = format!(
+            "{{\"format\":\"{PROJECT_FORMAT}\",\"version\":99,\"document\":{{\"name\":\"future\"}}}}"
+        );
+        let error = Project::parse_json(&text).expect_err("a newer file is not read");
+        let line = error.to_string();
+        assert!(
+            line.contains("99") && line.to_lowercase().contains("version"),
+            "one plain line: {line}"
+        );
+    }
+
+    #[test]
+    fn a_bare_document_is_told_apart_from_a_project() {
+        let document = presets::jet_engine_document();
+        let text = document.to_json().expect("json");
+        let project = Project::parse_json(&text).expect("read");
+        assert_eq!(project.document, Document::parse_json(&text).expect("read"));
+        assert_eq!(project.render.pass, "beauty");
+    }
+
+    #[test]
+    fn a_path_without_an_extension_gets_the_project_one() {
+        assert_eq!(
+            with_project_extension(Path::new("scenes/fire")),
+            Path::new("scenes/fire.ember")
+        );
+        assert_eq!(
+            with_project_extension(Path::new("scenes/fire.ember")),
+            Path::new("scenes/fire.ember")
+        );
+        assert_eq!(
+            with_project_extension(Path::new("scenes/fire.oeg")),
+            Path::new("scenes/fire.oeg")
+        );
+    }
+}

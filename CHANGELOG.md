@@ -2,6 +2,62 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.6.0] — 2026-12-14
+
+One `.ember` project file for the whole window, a Project manager to find your
+work again, presets in folders, and EmberGen's project keys.
+
+### Added
+
+- **The project file.** Ctrl+S saves everything the window knows into one
+  `.ember` file: the nodes and links, the notes, the timeline with its keys, the
+  render settings and the output chosen for each pass, the export window, the
+  variations with their seed and settings, the camera and the viewport. The
+  file is versioned (`format: ember-project`, `version: 3`) and names the build
+  that wrote it. A file from an older build loads: a missing field takes its
+  default. A file from a newer build answers in one plain line — `document
+  version 4 is newer than this build (version 3)` — instead of failing.
+  Ctrl+Shift+S saves to another file, Ctrl+O opens one, Ctrl+Shift+N starts a
+  new one. A bare scene document still opens, so the saves from before 0.6.0
+  are not lost.
+- **Project manager window** (File → **Project manager…**, or the button on the
+  start card): a search box, a grid of recent projects and recent presets with
+  the thumbnail, the name, the size and when it was last opened, a **New
+  project** button and a **Delete** that asks first. A card opens on click. A
+  path that no longer exists is marked in red and a click takes it off the
+  list. The list lives in `recents.json` beside the settings file and keeps the
+  twelve newest items.
+- **Start card.** A new window shows a small card over the viewport: Project
+  manager, New project, and the three newest projects by name. One click puts
+  it away.
+- **Presets in folders.** The library reads the presets folder and the folders
+  inside it, three levels deep, and each preset is a `.ember` file with the
+  EmberGen-style name. Saving a preset writes that file, the save dialog names
+  its folder, and the card shows `presets / fire` under the name. A preset
+  saved under the older `.oeg` name still loads.
+- **The project keys**, in the one map in `crates/openember-app/src/
+  shortcuts.rs` and in the Shortcuts window under a new **Project** section:
+  Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+Shift+N new project,
+  Ctrl+Shift+O project palette. No two commands share a binding.
+- **Tests:** the format and its extension, the document round trip, the trip
+  through disk, the old small file, the newer file and its one line, the export
+  window round trip, the recent store (order, limit, a missing path, the file),
+  a preset in a sub-folder and its folder name, the old `.oeg` preset, and the
+  five project keys with their sections.
+
+### Changed
+
+- **Randomize seeds moved to Ctrl+Shift+R**, because EmberGen saves with
+  Ctrl+S and Ctrl+Shift+S is save as. The tip and the Shortcuts window show the
+  new key.
+- **The File menu** leads with New project, Open project…, Save project… and
+  Project manager…, and the old scene JSON is one item below them.
+
+### Fixed
+
+- A preset file that cannot be read is skipped with a line, instead of being
+  listed as a card that fails when it opens.
+
 ## [0.5.0] — 2026-12-14
 
 Per-pass dropdowns in the Render tab, an export variations window, and a test

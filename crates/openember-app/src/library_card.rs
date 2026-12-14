@@ -93,6 +93,14 @@ pub fn card(
                     );
                 }
             });
+            if !preset.folder.is_empty() {
+                ui.label(
+                    RichText::new(format!("presets / {}", preset.folder))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                )
+                .on_hover_text("the folder this preset is saved in");
+            }
             ui.label(
                 RichText::new(one_line(&preset.description, 34))
                     .size(theme::FONT_SMALL)

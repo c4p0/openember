@@ -1,0 +1,238 @@
+//! The project file: one `.ember` file for everything the window knows.
+//!
+//! [`openember_graph::Project`] holds the format; this module moves the live
+//! state into it and back. The document carries the nodes, links, notes, the
+//! timeline, the variations and the camera; this side adds the pass choice,
+//! the output of each pass, the viewport and the export window.
+
+use std::path::{Path, PathBuf};
+
+use openember_graph::{Project, ProjectExport, ProjectRender};
+use openember_io::export::{ExportSettings, Format};
+use openember_render::Pass;
+
+use crate::app::State;
+use crate::pass_kind::{self, PassKind};
+
+impl State {
+    /// The project the window would save, ready to write.
+    pub(crate) fn project(&self) -> Project {
+        Project {
+            document: self.document.clone(),
+            render: ProjectRender {
+                pass: self.pass.name().to_string(),
+                pass_kinds: pass_kind::export_map(&self.library.settings.view),
+                yaw: self.ui.yaw,
+                pitch: self.ui.pitch,
+                zoom: self.ui.zoom,
+            },
+            export: export_to_file(self.export.settings()),
+            ..Project::default()
+        }
+    }
+
+    /// Writes the project to `path`, with the `.ember` extension put on.
+    /// Returns one line for the status bar.
+    pub(crate) fn save_project(&mut self, path: &Path) -> Result<String, String> {
+        let path = openember_graph::project::with_project_extension(path);
+        let project = self.project();
+        project.save(&path).map_err(|error| error.to_string())?;
+        let bytes = std::fs::metadata(&path)
+            .map(|meta| meta.len())
+            .unwrap_or_default();
+        self.document_path = Some(path.clone());
+        self.ui.scene_label = Some(self.document.name.clone());
+        Ok(format!("saved {} ({bytes} bytes)", path.display()))
+    }
+
+    /// Reads a project and puts every part of it back in the window.
+    pub(crate) fn open_project(&mut self, path: PathBuf) -> Result<String, String> {
+        let project = Project::load(&path).map_err(|error| error.to_string())?;
+        self.open_document(project.document.clone())?;
+        for (name, kind) in &project.render.pass_kinds {
+            if let Some(kind) = PassKind::from_name(kind) {
+                pass_kind::set_kind(&mut self.library.settings.view, name, kind);
+            }
+        }
+        self.pass = Pass::from_name(&project.render.pass).unwrap_or_default();
+        self.ui.yaw = project.render.yaw;
+        self.ui.pitch = project.render.pitch;
+        self.ui.zoom = project.render.zoom;
+        self.export.set_settings(export_from_file(&project.export));
+        self.document_path = Some(path.clone());
+        let variations = self.document.variations.len();
+        Ok(format!(
+            "opened {} ({} variation(s))",
+            path.display(),
+            variations
+        ))
+    }
+
+    /// Writes the recent list beside the settings file.
+    pub(crate) fn save_recents(&mut self) {
+        if let Err(error) = self.recents.save(&openember_library::recents_path()) {
+            self.menu.message = Some(format!("cannot save the recent list: {error}"));
+        }
+    }
+
+    /// Does what the Project manager window asked for.
+    pub(crate) fn apply_manager_action(&mut self, action: crate::project_manager::Action) {
+        use crate::project_manager::Action;
+        let result = match action {
+            Action::OpenProject(path) => match self.open_project(path.clone()) {
+                Ok(line) => {
+                    self.recents.touch(&path, &self.document.name, "project");
+                    self.save_recents();
+                    Ok(line)
+                }
+                Err(error) => Err(error),
+            },
+            Action::OpenPreset(id) => self.open_library_preset(&id),
+            Action::NewProject => self.new_project(),
+            Action::RemoveRecent(path) => {
+                let removed = self.recents.remove(&path);
+                self.save_recents();
+                Ok(if removed {
+                    format!("removed {} from the recent list", path.display())
+                } else {
+                    "nothing to remove".to_string()
+                })
+            }
+        };
+        self.menu.message = Some(match result {
+            Ok(line) => line,
+            Err(error) => error,
+        });
+    }
+
+    /// Starts a new project from the plume, with no file behind it.
+    pub(crate) fn new_project(&mut self) -> Result<String, String> {
+        self.open_document(openember_graph::presets::plume_document())?;
+        self.document.name = "untitled".to_string();
+        self.ui.scene_label = Some(self.document.name.clone());
+        self.document_path = None;
+        Ok("new project".to_string())
+    }
+}
+
+/// The export window as the plain fields of the file.
+pub(crate) fn export_to_file(settings: &ExportSettings) -> ProjectExport {
+    ProjectExport {
+        name: settings.name.clone(),
+        folder: settings.folder.display().to_string(),
+        start: settings.start,
+        end: settings.end,
+        step: settings.step,
+        width: settings.width,
+        height: settings.height,
+        pass: settings.pass.clone(),
+        quality: settings.quality.clone(),
+        fps: settings.fps,
+        format: settings.format.name().to_string(),
+        pattern: settings.pattern.clone(),
+        columns: settings.columns,
+        rows: settings.rows,
+        fit_subject: settings.fit_subject,
+        bit_depth: settings.bit_depth,
+    }
+}
+
+/// The export window settings from the fields of a file.
+pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
+    ExportSettings {
+        name: file.name.clone(),
+        start: file.start,
+        end: file.end,
+        step: file.step.max(1),
+        width: file.width.max(1),
+        height: file.height.max(1),
+        pass: file.pass.clone(),
+        quality: file.quality.clone(),
+        fps: file.fps.max(1),
+        format: Format::from_name(&file.format).unwrap_or_default(),
+        pattern: file.pattern.clone(),
+        folder: PathBuf::from(&file.folder),
+        columns: file.columns.max(1),
+        rows: file.rows.max(1),
+        fit_subject: file.fit_subject,
+        bit_depth: file.bit_depth,
+        pass_kinds: std::collections::BTreeMap::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openember_library::settings::ViewSettings;
+
+    #[test]
+    fn the_export_window_round_trips_through_the_file() {
+        let mut settings = ExportSettings {
+            name: "ember_check".to_string(),
+            folder: "assets/exports".into(),
+            start: 3,
+            end: 19,
+            step: 2,
+            width: 320,
+            height: 180,
+            pass: "velocity".to_string(),
+            quality: "low".to_string(),
+            fps: 48,
+            format: Format::ExrLayers,
+            pattern: "{name}.{frame}.{ext}".to_string(),
+            columns: 5,
+            rows: 2,
+            fit_subject: true,
+            bit_depth: 16,
+            ..Default::default()
+        };
+        // The output of each pass is the render part of the file, so the export
+        // window carries only its own fields.
+        settings
+            .pass_kinds
+            .insert("velocity".to_string(), "motion-vector".to_string());
+        let file = export_to_file(&settings);
+        let mut back = export_from_file(&file);
+        assert_eq!(back.pass_kinds, Default::default());
+        back.pass_kinds = settings.pass_kinds.clone();
+        assert_eq!(back, settings);
+        assert_eq!(back.format, Format::ExrLayers);
+        assert_eq!(back.frames(), 9, "frames 3, 5, 7, 9, 11, 13, 15, 17, 19");
+    }
+
+    #[test]
+    fn an_unknown_format_falls_back_to_the_default() {
+        let file = ProjectExport {
+            format: "not-a-format".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(export_from_file(&file).format, Format::default());
+    }
+
+    #[test]
+    fn the_pass_kinds_of_the_view_are_what_the_file_keeps() {
+        let mut view = ViewSettings::default();
+        pass_kind::set_kind(&mut view, "velocity", PassKind::MotionVector);
+        pass_kind::set_kind(&mut view, "density", PassKind::Data);
+        let kinds = pass_kind::export_map(&view);
+        assert_eq!(
+            kinds.get("velocity").map(String::as_str),
+            Some("motion-vector")
+        );
+        assert_eq!(kinds.get("density").map(String::as_str), Some("data"));
+        let count = kinds.len();
+        let project = Project {
+            render: ProjectRender {
+                pass_kinds: kinds,
+                ..ProjectRender::default()
+            },
+            ..Project::default()
+        };
+        let text = project.to_json().expect("json");
+        let back = Project::parse_json(&text).expect("read back");
+        assert_eq!(back.render.pass_kinds, project.render.pass_kinds);
+        // Every pass is named, so the file keeps the whole map.
+        assert_eq!(back.render.pass_kinds.len(), count);
+        assert!(count >= 2);
+    }
+}
