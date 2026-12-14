@@ -128,6 +128,24 @@ impl State {
                     )
                 });
             }
+            ShotView::Render => {
+                app.viewport_tab = crate::app::ViewportTab::Render;
+                let view = &mut app.library.settings.view;
+                crate::pass_kind::set_kind(view, "beauty", crate::pass_kind::PassKind::Combined);
+                crate::pass_kind::set_kind(
+                    view,
+                    "velocity",
+                    crate::pass_kind::PassKind::MotionVector,
+                );
+                crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
+            }
+            ShotView::Variations => {
+                app.variations.open = true;
+                // Four rows with the varied values the seed gives them.
+                for seed in [7u32, 19, 31, 53] {
+                    app.document.add_variation(seed);
+                }
+            }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
                 // tip names Space. The tip shows at once, and the coordinates
@@ -287,6 +305,7 @@ impl State {
             canvas_needs_fit: false,
             pass: openember_render::Pass::Beauty,
             export: crate::export_panel::ExportPanel::default(),
+            variations: crate::variations_panel::VariationsPanel::default(),
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             timing: crate::timing::Timing::default(),

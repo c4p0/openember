@@ -17,6 +17,7 @@ use openember_render::{
 };
 
 use crate::graph_scene::{self, GraphScene, SolidField};
+use crate::pass_kind::PassKind;
 use crate::subject_fit::{self, frame, subject_box};
 
 /// How many frames the viewport runs before it shows a scene.
@@ -41,6 +42,8 @@ pub struct SceneSource {
     /// The viewport knobs the keys write into.
     render_knobs: openember_ui::RenderKnobs,
     pass: Pass,
+    /// The EmberGen output of the pass: what it shows and what it writes.
+    pub(crate) kind: PassKind,
     samples: u32,
     width: u32,
     height: u32,
@@ -57,14 +60,6 @@ pub struct SceneSource {
     /// True when the run writes one EXR with every pass as a layer.
     wants_layers: bool,
 }
-
-/// The passes of a multi-layer file, in the order they are written.
-const LAYER_PASSES: [(&str, Pass); 4] = [
-    ("density", Pass::Density),
-    ("temperature", Pass::Temperature),
-    ("velocity", Pass::Velocity),
-    ("pressure", Pass::Pressure),
-];
 
 impl SceneSource {
     /// Brings up a headless device and a solver for `document`.
@@ -84,7 +79,13 @@ impl SceneSource {
         let fov = crate::scene_map::lens(&document.graph)
             .map(|camera| camera.fov_degrees())
             .unwrap_or(42.0);
-        let pass = pass_for(&settings.pass);
+        // The EmberGen output of the pass decides what it renders: a Motion
+        // Vector pass marches the velocity, a Data pass the raw fields.
+        let kind = crate::pass_kind::from_settings(&settings.pass_kinds, &settings.pass);
+        let pass = match kind {
+            PassKind::Combined => pass_for(&settings.pass),
+            kind => kind.pass(),
+        };
         look.pass = pass.id();
         look.quality = 1;
         let scene = crate::scene_map::scene_of(&document.graph);
@@ -133,6 +134,7 @@ impl SceneSource {
                 iso_threshold: compiled.render.iso_threshold,
             },
             pass,
+            kind,
             samples,
             width: settings.width.max(1),
             height: settings.height.max(1),
@@ -281,10 +283,11 @@ impl SceneSource {
 }
 
 impl SceneSource {
-    /// Renders every data pass at the frame size, one layer each.
+    /// Renders every layer of the pass kind at the frame size, one layer each.
     ///
-    /// The beauty layer comes from the frame itself; these four come from the
-    /// same solver fields the pass views read, through the same march.
+    /// The beauty layer comes from the frame itself; the others come from the
+    /// same solver fields the pass views read, through the same march. A Motion
+    /// Vector pass writes velocity only and a Data pass the raw fields.
     fn render_layers(
         &mut self,
         volume: &Volume,
@@ -294,21 +297,27 @@ impl SceneSource {
     ) -> Result<Vec<openember_io::export::exr::Layer>, ExportFailure> {
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
-        let mut layers = Vec::with_capacity(LAYER_PASSES.len() + 1);
-        let mut beauty_layer =
-            openember_io::export::exr::Layer::new("beauty", self.width, self.height);
+        let passes = self.kind.layer_passes();
+        let mut layers = Vec::with_capacity(passes.len());
         // The beauty layer is the linear radiance of the frame just rendered.
-        if let Some(values) = beauty {
-            beauty_layer.rgba = values;
+        if passes.iter().any(|(_, pass)| *pass == Pass::Beauty) {
+            let mut beauty_layer =
+                openember_io::export::exr::Layer::new("beauty", self.width, self.height);
+            if let Some(values) = beauty {
+                beauty_layer.rgba = values;
+            }
+            layers.push(beauty_layer);
         }
-        layers.push(beauty_layer);
         self.renderer
             .set_volume(device, queue, self.grid, volume)
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
-        for (name, pass) in LAYER_PASSES {
+        for (name, pass) in passes {
+            if *pass == Pass::Beauty {
+                continue;
+            }
             self.look.pass = pass.id();
             self.renderer.set_look(self.look);
-            self.renderer.set_pass(pass);
+            self.renderer.set_pass(*pass);
             if let Some(target) = target {
                 self.renderer.set_camera_target(target);
             }

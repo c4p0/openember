@@ -41,11 +41,11 @@ Reference: EmberGen 0.5.3.2 docs (docs.jangafx.com/embergen) + the screenshot he
 - [x] Parameter search and override states (name filter, keyed filter, none / timeline / pinned chip on each row).
 - [x] Command, parameter and project palettes.
 - [x] Override states drive the timeline: pinned holds its value, timeline follows the keys, none returns to the untracked value.
-- [ ] EmberGen-style dropdowns per pass (Combined, Motion Vector, Six Point, Data).
+- [x] EmberGen-style dropdowns per pass (Combined, Motion Vector, Six Point, Data) (tests in `crates/openember-app/src/pass_kind.rs` and `export_source_tests.rs`, `ui_render_passes.png`).
 - [x] Particles node and particle view (tests in `tests/particle_step.rs`, `sprite_map` and `ui_node_particles.png`).
 - [x] Import node for OBJ/VDB (tests in `tests/import_node.rs` and `import_files.rs`, `ui_node_import.png`).
 - [x] Oscillator and modulator nodes (pin override) (tests in `tests/oscillator_node.rs` and `tests/modulator_write.rs`, `ui_node_oscillator.png`).
-- [ ] Export variations (randomized) window.
+- [x] Export variations (randomized) window (tests in `crates/openember-graph/src/variations.rs` and `document.rs`, `ui_variations.png`).
 - [ ] Dynamic simulation (simulation node over several grids).
 - [ ] Presets saved as .ember-compatible names and folders.
 - [ ] Real GPU performance: target 30 fps at 256^3 on hardware.

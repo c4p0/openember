@@ -11,6 +11,7 @@ pub(crate) fn menu_bar(
     menu: &mut MenuState,
     library_open: &mut bool,
     shortcuts_open: &mut bool,
+    variations_open: &mut bool,
     keys: &crate::shortcuts::KeyMap,
 ) {
     use crate::shortcuts::{Command, tip};
@@ -30,6 +31,14 @@ pub(crate) fn menu_bar(
             }
             if ui.button("Export VDB…").clicked() {
                 menu.open(DialogKind::ExportVdb);
+                ui.close();
+            }
+            if ui
+                .button("Export variations…")
+                .on_hover_text("a list of variations, each into its own folder")
+                .clicked()
+            {
+                *variations_open = true;
                 ui.close();
             }
             ui.menu_button("Open preset", |ui| {

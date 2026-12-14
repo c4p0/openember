@@ -28,6 +28,7 @@ mod pin;
 pub mod presets;
 pub mod sample;
 pub mod timeline;
+pub mod variations;
 
 pub mod document;
 
@@ -81,6 +82,7 @@ pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_ov
 pub use shape_keys::SHAPE as SHAPE_KEYS;
 pub mod shape_keys;
 pub use timeline::{Interpolation, Key, Timeline};
+pub use variations::Variation;
 
 /// A graph rule that a link or a document breaks.
 #[derive(Debug, Error)]

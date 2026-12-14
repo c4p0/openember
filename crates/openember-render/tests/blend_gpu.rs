@@ -112,6 +112,9 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
 
 #[test]
 fn mix_and_add_blend_the_three_fields() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,

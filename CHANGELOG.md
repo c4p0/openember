@@ -2,6 +2,44 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.5.0] — 2026-12-14
+
+Per-pass dropdowns in the Render tab, an export variations window, and a test
+suite that runs the same way on a machine with a GPU and on one without.
+
+### Added
+
+- **Pass dropdowns:** the Render tab lists every pass of the scene with a small
+  dropdown, the way EmberGen does it. The choices are **Combined** (the graded
+  look), **Motion Vector** (the velocity of the flow as red, green and blue),
+  **Six Point** (the volume lit from six sides) and **Data** (the raw fields,
+  density and temperature). Each item says in one line what it shows. The
+  choice is kept per pass in the settings file.
+- **The choice follows through:** the viewport corner names the pass and its
+  output, and an export started with that pass writes a file name with the
+  output tag (`plume_motion_vector.exr`) and the channels of that output: the
+  velocity layer for Motion Vector, density and temperature for Data, one lit
+  layer for Six Point.
+- **Export variations window** (File menu, **Export variations…**): one row per
+  variation with a name, a seed and the four values the seed sets: resolution,
+  frame count, emitter rate and fire colour. The window shows the count, an
+  **Add variation** button, a **Run all** button, a cancel button and a progress
+  line such as `variation 2 of 4 · frame 3 of 10 · writing seed-19`. Each
+  variation writes its own folder beside the main export and a failed row does
+  not stop the rest. The list is saved in the scene.
+- **Tests:** the pass channels and file tags of the four outputs, the kind a
+  scene source carries, the variation list, the seed and its four values, the
+  folder name, and the document round-trip of the list.
+
+### Changed
+
+- **GPU tests are opt-in.** Every test that asks for a GPU adapter now returns
+  early unless `OPENEMBER_GPU_TESTS=1` is set, and prints one line that says so.
+  This fixes the red `CI` workflow on Windows and macOS, where the hosted
+  runners have no Vulkan or Metal adapter. Ubuntu installs `mesa-vulkan-drivers`
+  (lavapipe), so that job sets the variable and those tests still run there. No
+  test was removed and no assertion was weakened.
+
 ## [0.4.0] — 2026-12-14
 
 Three node types EmberGen has and this build did not: an import node for an OBJ

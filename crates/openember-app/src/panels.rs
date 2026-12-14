@@ -48,6 +48,7 @@ impl State {
         let document = &mut self.document;
         let pass = &mut self.pass;
         let export = &mut self.export;
+        let variations = &mut self.variations;
         let selected_node = &mut self.selected_node;
         let canvas = &mut self.canvas;
         let mode = &mut self.mode;
@@ -84,7 +85,14 @@ impl State {
                     .stroke(egui::Stroke::new(1.0, theme::line())),
             )
             .show(ui, |ui| {
-                menu_bar(ui, menu, &mut library.open, &mut shortcuts_open, keys);
+                menu_bar(
+                    ui,
+                    menu,
+                    &mut library.open,
+                    &mut shortcuts_open,
+                    &mut variations.open,
+                    keys,
+                );
             });
         crate::status_bar::bar(ui, &facts);
 
@@ -365,7 +373,25 @@ impl State {
             ui_output.viewport = rest;
             if *mode == ViewMode::Viewport {
                 pass_changed = crate::viewport_bar::bar(ui, rest, pass);
-                crate::viewport_bar::corner(ui, rest, *pass, "");
+                // The Render tab: one small dropdown per pass, so a pass shows
+                // Combined, Motion Vector, Six Point or Data.
+                if *viewport_tab == ViewportTab::Render {
+                    // The passes a run writes: the scene's own list, or the five
+                    // standard ones when the scene keeps only the beauty pass.
+                    let mut layers = document.graph.export_layers();
+                    if layers.len() < 2 {
+                        layers = vec!["beauty", "density", "temperature", "velocity", "pressure"];
+                    }
+                    pass_changed |= crate::render_tab::panel(
+                        ui,
+                        rest,
+                        &mut library.settings.view,
+                        &layers,
+                        pass,
+                    );
+                }
+                let kind = crate::pass_kind::kind_for(&library.settings.view, pass.name());
+                crate::viewport_bar::corner_kind(ui, rest, *pass, Some(kind), "");
                 if ui.input(|input| input.key_pressed(egui::Key::F1)) {
                     self.show_stats = !self.show_stats;
                 }
@@ -462,7 +488,10 @@ impl State {
             &mut document.timeline,
             ui_state.frame as u32,
         );
+        export.sync_pass_kinds(&library.settings.view);
+        let base_settings = export.settings().clone();
         let export_changed = export.show(ui, document);
+        let variations_changed = variations.show(ui, document, &base_settings);
         let library_actions = crate::library_view::window(ui, library);
         shortcuts.open |= shortcuts_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
@@ -489,7 +518,7 @@ impl State {
             timeline_actions,
             library_actions,
             pass_changed,
-            graph_changed: graph_changed || export_changed,
+            graph_changed: graph_changed || export_changed || variations_changed,
             keys_changed,
             palette_action,
         }

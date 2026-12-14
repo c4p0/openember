@@ -13,8 +13,12 @@ fn an_empty_batch_is_ok_and_calls_nothing() {
 
 #[test]
 fn a_batch_visits_every_item_in_order() {
-    // No GPU means nothing to check here; the rest of the suite covers the
-    // library without one.
+    // The thumbnails need a device, so the test is opt-in: without
+    // OPENEMBER_GPU_TESTS=1 the rest of the suite still covers the library.
+    if std::env::var("OPENEMBER_GPU_TESTS").as_deref() != Ok("1") {
+        println!("openember: GPU test skipped, set OPENEMBER_GPU_TESTS=1 to run it");
+        return;
+    }
     if ThumbnailRenderer::new().is_err() {
         return;
     }

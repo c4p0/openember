@@ -5,5 +5,6 @@
 - [FORMATS.md](FORMATS.md): OpenVDB, PNG flipbook and scene JSON.
 - [AI.md](AI.md): CLI command table, JSON contract and MCP setup.
 - [ARCHITECTURE.md](ARCHITECTURE.md): crate map and data flow.
+- [REPO-MAP.md](REPO-MAP.md): where each crate and each app file lives.
 
 Start with the top-level [README](../README.md) for install and controls, then the [guide](guide.md) for every feature.

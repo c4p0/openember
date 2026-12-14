@@ -4,6 +4,8 @@ use egui::{Align2, Area, FontId, Order, Rect, RichText, Stroke, Ui, pos2};
 use openember_render::Pass;
 use openember_ui::theme;
 
+use crate::pass_kind::PassKind;
+
 /// A row of labelled pass buttons at the top of the viewport.
 ///
 /// Returns true on the frame the user picks another pass.
@@ -69,11 +71,38 @@ fn chip_text(ui: &Ui, at: egui::Pos2, align: Align2, text: &str, size: f32, colo
     let _ = painter;
 }
 
-/// The pass name in the top right corner, plus a note under it.
-pub fn corner(ui: &Ui, viewport: Rect, pass: Pass, note: &str) {
+/// The pass name in the corner, with the EmberGen output chosen for the pass.
+///
+/// The first line is the output of the pass (`Combined`, `Motion Vector`,
+/// `Six Point`, `Data`) and the second is what that output shows. A pass with
+/// no choice keeps its own name and note.
+pub fn corner_kind(ui: &Ui, viewport: Rect, pass: Pass, kind: Option<PassKind>, note: &str) {
     // The bottom right corner, clear of the pass tabs and the Library button.
     let at = pos2(viewport.max.x - 24.0, viewport.max.y - 40.0);
-    chip_text(ui, at, Align2::RIGHT_TOP, pass.label(), 13.0, theme::text());
+    let title = kind.map_or(pass.label(), PassKind::label);
+    chip_text(ui, at, Align2::RIGHT_TOP, title, 13.0, theme::text());
+    if let Some(kind) = kind {
+        // The note, then the channels the file of this pass writes.
+        chip_text(
+            ui,
+            at + egui::vec2(0.0, 22.0),
+            Align2::RIGHT_TOP,
+            &format!("{} · {}", kind.note(), kind.channels().join(", ")),
+            11.0,
+            theme::muted(),
+        );
+        if !note.is_empty() {
+            chip_text(
+                ui,
+                pos2(viewport.min.x + 12.0, viewport.max.y - 18.0),
+                Align2::LEFT_TOP,
+                note,
+                11.0,
+                theme::muted(),
+            );
+        }
+        return;
+    }
     let sub = match pass {
         Pass::Beauty => "graded look",
         Pass::Density => "density, no lighting",

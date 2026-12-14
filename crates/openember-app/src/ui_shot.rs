@@ -34,7 +34,7 @@ impl Default for Options {
 }
 
 /// Reads `--ui-shot <path> [--size <w>x<h>]
-/// [--view viewport|graph|library|shortcuts|tip] [--frame <n>]`.
+/// [--view viewport|graph|library|shortcuts|tip|render|variations] [--frame <n>]`.
 /// None when the arguments do not ask for a shot.
 pub fn parse(args: &[String]) -> Option<Options> {
     let mut options = Options::default();
@@ -68,11 +68,13 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "import" => ShotView::Import,
                     "particles" => ShotView::Particles,
                     "oscillator" => ShotView::Oscillator,
+                    "render" => ShotView::Render,
+                    "variations" => ShotView::Variations,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
-                             projects, import, particles or oscillator"
+                             projects, import, particles, oscillator, render or variations"
                         );
                         return None;
                     }
@@ -216,6 +218,9 @@ mod tests {
 
     #[test]
     fn the_frame_option_changes_the_shot() {
+        if openember_gpu::test_support::skip_without_gpu() {
+            return;
+        }
         if openember_gpu::headless().is_err() {
             return;
         }
@@ -242,6 +247,9 @@ mod tests {
 
     #[test]
     fn the_capture_writes_a_png_of_the_requested_size() {
+        if openember_gpu::test_support::skip_without_gpu() {
+            return;
+        }
         if openember_gpu::headless().is_err() {
             return;
         }

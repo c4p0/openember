@@ -1,0 +1,73 @@
+# Repository map
+
+Where everything lives. Start at the top, go down when you need one file.
+
+## Top level
+
+| Path | What it holds |
+| --- | --- |
+| `Cargo.toml` | The workspace and its version, one number for every crate. |
+| `README.md` | What OpenEmber is, how to run it, the feature list and the screenshots. |
+| `CHANGELOG.md` | One section per release, newest first. |
+| `LICENSE` | MIT licence. |
+| `docs/` | The guide, the roadmap, the formats, the performance tables and this map. |
+| `assets/` | The screenshots and the sample meshes and volumes the presets read. |
+| `testdata/` | Tiny files for the tests: an OBJ, a VDB-lite volume and two broken files. |
+| `.github/workflows/` | `ci.yml` (the checks on three systems) and `release.yml` (the three builds). |
+
+## Crates
+
+| Crate | What it owns |
+| --- | --- |
+| `openember-core` | The grid, the volume arrays and the simulation parameters. No device. |
+| `openember-gpu` | The wgpu solver, the compute passes and `headless()` for a device without a window. |
+| `openember-render` | The raymarch, the nine passes (`pass.rs`), the look settings and the readback. |
+| `openember-graph` | Nodes, links, the document (`document.rs`), presets, compile, particles and variations. |
+| `openember-io` | Scene JSON, VDB read and write, and the export loop (`export/`). |
+| `openember-mesh` | Reads an OBJ file into triangles. |
+| `openember-ui` | The Meridian theme pieces that more than one crate draws. |
+| `openember-library` | The preset library, thumbnails and the settings file (`settings.rs`). |
+| `openember-look` | Reference stills for the look. |
+| `openember-cli` | The `openember-cli` binary, one JSON object a command. |
+| `openember-mcp` | MCP tools over stdio around the CLI. |
+| `openember-app` | The window: every panel, every window and the headless picture hook. |
+
+## The app crate, by area
+
+| File | What it draws or does |
+| --- | --- |
+| `app.rs` | `State`, the tabs, the view modes and `ShotView`. |
+| `startup.rs` | Builds the state, opens a preset and sets up a headless picture. |
+| `window.rs` | The event loop and the winit window. |
+| `panels.rs` | The splits, the menu bar, the viewport area, the floating windows. |
+| `paint.rs` | Draws one frame with egui and wgpu. |
+| `layout.rs` | The panel rects, the dividers and the saved splits. |
+| `menu.rs` | The File, Edit and License menus. |
+| `viewport_bar.rs` | The pass buttons, the corner label and the Library button. |
+| `render_tab.rs` | The Render tab: one dropdown per pass (Combined, Motion Vector, Six Point, Data). |
+| `pass_kind.rs` | The four outputs, their pass, tag, channels and layer names. |
+| `scene_view.rs` | The Scene view menu and its rows. |
+| `timeline_bar.rs` | The timeline, its rows, keys and curve editor button. |
+| `graph_panel.rs`, `graph_canvas/`, `graph_tree.rs` | The node graph canvas, its tools and its tree. |
+| `node_details.rs`, `palette.rs` | The node info rows, the reset and randomize menu, the palettes. |
+| `*_panel.rs` | One module per node family: emitter, force, collider, mask, particle, import, oscillator, modulator, mesh, colour, scene, shape. |
+| `import_files.rs` | Reads the OBJ and VDB of an Import node, with the plain error lines. |
+| `export_panel.rs` | The Export window: settings, dry run, progress and the folder it wrote. |
+| `variations_panel.rs` | The Export variations window: rows, count, Run all and progress. |
+| `export_source.rs` | Renders a document frame by frame on its own device. |
+| `export_fields.rs`, `export_estimate.rs` | The settings grid and the size and time estimate. |
+| `sprite_map.rs` | The particle puffs as sprites or points. |
+| `shortcuts.rs` | The one key map, the Shortcuts window and the command list. |
+| `ui_shot.rs`, `stats_run.rs` | The headless picture (`--ui-shot`) and the headless timing table. |
+
+## Tests
+
+| Where | What it proves |
+| --- | --- |
+| `crates/*/tests/*.rs` | Behaviour per crate: solver steps, passes, presets, particles, import, curves. |
+| `crates/openember-app/src/*_tests.rs` and `mod tests` blocks | The panels, the export source and the picture hook. |
+| `testdata/` | The files those tests read. |
+
+A test that needs a GPU adapter returns early unless `OPENEMBER_GPU_TESTS=1` is
+set. The CI job on Ubuntu sets it, because lavapipe gives that runner a software
+Vulkan device. Windows and macOS skip those tests and run everything else.

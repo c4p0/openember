@@ -7,6 +7,14 @@ on:
 env:
   CARGO_TERM_COLOR: always
   OPENEMBER_CPU: "1"
+  # Tests that need a GPU adapter are opt-in: each one returns early unless
+  # OPENEMBER_GPU_TESTS=1 is set. They are gate-able this way because a hosted
+  # Windows or macOS runner has no Vulkan or Metal adapter, so those tests
+  # failed there. Ubuntu installs mesa-vulkan-drivers (lavapipe, a software
+  # Vulkan device), so the job below turns them on and they really run. The
+  # tests that skip are the ones that ask for a device: export_source::tests::*
+  # and ui_shot::tests::* in openember-app, and the GPU test files of
+  # openember-gpu, openember-render and openember-library.
 
 jobs:
   check:
@@ -38,9 +46,15 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # Only Ubuntu has a software Vulkan adapter. On Windows and macOS the GPU
+      # tests skip with one line in the log and everything else still runs.
+
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all-targets
+        env:
+          # lavapipe answers here, so the GPU tests run rather than skip.
+          OPENEMBER_GPU_TESTS: ${{ runner.os == 'Linux' && '1' || '0' }}
       - name: Headless CLI end-to-end
         run: cargo test -p openember-cli --test e2e
       - run: cargo build --release

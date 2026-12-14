@@ -109,6 +109,8 @@ pub(crate) struct State {
     pub(crate) pass: openember_render::Pass,
     /// The export inspector.
     pub(crate) export: crate::export_panel::ExportPanel,
+    /// The export variations window.
+    pub(crate) variations: crate::variations_panel::VariationsPanel,
     /// Timeline bar state.
     pub(crate) timeline_ui: crate::timeline_bar::TimelineUi,
     /// Rolling step and frame timings.
@@ -276,6 +278,10 @@ pub(crate) enum ShotView {
     Particles,
     /// The Oscillator node picked.
     Oscillator,
+    /// The Render tab with its per-pass dropdowns.
+    Render,
+    /// The export variations window with four rows.
+    Variations,
 }
 
 /// What one drawn frame asked the app to do.

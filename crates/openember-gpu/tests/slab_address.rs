@@ -86,8 +86,7 @@ fn seeded() -> Volume {
 
 #[test]
 fn the_three_passes_keep_the_density_of_the_unsplit_path() {
-    if std::env::var("OPENEMBER_SKIP_GPU").is_ok() {
-        println!("SKIP: no GPU asked for");
+    if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
     let Some(gpu) = openember_gpu::headless().ok() else {
@@ -128,8 +127,7 @@ fn the_three_passes_keep_the_density_of_the_unsplit_path() {
 
 #[test]
 fn the_run_keeps_its_density_and_velocity_sums() {
-    if std::env::var("OPENEMBER_SKIP_GPU").is_ok() {
-        println!("SKIP: no GPU asked for");
+    if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
     let Some(gpu) = openember_gpu::headless().ok() else {

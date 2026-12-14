@@ -5,6 +5,9 @@ use openember_render::{LookSettings, RenderSettings};
 
 #[test]
 fn bloom_leaves_a_dark_frame_alone() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -153,6 +156,9 @@ fn render_once(
 
 #[test]
 fn the_sky_runs_from_the_top_colour_to_the_bottom_colour() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,

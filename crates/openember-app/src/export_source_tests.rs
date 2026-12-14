@@ -55,6 +55,9 @@ fn a_keyed_value_reaches_the_export_frame() {
 /// values: the brightest texel stays above one.
 #[test]
 fn hdr_values_above_one_survive_the_exr_write() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     if openember_gpu::headless().is_err() {
         println!("SKIP: no GPU adapter");
@@ -103,6 +106,9 @@ fn hdr_values_above_one_survive_the_exr_write() {
 /// light above one. The test prints each layer with its maximum.
 #[test]
 fn every_pass_is_a_layer_and_beauty_keeps_its_light() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     if openember_gpu::headless().is_err() {
         println!("openember: GPU tests skipped, no Vulkan adapter found");
@@ -157,6 +163,75 @@ fn every_pass_is_a_layer_and_beauty_keeps_its_light() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// The Render tab choice reaches the run: a velocity pass set to Motion Vector
+/// renders velocity, and a pass with no choice keeps the kind of its name.
+#[test]
+fn a_motion_vector_pass_names_the_velocity_kind() {
+    use crate::pass_kind::{PassKind, from_settings};
+    let mut settings = ExportSettings {
+        pass: "velocity".to_string(),
+        ..Default::default()
+    };
+    settings
+        .pass_kinds
+        .insert("velocity".to_string(), "motion-vector".to_string());
+    let kind = from_settings(&settings.pass_kinds, &settings.pass);
+    assert_eq!(kind, PassKind::MotionVector);
+    assert_eq!(kind.pass(), Pass::Velocity);
+    assert_eq!(kind.tag(), "motion_vector");
+    assert_eq!(kind.channels(), ["vx", "vy", "vz"]);
+    // A data pass set to Data writes the raw fields, not the graded look.
+    settings
+        .pass_kinds
+        .insert("beauty".to_string(), "data".to_string());
+    let data = from_settings(&settings.pass_kinds, "beauty");
+    assert_eq!(data, PassKind::Data);
+    assert_eq!(data.pass(), Pass::Density);
+    assert_eq!(
+        data.layer_passes(),
+        &[
+            ("density", Pass::Density),
+            ("temperature", Pass::Temperature)
+        ]
+    );
+    // Nothing chosen and no name that means a kind: the combined image.
+    assert_eq!(
+        from_settings(&Default::default(), "beauty"),
+        PassKind::Combined
+    );
+    assert_eq!(
+        from_settings(&Default::default(), "pressure"),
+        PassKind::Combined
+    );
+}
+
+/// A scene source carries the kind of its pass, so the layers it writes and the
+/// pass it marches agree with the choice in the Render tab.
+#[test]
+fn the_scene_source_carries_the_kind_of_its_pass() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    if openember_gpu::headless().is_err() {
+        println!("openember: GPU tests skipped, no Vulkan adapter found");
+        return;
+    }
+    let document = crate::export_util::with_grid_resolution(&presets::plume_document(), 32)
+        .expect("resolution patch");
+    let mut settings = ExportSettings {
+        pass: "velocity".to_string(),
+        width: 32,
+        height: 18,
+        ..Default::default()
+    };
+    settings
+        .pass_kinds
+        .insert("velocity".to_string(), "motion-vector".to_string());
+    let source = SceneSource::new(&document, &settings).expect("a scene source");
+    assert_eq!(source.kind, crate::pass_kind::PassKind::MotionVector);
+    assert_eq!(source.pass, Pass::Velocity, "the kind decides the march");
+}
+
 #[test]
 fn the_export_settings_keep_their_size() {
     let settings = ExportSettings {
@@ -172,6 +247,9 @@ fn the_export_settings_keep_their_size() {
 /// shape sits where its curve says on frame N, not at its frame-0 place.
 #[test]
 fn the_export_at_frame_n_puts_the_shape_where_the_curve_says() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     if openember_gpu::headless().is_err() {
         println!("openember: GPU tests skipped, no Vulkan adapter found");
@@ -217,6 +295,9 @@ fn the_export_at_frame_n_puts_the_shape_where_the_curve_says() {
 
 #[test]
 fn a_dry_run_renders_a_frame_and_writes_no_file() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     // One frame at the smallest grid a plume document allows, in memory only.
     let folder = std::env::temp_dir().join(format!("openember-dry-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);

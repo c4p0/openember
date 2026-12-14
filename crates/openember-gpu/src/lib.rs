@@ -83,6 +83,28 @@ pub mod test_support {
             .any(|dir| std::path::Path::new(dir).join("libvulkan.so.1").exists())
     }
 
+    /// True when the GPU tests may run: `OPENEMBER_GPU_TESTS=1` is set.
+    ///
+    /// A hosted Windows or macOS runner has no Vulkan adapter, so a test that
+    /// asks for one fails there. Such a test is opt-in: it runs on a machine
+    /// with a GPU, and the CI job that has a software adapter sets the
+    /// variable.
+    pub fn gpu_tests_enabled() -> bool {
+        std::env::var("OPENEMBER_GPU_TESTS").is_ok_and(|value| value == "1")
+    }
+
+    /// True when the caller must return early: no `OPENEMBER_GPU_TESTS=1`.
+    ///
+    /// Prints the one line a skipped test leaves in the log, so a run of the
+    /// suite says which tests were left out and why.
+    pub fn skip_without_gpu() -> bool {
+        if gpu_tests_enabled() {
+            return false;
+        }
+        eprintln!("openember: GPU test skipped, set OPENEMBER_GPU_TESTS=1 to run it");
+        true
+    }
+
     /// Makes the GPU tests use a real adapter.
     ///
     /// When no driver is configured and a software Vulkan driver is installed,
@@ -94,6 +116,9 @@ pub mod test_support {
     ///
     /// Safe to call from every test: it runs once.
     pub fn ensure_adapter() {
+        if !gpu_tests_enabled() {
+            return;
+        }
         ONCE.call_once(|| {
             if std::env::var_os("VK_ICD_FILENAMES").is_some() {
                 return;

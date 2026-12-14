@@ -80,8 +80,13 @@ pub fn wind(axis: [f32; 3], strength: f32, mask: u32) -> ForceSpec {
     }
 }
 
-/// True when a device exists. A test returns early when it does not.
+/// True when a device exists and the GPU tests were asked for. A test returns
+/// early when either is false: the tests are opt-in with
+/// `OPENEMBER_GPU_TESTS=1`, so a runner without a driver never fails.
 pub fn has_gpu() -> bool {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return false;
+    }
     openember_gpu::test_support::ensure_adapter();
     match headless() {
         Ok(_) => true,

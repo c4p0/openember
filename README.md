@@ -15,9 +15,9 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.4.0. The core works: the node graph, a GPU
-> simulation, nine render passes, 63 presets and the exports. Expect things to
-> move. See [Roadmap](#roadmap).
+> **Status:** early. Version 0.5.0. The core works: the node graph, a GPU
+> simulation, nine render passes, 63 presets, export variations and the
+> exports. Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
 
@@ -154,12 +154,25 @@ cargo test --workspace
 - PNG flipbook (sprite sheet)
 - EXR, linear HDR, the beauty pass alone or one file with every pass as a layer
 - VDB volume for other 3D tools
+- **Render tab:** one small dropdown per pass, the way EmberGen does it. Each
+  pass picks **Combined**, **Motion Vector**, **Six Point** or **Data**. The
+  viewport corner says what the pass shows, and the file name, the layer names
+  and the channels follow: a Motion Vector pass writes the velocity, a Data
+  pass writes density and temperature.
+- **Export variations:** a list of rows beside the export. Each row has a name,
+  a seed and the values the seed gives it: resolution, frame count, emitter
+  rate and fire colour. One **Run all** button writes one folder per variation
+  beside the main export and a progress line names the row it is on.
 
 ![The Import node: the OBJ mesh path, the VDB volume path, Reload and the file report](assets/screenshots/ui_node_import.png)
 
 ![The Particles node: rate, lifetime, size, drag, gravity and the render mode](assets/screenshots/ui_node_particles.png)
 
 ![The Oscillator node and the modulator write rows](assets/screenshots/ui_node_oscillator.png)
+
+![The Render tab: one dropdown per pass, Combined, Motion Vector, Six Point or Data](assets/screenshots/ui_render_passes.png)
+
+![The export variations window: four rows with a seed and the values it gives, the count and Run all](assets/screenshots/ui_variations.png)
 
 ![The command palette with a search and the key of each command at the right](assets/screenshots/ui_palette_commands.png)
 
@@ -185,6 +198,7 @@ The plan to EmberGen parity is one checkbox per item in
 ## Documentation
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
+- [docs/REPO-MAP.md](docs/REPO-MAP.md): where each file and crate lives in the repository.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
 - [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook and scene JSON.

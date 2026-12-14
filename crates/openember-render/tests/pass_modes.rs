@@ -140,6 +140,9 @@ fn differing(left: &[u8], right: &[u8]) -> usize {
 
 #[test]
 fn the_isosurface_differs_from_beauty_at_the_same_frame() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -167,6 +170,9 @@ fn the_isosurface_differs_from_beauty_at_the_same_frame() {
 
 #[test]
 fn the_isosurface_moves_with_its_threshold() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -189,6 +195,9 @@ fn the_isosurface_moves_with_its_threshold() {
 
 #[test]
 fn the_shaded_pass_changes_the_volume() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -210,6 +219,9 @@ fn the_shaded_pass_changes_the_volume() {
 
 #[test]
 fn self_shadowing_darkens_the_hidden_side() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -232,6 +244,9 @@ fn self_shadowing_darkens_the_hidden_side() {
 /// orange sheet would have almost no luminance spread and no dark folds.
 #[test]
 fn the_flame_body_is_shaded_and_stays_warm() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,

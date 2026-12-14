@@ -47,9 +47,25 @@ pub struct ExportPanel {
 }
 
 impl ExportPanel {
+    /// The settings of the next run, for the variations window.
+    pub fn settings(&self) -> &ExportSettings {
+        &self.settings
+    }
+
     /// The size the export writes, in pixels.
     pub fn size(&self) -> [u32; 2] {
         [self.settings.width.max(1), self.settings.height.max(1)]
+    }
+
+    /// Takes the per-pass choices of the Render tab into the next run.
+    ///
+    /// The choices decide what each pass shows and writes, so a Motion Vector
+    /// pass writes velocity and its file carries the tag `motion_vector`.
+    pub fn sync_pass_kinds(&mut self, view: &openember_library::settings::ViewSettings) {
+        let choices = crate::pass_kind::export_map(view);
+        if self.settings.pass_kinds != choices {
+            self.settings.pass_kinds = choices;
+        }
     }
 }
 
@@ -160,13 +176,16 @@ impl ExportPanel {
                 self.dry_row(ui, document);
                 ui.separator();
                 ui.label(RichText::new(&self.note).small());
+                let kind =
+                    crate::pass_kind::from_settings(&self.settings.pass_kinds, &self.settings.pass);
                 ui.label(
                     RichText::new(format!(
-                        "{} frame(s), {}x{}, {}",
+                        "{} frame(s), {}x{}, {} → {}",
                         self.settings.frames(),
                         self.settings.width,
                         self.settings.height,
-                        self.settings.pass
+                        self.settings.pass,
+                        kind.label()
                     ))
                     .small(),
                 );
@@ -270,7 +289,13 @@ impl ExportPanel {
         self.note =
             "Exporting: the solver runs from frame 0 unless the scene is already simulated."
                 .to_string();
-        let settings = self.settings.clone();
+        let mut settings = self.settings.clone();
+        // The file name says which output the pass writes. The panel keeps the
+        // base name, so a second run does not stack the tags.
+        let kind = crate::pass_kind::from_settings(&settings.pass_kinds, &settings.pass);
+        if kind != crate::pass_kind::PassKind::Combined {
+            settings.name = format!("{}_{}", settings.name, kind.tag());
+        }
         let document = document.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&cancel);

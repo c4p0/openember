@@ -114,6 +114,10 @@ pub struct ExportSettings {
     pub fit_subject: bool,
     /// Bits per channel of an EXR file: 16 or 32.
     pub bit_depth: u32,
+    /// The EmberGen output chosen for each pass name, for example
+    /// `velocity` to `motion-vector`. A pass that is not here keeps the kind
+    /// its name gives it, so a velocity pass still writes motion vectors.
+    pub pass_kinds: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for ExportSettings {
@@ -135,6 +139,7 @@ impl Default for ExportSettings {
             rows: 4,
             fit_subject: false,
             bit_depth: 32,
+            pass_kinds: std::collections::BTreeMap::new(),
         }
     }
 }

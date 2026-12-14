@@ -70,6 +70,9 @@ fn frame(gpu: &openember_gpu::HeadlessGpu, pass: Pass) -> Vec<u8> {
 /// green as its strongest channel, and only over the gas.
 #[test]
 fn the_velocity_pass_is_non_zero_and_points_where_the_gas_moves() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,
@@ -114,6 +117,9 @@ fn the_velocity_pass_is_non_zero_and_points_where_the_gas_moves() {
 
 #[test]
 fn each_pass_writes_its_own_pixels() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     openember_gpu::test_support::ensure_adapter();
     let gpu = match openember_gpu::headless() {
         Ok(gpu) => gpu,

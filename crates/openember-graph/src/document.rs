@@ -36,6 +36,9 @@ pub struct Document {
     pub tags: Vec<String>,
     /// The saved camera. Missing in older files, then the default look.
     pub camera: CameraParams,
+    /// The export variations of the scene, each with its seed and its four
+    /// values. Missing in older files, then an empty list.
+    pub variations: Vec<crate::variations::Variation>,
 }
 
 impl Default for Document {
@@ -48,6 +51,7 @@ impl Default for Document {
             camera: CameraParams::default(),
             description: String::new(),
             tags: Vec::new(),
+            variations: Vec::new(),
         }
     }
 }
@@ -68,6 +72,7 @@ impl Document {
             description: String::new(),
             tags: Vec::new(),
             camera: CameraParams::default(),
+            variations: Vec::new(),
         }
     }
 
@@ -102,6 +107,33 @@ impl Document {
                 continue;
             };
             shape.mesh_error = crate::compile::mesh_error_for(shape, root);
+        }
+    }
+
+    /// Adds an export variation for `seed` and returns its index.
+    pub fn add_variation(&mut self, seed: u32) -> usize {
+        self.variations
+            .push(crate::variations::Variation::from_seed(seed));
+        self.variations.len() - 1
+    }
+
+    /// Removes one variation. True when the index was in the list.
+    pub fn remove_variation(&mut self, index: usize) -> bool {
+        if index >= self.variations.len() {
+            return false;
+        }
+        self.variations.remove(index);
+        true
+    }
+
+    /// Picks the four values of one variation again from its seed.
+    pub fn reroll_variation(&mut self, index: usize) -> bool {
+        match self.variations.get_mut(index) {
+            Some(variation) => {
+                variation.reroll();
+                true
+            }
+            None => false,
         }
     }
 
@@ -153,5 +185,40 @@ impl Document {
             source,
         })?;
         Self::parse_json(&text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::presets;
+
+    #[test]
+    fn the_variations_round_trip_through_json() {
+        let mut document = presets::plume_document();
+        assert!(document.variations.is_empty(), "a preset has no variations");
+        assert_eq!(document.add_variation(3), 0);
+        assert_eq!(document.add_variation(9), 1);
+        assert_eq!(document.variations.len(), 2);
+        let text = document.to_json().expect("json");
+        let back = Document::parse_json(&text).expect("read back");
+        assert_eq!(back.variations, document.variations);
+        assert_eq!(back, document, "the whole document round-trips");
+    }
+
+    #[test]
+    fn the_list_adds_removes_and_rerolls() {
+        let mut document = Document::default();
+        document.add_variation(1);
+        document.add_variation(2);
+        let before = document.variations[1].clone();
+        assert!(document.remove_variation(0));
+        assert_eq!(document.variations.len(), 1);
+        assert_eq!(document.variations[0], before);
+        assert!(!document.remove_variation(5), "an index outside the list");
+        // Rerolling a seed of the document keeps the four values it had.
+        assert!(document.reroll_variation(0));
+        assert_eq!(document.variations[0], before);
+        assert!(!document.reroll_variation(9));
     }
 }

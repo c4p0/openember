@@ -54,8 +54,7 @@ fn worst(a: &[f32], b: &[f32]) -> f32 {
 
 #[test]
 fn curl_and_divergence_over_a_forced_multi_slab_field_match_a_whole_field() {
-    if std::env::var("OPENEMBER_SKIP_GPU").is_ok() {
-        println!("SKIP: no GPU asked for");
+    if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
     let Some(gpu) = headless().ok() else {

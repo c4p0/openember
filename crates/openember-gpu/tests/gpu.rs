@@ -10,6 +10,10 @@ use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_gpu::{GpuSolver, HeadlessGpu, headless};
 
 fn main() {
+    // Opt-in: a machine without a driver runs the rest of the suite instead.
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
     let gpu = match headless() {
         Ok(gpu) => gpu,
         Err(error) => {

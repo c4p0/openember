@@ -64,6 +64,18 @@ pub struct ViewSettings {
     pub camera_gizmo: bool,
     /// Render quality: 0 low, 1 medium, 2 high.
     pub quality: u8,
+    /// The EmberGen output picked for each render pass, indexed by the pass id:
+    /// 0 combined, 1 motion vector, 2 six point, 3 data. `u8::MAX` means no
+    /// choice yet, so the pass keeps its own default. The Render tab writes it,
+    /// the viewport corner and the exporter read it.
+    #[serde(default = "unset_pass_kinds")]
+    pub pass_kinds: [u8; 9],
+}
+
+/// One slot per pass with no choice yet, also for a settings file written
+/// before the Render tab had its dropdowns.
+fn unset_pass_kinds() -> [u8; 9] {
+    [u8::MAX; 9]
 }
 
 impl Default for ViewSettings {
@@ -81,6 +93,7 @@ impl Default for ViewSettings {
             entity_icons: true,
             camera_gizmo: true,
             quality: 2,
+            pass_kinds: unset_pass_kinds(),
         }
     }
 }
@@ -189,5 +202,40 @@ impl Settings {
             },
         );
         self.recent.truncate(RECENT_LIMIT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_settings_file_without_the_pass_kinds_keeps_every_pass_default() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"view":{"quality":1}}"#).expect("a settings file");
+        assert_eq!(settings.view.quality, 1);
+        assert_eq!(
+            settings.view.pass_kinds,
+            [u8::MAX; 9],
+            "an older file holds no pass choice yet"
+        );
+        // The other rows still read from the file.
+        assert!(
+            settings.view.simulation,
+            "the rest of the view keeps its defaults"
+        );
+    }
+
+    #[test]
+    fn the_pass_kinds_of_a_settings_file_round_trip() {
+        let mut settings = Settings::default();
+        settings.view.pass_kinds[3] = 1;
+        let text = serde_json::to_string(&settings).expect("write the settings");
+        let back: Settings = serde_json::from_str(&text).expect("read them back");
+        assert_eq!(
+            back.view.pass_kinds[3], 1,
+            "the motion vector choice survives"
+        );
+        assert_eq!(back.view.pass_kinds[0], u8::MAX, "the others stay unset");
     }
 }

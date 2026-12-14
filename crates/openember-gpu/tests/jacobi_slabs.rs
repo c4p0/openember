@@ -28,8 +28,7 @@ fn worst(a: &[f32], b: &[f32]) -> f32 {
 
 #[test]
 fn one_jacobi_sweep_over_a_forced_multi_slab_pressure_field_matches_a_whole_field() {
-    if std::env::var("OPENEMBER_SKIP_GPU").is_ok() {
-        println!("SKIP: no GPU asked for");
+    if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
     let Some(gpu) = headless().ok() else {
