@@ -7,7 +7,7 @@ use openember_graph::{Graph, NodeId, NodeKind, OSCILLATOR_AMPLITUDE_MAX, OSCILLA
 use openember_ui::theme;
 
 /// Draws the oscillator rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, tab: usize) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -15,30 +15,34 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32) -
         return false;
     };
     let mut changed = false;
-    section(ui, "Oscillator", "◇ one wave that drives a number");
-    changed |= wave_row(ui, id, &mut params.shape);
-    changed |= row(
-        ui,
-        "Oscillator rate",
-        &mut params.rate,
-        0.01,
-        0.0..=OSCILLATOR_RATE_MAX,
-    );
-    changed |= row(
-        ui,
-        "Oscillator amplitude",
-        &mut params.amplitude,
-        0.01,
-        -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
-    );
-    changed |= row(ui, "Oscillator phase", &mut params.phase, 0.01, 0.0..=1.0);
-    changed |= row(
-        ui,
-        "Oscillator offset",
-        &mut params.offset,
-        0.01,
-        -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
-    );
+    if tab == 1 {
+        section(ui, "Output", "◇ phase, offset and the value it gives");
+        changed |= row(ui, "Oscillator phase", &mut params.phase, 0.01, 0.0..=1.0);
+        changed |= row(
+            ui,
+            "Oscillator offset",
+            &mut params.offset,
+            0.01,
+            -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
+        );
+    } else {
+        section(ui, "Oscillator", "◇ one wave that drives a number");
+        changed |= wave_row(ui, id, &mut params.shape);
+        changed |= row(
+            ui,
+            "Oscillator rate",
+            &mut params.rate,
+            0.01,
+            0.0..=OSCILLATOR_RATE_MAX,
+        );
+        changed |= row(
+            ui,
+            "Oscillator amplitude",
+            &mut params.amplitude,
+            0.01,
+            -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
+        );
+    }
 
     let seconds = frame / fps.max(1.0);
     let value = params.value(seconds);

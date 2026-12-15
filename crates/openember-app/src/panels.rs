@@ -295,6 +295,7 @@ impl State {
                     // The grids of a Simulation node lead the tab, so its
                     // resolution and the cost of every grid stay in reach.
                     if let Some(id) = *selected_node
+                        && ui_state.node_tab == 1
                         && matches!(
                             document.graph.node(id).map(|node| &node.kind),
                             Some(openember_graph::NodeKind::Simulation(_))

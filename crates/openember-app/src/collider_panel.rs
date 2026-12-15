@@ -9,7 +9,7 @@ use openember_graph::{ColliderKind, Graph, NodeId, NodeKind, PinKind};
 use openember_ui::theme;
 
 /// Draws the collider rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let pinned = pinned_shape(graph, id);
     let Some(node) = graph.node_mut(id) else {
         return false;
@@ -20,6 +20,67 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         _ => return false,
     };
     let mut changed = false;
+    if tab == 1 {
+        section(ui, "Shapes", "◇ placement and preview outline");
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Position {}", ["x", "y", "z"][axis]),
+                &mut params.position[axis],
+                0.01,
+                -5.0..=5.0,
+            );
+        }
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Rotation {}", ["x", "y", "z"][axis]),
+                &mut params.rotation[axis],
+                0.5,
+                -360.0..=360.0,
+            );
+        }
+        if ui.checkbox(&mut params.preview, "Show preview").changed() {
+            changed = true;
+        }
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Colour")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            if ui.color_edit_button_rgb(&mut params.colour).changed() {
+                changed = true;
+            }
+        });
+        if let Some(name) = pinned {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("Follows the shape {name}"))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                )
+                .wrap(),
+            );
+        }
+        return changed;
+    }
+    if tab == 2 {
+        section(ui, "Output", "◇ how smoke reacts on contact");
+        changed |= row(ui, "Restitution", &mut params.bounce, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Bounce friction", &mut params.friction, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
+        if ui
+            .checkbox(&mut params.kill_on_contact, "Kill smoke on contact")
+            .changed()
+        {
+            changed = true;
+        }
+        if ui.checkbox(&mut params.one_way, "One way").changed() {
+            changed = true;
+        }
+        return changed;
+    }
     section(ui, "Collider", "◇ a solid the smoke cannot enter");
     if cylinder_node {
         changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
@@ -57,44 +118,6 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
     }
     changed |= row(ui, "Thickness", &mut params.thickness, 0.005, 0.0..=2.0);
-    ui.separator();
-    changed |= row(ui, "Restitution", &mut params.bounce, 0.01, 0.0..=1.0);
-    changed |= row(ui, "Bounce friction", &mut params.friction, 0.01, 0.0..=1.0);
-    changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
-    if ui
-        .checkbox(&mut params.kill_on_contact, "Kill smoke on contact")
-        .changed()
-    {
-        changed = true;
-    }
-    if ui.checkbox(&mut params.one_way, "One way").changed() {
-        changed = true;
-    }
-    ui.separator();
-    section(ui, "Preview", "◇ the outline in the viewport");
-    if ui.checkbox(&mut params.preview, "Show preview").changed() {
-        changed = true;
-    }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Colour")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        if ui.color_edit_button_rgb(&mut params.colour).changed() {
-            changed = true;
-        }
-    });
-    if let Some(name) = pinned {
-        ui.add(
-            egui::Label::new(
-                RichText::new(format!("Follows the shape {name}"))
-                    .size(theme::FONT_SMALL)
-                    .color(theme::muted()),
-            )
-            .wrap(),
-        );
-    }
     changed
 }
 

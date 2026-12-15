@@ -58,11 +58,13 @@ fn every_new_node_and_row_round_trips_through_an_ember_document() {
     graph
         .add_node(NodeKind::Colour(ColourParams {
             color: [0.22, 0.66, 0.91],
+            ..Default::default()
         }))
         .expect("a color node");
     let selector = graph
         .add_node(NodeKind::ColourSelector(ColourSelectorParams {
             position: 0.21,
+            enabled: true,
         }))
         .expect("a selector");
     graph

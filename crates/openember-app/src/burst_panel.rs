@@ -6,7 +6,7 @@ use openember_graph::{Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the Burst rows. True when something changed.
-pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -14,6 +14,12 @@ pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         return false;
     };
     let mut changed = false;
+    if tab == 1 {
+        section(ui, "Output", "◇ what each burst particle adds");
+        changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=10.0);
+        changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
+        return changed;
+    }
     section(
         ui,
         "Shapes: Burst",
@@ -64,14 +70,12 @@ pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         0.01,
         0.0..=1.0,
     );
-    changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=10.0);
-    changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
     changed
 }
 
 /// Draws the Export: Particles rows. True when something changed or the
 /// export ran.
-pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let mut run = None;
     let changed = {
         let Some(node) = graph.node_mut(id) else {
@@ -99,17 +103,20 @@ pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         changed |= range_row(ui, "Spawn frame range", &mut params.spawn_range);
         changed |= int_row(ui, "Frame step", &mut params.frame_step, 1, 1..=120);
         changed |= range_row(ui, "Frame range", &mut params.frame_range);
-        ui.horizontal(|ui| {
-            changed |= ui
-                .checkbox(&mut params.one_file_per_frame, "One file per frame")
-                .changed();
-            changed |= ui
-                .checkbox(&mut params.spawn_per_frame, "Spawn per frame")
-                .changed();
-        });
-        changed |= stream_row(ui, &mut params.stream_type);
-        if ui.button("Export particles now").clicked() {
-            run = Some(params.clone());
+        if tab == 1 {
+            section(ui, "Output", "◇ files, stream type and the export action");
+            ui.horizontal(|ui| {
+                changed |= ui
+                    .checkbox(&mut params.one_file_per_frame, "One file per frame")
+                    .changed();
+                changed |= ui
+                    .checkbox(&mut params.spawn_per_frame, "Spawn per frame")
+                    .changed();
+            });
+            changed |= stream_row(ui, &mut params.stream_type);
+            if ui.button("Export particles now").clicked() {
+                run = Some(params.clone());
+            }
         }
         changed
     };

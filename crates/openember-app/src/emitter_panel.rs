@@ -10,7 +10,7 @@ use openember_graph::{Graph, NodeId, NodeKind, PinKind};
 use openember_ui::theme;
 
 /// Draws the emitter rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let pinned = pinned_names(graph, id);
     let Some(node) = graph.node_mut(id) else {
         return false;
@@ -19,36 +19,41 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         return false;
     };
     let mut changed = false;
-    section(ui, "Emitter", "◇ the source of fuel and heat");
-    changed |= row(ui, "Fuel", &mut params.fuel, 0.05, 0.0..=40.0);
-    changed |= row(ui, "Temperature", &mut params.temperature, 0.05, 0.0..=20.0);
-    changed |= row(ui, "Start (s)", &mut params.start_time, 0.01, 0.0..=30.0);
-    let mut hold = params.duration.is_none();
-    if ui.checkbox(&mut hold, "Fires for the whole run").changed() {
-        params.duration = if hold { None } else { Some(1.0) };
-        changed = true;
-    }
-    if let Some(duration) = &mut params.duration {
-        changed |= row(ui, "Duration (s)", duration, 0.01, 0.01..=60.0);
-    }
-    changed |= row(
-        ui,
-        "Rate (m/s)",
-        &mut params.velocity_rate,
-        0.05,
-        0.0..=20.0,
-    );
-    for axis in 0..3 {
+    if tab == 1 {
+        section(ui, "Shapes", "◇ the region the emitter fills");
+        changed |= mask_rows(ui, params);
+    } else if tab == 2 {
+        section(ui, "Output", "◇ the push on each new cell");
         changed |= row(
             ui,
-            &format!("Push {}", ["x", "y", "z"][axis]),
-            &mut params.velocity[axis],
+            "Rate (m/s)",
+            &mut params.velocity_rate,
             0.05,
-            -10.0..=10.0,
+            0.0..=20.0,
         );
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Push {}", ["x", "y", "z"][axis]),
+                &mut params.velocity[axis],
+                0.05,
+                -10.0..=10.0,
+            );
+        }
+    } else {
+        section(ui, "Emitter", "◇ the source of fuel and heat");
+        changed |= row(ui, "Fuel", &mut params.fuel, 0.05, 0.0..=40.0);
+        changed |= row(ui, "Temperature", &mut params.temperature, 0.05, 0.0..=20.0);
+        changed |= row(ui, "Start (s)", &mut params.start_time, 0.01, 0.0..=30.0);
+        let mut hold = params.duration.is_none();
+        if ui.checkbox(&mut hold, "Fires for the whole run").changed() {
+            params.duration = if hold { None } else { Some(1.0) };
+            changed = true;
+        }
+        if let Some(duration) = &mut params.duration {
+            changed |= row(ui, "Duration (s)", duration, 0.01, 0.01..=60.0);
+        }
     }
-    ui.separator();
-    changed |= mask_rows(ui, params);
     ui.separator();
     ui.add(
         egui::Label::new(

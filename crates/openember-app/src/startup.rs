@@ -160,6 +160,7 @@ impl State {
             ShotView::Grade => app.shot_grade(),
             ShotView::NodeSet => app.shot_node_set(),
             ShotView::BurstSpot => app.shot_burst_spot(),
+            ShotView::NodeTabs => app.shot_node_tabs(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -424,6 +425,19 @@ impl State {
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();
+    }
+
+    /// Picks the Particle Emitter and opens its Shading tab, so the picture
+    /// proves the tab strip carries real controls on a secondary tab.
+    fn shot_node_tabs(&mut self) {
+        self.shot_node("particle_veil", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::ParticleEmitter(_))
+        });
+        self.ui.node_tab = 1;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.26;
+        self.library.settings.splits.top = 0.28;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
     /// Opens the saved 0.15.0 node set example and picks the Spot light, so

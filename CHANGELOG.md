@@ -2,6 +2,77 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.17.0] — 2026-12-15
+
+The Node Details tabs are now filled for all 45 node kinds: every tab of every
+node kind shows real, wired controls (no flat placeholder tab remains). The two
+0.16.0 loose ends are done too: Export: Particles also writes the Particle
+Emitter stream, and the modulator nodes have an output range editor.
+
+### Added
+
+- **Filled Node Details tabs for all 45 node kinds.** Every tab in the EmberGen
+  order now carries real controls wired into the simulation or the render:
+  emitters and shapes (Emitter, Particle Emitter, Burst, Shape, Shape:
+  Transform / Blend / Modifier / Noise), forces (Force, Oscillator), colliders
+  and masks (Collider, Cylinder Collider, Volume Mask), render and export nodes
+  (Render, Export: Particles, colour nodes, lights, Camera, Camera: Look At,
+  Tone Curve, Skybox, Ground, Volume Shade), and utility and math nodes (the
+  five modulators, Import, Mesh / VDB / Camera / MIDI Import, Blur, Remap,
+  Transform, Blend, Simulation). The generic "No controls on this tab yet."
+  placeholder is gone.
+- **Output range editor on all modulators.** Output tab rows for Output range
+  min and max plus a live range readout; the modulator value is clamped to the
+  chosen range before it is written to its target. Default range -100..100 keeps
+  every existing modulator value unchanged.
+- **Export: Particles reads the Particle Emitter stream.** Alongside Burst
+  rows, the export now writes one row per live puff from every Particle Emitter
+  node (position, velocity, current size, age).
+- **Color / Color: Selector Output tab.** An Enabled checkbox switches the
+  colour override off and back on, wired into the live look.
+- **Camera Import Output tab.** A checkbox uses or ignores the imported camera
+  shot and its field of view.
+- **Screenshot:** `assets/screenshots/ui_node_tabs_017.png` shows a Particle
+  Emitter with the Shading tab of its EmberGen tab strip filled with real rows.
+
+### Tests
+
+- `crates/openember-graph/tests/node_set_17.rs`: tab-group tests for emitters
+  and shapes, forces, colliders and masks, render settings, pages and outputs,
+  modulators, simulation and oscillator; every test edits a tab control and
+  checks the compiled sim, fields, mask, collider or look changes; defaults of
+  the new rows are checked.
+- `crates/openember-app/src/particle_export.rs`: a Particle Emitter stream
+  exports JSON rows and follows the emitter rate.
+- `crates/openember-app/src/colour_map.rs`: the Enabled row switches Colour and
+  Selector off and on in the look.
+- `crates/openember-app/src/scene_map.rs`: the Camera Import Enabled row
+  switches the imported shot off and on.
+- `crates/openember-app/src/graph_panel.rs`: every node kind still has a real,
+  non-empty tab strip and the flat-tab placeholder text is gone.
+
+### Notes
+
+- **Old defaults and renders are kept.** New fields are serde-defaulted to the
+  old behaviour: Color and Color: Selector `enabled = true`, Camera Import
+  `enabled = true`, modulator range -100..100. The old 292-float look hash
+  `0x2307701e2c7e1cc0` and the 32³ twelve-step sums 2392.1367 / -44307.55 are
+  unchanged.
+- **EmberGen 0.5.x reference:** no archived 0.5.x `node_list` page was
+  reachable, so the tabs use the existing EmberGen-style names and the real
+  OpenEmber fields for that node. Some EmberGen parameters have no field in
+  OpenEmber yet and are listed under Not in this release rather than shown as
+  dead rows.
+
+### Not in this release
+
+- Exact EmberGen 0.5.x parameter-list parity on every tab where EmberGen has a
+  parameter OpenEmber has no field for yet (for example the Fuel render tab,
+  the Six Point pass, motion-blur rows and some advanced shading rows).
+- Multi-emitter blending weights, the undo stack in the project file,
+  turbulence presets, the Blender bridge, 512³ / 768³ runs and new timing
+  claims.
+
 ## [0.16.0] — 2026-12-15
 
 The node set takes its next step: Shapes: Burst, Export: Particles, the rest of

@@ -321,6 +321,8 @@ pub(crate) enum ShotView {
     /// The 0.16.0 example: Shapes: Burst and Spot light together, with the
     /// Node Details tabs open.
     BurstSpot,
+    /// The 0.17.0 Particle Emitter with its Shading tab open and filled.
+    NodeTabs,
 }
 
 /// What one drawn frame asked the app to do.

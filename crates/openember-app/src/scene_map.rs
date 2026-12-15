@@ -107,7 +107,7 @@ fn imported_camera(graph: &Graph) -> Option<CameraNodeParams> {
         else {
             continue;
         };
-        if params.error.is_some() || params.field_of_view <= 1.0 {
+        if !params.enabled || params.error.is_some() || params.field_of_view <= 1.0 {
             continue;
         }
         let base = CameraNodeParams::default();
@@ -244,6 +244,35 @@ mod tests {
                 PinRef::new(render, Pin::input(PinKind::Scene)),
             )
             .expect("a scene link");
+    }
+
+    #[test]
+    fn the_camera_import_output_row_switches_the_shot_off_and_on() {
+        let (mut graph, render) = render_graph();
+        let camera = graph
+            .add_node(NodeKind::CameraImport(
+                openember_graph::CameraImportParams {
+                    path: "shot.json".to_string(),
+                    field_of_view: 55.0,
+                    enabled: false,
+                    ..openember_graph::CameraImportParams::default()
+                },
+            ))
+            .expect("a camera import");
+        wire(&mut graph, camera, render);
+        assert!(
+            imported_camera(&graph).is_none(),
+            "the Output tab switch turns the imported shot off"
+        );
+        if let Some(node) = graph.node_mut(camera)
+            && let NodeKind::CameraImport(params) = &mut node.kind
+        {
+            params.enabled = true;
+        }
+        assert!(
+            imported_camera(&graph).is_some(),
+            "enabled uses the imported field of view"
+        );
     }
 
     #[test]

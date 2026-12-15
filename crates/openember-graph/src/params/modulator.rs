@@ -356,6 +356,10 @@ pub struct ModulatorParams {
     pub cycle_modes: [u8; 3],
     /// Cycle frequency in hertz; 0 uses the old `period` in frames.
     pub frequency: f32,
+    /// Low end of the output range.
+    pub range_min: f32,
+    /// High end of the output range.
+    pub range_max: f32,
 }
 
 impl Default for ModulatorParams {
@@ -379,6 +383,8 @@ impl Default for ModulatorParams {
             release: 40.0,
             cycle_modes: [1, 0, 0],
             frequency: 0.0,
+            range_min: -100.0,
+            range_max: 100.0,
         }
     }
 }
@@ -463,7 +469,19 @@ fn inputs(graph: &Graph, id: NodeId) -> Vec<NodeId> {
 /// graph still draws something. A cycle cannot be stored in a file, and the
 /// depth guard stops one that was made by hand.
 pub fn value(graph: &Graph, id: NodeId, frame: f32, fps: f32) -> f32 {
-    value_depth(graph, id, frame, fps, 0)
+    let raw = value_depth(graph, id, frame, fps, 0);
+    let range = graph
+        .node(id)
+        .and_then(|node| node.kind.modulator_params())
+        .map(|p| {
+            let low = p.range_min.min(p.range_max);
+            let high = p.range_min.max(p.range_max);
+            (low, high)
+        });
+    match range {
+        Some((low, high)) => raw.clamp(low, high),
+        None => raw,
+    }
 }
 
 fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f32 {

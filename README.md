@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.16.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.17.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -139,6 +139,14 @@ cargo test --workspace
   a tone map choice and gamma row beside the exposure. Every row starts at the
   look 0.11.0 drew, and every row is saved on the Render node, so an older
   project opens unchanged.
+- **Node set, 0.17.0.** All 45 node kinds now have real wired controls on
+  every tab of their EmberGen-style Node Details tab strip (emitters and shapes,
+  forces, colliders and masks, render and export nodes, utility and math nodes);
+  the flat-tab placeholder is gone. Export: Particles also exports the Particle
+  Emitter stream, and the five modulators have the full Output range editor
+  (range min/max plus readout, clamped in `modulator_value`). Color and Color:
+  Selector have an Output Enabled row and Camera Import has an Output Enabled
+  row. New screenshot: `assets/screenshots/ui_node_tabs_017.png`.
 - **Node set, 0.16.0.** Added `Shapes: Burst` (Active, Count, Burst time, Duration, Radius, Radius randomness, Position, Direction, Direction spread, Velocity, Velocity randomness, Size, Size randomness, Lifespan, Lifespan randomness, Fuel, Heat) whose particles are injected into the volume fields, and `Export: Particles` (Active, Filename, Format JSON/CSV, Spawn frame range, Frame step, Frame range, one file per frame, spawn per frame, Particle stream type) that writes real JSON/CSV particle rows to disk. Spot light now has Penumbra angle and Bulb size; Camera: Look At has Field of view, Coordinate Space, Camera Position, Camera Radius, Yaw Angle and Pitch Angle; Color: Selector has a Color Gradient input pin that reads a wired Colour Ramp; Modulator: Cycle has Mode X/Y/Z and Frequency labels and its Output tab has the write target and amount. The Node Details tab strip is universal: every node kind has an EmberGen-style tab strip, though many tabs still show a placeholder until their rows are split. Examples and screenshot: [assets/examples/burst_spot.ember](assets/examples/burst_spot.ember), `assets/screenshots/ui_burst_spot_016.png`.
 - **Node set, 0.15.0.** New nodes: Spot light (Active, Position, Direction definition with Angles or Positions, Azimuth, Elevation, Target position, Light intensity, Light color and Cone angle), Color, Color: Selector (Position), Camera: Look At (Active and Focus position), and dedicated Constant, Cycle, Combine and ADSR modulator nodes. Color and Color: Selector override the smoke shading colour; the Spot light adds a lit cone to the volume; Look At turns the camera eye at a point in metres from the box centre. The four modulator nodes have a Node Details tab strip with an Output tab. Every new render row has a device pixel test, all new rows save and round-trip in `.ember`, and the v0.14.0 292-float look block keeps the golden hash `0x2307701e2c7e1cc0`. The example is [assets/examples/spot_selector.ember](assets/examples/spot_selector.ember).
 - **Shading tabs and alpha modes, 0.14.0.** The Shading parameter panel has
@@ -214,24 +222,24 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.16.0 |
+| EmberGen node | OpenEmber 0.17.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
 | Color: Selector | In: Position and a Color Gradient input pin that reads a wired Colour Ramp into the shading colour. |
 | Camera: Look At | In: Active, Focus position, Field of view, Coordinate Space (Fixed Position / Fixed Orientation), Camera Position, Camera Radius, Yaw Angle and Pitch Angle. |
-| Modulator: Constant / Cycle / Combine / ADSR | In: the four nodes with their Output tab showing the write target and amount; Cycle has Mode X/Y/Z and Frequency labels. Still out: the full range editor. |
-| Export: Particles | In: Active, Filename, Format (JSON / CSV), Spawn frame range, Frame step, Frame range, One file per frame, Spawn per frame and Particle stream type. Writes real particle rows to disk for Burst nodes. |
+| Modulator: Constant / Cycle / Combine / ADSR | In: the four nodes with their Output tab showing the write target, amount and the output range editor (min, max and readout). |
+| Export: Particles | In: Active, Filename, Format (JSON / CSV), Spawn frame range, Frame step, Frame range, One file per frame, Spawn per frame and Particle stream type. Writes real particle rows to disk for Burst nodes and Particle Emitter puffs. |
 | Shapes: Burst | In: Active, Count, Burst time, Duration, Radius, Radius randomness, Position, Direction, Direction spread, Velocity, Velocity randomness, Size, Size randomness, Lifespan, Lifespan randomness (plus Fuel and Heat). Injects particles into the volume fields. |
 | Shading tabs | In: Lighting, Scattering, AO, Flames and Smoke, in EmberGen order (0.14.0). |
-| Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every node now has a universal Node Details tab strip, but most non-primary tabs still show a placeholder; their full EmberGen tab sets are still open. |
-| Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In from earlier releases; their full EmberGen tab sets are still open. |
+| Camera, Render, Emitter, Forces, Colliders and the other existing nodes | All tabs in the universal Node Details tab strip are filled with real wired controls for all 45 node kinds (0.17.0); no placeholder tab remains. Parameters EmberGen has that OpenEmber has no field for yet are not shown as dead rows. |
+| Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their tabs filled with real controls (0.17.0). |
 
-**Not in this release (0.16.0):** full parameter content on every EmberGen tab for
-all existing nodes (the tab widget is universal, but many tabs show a
-placeholder); Export: Particles only reads Shapes: Burst particles (not the
-Particle Emitter stream); EmberGen's full modulator range editor; the Fuel
-render tab; 512³ claims or new timing numbers.
+**Not in this release (0.17.0):** exact EmberGen 0.5.x parameter-list parity
+where EmberGen has a parameter OpenEmber has no field for yet (for example the
+Fuel render tab, the Six Point pass, motion-blur rows and some advanced shading
+rows); multi-emitter blending weights; the undo stack in the project file;
+512³ claims or new timing numbers.
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.
@@ -303,6 +311,8 @@ render tab; 512³ claims or new timing numbers.
 ![The 0.15.0 node set in action: Spot light and Color: Selector wired into the Render node, with the Lighting tab open](assets/screenshots/ui_node_set_015.png)
 
 ![The 0.16.0 node set: Shapes: Burst and Spot light in the graph with the Node Details tabs open](assets/screenshots/ui_burst_spot_016.png)
+
+![The 0.17.0 Node Details tabs filled: a Particle Emitter with its Shading tab open and real controls](assets/screenshots/ui_node_tabs_017.png)
 
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 

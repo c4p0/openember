@@ -11,7 +11,7 @@ use openember_graph::{
 use openember_ui::theme;
 
 /// Draws the rows for a scene node. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let pinned = target_name(graph, id);
     let Some(node) = graph.node_mut(id) else {
         return false;
@@ -19,58 +19,58 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
     let mut changed = false;
     match &mut node.kind {
         NodeKind::PointLight(params) => {
-            changed |= point_light(ui, id, params);
+            changed |= point_light(ui, id, params, tab);
         }
         NodeKind::SpotLight(params) => {
-            changed |= spot_light(ui, id, params);
+            changed |= spot_light(ui, id, params, tab);
         }
         NodeKind::CameraLookAt(params) => {
-            changed |= camera_look_at(ui, params);
+            changed |= camera_look_at(ui, params, tab);
         }
         NodeKind::DirectionalLight(params) => {
-            changed |= directional(ui, id, params);
+            changed |= directional(ui, id, params, tab);
         }
         NodeKind::Ambient(params) => {
-            changed |= ambient(ui, id, params);
+            changed |= ambient(ui, id, params, tab);
         }
         NodeKind::Camera(params) => {
-            changed |= camera(ui, id, params);
+            changed |= camera(ui, id, params, tab);
         }
         NodeKind::ToneCurve(params) => {
-            changed |= tone(ui, id, params);
+            changed |= tone(ui, id, params, tab);
         }
         NodeKind::Skybox(params) => {
-            changed |= skybox(ui, id, params);
+            changed |= skybox(ui, id, params, tab);
         }
         NodeKind::Ground(params) => {
-            changed |= ground(ui, id, params);
+            changed |= ground(ui, id, params, tab);
         }
         NodeKind::VolumeShade(params) => {
-            changed |= shade(ui, id, params);
+            changed |= shade(ui, id, params, tab);
         }
         NodeKind::Blur(params) => {
-            changed |= blur(ui, params);
+            changed |= blur(ui, params, tab);
         }
         NodeKind::Remap(params) => {
-            changed |= remap(ui, params);
+            changed |= remap(ui, params, tab);
         }
         NodeKind::Transform(params) => {
-            changed |= transform(ui, params);
+            changed |= transform(ui, params, tab);
         }
         NodeKind::Blend(params) => {
-            changed |= blend(ui, params);
+            changed |= blend(ui, params, tab);
         }
         NodeKind::MeshImport(params) => {
-            changed |= mesh_import(ui, id, params);
+            changed |= mesh_import(ui, id, params, tab);
         }
         NodeKind::VdbImport(params) => {
-            changed |= vdb_import(ui, params);
+            changed |= vdb_import(ui, params, tab);
         }
         NodeKind::CameraImport(params) => {
-            changed |= camera_import(ui, params);
+            changed |= camera_import(ui, params, tab);
         }
         NodeKind::MidiImport(params) => {
-            changed |= midi_import(ui, params);
+            changed |= midi_import(ui, params, tab);
         }
         _ => return false,
     }
@@ -90,71 +90,79 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
     changed
 }
 
-fn point_light(ui: &mut Ui, id: NodeId, params: &mut PointLightParams) -> bool {
+fn point_light(ui: &mut Ui, id: NodeId, params: &mut PointLightParams, tab: usize) -> bool {
     section(ui, "Point Light", "✦ a lamp inside the volume");
-    let mut changed = colour_row(ui, id, &mut params.color);
-    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
-    changed |= row(ui, "Radius (m)", &mut params.radius, 0.01, 0.02..=4.0);
-    changed |= row(ui, "Falloff", &mut params.falloff, 0.01, 0.2..=8.0);
-    changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Radius (m)", &mut params.radius, 0.01, 0.02..=4.0);
+        changed |= row(ui, "Falloff", &mut params.falloff, 0.01, 0.2..=8.0);
+        changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+    } else {
+        changed |= colour_row(ui, id, &mut params.color);
+        changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
+    }
     changed
 }
 
-fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams) -> bool {
+fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams, tab: usize) -> bool {
     section(ui, "Spot Light", "✦ a cone of light from one point");
-    let mut changed = ui
-        .horizontal(|ui| {
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Cone angle", &mut params.cone_angle, 0.5, 1.0..=89.0);
+        changed |= row(
+            ui,
+            "Penumbra angle",
+            &mut params.penumbra_angle,
+            0.5,
+            0.0..=60.0,
+        );
+        changed |= row(ui, "Bulb size", &mut params.bulb_size, 0.01, 0.0..=1.0);
+    } else {
+        changed |= ui
+            .horizontal(|ui| {
+                ui.label(
+                    RichText::new("Active")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                ui.checkbox(&mut params.active, "").changed()
+            })
+            .inner;
+        changed |= colour_row_named(ui, "Light color", &mut params.color);
+        changed |= row(
+            ui,
+            "Light intensity",
+            &mut params.intensity,
+            0.01,
+            0.0..=20.0,
+        );
+        changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+        ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Active")
+                RichText::new("Direction definition")
                     .size(theme::FONT_LABEL)
                     .color(theme::muted()),
             );
             ui.add_space(theme::SPACE_8);
-            ui.checkbox(&mut params.active, "").changed()
-        })
-        .inner;
-    changed |= colour_row_named(ui, "Light color", &mut params.color);
-    changed |= row(
-        ui,
-        "Light intensity",
-        &mut params.intensity,
-        0.01,
-        0.0..=20.0,
-    );
-    changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Direction definition")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        for (mode, label) in [(0u32, "Positions"), (1, "Angles")] {
-            if ui
-                .selectable_label(params.direction_mode == mode, label)
-                .clicked()
-                && params.direction_mode != mode
-            {
-                params.direction_mode = mode;
-                changed = true;
+            for (mode, label) in [(0u32, "Positions"), (1, "Angles")] {
+                if ui
+                    .selectable_label(params.direction_mode == mode, label)
+                    .clicked()
+                    && params.direction_mode != mode
+                {
+                    params.direction_mode = mode;
+                    changed = true;
+                }
             }
+        });
+        if params.direction_mode == 1 {
+            changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
+            changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -89.0..=89.0);
+        } else {
+            changed |= xyz_rows(ui, "Target position", &mut params.target, 2.0);
         }
-    });
-    if params.direction_mode == 1 {
-        changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
-        changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -89.0..=89.0);
-    } else {
-        changed |= xyz_rows(ui, "Target position", &mut params.target, 2.0);
     }
-    changed |= row(ui, "Cone angle", &mut params.cone_angle, 0.5, 1.0..=89.0);
-    changed |= row(
-        ui,
-        "Penumbra angle",
-        &mut params.penumbra_angle,
-        0.5,
-        0.0..=60.0,
-    );
-    changed |= row(ui, "Bulb size", &mut params.bulb_size, 0.01, 0.0..=1.0);
     let direction = params.direction();
     ui.label(
         RichText::new(format!(
@@ -168,54 +176,59 @@ fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams) -> bool {
     changed
 }
 
-fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams) -> bool {
+fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams, tab: usize) -> bool {
     section(ui, "Camera: Look At", "◎ the point the camera turns to");
-    let mut changed = ui
-        .horizontal(|ui| {
-            ui.label(
-                RichText::new("Active")
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            );
-            ui.add_space(theme::SPACE_8);
-            ui.checkbox(&mut params.active, "").changed()
-        })
-        .inner;
-    changed |= xyz_rows(ui, "Focus position", &mut params.position, 2.0);
-    changed |= row(ui, "Field of view", &mut params.fov, 0.5, 0.0..=150.0);
-    changed |= ui
-        .horizontal(|ui| {
-            ui.label(
-                RichText::new("Coordinate Space")
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            );
-            let mut value = params.coordinate_space;
-            let changed = egui::ComboBox::from_id_salt("camera_look_space")
-                .selected_text(match value {
-                    0 => "Fixed Position",
-                    _ => "Fixed Orientation",
-                })
-                .show_ui(ui, |ui| {
-                    changed_combo(ui, &mut value, 0, "Fixed Position")
-                        || changed_combo(ui, &mut value, 1, "Fixed Orientation")
-                })
-                .inner
-                .unwrap_or(false);
-            params.coordinate_space = value;
-            changed
-        })
-        .inner;
-    changed |= xyz_rows(ui, "Camera Position", &mut params.camera_position, 2.0);
-    changed |= row(
-        ui,
-        "Camera Radius",
-        &mut params.camera_radius,
-        0.05,
-        0.05..=20.0,
-    );
-    changed |= row(ui, "Yaw Angle", &mut params.yaw, 1.0, -180.0..=180.0);
-    changed |= row(ui, "Pitch Angle", &mut params.pitch, 1.0, -89.0..=89.0);
+    let mut changed = false;
+    if tab == 2 {
+        changed |= row(ui, "Field of view", &mut params.fov, 0.5, 0.0..=150.0);
+        changed |= ui
+            .horizontal(|ui| {
+                ui.label(
+                    RichText::new("Coordinate Space")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                let mut value = params.coordinate_space;
+                let changed = egui::ComboBox::from_id_salt("camera_look_space")
+                    .selected_text(match value {
+                        0 => "Fixed Position",
+                        _ => "Fixed Orientation",
+                    })
+                    .show_ui(ui, |ui| {
+                        changed_combo(ui, &mut value, 0, "Fixed Position")
+                            || changed_combo(ui, &mut value, 1, "Fixed Orientation")
+                    })
+                    .inner
+                    .unwrap_or(false);
+                params.coordinate_space = value;
+                changed
+            })
+            .inner;
+        changed |= row(
+            ui,
+            "Camera Radius",
+            &mut params.camera_radius,
+            0.05,
+            0.05..=20.0,
+        );
+        changed |= row(ui, "Yaw Angle", &mut params.yaw, 1.0, -180.0..=180.0);
+        changed |= row(ui, "Pitch Angle", &mut params.pitch, 1.0, -89.0..=89.0);
+    } else if tab == 1 {
+        changed |= xyz_rows(ui, "Focus position", &mut params.position, 2.0);
+        changed |= xyz_rows(ui, "Camera Position", &mut params.camera_position, 2.0);
+    } else {
+        changed |= ui
+            .horizontal(|ui| {
+                ui.label(
+                    RichText::new("Active")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                ui.checkbox(&mut params.active, "").changed()
+            })
+            .inner;
+    }
     ui.label(
         RichText::new("Metres from the box centre. The eye turns without moving.")
             .size(theme::FONT_SMALL)
@@ -224,59 +237,71 @@ fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams) -> bool {
     changed
 }
 
-fn directional(ui: &mut Ui, id: NodeId, params: &mut DirectionalLightParams) -> bool {
+fn directional(ui: &mut Ui, id: NodeId, params: &mut DirectionalLightParams, tab: usize) -> bool {
     section(ui, "Directional Light", "✦ a key light from one side");
-    let mut changed = colour_row(ui, id, &mut params.color);
-    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
-    changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
-    changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -90.0..=90.0);
-    let direction = params.direction();
-    ui.label(
-        RichText::new(format!(
-            "travels [{:.2}, {:.2}, {:.2}]",
-            direction[0], direction[1], direction[2]
-        ))
-        .size(theme::FONT_SMALL)
-        .color(theme::faint()),
-    );
-    changed
-}
-
-fn ambient(ui: &mut Ui, id: NodeId, params: &mut AmbientParams) -> bool {
-    section(ui, "Ambient", "✦ light from every side");
-    let mut changed = colour_row(ui, id, &mut params.color);
-    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=4.0);
-    changed
-}
-
-fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams) -> bool {
-    section(ui, "Camera", "◎ the lens the viewport and the export use");
-    let mut changed = row(
-        ui,
-        "Focal length (mm)",
-        &mut params.focal_length,
-        1.0,
-        8.0..=300.0,
-    );
-    changed |= row(ui, "Sensor (mm)", &mut params.sensor, 0.5, 4.0..=70.0);
-    changed |= row(ui, "Aperture (f)", &mut params.aperture, 0.1, 0.7..=32.0);
-    changed |= row(
-        ui,
-        "Focus (m)",
-        &mut params.focus_distance,
-        0.05,
-        0.1..=50.0,
-    );
-    changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
-    ui.horizontal(|ui| {
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
+        changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -90.0..=90.0);
+        let direction = params.direction();
         ui.label(
-            RichText::new("Use this lens")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
+            RichText::new(format!(
+                "travels [{:.2}, {:.2}, {:.2}]",
+                direction[0], direction[1], direction[2]
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
         );
-        ui.add_space(theme::SPACE_8);
-        changed |= ui.checkbox(&mut params.enabled, "").changed();
-    });
+    } else {
+        changed |= colour_row(ui, id, &mut params.color);
+        changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=20.0);
+    }
+    changed
+}
+
+fn ambient(ui: &mut Ui, id: NodeId, params: &mut AmbientParams, tab: usize) -> bool {
+    section(ui, "Ambient", "✦ light from every side");
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=4.0);
+    } else {
+        changed |= colour_row(ui, id, &mut params.color);
+    }
+    changed
+}
+
+fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -> bool {
+    section(ui, "Camera", "◎ the lens the viewport and the export use");
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Aperture (f)", &mut params.aperture, 0.1, 0.7..=32.0);
+        changed |= row(
+            ui,
+            "Focus (m)",
+            &mut params.focus_distance,
+            0.05,
+            0.1..=50.0,
+        );
+        changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+    } else {
+        changed |= row(
+            ui,
+            "Focal length (mm)",
+            &mut params.focal_length,
+            1.0,
+            8.0..=300.0,
+        );
+        changed |= row(ui, "Sensor (mm)", &mut params.sensor, 0.5, 4.0..=70.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Use this lens")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui.checkbox(&mut params.enabled, "").changed();
+        });
+    }
     ui.label(
         RichText::new(format!(
             "{:.0}° across the frame, f/{:.1}",
@@ -289,150 +314,178 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams) -> bool {
     changed
 }
 
-fn tone(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams) -> bool {
+fn tone(ui: &mut Ui, id: NodeId, params: &mut ToneCurveParams, tab: usize) -> bool {
     section(
         ui,
         "Tone Curve",
         "◐ the curve every pass and export goes through",
     );
-    let mut changed = preset_row(ui, id, params);
-    changed |= curve_widget(ui, id, params);
-    changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
-    changed |= row(ui, "Contrast", &mut params.contrast, 0.01, 0.2..=3.0);
-    changed |= row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
-    changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=1.0);
+    let mut changed = false;
+    if tab == 1 {
+        changed |= curve_widget(ui, id, params);
+    } else {
+        changed |= preset_row(ui, id, params);
+        changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+        changed |= row(ui, "Contrast", &mut params.contrast, 0.01, 0.2..=3.0);
+        changed |= row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+        changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=1.0);
+    }
     changed
 }
 
-fn skybox(ui: &mut Ui, id: NodeId, params: &mut SkyboxParams) -> bool {
+fn skybox(ui: &mut Ui, id: NodeId, params: &mut SkyboxParams, tab: usize) -> bool {
     section(ui, "Skybox", "☀ a gradient sky behind the volume");
-    let mut changed = colour_row(ui, id, &mut params.top);
-    changed |= colour_row_named(ui, "Horizon", &mut params.horizon);
-    changed |= colour_row_named(ui, "Bottom", &mut params.bottom);
-    changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
-    changed |= row(ui, "Grain", &mut params.noise, 0.01, 0.0..=1.0);
-    changed |= row(ui, "Stars", &mut params.stars, 0.01, 0.0..=1.0);
-    ui.horizontal(|ui| {
-        if ui.button("Dusk").clicked() {
-            *params = SkyboxParams::dusk();
-            changed = true;
-        }
-    });
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Grain", &mut params.noise, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Stars", &mut params.stars, 0.01, 0.0..=1.0);
+        ui.horizontal(|ui| {
+            if ui.button("Dusk").clicked() {
+                *params = SkyboxParams::dusk();
+                changed = true;
+            }
+        });
+    } else {
+        changed |= colour_row(ui, id, &mut params.top);
+        changed |= colour_row_named(ui, "Horizon", &mut params.horizon);
+        changed |= colour_row_named(ui, "Bottom", &mut params.bottom);
+        changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
+    }
     sky_bar(ui, params);
     changed
 }
 
-fn ground(ui: &mut Ui, id: NodeId, params: &mut GroundParams) -> bool {
+fn ground(ui: &mut Ui, id: NodeId, params: &mut GroundParams, tab: usize) -> bool {
     section(ui, "Ground", "▬ a floor that takes the shadow");
-    let mut changed = colour_row(ui, id, &mut params.color);
-    changed |= row(ui, "Height (m)", &mut params.height, 0.01, -4.0..=4.0);
-    changed |= row(ui, "Roughness", &mut params.roughness, 0.01, 0.0..=1.0);
-    changed |= row(ui, "Soft edge (m)", &mut params.soft_edge, 0.05, 0.0..=8.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Receive shadows")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        changed |= ui.checkbox(&mut params.receive_shadows, "").changed();
-    });
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Roughness", &mut params.roughness, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Soft edge (m)", &mut params.soft_edge, 0.05, 0.0..=8.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Receive shadows")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui.checkbox(&mut params.receive_shadows, "").changed();
+        });
+    } else {
+        changed |= colour_row(ui, id, &mut params.color);
+        changed |= row(ui, "Height (m)", &mut params.height, 0.01, -4.0..=4.0);
+    }
     changed
 }
 
-fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams) -> bool {
+fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool {
     section(ui, "Volume Shade", "◍ the material of the smoke");
-    let mut changed = colour_row(ui, id, &mut params.albedo);
-    changed |= row(ui, "Scatter", &mut params.scatter, 0.01, 0.0..=2.0);
-    changed |= row(
-        ui,
-        "Shadow density",
-        &mut params.shadow_density,
-        0.01,
-        0.0..=1.0,
-    );
-    changed |= row(ui, "Emission", &mut params.emission_scale, 0.01, 0.0..=4.0);
-    let mut steps = params.steps as f32;
-    if row(ui, "Steps (0 is auto)", &mut steps, 1.0, 0.0..=512.0) {
-        params.steps = steps.round().max(0.0) as u32;
-        changed = true;
-    }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Jitter")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        changed |= ui.checkbox(&mut params.jitter, "").changed();
-    });
-    ui.label(
-        RichText::new(params.summary())
-            .size(theme::FONT_SMALL)
-            .color(theme::faint()),
-    );
-    changed
-}
-
-fn blur(ui: &mut Ui, params: &mut BlurParams) -> bool {
-    section(ui, "Blur", "◌ softens the density and the temperature");
-    let mut changed = row(ui, "Radius (cells)", &mut params.radius, 0.1, 0.0..=16.0);
-    let mut passes = params.passes as f32;
-    if row(ui, "Passes", &mut passes, 1.0, 1.0..=3.0) {
-        params.passes = passes.round().clamp(1.0, 3.0) as u32;
-        changed = true;
-    }
-    ui.label(
-        RichText::new(params.summary())
-            .size(theme::FONT_SMALL)
-            .color(theme::faint()),
-    );
-    changed
-}
-
-fn remap(ui: &mut Ui, params: &mut RemapParams) -> bool {
-    section(ui, "Remap", "◑ cuts the thin end of the density");
-    let mut changed = row(ui, "Density low", &mut params.low, 0.005, 0.0..=4.0);
-    changed |= row(ui, "Density high", &mut params.high, 0.01, 0.01..=8.0);
-    changed |= row(ui, "Curve", &mut params.curve, 0.01, 0.05..=6.0);
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new("Clamp")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        changed |= ui.checkbox(&mut params.clamp, "").changed();
-    });
-    ui.label(
-        RichText::new(params.summary())
-            .size(theme::FONT_SMALL)
-            .color(theme::faint()),
-    );
-    changed
-}
-
-fn blend(ui: &mut Ui, params: &mut BlendParams) -> bool {
-    section(ui, "Blend", "◑ folds a second volume into this one");
-    let mut changed = ui.checkbox(&mut params.on, "Blend on").changed();
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            RichText::new("Mode")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        for mode in VolumeBlend::ALL {
-            if ui
-                .selectable_label(params.mode == mode, mode.label())
-                .clicked()
-            {
-                params.mode = mode;
-                changed = true;
-            }
+    let mut changed = false;
+    if tab == 1 {
+        let mut steps = params.steps as f32;
+        if row(ui, "Steps (0 is auto)", &mut steps, 1.0, 0.0..=512.0) {
+            params.steps = steps.round().max(0.0) as u32;
+            changed = true;
         }
-    });
-    changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Jitter")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui.checkbox(&mut params.jitter, "").changed();
+        });
+    } else {
+        changed |= colour_row(ui, id, &mut params.albedo);
+        changed |= row(ui, "Scatter", &mut params.scatter, 0.01, 0.0..=2.0);
+        changed |= row(
+            ui,
+            "Shadow density",
+            &mut params.shadow_density,
+            0.01,
+            0.0..=1.0,
+        );
+        changed |= row(ui, "Emission", &mut params.emission_scale, 0.01, 0.0..=4.0);
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn blur(ui: &mut Ui, params: &mut BlurParams, tab: usize) -> bool {
+    section(ui, "Blur", "◌ softens the density and the temperature");
+    let mut changed = false;
+    if tab == 1 {
+        let mut passes = params.passes as f32;
+        if row(ui, "Passes", &mut passes, 1.0, 1.0..=3.0) {
+            params.passes = passes.round().clamp(1.0, 3.0) as u32;
+            changed = true;
+        }
+    } else {
+        changed |= row(ui, "Radius (cells)", &mut params.radius, 0.1, 0.0..=16.0);
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn remap(ui: &mut Ui, params: &mut RemapParams, tab: usize) -> bool {
+    section(ui, "Remap", "◑ cuts the thin end of the density");
+    let mut changed = false;
+    if tab == 1 {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Clamp")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui.checkbox(&mut params.clamp, "").changed();
+        });
+    } else {
+        changed |= row(ui, "Density low", &mut params.low, 0.005, 0.0..=4.0);
+        changed |= row(ui, "Density high", &mut params.high, 0.01, 0.01..=8.0);
+        changed |= row(ui, "Curve", &mut params.curve, 0.01, 0.05..=6.0);
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn blend(ui: &mut Ui, params: &mut BlendParams, tab: usize) -> bool {
+    section(ui, "Blend", "◑ folds a second volume into this one");
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+    } else {
+        changed |= ui.checkbox(&mut params.on, "Blend on").changed();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new("Mode")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            for mode in VolumeBlend::ALL {
+                if ui
+                    .selectable_label(params.mode == mode, mode.label())
+                    .clicked()
+                {
+                    params.mode = mode;
+                    changed = true;
+                }
+            }
+        });
+    }
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
@@ -473,35 +526,39 @@ fn error_line(ui: &mut Ui, error: &Option<String>) -> bool {
     false
 }
 
-fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams) -> bool {
+fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usize) -> bool {
     section(
         ui,
         "Mesh Import",
         "▽ a file used as a solid or as an emitter",
     );
-    let mut changed = file_row(ui, "File", &mut params.mesh.path);
-    ui.horizontal(|ui| {
-        for mode in [
-            openember_graph::MeshMode::Collide,
-            openember_graph::MeshMode::Emit,
-        ] {
-            if ui
-                .selectable_label(params.mesh.mode == mode, mode.label())
-                .clicked()
-                && params.mesh.mode != mode
-            {
-                params.mesh.mode = mode;
-                changed = true;
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
+        changed |= xyz_rows(ui, "Offset", &mut params.mesh.offset, 0.02);
+    } else {
+        changed |= file_row(ui, "File", &mut params.mesh.path);
+        ui.horizontal(|ui| {
+            for mode in [
+                openember_graph::MeshMode::Collide,
+                openember_graph::MeshMode::Emit,
+            ] {
+                if ui
+                    .selectable_label(params.mesh.mode == mode, mode.label())
+                    .clicked()
+                    && params.mesh.mode != mode
+                {
+                    params.mesh.mode = mode;
+                    changed = true;
+                }
             }
+        });
+        let mut samples = params.mesh.samples as f32;
+        if row(ui, "Samples", &mut samples, 50.0, 0.0..=200_000.0) {
+            params.mesh.samples = samples.max(0.0) as u32;
+            changed = true;
         }
-    });
-    let mut samples = params.mesh.samples as f32;
-    if row(ui, "Samples", &mut samples, 50.0, 0.0..=200_000.0) {
-        params.mesh.samples = samples.max(0.0) as u32;
-        changed = true;
     }
-    changed |= xyz_rows(ui, "Offset", &mut params.mesh.offset, 0.02);
-    changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
     let extent = params.extent();
     ui.label(
         RichText::new(format!(
@@ -525,12 +582,16 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams) -> bool {
     changed
 }
 
-fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams) -> bool {
+fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, tab: usize) -> bool {
     section(ui, "VDB Import", "▦ a volume grid read from a file");
-    let mut changed = file_row(ui, "File", &mut params.path);
-    changed |= row(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
-    changed |= row(ui, "Threshold", &mut params.threshold, 0.005, 0.0..=2.0);
-    changed |= xyz_rows(ui, "Offset", &mut params.offset, 0.02);
+    let mut changed = false;
+    if tab == 1 {
+        changed |= row(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
+        changed |= row(ui, "Threshold", &mut params.threshold, 0.005, 0.0..=2.0);
+        changed |= xyz_rows(ui, "Offset", &mut params.offset, 0.02);
+    } else {
+        changed |= file_row(ui, "File", &mut params.path);
+    }
     ui.label(
         RichText::new(format!(
             "{} · density {:.3} to {:.3}",
@@ -545,10 +606,13 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams) -> bool {
     changed
 }
 
-fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams) -> bool {
+fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams, tab: usize) -> bool {
     use openember_graph::MidiTarget;
     section(ui, "MIDI Import", "♪ note timing read from a .mid file");
-    let mut changed = file_row(ui, "File", &mut params.path);
+    let mut changed = false;
+    if tab == 0 {
+        changed |= file_row(ui, "File", &mut params.path);
+    }
     let tracks = if params.tracks.is_empty() {
         "no track names".to_string()
     } else {
@@ -575,6 +639,9 @@ fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams) -> b
             .strong()
             .color(theme::muted()),
     );
+    if tab == 0 {
+        return changed;
+    }
     let mut remove: Option<usize> = None;
     for (index, route) in params.routes.iter_mut().enumerate() {
         ui.horizontal(|ui| {
@@ -638,9 +705,19 @@ fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams) -> b
     changed
 }
 
-fn camera_import(ui: &mut Ui, params: &mut CameraImportParams) -> bool {
+fn camera_import(ui: &mut Ui, params: &mut CameraImportParams, tab: usize) -> bool {
     section(ui, "Camera Import", "◉ a shot read from a small JSON file");
-    let changed = file_row(ui, "File", &mut params.path);
+    let mut changed = false;
+    if tab == 1 {
+        if ui
+            .checkbox(&mut params.enabled, "Use the imported camera")
+            .changed()
+        {
+            changed = true;
+        }
+    } else {
+        changed |= file_row(ui, "File", &mut params.path);
+    }
     ui.label(
         RichText::new(format!(
             "position ({:.2}, {:.2}, {:.2})",
@@ -661,11 +738,15 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams) -> bool {
     changed
 }
 
-fn transform(ui: &mut Ui, params: &mut TransformParams) -> bool {
+fn transform(ui: &mut Ui, params: &mut TransformParams, tab: usize) -> bool {
     section(ui, "Transform", "⟳ moves the whole volume in the box");
-    let mut changed = xyz_rows(ui, "Position", &mut params.position, 0.02);
-    changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);
-    changed |= xyz_rows(ui, "Scale", &mut params.scale, 0.01);
+    let mut changed = false;
+    if tab == 1 {
+        changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);
+        changed |= xyz_rows(ui, "Scale", &mut params.scale, 0.01);
+    } else {
+        changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
+    }
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)

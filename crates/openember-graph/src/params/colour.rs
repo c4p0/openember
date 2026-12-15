@@ -97,12 +97,15 @@ impl RampChannel {
 pub struct ColourParams {
     /// Colour, 0 to 1 per channel.
     pub color: [f32; 3],
+    /// False turns the colour off so the look keeps its own shading.
+    pub enabled: bool,
 }
 
 impl Default for ColourParams {
     fn default() -> Self {
         Self {
             color: [0.90, 0.36, 0.12],
+            enabled: true,
         }
     }
 }
@@ -123,11 +126,16 @@ impl ColourParams {
 pub struct ColourSelectorParams {
     /// Position along the selector ramp, 0 to 1.
     pub position: f32,
+    /// False turns the selector off so the look keeps its own shading.
+    pub enabled: bool,
 }
 
 impl Default for ColourSelectorParams {
     fn default() -> Self {
-        Self { position: 0.5 }
+        Self {
+            position: 0.5,
+            enabled: true,
+        }
     }
 }
 

@@ -1,0 +1,415 @@
+//! Inspector tabs for the Simulation and Render nodes.
+//!
+//! The Simulation grid list stays on its own Grids tab (drawn before the
+//! inspector). The rows here cover the solver controls on Simulation/Output and
+//! the Render node's Render, Output and Passes tabs.
+
+use egui::{RichText, Ui};
+use openember_graph::{Graph, NodeId, NodeKind};
+use openember_ui::theme;
+
+/// True for the node kinds this panel owns.
+pub fn owns(kind: &NodeKind) -> bool {
+    matches!(kind, NodeKind::Simulation(_) | NodeKind::Render(_))
+}
+
+/// Draws one tab of a Simulation or Render node. True when something changed.
+pub fn panel(
+    ui: &mut Ui,
+    graph: &mut Graph,
+    id: NodeId,
+    tab: usize,
+    look: &mut openember_render::LookSettings,
+) -> bool {
+    let Some(node) = graph.node_mut(id) else {
+        return false;
+    };
+    match &mut node.kind {
+        NodeKind::Simulation(params) => {
+            let mut changed = false;
+            if tab == 2 {
+                section(ui, "Output", "◇ solver steps and timing");
+                changed |= int_row(
+                    ui,
+                    "Pressure iterations",
+                    &mut params.pressure_iterations,
+                    1..=128,
+                );
+                changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
+                changed |= int_row(ui, "Grid resolution", &mut params.grid_resolution, 16..=512);
+                changed |= num_row(ui, "Frame rate", &mut params.frame_rate, 0.1, 1.0..=240.0);
+                changed |= int_row(ui, "Burner holes", &mut params.burner_holes, 0..=64);
+                changed |= num_row(
+                    ui,
+                    "Burner spacing",
+                    &mut params.burner_spacing,
+                    0.01,
+                    0.0..=2.0,
+                );
+                changed |= int_row(
+                    ui,
+                    "Turbulence seed",
+                    &mut params.turbulence_seed,
+                    0..=100_000,
+                );
+                changed |= num_row(
+                    ui,
+                    "Projection relax",
+                    &mut params.projection_relax,
+                    0.01,
+                    0.0..=2.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Subgrid strength",
+                    &mut params.subgrid_strength,
+                    0.01,
+                    0.0..=2.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Subgrid scale",
+                    &mut params.subgrid_scale,
+                    0.01,
+                    0.1..=4.0,
+                );
+            } else if tab == 0 {
+                section(ui, "Simulation", "◇ gravity, buoyancy and turbulence");
+                changed |= xyz_row(ui, "Gravity", &mut params.gravity);
+                changed |= num_row(ui, "Buoyancy", &mut params.buoyancy, 0.01, -10.0..=10.0);
+                changed |= num_row(
+                    ui,
+                    "Vorticity confinement",
+                    &mut params.vorticity_confinement,
+                    0.01,
+                    0.0..=10.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Smoke dissipation",
+                    &mut params.smoke_dissipation,
+                    0.005,
+                    0.0..=4.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Temperature dissipation",
+                    &mut params.temperature_dissipation,
+                    0.005,
+                    0.0..=4.0,
+                );
+                changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=10.0);
+                changed |= num_row(ui, "Confinement", &mut params.confinement, 0.01, 0.0..=10.0);
+                changed |= xyz_row(ui, "Wind", &mut params.wind);
+                changed |= num_row(
+                    ui,
+                    "Velocity damping",
+                    &mut params.velocity_damping,
+                    0.005,
+                    0.0..=4.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Ambient temperature",
+                    &mut params.ambient_temperature,
+                    0.01,
+                    -4.0..=10.0,
+                );
+                changed |= num_row(
+                    ui,
+                    "Ignition temperature",
+                    &mut params.ignition_temperature,
+                    0.01,
+                    0.0..=10.0,
+                );
+                changed |= bool_row(ui, "MacCormack", &mut params.mac_cormack);
+                changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
+            }
+            changed
+        }
+        NodeKind::Render(params) => {
+            let mut changed = false;
+            match tab {
+                2 => {
+                    section(ui, "Passes", "◇ the output pass and its layers");
+                    changed |= pass_row(ui, &mut params.pass);
+                    changed |= num_row(
+                        ui,
+                        "Iso threshold",
+                        &mut params.iso_threshold,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= bool_row(ui, "Export all passes", &mut params.export_all_passes);
+                    changed |= bool_row(ui, "Shadows", &mut params.shadows);
+                    changed |= num_row(
+                        ui,
+                        "Shadow strength",
+                        &mut params.shadow_strength,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= bool_row(ui, "Self shadow", &mut params.self_shadow);
+                    changed |= num_row(
+                        ui,
+                        "Self shadow strength",
+                        &mut params.self_shadow_strength,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= bool_row(ui, "Scattering", &mut params.scattering);
+                    changed |= num_row(
+                        ui,
+                        "Scatter amount",
+                        &mut params.scatter_amount,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= int_row(ui, "Shadow steps", &mut params.shadow_steps, 0..=256);
+                    changed |= num_row(
+                        ui,
+                        "Smoke range min",
+                        &mut params.smoke_range_min,
+                        0.01,
+                        0.0..=10.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Smoke range max",
+                        &mut params.smoke_range_max,
+                        0.01,
+                        0.0..=10.0,
+                    );
+                }
+                1 => {
+                    section(ui, "Output", "◇ exposure, glow, grade and layers");
+                    changed |= num_row(ui, "Sun exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+                    changed |= num_row(
+                        ui,
+                        "Bloom strength",
+                        &mut params.bloom_strength,
+                        0.005,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Bloom threshold",
+                        &mut params.bloom_threshold,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Bloom radius",
+                        &mut params.bloom_radius,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(ui, "Vibrance", &mut params.vibrance, 0.01, -1.0..=1.0);
+                    changed |= num_row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=4.0);
+                    changed |= num_row(ui, "Saturation", &mut params.saturation, 0.01, 0.0..=2.0);
+                    changed |= num_row(
+                        ui,
+                        "Vignette intensity",
+                        &mut params.vignette_intensity,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(ui, "Dithering", &mut params.dithering, 0.01, 0.0..=1.0);
+                    changed |= toggle_row(ui, "Render volume", &mut params.render_volume);
+                    changed |= toggle_row(ui, "Render particles", &mut params.render_particles);
+                }
+                _ => {
+                    section(ui, "Render", "◇ the volume look");
+                    changed |= num_row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+                    changed |= num_row(
+                        ui,
+                        "Ambient light",
+                        &mut params.ambient_light,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Emission strength",
+                        &mut params.emission_strength,
+                        0.01,
+                        0.0..=8.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Blackbody ramp position",
+                        &mut params.blackbody_ramp_position,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+                    changed |= choice_row(
+                        ui,
+                        "Colour ramp",
+                        &mut params.ramp,
+                        &["fire", "smoke", "ember"],
+                    );
+                    changed |= choice_row(ui, "Tone map", &mut params.tonemap, &["aces", "filmic"]);
+                    changed |= choice_row(
+                        ui,
+                        "Background",
+                        &mut params.background,
+                        &["flat", "gradient"],
+                    );
+                }
+            }
+            if changed {
+                *look = crate::look_map::look_from(params);
+            }
+            changed
+        }
+        _ => false,
+    }
+}
+
+fn section(ui: &mut Ui, title: &str, hint: &str) {
+    ui.separator();
+    ui.label(
+        RichText::new(title)
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::muted()),
+    );
+    ui.label(
+        RichText::new(hint)
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+}
+
+fn num_row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+fn int_row(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(1.0).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+fn bool_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let changed = ui.checkbox(value, label).changed();
+    openember_ui::details::chip(ui, label);
+    changed
+}
+
+fn toggle_row(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
+    let mut on = *value != 0;
+    if bool_row(ui, label, &mut on) {
+        *value = u32::from(on);
+        true
+    } else {
+        false
+    }
+}
+
+fn xyz_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
+    let mut changed = false;
+    for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+        changed |= num_row(
+            ui,
+            &format!("{label} {name}"),
+            &mut value[axis],
+            0.01,
+            -20.0..=20.0,
+        );
+    }
+    changed
+}
+
+fn choice_row(ui: &mut Ui, label: &str, value: &mut String, choices: &[&str]) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for choice in choices {
+            if ui.selectable_label(value == choice, *choice).clicked() {
+                *value = (*choice).to_string();
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+fn pass_row(ui: &mut Ui, value: &mut String) -> bool {
+    let mut changed = false;
+    ui.label(
+        RichText::new("Output pass")
+            .size(theme::FONT_LABEL)
+            .color(theme::muted()),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for choice in [
+            "beauty",
+            "density",
+            "temperature",
+            "velocity",
+            "pressure",
+            "matte",
+            "depth",
+            "isosurface",
+            "shaded",
+        ] {
+            if ui.selectable_label(value == choice, choice).clicked() {
+                *value = choice.to_string();
+                changed = true;
+            }
+        }
+    });
+    changed
+}

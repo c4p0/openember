@@ -37,6 +37,7 @@ pub(crate) fn inspector(
                     &mut document.graph,
                     &mut document.timeline,
                     state.frame as u32,
+                    state.node_tab,
                 );
             }
             if let Some(id) = id
@@ -45,7 +46,8 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::Emitter(_))
                 )
             {
-                shape_changed |= crate::emitter_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::emitter_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -54,7 +56,8 @@ pub(crate) fn inspector(
                         | Some(openember_graph::NodeKind::CylinderCollider(_))
                 )
             {
-                shape_changed |= crate::collider_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::collider_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -85,7 +88,8 @@ pub(crate) fn inspector(
                         | Some(openember_graph::NodeKind::ColourSelector(_))
                 )
             {
-                shape_changed |= crate::colour_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::colour_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -110,7 +114,22 @@ pub(crate) fn inspector(
                         | Some(openember_graph::NodeKind::MidiImport(_))
                 )
             {
-                shape_changed |= crate::scene_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::scene_panel::panel(ui, &mut document.graph, id, state.node_tab);
+            }
+            if let Some(id) = id
+                && document
+                    .graph
+                    .node(id)
+                    .is_some_and(|node| crate::node_extra_panel::owns(&node.kind))
+            {
+                shape_changed |= crate::node_extra_panel::panel(
+                    ui,
+                    &mut document.graph,
+                    id,
+                    state.node_tab,
+                    &mut state.look,
+                );
             }
             if let Some(id) = id
                 && matches!(
@@ -118,25 +137,26 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::ParticleEmitter(_))
                 )
             {
-                shape_changed |= crate::particle_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::particle_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
-                && state.node_tab == 0
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
                     Some(openember_graph::NodeKind::Burst(_))
                 )
             {
-                shape_changed |= crate::burst_panel::burst_panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::burst_panel::burst_panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
-                && state.node_tab == 0
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
                     Some(openember_graph::NodeKind::ExportParticles(_))
                 )
             {
-                shape_changed |= crate::burst_panel::export_panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::burst_panel::export_panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -144,24 +164,8 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::Import(_))
                 )
             {
-                shape_changed |= crate::import_panel::panel(ui, &mut document.graph, id);
-            }
-            if let Some(id) = id
-                && state.node_tab > 0
-                && !matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Modulator(_))
-                        | Some(openember_graph::NodeKind::ModConstant(_))
-                        | Some(openember_graph::NodeKind::ModCycle(_))
-                        | Some(openember_graph::NodeKind::ModCombine(_))
-                        | Some(openember_graph::NodeKind::ModAdsr(_))
-                )
-            {
-                ui.label(
-                    RichText::new("No controls on this tab yet.")
-                        .size(theme::FONT_SMALL)
-                        .color(theme::faint()),
-                );
+                shape_changed |=
+                    crate::import_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -175,6 +179,7 @@ pub(crate) fn inspector(
                     id,
                     state.frame as f32,
                     60.0,
+                    state.node_tab,
                 );
             }
             if let Some(id) = id
@@ -183,7 +188,8 @@ pub(crate) fn inspector(
                     Some(kind) if crate::shape_nodes_panel::owns(kind)
                 )
             {
-                shape_changed |= crate::shape_nodes_panel::panel(ui, &mut document.graph, id);
+                shape_changed |=
+                    crate::shape_nodes_panel::panel(ui, &mut document.graph, id, state.node_tab);
             }
             if let Some(id) = id
                 && matches!(
@@ -191,14 +197,18 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::Shape(_))
                 )
             {
-                mesh_changed |= crate::mesh_panel::mesh_panel(ui, &mut document.graph, id);
-                shape_changed |= crate::keyed_params::shape_key_rows(
-                    ui,
-                    &mut document.timeline,
-                    state.frame as u32,
-                    &mut document.graph,
-                    id,
-                );
+                if state.node_tab == 0 {
+                    mesh_changed |= crate::mesh_panel::mesh_panel(ui, &mut document.graph, id);
+                }
+                if state.node_tab == 1 {
+                    shape_changed |= crate::keyed_params::shape_key_rows(
+                        ui,
+                        &mut document.timeline,
+                        state.frame as u32,
+                        &mut document.graph,
+                        id,
+                    );
+                }
             }
             if let Some(id) = id
                 && matches!(
@@ -212,6 +222,7 @@ pub(crate) fn inspector(
                     state.frame as u32,
                     &mut document.graph,
                     id,
+                    state.node_tab,
                 );
             }
             if let Some(id) = id {
@@ -293,10 +304,10 @@ fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
         NodeKind::Collider(_) | NodeKind::CylinderCollider(_) => &["Collider", "Shapes", "Output"],
         NodeKind::VolumeMask(_) => &["Mask", "Shapes", "Output"],
         NodeKind::ColourRamp(_) => &["Ramp", "Output"],
-        NodeKind::GradientMap(_) => &["Gradient", "Input", "Output"],
-        NodeKind::ColourAdjust(_) => &["Adjust", "Input", "Output"],
+        NodeKind::GradientMap(_) => &["Gradient", "Output"],
+        NodeKind::ColourAdjust(_) => &["Adjust", "Color", "Output"],
         NodeKind::Colour(_) => &["Color", "Output"],
-        NodeKind::ColourSelector(_) => &["Selector", "Gradient", "Output"],
+        NodeKind::ColourSelector(_) => &["Selector", "Output"],
         NodeKind::PointLight(_) => &["Light", "Shading"],
         NodeKind::SpotLight(_) => &["Light", "Shading"],
         NodeKind::DirectionalLight(_) => &["Light", "Shading"],
@@ -306,7 +317,7 @@ fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
         NodeKind::ToneCurve(_) => &["Tone Curve", "Curve"],
         NodeKind::Skybox(_) => &["Skybox", "Stars"],
         NodeKind::Ground(_) => &["Ground", "Shading"],
-        NodeKind::VolumeShade(_) => &["Shading", "Flames", "Smoke", "AO (adv)"],
+        NodeKind::VolumeShade(_) => &["Shading", "Advanced"],
         NodeKind::Blur(_) => &["Blur", "Output"],
         NodeKind::Remap(_) => &["Remap", "Output"],
         NodeKind::Transform(_) => &["Transform", "Output"],
@@ -411,10 +422,16 @@ mod tests {
 
     #[test]
     fn every_node_kind_has_a_real_tab_strip() {
+        assert!(
+            !include_str!("graph_panel.rs").contains(concat!("No controls on this tab", " yet.")),
+            "the flat-tab placeholder is gone"
+        );
         for kind in NodeKind::catalogue() {
             let tabs = node_tabs(&kind);
             assert!(tabs.len() >= 2, "{} has only {tabs:?}", kind.label());
-            assert!(!tabs[0].is_empty());
+            for tab in tabs {
+                assert!(!tab.is_empty(), "{} has an empty tab label", kind.label());
+            }
         }
         assert_eq!(
             node_tabs(&NodeKind::SpotLight(Default::default())),
@@ -422,7 +439,7 @@ mod tests {
         );
         assert_eq!(
             node_tabs(&NodeKind::ColourSelector(Default::default())),
-            &["Selector", "Gradient", "Output"]
+            &["Selector", "Output"]
         );
         assert_eq!(
             node_tabs(&NodeKind::CameraLookAt(Default::default())),

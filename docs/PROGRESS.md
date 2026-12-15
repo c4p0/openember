@@ -3,6 +3,44 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.17.0 Node Details tabs filled
+
+### Done
+
+- All 45 node kinds now have real wired controls on every tab of their Node
+  Details tab strip, in the 0.17.0 order: emitters and shapes, forces, colliders
+  and masks, render and export nodes, utility and math nodes. The flat-tab
+  placeholder is gone.
+- Export: Particles also writes the Particle Emitter stream (one row per live
+  puff), and the five modulator nodes have the Output range editor (min, max,
+  readout) wired into `modulator_value` with a default -100..100 range.
+- Color / Color: Selector Output tabs have Enabled; Camera Import Output tab
+  has Enabled; new fields are serde-defaulted so old `.ember` files keep old
+  behaviour and renders.
+- Screenshot: `assets/screenshots/ui_node_tabs_017.png` (Particle Emitter,
+  Shading tab filled).
+
+### Tests
+
+- `crates/openember-graph/tests/node_set_17.rs`: tab-group tests that edit a
+  control on each group and check the compiled sim, fields, mask, collider or
+  look changes; new defaults checked.
+- `particle_export.rs`: Particle Emitter stream export and rate change.
+- `colour_map.rs`: Enabled row switches colour nodes off/on.
+- `scene_map.rs`: Camera Import Enabled row switches the shot off/on.
+- `graph_panel.rs`: no placeholder text, every node kind has a non-empty tab
+  strip.
+
+### Notes
+
+- Version 0.17.0; docs/README/CHANGELOG/ROADMAP updated; `cargo fmt`,
+  `cargo clippy -D warnings`, plain tests, GPU suites one at a time under
+  lavapipe, release build after `cargo clean`, tag `v0.17.0` and GitHub release
+  with three archives and `.sha256` files.
+- No exact archived EmberGen 0.5.x `node_list` page was reachable; tabs use the
+  existing EmberGen-style names and real OpenEmber fields. Node-parity box stays
+  open for parameters with no OpenEmber field yet.
+
 ## 2026-12-15 — OpenEmber 0.16.0 node set, second pass
 
 ### Done

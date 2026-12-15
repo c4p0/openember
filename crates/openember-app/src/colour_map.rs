@@ -106,14 +106,22 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
                 changed = true;
             }
             NodeKind::Colour(params) => {
-                look.shade_colour = params.color;
-                look.shade_colour_on = 1;
+                if params.enabled {
+                    look.shade_colour = params.color;
+                    look.shade_colour_on = 1;
+                } else {
+                    look.shade_colour_on = 0;
+                }
                 changed = true;
             }
             NodeKind::ColourSelector(params) => {
-                let stops = gradient_of(graph, id);
-                look.shade_colour = params.sample_with(stops.as_deref());
-                look.shade_colour_on = 1;
+                if params.enabled {
+                    let stops = gradient_of(graph, id);
+                    look.shade_colour = params.sample_with(stops.as_deref());
+                    look.shade_colour_on = 1;
+                } else {
+                    look.shade_colour_on = 0;
+                }
                 changed = true;
             }
             _ => {}
@@ -189,6 +197,7 @@ mod tests {
         let colour = graph
             .add_node(NodeKind::Colour(openember_graph::ColourParams {
                 color: [0.2, 0.6, 0.9],
+                ..Default::default()
             }))
             .expect("a color node");
         graph
@@ -209,7 +218,10 @@ mod tests {
         let (mut graph, render, _) = scene();
         let selector = graph
             .add_node(NodeKind::ColourSelector(
-                openember_graph::ColourSelectorParams { position: 0.2 },
+                openember_graph::ColourSelectorParams {
+                    position: 0.2,
+                    ..Default::default()
+                },
             ))
             .expect("a selector");
         graph
@@ -223,8 +235,10 @@ mod tests {
         let low = look.shade_colour;
         assert_eq!(look.shade_colour_on, 1);
         if let Some(node) = graph.node_mut(selector) {
-            node.kind =
-                NodeKind::ColourSelector(openember_graph::ColourSelectorParams { position: 0.85 });
+            node.kind = NodeKind::ColourSelector(openember_graph::ColourSelectorParams {
+                position: 0.85,
+                enabled: true,
+            });
         }
         apply(&graph, render, &mut look);
         assert_ne!(look.shade_colour, low);
@@ -304,6 +318,68 @@ mod tests {
         assert!(look.ramp[3][1] > 0.0);
         assert!((look.ramp[3][1] - look.ramp[3][2]).abs() < 1.0e-5);
         assert!((look.ramp[3][1] - look.ramp[3][3]).abs() < 1.0e-5);
+    }
+
+    #[test]
+    fn the_output_enabled_row_switches_colour_nodes_off_and_on() {
+        let (mut graph, render, _) = scene();
+        let color = graph
+            .add_node(NodeKind::Colour(openember_graph::ColourParams {
+                color: [0.2, 0.6, 0.9],
+                ..Default::default()
+            }))
+            .expect("a color node");
+        graph
+            .add_link(
+                PinRef::new(color, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 1);
+        if let Some(node) = graph.node_mut(color)
+            && let NodeKind::Colour(params) = &mut node.kind
+        {
+            params.enabled = false;
+        }
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(
+            look.shade_colour_on, 0,
+            "disabled colour leaves the shading alone"
+        );
+        if let Some(node) = graph.node_mut(color)
+            && let NodeKind::Colour(params) = &mut node.kind
+        {
+            params.enabled = true;
+        }
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 1);
+
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .expect("render");
+        let selector = graph
+            .add_node(NodeKind::ColourSelector(
+                openember_graph::ColourSelectorParams {
+                    position: 0.4,
+                    enabled: false,
+                },
+            ))
+            .expect("a selector");
+        graph
+            .add_link(
+                PinRef::new(selector, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        apply(&graph, render, &mut look);
+        assert_eq!(
+            look.shade_colour_on, 0,
+            "disabled selector leaves the shading alone"
+        );
     }
 
     #[test]

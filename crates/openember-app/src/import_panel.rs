@@ -6,8 +6,9 @@ use openember_graph::params::MeshMode;
 use openember_graph::{Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
-/// Draws the import rows. True when the document changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+/// Draws the import rows. `tab` is 0 for Import (files) and 1 for Output
+/// (sampling, scale, threshold and reload). True when the document changed.
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -23,128 +24,131 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         changed |= ui.checkbox(&mut params.use_volume, "Volume").changed();
     });
 
-    if params.use_mesh {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Mesh path")
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            );
-            if ui
-                .add(TextEdit::singleline(&mut params.mesh.path).desired_width(190.0))
-                .changed()
-            {
-                changed = true;
-                // A new path is read on the next frame, like a first load.
-                reload = true;
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Mode")
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            );
-            for mode in [MeshMode::Emit, MeshMode::Collide] {
-                if ui
-                    .selectable_label(params.mesh.mode == mode, mode.label())
-                    .clicked()
-                {
-                    params.mesh.mode = mode;
-                    changed = true;
+    if tab == 1 {
+        if params.use_mesh {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Mode")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                for mode in [MeshMode::Emit, MeshMode::Collide] {
+                    if ui
+                        .selectable_label(params.mesh.mode == mode, mode.label())
+                        .clicked()
+                    {
+                        params.mesh.mode = mode;
+                        changed = true;
+                    }
                 }
-            }
-        });
-        changed |= row(
-            ui,
-            "Import samples",
-            &mut params.mesh.samples,
-            50.0,
-            0.0..=200_000.0,
-        );
-        changed |= row(
-            ui,
-            "Import scale",
-            &mut params.mesh.scale,
-            0.01,
-            0.01..=20.0,
-        );
-        if params.triangles > 0 {
-            ui.label(
-                RichText::new(format!(
-                    "{} triangles · {:.2} × {:.2} × {:.2} m",
-                    params.triangles,
-                    params.extent()[0],
-                    params.extent()[1],
-                    params.extent()[2]
-                ))
-                .size(theme::FONT_SMALL)
-                .color(theme::muted()),
+            });
+            changed |= row(
+                ui,
+                "Import samples",
+                &mut params.mesh.samples,
+                50.0,
+                0.0..=200_000.0,
             );
-        }
-    }
-
-    if params.use_volume {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Volume path")
-                    .size(theme::FONT_LABEL)
+            changed |= row(
+                ui,
+                "Import scale",
+                &mut params.mesh.scale,
+                0.01,
+                0.01..=20.0,
+            );
+            if params.triangles > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{} triangles · {:.2} × {:.2} × {:.2} m",
+                        params.triangles,
+                        params.extent()[0],
+                        params.extent()[1],
+                        params.extent()[2]
+                    ))
+                    .size(theme::FONT_SMALL)
                     .color(theme::muted()),
+                );
+            }
+        }
+        if params.use_volume {
+            changed |= row(
+                ui,
+                "Volume scale",
+                &mut params.volume.scale,
+                0.01,
+                0.01..=8.0,
             );
+            changed |= row(
+                ui,
+                "Volume threshold",
+                &mut params.volume.threshold,
+                0.005,
+                0.0..=1.0,
+            );
+            if params.volume.size[0] > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{}×{}×{} cells · {:.3} to {:.3}",
+                        params.volume.size[0],
+                        params.volume.size[1],
+                        params.volume.size[2],
+                        params.volume.minimum,
+                        params.volume.maximum
+                    ))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+                );
+            }
+        }
+        ui.horizontal(|ui| {
             if ui
-                .add(TextEdit::singleline(&mut params.volume.path).desired_width(190.0))
-                .changed()
+                .button("Reload")
+                .on_hover_text("read both files again")
+                .clicked()
             {
-                changed = true;
                 reload = true;
             }
-        });
-        changed |= row(
-            ui,
-            "Volume scale",
-            &mut params.volume.scale,
-            0.01,
-            0.01..=8.0,
-        );
-        changed |= row(
-            ui,
-            "Volume threshold",
-            &mut params.volume.threshold,
-            0.005,
-            0.0..=1.0,
-        );
-        if params.volume.size[0] > 0 {
             ui.label(
-                RichText::new(format!(
-                    "{}×{}×{} cells · {:.3} to {:.3}",
-                    params.volume.size[0],
-                    params.volume.size[1],
-                    params.volume.size[2],
-                    params.volume.minimum,
-                    params.volume.maximum
-                ))
-                .size(theme::FONT_SMALL)
-                .color(theme::muted()),
+                RichText::new("files are read from the scene folder")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
             );
+        });
+    } else {
+        if params.use_mesh {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Mesh path")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                if ui
+                    .add(TextEdit::singleline(&mut params.mesh.path).desired_width(190.0))
+                    .changed()
+                {
+                    changed = true;
+                    reload = true;
+                }
+            });
+        }
+        if params.use_volume {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Volume path")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                if ui
+                    .add(TextEdit::singleline(&mut params.volume.path).desired_width(190.0))
+                    .changed()
+                {
+                    changed = true;
+                    reload = true;
+                }
+            });
         }
     }
 
-    ui.horizontal(|ui| {
-        if ui
-            .button("Reload")
-            .on_hover_text("read both files again")
-            .clicked()
-        {
-            reload = true;
-        }
-        ui.label(
-            RichText::new("files are read from the scene folder")
-                .size(theme::FONT_SMALL)
-                .color(theme::faint()),
-        );
-    });
-
-    // A file that cannot be read says which one and why, on one line.
     if let Some(error) = &params.mesh_error {
         ui.label(
             RichText::new(error.as_str())

@@ -9,7 +9,7 @@ use openember_graph::{Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the particle rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -17,62 +17,67 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         return false;
     };
     let mut changed = false;
-    section(ui, "Particle emitter", "◇ puffs of fuel and heat");
-    ui.horizontal(|ui| {
-        changed |= ui.checkbox(&mut params.lit, "Lit").changed();
-        changed |= ui.checkbox(&mut params.shadows, "Cast shadows").changed();
-    });
-    changed |= row(ui, "Size scale", &mut params.size_scale, 0.01, 0.0..=4.0);
-    changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=8.0);
-    changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
-    changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
-    ui.horizontal(|ui| {
+    if tab == 1 {
+        section(ui, "Shading", "◇ how a puff looks in the viewport");
+        ui.horizontal(|ui| {
+            changed |= ui.checkbox(&mut params.lit, "Lit").changed();
+            changed |= ui.checkbox(&mut params.shadows, "Cast shadows").changed();
+        });
+        changed |= row(ui, "Size scale", &mut params.size_scale, 0.01, 0.0..=4.0);
+        changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=8.0);
+        changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
+        changed |= render_row(ui, id, &mut params.render);
+    } else if tab == 2 {
+        section(ui, "Output", "◇ size and colour over a life");
         ui.label(
-            RichText::new("Count")
+            RichText::new("Size over life")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );
-        ui.add_space(theme::SPACE_8);
-        changed |= ui
-            .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
-            .changed();
-    });
-    changed |= row(ui, "Rate (puffs/s)", &mut params.rate, 1.0, 0.0..=10_000.0);
-    changed |= row(ui, "Life (s)", &mut params.life, 0.01, 0.05..=20.0);
-    changed |= row(ui, "Size (m)", &mut params.size, 0.002, 0.001..=1.0);
-    changed |= row(ui, "Drag", &mut params.drag, 0.01, 0.0..=10.0);
-    changed |= row(
-        ui,
-        "Gravity (m/s²)",
-        &mut params.gravity,
-        0.01,
-        -20.0..=20.0,
-    );
-    changed |= render_row(ui, id, &mut params.render);
-    changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
-    changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
-    changed |= row(
-        ui,
-        "Rate (m/s)",
-        &mut params.velocity_rate,
-        0.02,
-        0.0..=20.0,
-    );
-    changed |= row(ui, "Spread (m)", &mut params.spread, 0.005, 0.0..=2.0);
-    ui.separator();
-    ui.label(
-        RichText::new("Size over life")
-            .size(theme::FONT_LABEL)
-            .color(theme::muted()),
-    );
-    changed |= curve(ui, &mut params.size_over_life);
-    ui.separator();
-    ui.label(
-        RichText::new("Colour over life")
-            .size(theme::FONT_LABEL)
-            .color(theme::muted()),
-    );
-    changed |= ramp(ui, params);
+        changed |= curve(ui, &mut params.size_over_life);
+        ui.separator();
+        ui.label(
+            RichText::new("Colour over life")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        changed |= ramp(ui, params);
+    } else {
+        section(ui, "Particles", "◇ puffs of fuel and heat");
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Count")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            changed |= ui
+                .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
+                .changed();
+        });
+        changed |= row(ui, "Rate (puffs/s)", &mut params.rate, 1.0, 0.0..=10_000.0);
+        changed |= row(ui, "Life (s)", &mut params.life, 0.01, 0.05..=20.0);
+        changed |= row(ui, "Size (m)", &mut params.size, 0.002, 0.001..=1.0);
+        changed |= row(ui, "Drag", &mut params.drag, 0.01, 0.0..=10.0);
+        changed |= row(
+            ui,
+            "Gravity (m/s²)",
+            &mut params.gravity,
+            0.01,
+            -20.0..=20.0,
+        );
+        changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
+        changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
+        changed |= row(
+            ui,
+            "Rate (m/s)",
+            &mut params.velocity_rate,
+            0.02,
+            0.0..=20.0,
+        );
+        changed |= row(ui, "Spread (m)", &mut params.spread, 0.005, 0.0..=2.0);
+    }
     changed
 }
 

@@ -418,6 +418,8 @@ impl MidiImportParams {
 pub struct CameraImportParams {
     /// The JSON file, relative to the working folder.
     pub path: String,
+    /// False keeps the viewport's own framing even when a file is loaded.
+    pub enabled: bool,
     /// What the file held, once it loads. Not saved.
     #[serde(skip)]
     pub position: [f32; 3],
@@ -435,6 +437,7 @@ impl Default for CameraImportParams {
     fn default() -> Self {
         Self {
             path: String::new(),
+            enabled: true,
             position: [2.0, 1.0, 2.0],
             target: [0.0; 3],
             field_of_view: 45.0,
@@ -455,6 +458,6 @@ impl CameraImportParams {
 
     /// True when the node should read a file.
     pub fn active(&self) -> bool {
-        !self.path.trim().is_empty()
+        self.enabled && !self.path.trim().is_empty()
     }
 }

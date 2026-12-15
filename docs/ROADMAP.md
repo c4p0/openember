@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.16.0** (15 December 2026).
+**Current version: 0.17.0** (15 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -10,11 +10,11 @@ screenshot proves it, and every tick names its proof.
 
 | Group | What it covers | Done | Total | Progress |
 | --- | --- | --- | --- | --- |
-| A | The window: panels, menus, tabs, lists | 9 | 11 | 82% |
+| A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
 | C | The features that reach 80% of EmberGen | 18 | 20 | 90% |
 | D | The features that reach 100% | 2 | 8 | 25% |
-| **All** | | **34** | **48** | **71%** |
+| **All** | | **35** | **48** | **73%** |
 
 ## Next three releases
 
@@ -46,7 +46,13 @@ screenshot proves it, and every tick names its proof.
   Space, Camera Position, Camera Radius, Yaw Angle and Pitch Angle; Color:
   Selector has a Color Gradient input pin; Cycle has Mode X/Y/Z and Frequency;
   every node has a universal Node Details tab strip. Full parameter content on
-  the remaining EmberGen tabs is still open.
+  the remaining EmberGen tabs is still open. (shipped)
+- **0.17.0 — Node Details tabs filled.** Every tab of all 45 node kinds now
+  has real wired controls (emitters and shapes, forces, colliders and masks,
+  render and export nodes, utility and math nodes); Export: Particles also
+  writes the Particle Emitter stream and all modulators have the output range
+  editor. Exact EmberGen 0.5.x parameter-list parity where OpenEmber has no
+  field yet is still open. (shipped)
 
 ## How this file is kept
 
@@ -65,7 +71,7 @@ screenshot Cudic sent.
 - [x] Viewport view dropdown: Simulation (M), Unlit (U), Bounding Box (B), Shapes (H), Backplates (Shift+B, greyed: no backplate yet), Masking, Manipulators (Shift+Q), Move/Rotate/Scale (Shift+8/9/0), Entity icons, Camera gizmo, Render Quality (Ctrl+1/2/3).
 - [x] Node Graph: search box, graph tree, randomize seeds, fit to view, focus node, reset zoom, fullscreen, minimap.
 - [x] Node Details: search, key filter, reset/randomize menu per row, override state per row (none / timeline / pin).
-- [ ] Node Details: parameter tabs (the rows are one list, not tabs yet). Partial in 0.16.0: every node kind has a real tab strip, and the Shading panel, the modulator nodes, Burst and Export: Particles have their rows on the tabs; the other nodes still show their rows together on the primary tab, with a placeholder on their other tabs.
+- [x] Node Details: parameter tabs (the rows are one list, not tabs yet). Done in 0.17.0: all 45 node kinds have every tab filled with real wired controls and the placeholder tab text is gone. (proof: `crates/openember-graph/tests/node_set_17.rs`, `crates/openember-app/src/graph_panel.rs`, `assets/screenshots/ui_node_tabs_017.png`)
 - [x] Timeline: snap to frames, fit keys, reset zoom, fullscreen, transport, prev/next key, loop area, seconds or frames (Shift+F), curve editor, per-node key list. (proof: `crates/openember-app/src/key_list.rs`, tests `only_the_picked_nodes_paths_come_out`, `the_keys_come_out_sorted_by_frame`, `deleting_a_key_removes_exactly_that_row`, `the_ruler_step_follows_the_track_scale`, `ui_key_list.png`)
 - [x] Project Manager window with recent presets. (proof: `crates/openember-app/src/project_manager.rs`, `crates/openember-library/src/recent.rs`, tests `the_window_starts_closed_and_asks_nothing`, `the_search_matches_a_title_ignoring_case`, `a_touched_file_goes_to_the_front_when_it_is_touched_again`, `a_path_that_is_gone_is_marked_and_can_be_removed`, `ui_project_manager.png`)
 
@@ -125,7 +131,7 @@ screenshot Cudic sent.
 - [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
 - [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
 - [ ] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Still missing: the Fuel tab (the volume has no fuel field yet), `Particles Occlude Volume`, `Volume Occlude Particles`, `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` (no motion blur pass), and the Six Point pass. The fields are saved in the `.ember` file already; they wait for the renderer work.
-- [ ] Node set parity: every EmberGen node, with the same tabs and parameter names. Partial in 0.16.0: Spot light, Color, Color: Selector, Camera: Look At, the Constant / Cycle / Combine / ADSR modulator nodes, Shapes: Burst and Export: Particles are in, with pixel tests and `.ember` round-trip. Still open: the full tab sets of the existing nodes (the tab widget is universal, but most secondary tabs are placeholders), Export: Particles reading the Particle Emitter stream, and the full modulator range editor.
+- [ ] Node set parity: every EmberGen node, with the same tabs and parameter names. Partial in 0.17.0: all 45 node kinds have every tab filled with real wired controls, Export: Particles reads the Particle Emitter stream and the modulator output range editor is in, with tab-group tests and `.ember` round-trip. Still open: exact EmberGen 0.5.x parameter-list parity where EmberGen has a parameter OpenEmber has no field for yet (for example the Fuel render tab, the Six Point pass and motion-blur rows).
 - [ ] Particle system parity: emission, forces on particles, sprite render.
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
 - [ ] Full keybinding editor and preferences parity.

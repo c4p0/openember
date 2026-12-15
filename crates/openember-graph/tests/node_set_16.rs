@@ -65,6 +65,7 @@ fn new_nodes_and_rows_round_trip_through_an_ember_document() {
     let selector = graph
         .add_node(NodeKind::ColourSelector(ColourSelectorParams {
             position: 0.4,
+            enabled: true,
         }))
         .expect("a selector");
     let ramp = graph
@@ -193,7 +194,10 @@ fn a_burst_adds_particles_into_the_volume_fields() {
 
 #[test]
 fn the_selector_gradient_pin_uses_the_wired_ramp() {
-    let fixed = ColourSelectorParams { position: 0.5 };
+    let fixed = ColourSelectorParams {
+        position: 0.5,
+        enabled: true,
+    };
     let green = vec![RampStop::new(0.0, [0.0, 1.0, 0.0])];
     let blue = vec![
         RampStop::new(0.0, [0.0, 0.0, 1.0]),

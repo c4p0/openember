@@ -50,6 +50,7 @@ mod modulate;
 mod modulator_panel;
 mod multigrid;
 mod node_details;
+mod node_extra_panel;
 mod oscillator_panel;
 mod paint;
 mod palette;

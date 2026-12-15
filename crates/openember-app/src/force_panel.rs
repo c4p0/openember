@@ -16,6 +16,7 @@ pub(crate) fn force_panel(
     graph: &mut Graph,
     timeline: &mut openember_graph::Timeline,
     frame: u32,
+    tab: usize,
 ) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
@@ -24,6 +25,19 @@ pub(crate) fn force_panel(
         return false;
     };
     let mut changed = false;
+    if tab == 1 {
+        section(ui, "Shapes", "◇ the region the force fills");
+        changed |= axes(ui, "Centre", &mut params.position);
+        changed |= axes(ui, "Box", &mut params.size);
+        return changed;
+    }
+    if tab == 2 {
+        section(ui, "Output", "◇ timed keys on the force strength");
+        if crate::keyed_params::force_key_rows(ui, timeline, frame, params) {
+            changed = true;
+        }
+        return changed;
+    }
     ui.label(
         RichText::new("Force")
             .size(theme::FONT_LABEL)
@@ -100,10 +114,6 @@ pub(crate) fn force_panel(
             changed |= count(ui, "Seed", &mut params.seed);
         }
     }
-    if params.kind != ForceKind::Point {
-        changed |= axes(ui, "Centre", &mut params.position);
-    }
-    changed |= axes(ui, "Box", &mut params.size);
     changed |= number(ui, "Falloff", &mut params.falloff);
     ui.horizontal(|ui| {
         ui.label(
@@ -125,11 +135,22 @@ pub(crate) fn force_panel(
                 }
             });
     });
-    ui.separator();
-    if crate::keyed_params::force_key_rows(ui, timeline, frame, params) {
-        changed = true;
-    }
     changed
+}
+
+fn section(ui: &mut Ui, title: &str, hint: &str) {
+    ui.separator();
+    ui.label(
+        RichText::new(title)
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::muted()),
+    );
+    ui.label(
+        RichText::new(hint)
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
 }
 
 /// One labelled drag value.

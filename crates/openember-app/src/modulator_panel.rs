@@ -48,7 +48,29 @@ pub fn panel(
     }
     if tab == 1 {
         section(ui, "Output", "◇ parameters this modulator writes onto");
-        let changed = write_rows(ui, id, &writable, &mut params.target, &mut params.amount);
+        let mut changed = row(
+            ui,
+            "Output range min",
+            &mut params.range_min,
+            0.1,
+            -100.0..=100.0,
+        );
+        changed |= row(
+            ui,
+            "Output range max",
+            &mut params.range_max,
+            0.1,
+            -100.0..=100.0,
+        );
+        let low = params.range_min.min(params.range_max);
+        let high = params.range_min.max(params.range_max);
+        ui.label(
+            RichText::new(format!("Output range: {low:+.2} .. {high:+.2}"))
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+        );
+        ui.separator();
+        changed |= write_rows(ui, id, &writable, &mut params.target, &mut params.amount);
         if !pinned.is_empty() {
             ui.add(
                 egui::Label::new(
