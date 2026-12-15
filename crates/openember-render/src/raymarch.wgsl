@@ -622,7 +622,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let rim = pow(1.0 - max(dot(normal, -direction), 0.0), 5.0);
         color = color + vec3<f32>(0.38, 0.48, 0.62) * (rim * 0.13 * (0.4 + 0.6 * shadow));
         if (look_on()) {
-            color = color + smoke * look_light_at(point) * (0.20 + 0.5 * key_lambert);
+            color = color + smoke * look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz)) * (0.20 + 0.5 * key_lambert);
         }
         // Soft edge: the gas just in front of the shell veils the silhouette.
         let veil_span = length(bounds_max - bounds_min) * 0.02;
@@ -729,7 +729,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     var lit = look_ambient() + look_key() * 0.9 * shadow;
                     lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     if (look_on()) {
-                        lit = lit + look_light_at(point);
+                        lit = lit + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz));
                     }
                     let smoke = look_albedo() * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
@@ -749,7 +749,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let ramp = look_colour_at(temperature, density, point);
                     // Unlit mode keeps the albedo and drops every light term.
                     let lit = select(
-                        look_ambient() + look_light_at(point) + look_key() * 0.9 * shadow,
+                        look_ambient() + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz)) + look_key() * 0.9 * shadow,
                         vec3<f32>(1.0),
                         camera.sky.w > 0.5,
                     );

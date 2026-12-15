@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 292;
+pub const LOOK_FLOATS: usize = 316;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -347,6 +347,33 @@ pub struct LookSettings {
     pub smoke_density_clamp: f32,
     /// How opaque the smoke is.
     pub smoke_density_scale: f32,
+    // ---- 0.15.0: spot light, colour nodes, camera look at ----
+    /// Set turns the spot light on.
+    pub spot_on: u32,
+    /// Spot light origin in metres from the box centre.
+    pub spot_position: [f32; 3],
+    /// Spot light colour, 0 to 1 per channel.
+    pub spot_color: [f32; 3],
+    /// Spot light brightness multiplier.
+    pub spot_intensity: f32,
+    /// 0 aims at `spot_target`, 1 uses `spot_azimuth` and `spot_elevation`.
+    pub spot_direction_mode: u32,
+    /// Spot light azimuth in degrees, angle mode.
+    pub spot_azimuth: f32,
+    /// Spot light elevation in degrees, angle mode.
+    pub spot_elevation: f32,
+    /// Spot light cone half angle in degrees.
+    pub spot_cone_angle: f32,
+    /// Spot light target in metres from the box centre.
+    pub spot_target: [f32; 3],
+    /// Set overrides the smoke albedo with `shade_colour`.
+    pub shade_colour_on: u32,
+    /// Colour from a Color or Color Selector node.
+    pub shade_colour: [f32; 3],
+    /// Set makes the camera look at `camera_look_at`.
+    pub camera_look_on: u32,
+    /// Look-at point in metres from the box centre.
+    pub camera_look_at: [f32; 3],
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -563,6 +590,19 @@ impl LookSettings {
             smoke_min_limit: 0.0,
             smoke_density_clamp: 0.0,
             smoke_density_scale: 1.0,
+            spot_on: 0,
+            spot_position: [0.9, 0.9, 0.9],
+            spot_color: [1.0, 0.82, 0.58],
+            spot_intensity: 0.0,
+            spot_direction_mode: 0,
+            spot_azimuth: -45.0,
+            spot_elevation: 45.0,
+            spot_cone_angle: 28.0,
+            spot_target: [0.0; 3],
+            shade_colour_on: 0,
+            shade_colour: [0.66, 0.68, 0.72],
+            camera_look_on: 0,
+            camera_look_at: [0.0; 3],
         }
     }
 
@@ -721,6 +761,19 @@ impl LookSettings {
             smoke_min_limit: 0.0,
             smoke_density_clamp: 0.0,
             smoke_density_scale: 1.0,
+            spot_on: 0,
+            spot_position: [0.9, 0.9, 0.9],
+            spot_color: [1.0, 0.82, 0.58],
+            spot_intensity: 0.0,
+            spot_direction_mode: 0,
+            spot_azimuth: -45.0,
+            spot_elevation: 45.0,
+            spot_cone_angle: 28.0,
+            spot_target: [0.0; 3],
+            shade_colour_on: 0,
+            shade_colour: [0.66, 0.68, 0.72],
+            camera_look_on: 0,
+            camera_look_at: [0.0; 3],
         }
     }
 
@@ -959,6 +1012,20 @@ impl LookSettings {
         out[284] = self.smoke_min_limit.max(0.0);
         out[285] = self.smoke_density_clamp.max(0.0);
         out[286] = self.smoke_density_scale.max(0.0);
+        // 0.15.0 block, appended so the 0.14.0 floats keep their values.
+        out[292] = f32::from(u8::from(self.spot_on > 0));
+        out[293..296].copy_from_slice(&self.spot_position);
+        out[296..299].copy_from_slice(&self.spot_color);
+        out[299] = self.spot_intensity.max(0.0);
+        out[300] = self.spot_azimuth;
+        out[301] = self.spot_elevation;
+        out[302] = self.spot_cone_angle.clamp(1.0, 89.0);
+        out[303] = self.spot_direction_mode as f32;
+        out[304..307].copy_from_slice(&self.spot_target);
+        out[308..311].copy_from_slice(&self.shade_colour);
+        out[311] = f32::from(u8::from(self.shade_colour_on > 0));
+        out[312..315].copy_from_slice(&self.camera_look_at);
+        out[315] = f32::from(u8::from(self.camera_look_on > 0));
         out
     }
 }

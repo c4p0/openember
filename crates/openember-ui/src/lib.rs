@@ -911,6 +911,8 @@ pub struct UiState {
     pub extras: RenderExtras,
     /// The picked tab of the Shading parameter panel.
     pub shading_tab: ShadingTab,
+    /// The picked tab of the selected node in the Node Details panel.
+    pub node_tab: usize,
     /// The graded look of the viewport. `LookSettings::legacy()` draws the old
     /// look.
     pub look: openember_render::LookSettings,
@@ -971,6 +973,7 @@ impl Default for UiState {
             render: RenderKnobs::default(),
             extras: RenderExtras::default(),
             shading_tab: ShadingTab::default(),
+            node_tab: 0,
             look: openember_render::LookSettings::legacy(),
             resolution: Resolution::Final,
             preset: ScenePreset::Plume,

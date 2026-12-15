@@ -315,6 +315,9 @@ pub(crate) enum ShotView {
     /// The Simulation details projection rows: the three presets, the
     /// relaxation and the sub-grid turbulence.
     Quality,
+    /// The 0.15.0 node set example: Spot light into the scene and Color:
+    /// Selector into the shading colour.
+    NodeSet,
 }
 
 /// What one drawn frame asked the app to do.

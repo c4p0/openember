@@ -54,8 +54,8 @@ pub use params::modulator::{
     value as modulator_value, wave, writes as modulator_writes,
 };
 pub use params::{
-    AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
-    TonePreset,
+    AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
+    SpotLightParams, ToneCurveParams, TonePreset,
 };
 pub use params::{
     BlendParams, BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
@@ -72,7 +72,8 @@ pub use params::{
     SimulationParams, VolumeMaskParams, role_index,
 };
 pub use params::{
-    ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
+    ColourAdjustParams, ColourParams, ColourRampParams, ColourSelectorParams, GradientMapParams,
+    RampChannel, RampStop, turn_hue,
 };
 pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,

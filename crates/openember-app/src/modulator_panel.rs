@@ -10,8 +10,16 @@ use openember_graph::params::{BlendKind, MathOp, ModulatorKind, WaveShape};
 use openember_graph::{Graph, NodeId, NodeKind, PinKind, Timeline, WritePath, WriteTarget};
 use openember_ui::theme;
 
-/// Draws the modulator rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &Timeline) -> bool {
+/// Draws the modulator rows. `tab` is 0 for the main tab and 1 for the
+/// EmberGen Output tab, which holds the parameters the modulator writes onto.
+pub fn panel(
+    ui: &mut Ui,
+    graph: &mut Graph,
+    id: NodeId,
+    frame: f32,
+    timeline: &Timeline,
+    tab: usize,
+) -> bool {
     let pinned = pinned_targets(graph, id);
     let writable = writable_nodes(graph, id);
     let value = openember_graph::modulator_value(graph, id, frame, 60.0);
@@ -25,12 +33,46 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, timeline: &
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
-    let NodeKind::Modulator(params) = &mut node.kind else {
+    let forced = match &node.kind {
+        NodeKind::ModConstant(_) => Some(ModulatorKind::Constant),
+        NodeKind::ModCycle(_) => Some(ModulatorKind::Cycle),
+        NodeKind::ModCombine(_) => Some(ModulatorKind::Combine),
+        NodeKind::ModAdsr(_) => Some(ModulatorKind::Adsr),
+        _ => None,
+    };
+    let Some(params) = node.kind.modulator_params_mut() else {
         return false;
     };
+    if let Some(kind) = forced {
+        params.kind = kind;
+    }
+    if tab == 1 {
+        section(ui, "Output", "◇ parameters this modulator writes onto");
+        let changed = write_rows(ui, id, &writable, &mut params.target, &mut params.amount);
+        if !pinned.is_empty() {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("Drives: {}", pinned.join(", ")))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                )
+                .wrap(),
+            );
+        } else {
+            ui.label(
+                RichText::new("Wire the Mod output into a Force, an Emitter or a Shape.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        let _ = (value, curve);
+        return changed;
+    }
     let mut changed = false;
     section(ui, "Modulator", "◇ a number that moves over the timeline");
-    changed |= kind_row(ui, id, &mut params.kind);
+    if forced.is_none() {
+        changed |= kind_row(ui, id, &mut params.kind);
+    }
     match params.kind {
         ModulatorKind::Constant => {
             changed |= row(ui, "Value", &mut params.value, 0.01, -100.0..=100.0);

@@ -470,11 +470,21 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
     let seconds = frame / fps.max(1.0e-3);
     // An oscillator node is a wave with its own rate and amplitude, so it
     // gives its value without a kind or an input.
-    let NodeKind::Modulator(params) = &node.kind else {
-        return match &node.kind {
-            NodeKind::Oscillator(oscillator) => oscillator.value(seconds),
-            _ => 0.0,
-        };
+    let params = match &node.kind {
+        NodeKind::Modulator(params)
+        | NodeKind::ModConstant(params)
+        | NodeKind::ModCycle(params)
+        | NodeKind::ModCombine(params)
+        | NodeKind::ModAdsr(params) => params,
+        NodeKind::Oscillator(oscillator) => return oscillator.value(seconds),
+        _ => return 0.0,
+    };
+    let kind = match &node.kind {
+        NodeKind::ModConstant(_) => ModulatorKind::Constant,
+        NodeKind::ModCycle(_) => ModulatorKind::Cycle,
+        NodeKind::ModCombine(_) => ModulatorKind::Combine,
+        NodeKind::ModAdsr(_) => ModulatorKind::Adsr,
+        _ => params.kind,
     };
     let read = |slot: usize| -> f32 {
         inputs(graph, id)
@@ -483,7 +493,7 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
             .map(|child| value_depth(graph, child, frame, fps, depth + 1))
             .unwrap_or(params.value)
     };
-    match params.kind {
+    match kind {
         ModulatorKind::Constant => params.value,
         ModulatorKind::Oscillator => {
             wave(params.shape, seconds * params.rate + params.phase) * params.value
@@ -554,7 +564,7 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
 pub fn writes(graph: &Graph, frame: f32, fps: f32) -> Vec<Write> {
     let mut out = Vec::new();
     for node in graph.nodes() {
-        let NodeKind::Modulator(params) = &node.kind else {
+        let Some(params) = node.kind.modulator_params() else {
             continue;
         };
         let Some(target) = params.target else {

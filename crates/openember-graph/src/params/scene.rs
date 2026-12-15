@@ -40,6 +40,113 @@ impl PointLightParams {
     }
 }
 
+/// A spot light: a cone of light from one point toward another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpotLightParams {
+    /// Set turns the light on.
+    pub active: bool,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Where the cone starts, in metres from the box centre.
+    pub position: [f32; 3],
+    /// 0 aims at `target`, 1 aims with `azimuth` and `elevation`.
+    pub direction_mode: u32,
+    /// Turn around the up axis, in degrees, for the angle mode.
+    pub azimuth: f32,
+    /// Angle above the ground, in degrees, for the angle mode.
+    pub elevation: f32,
+    /// Where the cone points, in metres from the box centre.
+    pub target: [f32; 3],
+    /// Half angle of the cone, in degrees.
+    pub cone_angle: f32,
+}
+
+impl Default for SpotLightParams {
+    fn default() -> Self {
+        Self {
+            active: true,
+            color: [1.0, 0.82, 0.58],
+            intensity: 2.0,
+            position: [0.9, 0.9, 0.9],
+            direction_mode: 0,
+            azimuth: -45.0,
+            elevation: 45.0,
+            target: [0.0, 0.0, 0.0],
+            cone_angle: 28.0,
+        }
+    }
+}
+
+impl SpotLightParams {
+    /// Unit vector the cone points along.
+    pub fn direction(&self) -> [f32; 3] {
+        if self.direction_mode == 1 {
+            let azimuth = self.azimuth.to_radians();
+            let elevation = self.elevation.clamp(-89.0, 89.0).to_radians();
+            let horizontal = elevation.cos();
+            return [
+                azimuth.sin() * horizontal,
+                elevation.sin(),
+                azimuth.cos() * horizontal,
+            ];
+        }
+        let delta = [
+            self.target[0] - self.position[0],
+            self.target[1] - self.position[1],
+            self.target[2] - self.position[2],
+        ];
+        let length = (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2])
+            .sqrt()
+            .max(1.0e-4);
+        [delta[0] / length, delta[1] / length, delta[2] / length]
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "spot {:.2}, cone {:.0}°, {}",
+            self.intensity,
+            self.cone_angle,
+            if self.active { "on" } else { "off" }
+        )
+    }
+}
+
+/// A Camera: Look At node, aimed at a point relative to the volume centre.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CameraLookAtParams {
+    /// Set makes the camera look at the point.
+    pub active: bool,
+    /// Look-at point in metres from the box centre.
+    pub position: [f32; 3],
+}
+
+impl Default for CameraLookAtParams {
+    fn default() -> Self {
+        Self {
+            active: true,
+            position: [0.0, 0.0, 0.0],
+        }
+    }
+}
+
+impl CameraLookAtParams {
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "look at [{:.2}, {:.2}, {:.2}]{}",
+            self.position[0],
+            self.position[1],
+            self.position[2],
+            if self.active { "" } else { " (off)" }
+        )
+    }
+}
+
 /// A light from one direction, as far away as the box.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

@@ -105,6 +105,16 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
                 look.background_bottom = params.apply(look.background_bottom);
                 changed = true;
             }
+            NodeKind::Colour(params) => {
+                look.shade_colour = params.color;
+                look.shade_colour_on = 1;
+                changed = true;
+            }
+            NodeKind::ColourSelector(params) => {
+                look.shade_colour = params.sample();
+                look.shade_colour_on = 1;
+                changed = true;
+            }
             _ => {}
         }
     }
@@ -156,6 +166,54 @@ mod tests {
             ],
             ..ColourRampParams::default()
         })
+    }
+
+    #[test]
+    fn a_color_node_sets_the_shading_colour() {
+        let (mut graph, render, _) = scene();
+        let colour = graph
+            .add_node(NodeKind::Colour(openember_graph::ColourParams {
+                color: [0.2, 0.6, 0.9],
+            }))
+            .expect("a color node");
+        graph
+            .add_link(
+                PinRef::new(colour, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 1);
+        assert_eq!(look.shade_colour, [0.2, 0.6, 0.9]);
+        assert_eq!(look.pack()[311], 1.0);
+    }
+
+    #[test]
+    fn a_selector_position_changes_the_shading_colour() {
+        let (mut graph, render, _) = scene();
+        let selector = graph
+            .add_node(NodeKind::ColourSelector(
+                openember_graph::ColourSelectorParams { position: 0.2 },
+            ))
+            .expect("a selector");
+        graph
+            .add_link(
+                PinRef::new(selector, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .expect("link");
+        let mut look = LookSettings::fire();
+        apply(&graph, render, &mut look);
+        let low = look.shade_colour;
+        assert_eq!(look.shade_colour_on, 1);
+        if let Some(node) = graph.node_mut(selector) {
+            node.kind =
+                NodeKind::ColourSelector(openember_graph::ColourSelectorParams { position: 0.85 });
+        }
+        apply(&graph, render, &mut look);
+        assert_ne!(look.shade_colour, low);
+        assert!(look.shade_colour[1] > low[1], "later on the ramp is hotter");
     }
 
     #[test]

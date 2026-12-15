@@ -79,6 +79,33 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
                 );
             }
         }
+        NodeKind::Colour(params) => {
+            section(ui, "Color", "▣ one flat colour for the shading");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Color")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui.color_edit_button_rgb(&mut params.color).changed();
+            });
+        }
+        NodeKind::ColourSelector(params) => {
+            section(ui, "Color: Selector", "▣ one colour picked from a ramp");
+            changed |= row(ui, "Position", &mut params.position, 0.01, 0.0..=1.0);
+            let picked = params.sample();
+            let mut shown = picked;
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Picked")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                let _ = ui.color_edit_button_rgb(&mut shown);
+            });
+        }
         _ => return false,
     }
     if let Some(name) = pinned {

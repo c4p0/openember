@@ -262,15 +262,21 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
         &packed_fire[188..292],
         "the new rows of a default look must match the fire look"
     );
+    assert_eq!(
+        &packed_default[292..316],
+        &packed_fire[292..316],
+        "the 0.15.0 rows start off in both shipped looks"
+    );
 }
 
-/// A v0.14.0 default look packs exactly the floats v0.13.0 wrote. The hash is
-/// FNV-1a over the bit patterns of every float in `LookSettings::pack()`.
+/// The v0.14.0 default look packs exactly the floats v0.13.0 wrote, and the
+/// 0.15.0 rows are appended after them. The hash is FNV-1a over the bit
+/// patterns of the first 292 floats of `LookSettings::pack()`.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for value in pack {
+    for value in &pack[..292] {
         for byte in value.to_bits().to_le_bytes() {
             hash ^= u64::from(byte);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
@@ -280,6 +286,10 @@ fn the_default_look_pack_matches_0_13_0() {
         hash, 0x2307701e2c7e1cc0,
         "the default look pack moved away from the v0.13.0 frame (hash {hash:#018x})"
     );
+    assert_eq!(pack[292], 0.0, "spot light starts off");
+    assert_eq!(pack[299], 0.0, "spot light starts dark");
+    assert_eq!(pack[311], 0.0, "colour override starts off");
+    assert_eq!(pack[315], 0.0, "camera look at starts off");
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,

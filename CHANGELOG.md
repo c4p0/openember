@@ -2,6 +2,85 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.15.0] — 2026-12-15
+
+The node set closes its 0.14.0 gaps in part, with a Spot light, Color and
+Color: Selector, Camera: Look At and four dedicated modulator nodes. Every new
+render row has a device pixel test and a saved key in `.ember`; the 0.14.0
+look block keeps its golden hash.
+
+### Added
+
+- **Spot light.** A new `Spot Light` node with Active, Position, Direction
+  definition (Angles or Positions), Azimuth, Elevation, Target position,
+  Light intensity, Light color and Cone angle. The shader adds its cone to the
+  volume lighting. The node is in the scene pins of the Render node.
+- **Color and Color: Selector.** `Color` has its Color picker; `Color: Selector`
+  has Position and reads a fixed selector ramp. Either node wired into the
+  Render Colour input overrides the smoke shading colour.
+- **Camera: Look At.** A new node with Active and Focus position in metres from
+  the box centre. It turns the camera eye at that point without moving the eye.
+- **Modulator nodes.** Dedicated `Modulator: Constant`, `Modulator: Cycle`,
+  `Modulator: Combine` and `Modulator: ADSR` entries in the add menu, each
+  holding its own kind and value. The Node Details panel has a tab strip for
+  them: the main tab and EmberGen's Output tab with the write target.
+- **Second screenshot and example.** [assets/examples/spot_selector.ember](assets/examples/spot_selector.ember)
+  wires a Spot light into the scene and a Color: Selector into the colour input;
+  the README shows the result in `assets/screenshots/ui_node_set_015.png`.
+
+### Tests
+
+- `crates/openember-render/tests/render_settings_15_gpu.rs`: one pixel case
+  per new render row (19 cases in two tests: spot Active, color, intensity, position x/y/z,
+  direction definition, azimuth, elevation, target x/y/z, cone angle, Color,
+  Color: Selector position, camera look at Active and x/y/z). A default look
+  leaves every 0.15.0 row off.
+- `crates/openember-render/tests/render_settings.rs`: the first 292 floats of
+  the default look pack still hash to `0x2307701e2c7e1cc0`; the 0.15.0 rows
+  are appended after them.
+- `crates/openember-graph/tests/node_set_15.rs`: the new nodes and every new
+  row round-trip through a `.ember` document, an old file without the new keys
+  loads with the 0.14.0 defaults, the catalogue has the EmberGen names, and the
+  four modulator nodes evaluate their own kinds.
+- `crates/openember-app/src/scene_map.rs` and `colour_map.rs`: Spot, Look At,
+  Color and Color: Selector land in the look; moving the selector position
+  changes the shading colour.
+- The 0.14.0 Shading tab tests, the existing device row test and the
+  pixel test suite still run.
+
+### Notes
+
+- **The 32³ sums did not move:** 2392.1367 and -44307.55 over twelve steps
+  with every row at its default. The slab equality test and the in-place
+  versus ping-pong test still pass.
+- **No timing was measured for this release.** No 512³ claim is made.
+- **Old look block unchanged:** the 0.14.0 block is padded to 292 floats and
+  the new spot, colour and camera fields follow it, so older projects render
+  the same.
+
+### Not in this release
+
+- **Export: Particles** is still out. It has no export path or row, so no
+  control was added.
+- **Shapes: Burst** is still out. It has no simulation path, so no row was
+  added.
+- **Full EmberGen tab sets are not done for every node.** The Shading node has
+  its tabs (0.14.0) and the four new modulator nodes have the main plus Output
+  tab; Camera, Render, Emitters, Forces, Colliders, shapes and the other nodes
+  still show one flat list in Node Details.
+- **Spot light:** Penumbra angle and Bulb size are not built; the cone edge is
+  fixed.
+- **Camera: Look At:** Field of view, Coordinate Space (Fixed Position / Fixed
+  Orientation), Camera Position, Camera Radius, Yaw Angle and Pitch Angle are
+  not built; only Focus position (and an Active switch) ship.
+- **Color: Selector:** it reads a fixed selector ramp; a Color Gradient input
+  pin and gradient editing are not built.
+- **Modulator labels:** Cycle still exposes Period (frames) and Depth rather
+  than EmberGen's Mode 1/2/3 and Frequency; the Output tab handles one write
+  target and amount, not the full range editor.
+- **The Node Details tab strip is not universal yet.** It is built for the
+  modulator nodes only.
+
 ## [0.14.0] — 2026-12-15
 
 The Shading parameter panel gets real tabs, and Alpha Blending Mode gets its

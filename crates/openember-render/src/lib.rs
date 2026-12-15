@@ -1897,15 +1897,29 @@ impl VolumeRenderer {
         let rotation =
             Mat4::from_rotation_y(self.orbit_yaw) * Mat4::from_rotation_x(self.orbit_pitch);
         let eye = self.camera_target + rotation.transform_vector3(offset);
-        let view = Mat4::look_at_rh(eye, self.camera_target, Vec3::Y);
+        let mut target = self.camera_target;
+        // A Camera: Look At turns the eye without moving it.
+        let [nx, ny, nz] = self.grid.size;
+        let cell = self.grid.cell_size;
+        if self.look.camera_look_on > 0 {
+            let center = Vec3::new(
+                (nx as f32 - 1.0) * 0.5 * cell,
+                (ny as f32 - 1.0) * 0.5 * cell,
+                (nz as f32 - 1.0) * 0.5 * cell,
+            );
+            let metres = Vec3::from_array(self.look.camera_look_at);
+            let look_at = center + metres;
+            if (look_at - eye).length_squared() > 1.0e-6 {
+                target = look_at;
+            }
+        }
+        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
         let projection = Mat4::perspective_rh(
             self.fov_degrees.clamp(2.0, 150.0).to_radians(),
             aspect,
             NEAR_PLANE,
             FAR_PLANE,
         );
-        let [nx, ny, nz] = self.grid.size;
-        let cell = self.grid.cell_size;
         let bounds_min = Vec3::splat(-0.5 * cell);
         let bounds_max = Vec3::new(
             (nx as f32 - 0.5) * cell,
@@ -1924,11 +1938,7 @@ impl VolumeRenderer {
         };
         // The horizon sits at the height of the eye, so its row comes from a
         // level ray cast from the eye toward the target.
-        let flat = Vec3::new(
-            self.camera_target.x - eye.x,
-            0.0,
-            self.camera_target.z - eye.z,
-        );
+        let flat = Vec3::new(target.x - eye.x, 0.0, target.z - eye.z);
         let horizon_row = if flat.length_squared() > 1.0e-6 {
             let point = eye + flat.normalize() * 1000.0;
             let clip = projection * view * point.extend(1.0);

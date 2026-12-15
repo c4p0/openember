@@ -105,6 +105,20 @@ struct Look {
     smoke_colour: vec4<f32>,
     // smoke min limit, smoke density clamp, smoke density scale, unused
     smoke_c: vec4<f32>,
+    // padding that closes the 0.14.0 block at 292 floats
+    smoke_pad: vec4<f32>,
+    // spot on, position xyz in metres from the box centre
+    spot_pos: vec4<f32>,
+    // spot colour rgb, intensity
+    spot_colour: vec4<f32>,
+    // azimuth, elevation, cone angle, direction mode (0 target, 1 angle)
+    spot_angles: vec4<f32>,
+    // target xyz in metres, unused
+    spot_target: vec4<f32>,
+    // colour node rgb, on
+    shade_tint: vec4<f32>,
+    // camera look-at xyz in metres, on
+    camera_look: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -403,6 +417,9 @@ fn look_shade_on() -> bool {
 
 // The colour the smoke scatters.
 fn look_albedo() -> vec3<f32> {
+    if (look.shade_tint.a > 0.5) {
+        return look.shade_tint.rgb;
+    }
     return select(vec3<f32>(0.66, 0.68, 0.72), look.shade_color.rgb, look_shade_on());
 }
 
@@ -523,7 +540,36 @@ fn look_ramp(kelvin: f32) -> vec3<f32> {
 }
 
 // Sum of the point lights at one sample, with a squared falloff to the radius.
-fn look_light_at(point: vec3<f32>) -> vec3<f32> {
+fn look_spot_at(point: vec3<f32>, center: vec3<f32>, extent: f32) -> vec3<f32> {
+    if (look.spot_pos.x < 0.5) {
+        return vec3<f32>(0.0);
+    }
+    let origin = center + look.spot_pos.yzw;
+    let delta = point - origin;
+    let distance = max(length(delta), 1.0e-5);
+    let ray = delta / distance;
+    var direction = vec3<f32>(0.0, -1.0, 0.0);
+    if (look.spot_angles.w > 0.5) {
+        let az = radians(look.spot_angles.x);
+        let el = radians(clamp(look.spot_angles.y, -89.0, 89.0));
+        direction = normalize(vec3<f32>(sin(az) * cos(el), sin(el), cos(az) * cos(el)));
+    } else {
+        let aim = center + look.spot_target.xyz;
+        let to_target = aim - origin;
+        if (length(to_target) > 1.0e-5) {
+            direction = normalize(to_target);
+        }
+    }
+    let cos_cone = cos(radians(clamp(look.spot_angles.z, 1.0, 89.0)));
+    let spot = smoothstep(cos_cone, cos_cone + (1.0 - cos_cone) * 0.35, dot(ray, direction));
+    if (spot <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let falloff = clamp(1.0 - distance / max(extent * 8.0, 1.0), 0.0, 1.0);
+    return look.spot_colour.rgb * (look.spot_colour.w * spot * falloff * falloff);
+}
+
+fn look_light_at(point: vec3<f32>, center: vec3<f32>, extent: f32) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 8u; i = i + 1u) {
         let light = look.light_pos[i];
@@ -533,7 +579,7 @@ fn look_light_at(point: vec3<f32>) -> vec3<f32> {
             sum = sum + look.light_color[i].xyz * (look.light_color[i].w * falloff * falloff);
         }
     }
-    return sum;
+    return sum + look_spot_at(point, center, extent);
 }
 
 fn look_background(direction: vec3<f32>) -> vec3<f32> {

@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.14.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.15.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -139,6 +139,7 @@ cargo test --workspace
   a tone map choice and gamma row beside the exposure. Every row starts at the
   look 0.11.0 drew, and every row is saved on the Render node, so an older
   project opens unchanged.
+- **Node set, 0.15.0.** New nodes: Spot light (Active, Position, Direction definition with Angles or Positions, Azimuth, Elevation, Target position, Light intensity, Light color and Cone angle), Color, Color: Selector (Position), Camera: Look At (Active and Focus position), and dedicated Constant, Cycle, Combine and ADSR modulator nodes. Color and Color: Selector override the smoke shading colour; the Spot light adds a lit cone to the volume; Look At turns the camera eye at a point in metres from the box centre. The four modulator nodes have a Node Details tab strip with an Output tab. Every new render row has a device pixel test, all new rows save and round-trip in `.ember`, and the v0.14.0 292-float look block keeps the golden hash `0x2307701e2c7e1cc0`. The example is [assets/examples/spot_selector.ember](assets/examples/spot_selector.ember).
 - **Shading tabs and alpha modes, 0.14.0.** The Shading parameter panel has
   tabs in EmberGen's order: Lighting, Scattering, AO, Flames and Smoke. The
   Per Pass rows live in the tab of their channel: Smoke Range in Smoke,
@@ -189,10 +190,12 @@ cargo test --workspace
 - **Colliders:** box, sphere, plane, cylinder and an OBJ mesh, with bounce,
   friction, one-way faces and kill on contact.
 - **Masks:** sphere and box regions that cut density, heat, both or velocity.
-- **Modulators:** a value that moves over the timeline.
-- **Colour:** ramp, gradient map and hue, saturation and brightness.
-- **Scene:** point light, directional light, ambient, camera, tone curve,
-  skybox, ground, volume shade.
+- **Modulators:** Constant, Cycle, Combine and ADSR nodes, plus the general
+  modulator, each with an Output tab that writes onto a chosen parameter.
+- **Colour:** Color, Color: Selector, ramp, gradient map and hue, saturation
+  and brightness. Color and Color: Selector set the shading colour.
+- **Scene:** spot light, point light, directional light, ambient, camera,
+  camera look at, tone curve, skybox, ground, volume shade.
 - **Volume processing:** blur, remap and transform, chained between the
   solver and the render on a Volume pin.
 - **Import:** one node that reads an OBJ mesh and a VDB volume together, with a
@@ -207,6 +210,21 @@ cargo test --workspace
 - **Timeline:** keys on fuel, rate, temperature, buoyancy, wind, blur radius,
   light intensity and the render values, with linear, smooth and step reaches
   and a curve editor.
+
+**EmberGen node list**
+
+| EmberGen node | OpenEmber 0.15.0 |
+| --- | --- |
+| Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle. Still out: Penumbra angle, Bulb size. |
+| Color | In: Color, wired into the Render Colour input to set the shading colour. |
+| Color: Selector | In: Position, reading a fixed selector ramp into the shading colour. Still out: a Color Gradient input pin. |
+| Camera: Look At | In: Active and Focus position. Still out: Field of view, Coordinate Space, Camera Position, Camera Radius, Yaw Angle and Pitch Angle. |
+| Modulator: Constant / Cycle / Combine / ADSR | In: the four nodes with their Output tab. Still out: the EmberGen Mode 1/2/3 and Frequency labels and the full range editor. |
+| Export: Particles | Not in this release. |
+| Shapes: Burst | Not in this release. |
+| Shading tabs | In: Lighting, Scattering, AO, Flames and Smoke, in EmberGen order (0.14.0). |
+| Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Rows are present in one flat list. Their EmberGen tab sets are still open. |
+| Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In from earlier releases; their full EmberGen tab sets are still open. |
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.
@@ -274,6 +292,8 @@ cargo test --workspace
 ![A still with the emission ramp on: the fire reads the ramp, not the blackbody](assets/screenshots/render_emission_ramp.png)
 
 ![The Shading parameter tabs: Lighting, Scattering, AO, Flames and Smoke](assets/screenshots/ui_shading_tabs.png)
+
+![The 0.15.0 node set in action: Spot light and Color: Selector wired into the Render node, with the Lighting tab open](assets/screenshots/ui_node_set_015.png)
 
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 

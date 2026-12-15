@@ -1,8 +1,9 @@
 //! Turns the scene nodes wired into the Render node into the renderer's look.
 
 use openember_graph::{
-    AmbientParams, CameraNodeParams, Direction, DirectionalLightParams, Graph, GroundParams,
-    NodeKind, PinKind, PointLightParams, ShadeParams, SkyboxParams, ToneCurveParams, TonePreset,
+    AmbientParams, CameraLookAtParams, CameraNodeParams, Direction, DirectionalLightParams, Graph,
+    GroundParams, NodeKind, PinKind, PointLightParams, ShadeParams, SkyboxParams, SpotLightParams,
+    ToneCurveParams, TonePreset,
 };
 use openember_render::{LookLight, LookSettings};
 
@@ -15,8 +16,12 @@ pub struct Scene {
     pub key: Option<DirectionalLightParams>,
     /// The ambient light, if one is wired.
     pub ambient: Option<AmbientParams>,
+    /// The spot light, if one is wired.
+    pub spot: Option<SpotLightParams>,
     /// The camera lens, if a camera is wired.
     pub camera: Option<CameraNodeParams>,
+    /// The point the camera looks at, if a look-at node is wired.
+    pub camera_look: Option<CameraLookAtParams>,
     /// The tone curve, if one is wired.
     pub tone: Option<ToneCurveParams>,
     /// The sky behind the volume, if one is wired.
@@ -33,7 +38,9 @@ impl Scene {
         self.points.is_empty()
             && self.key.is_none()
             && self.ambient.is_none()
+            && self.spot.is_none()
             && self.camera.is_none()
+            && self.camera_look.is_none()
             && self.tone.is_none()
             && self.sky.is_none()
             && self.ground.is_none()
@@ -64,7 +71,9 @@ pub fn scene_of(graph: &Graph) -> Scene {
             NodeKind::PointLight(params) => scene.points.push(params.clone()),
             NodeKind::DirectionalLight(params) => scene.key = Some(params.clone()),
             NodeKind::Ambient(params) => scene.ambient = Some(params.clone()),
+            NodeKind::SpotLight(params) => scene.spot = Some(params.clone()),
             NodeKind::Camera(params) => scene.camera = Some(params.clone()),
+            NodeKind::CameraLookAt(params) => scene.camera_look = Some(params.clone()),
             NodeKind::ToneCurve(params) => scene.tone = Some(params.clone()),
             NodeKind::Skybox(params) => scene.sky = Some(params.clone()),
             NodeKind::Ground(params) => scene.ground = Some(params.clone()),
@@ -146,8 +155,23 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
         look.ambient = ambient.intensity.max(0.0);
         look.ambient_color = ambient.color;
     }
+    if let Some(spot) = &scene.spot {
+        look.spot_on = u32::from(spot.active);
+        look.spot_position = spot.position;
+        look.spot_color = spot.color;
+        look.spot_intensity = spot.intensity.max(0.0);
+        look.spot_direction_mode = spot.direction_mode;
+        look.spot_azimuth = spot.azimuth;
+        look.spot_elevation = spot.elevation;
+        look.spot_cone_angle = spot.cone_angle;
+        look.spot_target = spot.target;
+    }
     if let Some(camera) = &scene.camera {
         look.exposure = camera.exposure;
+    }
+    if let Some(look_at) = &scene.camera_look {
+        look.camera_look_at = look_at.position;
+        look.camera_look_on = u32::from(look_at.active);
     }
     if let Some(sky) = &scene.sky {
         look.sky_top = sky.top;
@@ -415,6 +439,55 @@ mod tests {
         apply(&graph, &mut look);
         assert_eq!(look.key_color, [1.0, 0.8, 0.6]);
         assert_eq!(look.ambient_color, [0.3, 0.5, 0.9]);
+    }
+
+    #[test]
+    fn a_spot_light_and_a_look_at_land_in_the_look() {
+        let (mut graph, render) = render_graph();
+        let spot = graph
+            .add_node(NodeKind::SpotLight(SpotLightParams {
+                active: true,
+                color: [0.2, 0.4, 1.0],
+                intensity: 3.5,
+                position: [0.7, 0.5, -0.2],
+                direction_mode: 1,
+                azimuth: -118.0,
+                elevation: 22.0,
+                target: [0.1, -0.3, 0.4],
+                cone_angle: 37.5,
+            }))
+            .expect("a spot");
+        wire(&mut graph, spot, render);
+        let look_at = graph
+            .add_node(NodeKind::CameraLookAt(CameraLookAtParams {
+                active: true,
+                position: [0.3, -0.1, 0.2],
+            }))
+            .expect("a look at");
+        wire(&mut graph, look_at, render);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, &mut look));
+        assert_eq!(look.spot_on, 1);
+        assert_eq!(look.spot_color, [0.2, 0.4, 1.0]);
+        assert!((look.spot_intensity - 3.5).abs() < 1.0e-6);
+        assert_eq!(look.spot_position, [0.7, 0.5, -0.2]);
+        assert_eq!(look.spot_direction_mode, 1);
+        assert!((look.spot_cone_angle - 37.5).abs() < 1.0e-6);
+        assert_eq!(look.camera_look_on, 1);
+        assert_eq!(look.camera_look_at, [0.3, -0.1, 0.2]);
+        let packed = look.pack();
+        assert_eq!(packed[292], 1.0);
+        assert_eq!(packed[315], 1.0);
+        // Turning the spot off is saved in the block.
+        let off = SpotLightParams {
+            active: false,
+            ..SpotLightParams::default()
+        };
+        if let Some(node) = graph.node_mut(spot) {
+            node.kind = NodeKind::SpotLight(off);
+        }
+        apply(&graph, &mut look);
+        assert_eq!(look.pack()[292], 0.0);
     }
 
     #[test]

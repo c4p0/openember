@@ -27,6 +27,7 @@ pub(crate) fn inspector(
             // start at the top of the panel.
             if !openember_ui::details::filtering(ui.ctx()) {
                 node_header(ui, document, id);
+                state.node_tab = node_tab_bar(ui, document, id, state.node_tab);
             }
 
             if let Some(id) = id {
@@ -59,6 +60,10 @@ pub(crate) fn inspector(
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
                     Some(openember_graph::NodeKind::Modulator(_))
+                        | Some(openember_graph::NodeKind::ModConstant(_))
+                        | Some(openember_graph::NodeKind::ModCycle(_))
+                        | Some(openember_graph::NodeKind::ModCombine(_))
+                        | Some(openember_graph::NodeKind::ModAdsr(_))
                 )
             {
                 shape_changed |= crate::modulator_panel::panel(
@@ -67,6 +72,7 @@ pub(crate) fn inspector(
                     id,
                     state.frame as f32,
                     &document.timeline,
+                    state.node_tab,
                 );
             }
             if let Some(id) = id
@@ -75,6 +81,8 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::ColourRamp(_))
                         | Some(openember_graph::NodeKind::GradientMap(_))
                         | Some(openember_graph::NodeKind::ColourAdjust(_))
+                        | Some(openember_graph::NodeKind::Colour(_))
+                        | Some(openember_graph::NodeKind::ColourSelector(_))
                 )
             {
                 shape_changed |= crate::colour_panel::panel(ui, &mut document.graph, id);
@@ -83,9 +91,11 @@ pub(crate) fn inspector(
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
                     Some(openember_graph::NodeKind::PointLight(_))
+                        | Some(openember_graph::NodeKind::SpotLight(_))
                         | Some(openember_graph::NodeKind::DirectionalLight(_))
                         | Some(openember_graph::NodeKind::Ambient(_))
                         | Some(openember_graph::NodeKind::Camera(_))
+                        | Some(openember_graph::NodeKind::CameraLookAt(_))
                         | Some(openember_graph::NodeKind::ToneCurve(_))
                         | Some(openember_graph::NodeKind::Skybox(_))
                         | Some(openember_graph::NodeKind::Ground(_))
@@ -213,6 +223,58 @@ pub(crate) fn keyed_labels(document: &Document) -> Vec<String> {
     labels
 }
 
+/// The EmberGen parameter tabs of a node kind. Empty means the node has one
+/// flat group, as the EmberGen docs show for Spot, Color and Color Selector.
+fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
+    use openember_graph::NodeKind;
+    match kind {
+        NodeKind::Modulator(_) => &["Modulator", "Output"],
+        NodeKind::ModConstant(_) => &["Constant", "Output"],
+        NodeKind::ModCycle(_) => &["Cycle", "Output"],
+        NodeKind::ModCombine(_) => &["Combine", "Output"],
+        NodeKind::ModAdsr(_) => &["ADSR", "Output"],
+        _ => &[],
+    }
+}
+
+/// Draws the parameter tab strip above the rows. Returns the active tab, reset
+/// to the first when the selected node changed shape or has no tabs.
+fn node_tab_bar(
+    ui: &mut Ui,
+    document: &Document,
+    selected: Option<NodeId>,
+    current: usize,
+) -> usize {
+    let Some(kind) = selected
+        .and_then(|id| document.graph.node(id))
+        .map(|node| &node.kind)
+    else {
+        return 0;
+    };
+    let tabs = node_tabs(kind);
+    if tabs.len() < 2 {
+        return 0;
+    }
+    let mut active = current.min(tabs.len() - 1);
+    ui.horizontal_wrapped(|ui| {
+        for (index, label) in tabs.iter().enumerate() {
+            let picked = active == index;
+            let text = RichText::new(*label)
+                .size(theme::FONT_SMALL)
+                .color(if picked {
+                    theme::text()
+                } else {
+                    theme::muted()
+                });
+            if ui.selectable_label(picked, text).clicked() {
+                active = index;
+            }
+        }
+    });
+    ui.separator();
+    active
+}
+
 /// The selected node: its name, its type and its summary.
 fn node_header(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
     let Some(id) = selected else {
@@ -244,4 +306,31 @@ fn node_header(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
             .color(theme::text()),
     );
     ui.separator();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::node_tabs;
+    use openember_graph::NodeKind;
+
+    #[test]
+    fn the_modulator_nodes_have_their_own_tab_and_the_output_tab() {
+        for (kind, main) in [
+            (NodeKind::Modulator(Default::default()), "Modulator"),
+            (NodeKind::ModConstant(Default::default()), "Constant"),
+            (NodeKind::ModCycle(Default::default()), "Cycle"),
+            (NodeKind::ModCombine(Default::default()), "Combine"),
+            (NodeKind::ModAdsr(Default::default()), "ADSR"),
+        ] {
+            assert_eq!(node_tabs(&kind), &[main, "Output"], "{}", kind.label());
+        }
+    }
+
+    #[test]
+    fn spot_color_and_look_at_keep_one_group_as_in_the_embergen_docs() {
+        assert!(node_tabs(&NodeKind::SpotLight(Default::default())).is_empty());
+        assert!(node_tabs(&NodeKind::Colour(Default::default())).is_empty());
+        assert!(node_tabs(&NodeKind::ColourSelector(Default::default())).is_empty());
+        assert!(node_tabs(&NodeKind::CameraLookAt(Default::default())).is_empty());
+    }
 }

@@ -3,10 +3,10 @@
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
-    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraNodeParams,
-    DirectionalLightParams, Graph, GroundParams, MeshImportParams, NodeId, NodeKind,
-    PointLightParams, RemapParams, ShadeParams, SkyboxParams, ToneCurveParams, TransformParams,
-    VdbImportParams, VolumeBlend,
+    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraLookAtParams,
+    CameraNodeParams, DirectionalLightParams, Graph, GroundParams, MeshImportParams, NodeId,
+    NodeKind, PointLightParams, RemapParams, ShadeParams, SkyboxParams, SpotLightParams,
+    ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend,
 };
 use openember_ui::theme;
 
@@ -20,6 +20,12 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
     match &mut node.kind {
         NodeKind::PointLight(params) => {
             changed |= point_light(ui, id, params);
+        }
+        NodeKind::SpotLight(params) => {
+            changed |= spot_light(ui, id, params);
+        }
+        NodeKind::CameraLookAt(params) => {
+            changed |= camera_look_at(ui, params);
         }
         NodeKind::DirectionalLight(params) => {
             changed |= directional(ui, id, params);
@@ -91,6 +97,88 @@ fn point_light(ui: &mut Ui, id: NodeId, params: &mut PointLightParams) -> bool {
     changed |= row(ui, "Radius (m)", &mut params.radius, 0.01, 0.02..=4.0);
     changed |= row(ui, "Falloff", &mut params.falloff, 0.01, 0.2..=8.0);
     changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+    changed
+}
+
+fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams) -> bool {
+    section(ui, "Spot Light", "✦ a cone of light from one point");
+    let mut changed = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new("Active")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            ui.checkbox(&mut params.active, "").changed()
+        })
+        .inner;
+    changed |= colour_row_named(ui, "Light color", &mut params.color);
+    changed |= row(
+        ui,
+        "Light intensity",
+        &mut params.intensity,
+        0.01,
+        0.0..=20.0,
+    );
+    changed |= xyz_rows(ui, "Position", &mut params.position, 2.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Direction definition")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for (mode, label) in [(0u32, "Positions"), (1, "Angles")] {
+            if ui
+                .selectable_label(params.direction_mode == mode, label)
+                .clicked()
+                && params.direction_mode != mode
+            {
+                params.direction_mode = mode;
+                changed = true;
+            }
+        }
+    });
+    if params.direction_mode == 1 {
+        changed |= row(ui, "Azimuth", &mut params.azimuth, 1.0, -180.0..=180.0);
+        changed |= row(ui, "Elevation", &mut params.elevation, 1.0, -89.0..=89.0);
+    } else {
+        changed |= xyz_rows(ui, "Target position", &mut params.target, 2.0);
+    }
+    changed |= row(ui, "Cone angle", &mut params.cone_angle, 0.5, 1.0..=89.0);
+    let direction = params.direction();
+    ui.label(
+        RichText::new(format!(
+            "points [{:.2}, {:.2}, {:.2}]",
+            direction[0], direction[1], direction[2]
+        ))
+        .size(theme::FONT_SMALL)
+        .color(theme::faint()),
+    );
+    let _ = id;
+    changed
+}
+
+fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams) -> bool {
+    section(ui, "Camera: Look At", "◎ the point the camera turns to");
+    let mut changed = ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new("Active")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            ui.checkbox(&mut params.active, "").changed()
+        })
+        .inner;
+    changed |= xyz_rows(ui, "Focus position", &mut params.position, 2.0);
+    ui.label(
+        RichText::new("Metres from the box centre. The eye turns without moving.")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
     changed
 }
 

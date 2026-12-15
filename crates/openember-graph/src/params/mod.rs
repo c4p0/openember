@@ -26,7 +26,8 @@ mod volume_ops;
 pub use channel_mask::ChannelMask;
 pub use collider::{ColliderKind, ColliderParams};
 pub use colour::{
-    ColourAdjustParams, ColourRampParams, GradientMapParams, RampChannel, RampStop, turn_hue,
+    ColourAdjustParams, ColourParams, ColourRampParams, ColourSelectorParams, GradientMapParams,
+    RampChannel, RampStop, turn_hue,
 };
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use falloff::{Falloff, FalloffMode};
@@ -50,8 +51,8 @@ pub use quality::Quality;
 pub use render::{LightParams, MAX_LIGHTS, RenderParams};
 pub use scene::curve_value;
 pub use scene::{
-    AmbientParams, CameraNodeParams, DirectionalLightParams, PointLightParams, ToneCurveParams,
-    TonePreset,
+    AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
+    SpotLightParams, ToneCurveParams, TonePreset,
 };
 pub use shade::ShadeParams;
 pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams, ShapeSource};

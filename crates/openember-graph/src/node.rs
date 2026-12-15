@@ -3,12 +3,13 @@
 use std::fmt;
 
 use crate::params::{
-    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraNodeParams, ColliderParams,
-    ColourAdjustParams, ColourRampParams, DirectionalLightParams, EmitterParams, ForceParams,
-    GradientMapParams, GroundParams, ImportParams, MeshImportParams, MidiImportParams,
-    ModulatorParams, OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
-    ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
-    ShapeTransformParams, SimulationParams, SkyboxParams, ToneCurveParams, TransformParams,
+    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraLookAtParams,
+    CameraNodeParams, ColliderParams, ColourAdjustParams, ColourParams, ColourRampParams,
+    ColourSelectorParams, DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams,
+    GroundParams, ImportParams, MeshImportParams, MidiImportParams, ModulatorParams,
+    OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams, ShadeParams,
+    ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams,
+    SimulationParams, SkyboxParams, SpotLightParams, ToneCurveParams, TransformParams,
     VdbImportParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
@@ -43,6 +44,14 @@ pub enum NodeKind {
     ParticleEmitter(ParticleParams),
     /// A number that moves over the timeline.
     Modulator(ModulatorParams),
+    /// A modulator that holds one constant value.
+    ModConstant(ModulatorParams),
+    /// A modulator that repeats a cycle.
+    ModCycle(ModulatorParams),
+    /// A modulator that blends two inputs.
+    ModCombine(ModulatorParams),
+    /// An ADSR envelope modulator.
+    ModAdsr(ModulatorParams),
     /// A wave with a rate and an amplitude.
     Oscillator(OscillatorParams),
     /// A reusable primitive: box, sphere, cylinder, cone, torus, plane or
@@ -70,14 +79,22 @@ pub enum NodeKind {
     GradientMap(GradientMapParams),
     /// Turns the hue, saturation, brightness and contrast of the look.
     ColourAdjust(ColourAdjustParams),
+    /// A flat colour for the shading of the smoke.
+    Colour(ColourParams),
+    /// One colour read from a selector ramp position.
+    ColourSelector(ColourSelectorParams),
     /// A light inside the volume.
     PointLight(PointLightParams),
+    /// A cone of light from one point toward another.
+    SpotLight(SpotLightParams),
     /// A light from one direction.
     DirectionalLight(DirectionalLightParams),
     /// Light from every side.
     Ambient(AmbientParams),
     /// The lens the viewport and the export look through.
     Camera(CameraNodeParams),
+    /// The point the camera looks at.
+    CameraLookAt(CameraLookAtParams),
     /// The tone curve of the image.
     ToneCurve(ToneCurveParams),
     /// The sky behind the volume.
@@ -117,6 +134,10 @@ impl NodeKind {
             Self::Emitter(_) => "Emitter",
             Self::ParticleEmitter(_) => "Particle Emitter",
             Self::Modulator(_) => "Modulator",
+            Self::ModConstant(_) => "Modulator: Constant",
+            Self::ModCycle(_) => "Modulator: Cycle",
+            Self::ModCombine(_) => "Modulator: Combine",
+            Self::ModAdsr(_) => "Modulator: ADSR",
             Self::Oscillator(_) => "Oscillator",
             Self::Import(_) => "Import",
             Self::Shape(_) => "Shape",
@@ -131,10 +152,14 @@ impl NodeKind {
             Self::ColourRamp(_) => "Colour Ramp",
             Self::GradientMap(_) => "Gradient Map",
             Self::ColourAdjust(_) => "Colour Adjust",
+            Self::Colour(_) => "Color",
+            Self::ColourSelector(_) => "Color: Selector",
             Self::PointLight(_) => "Point Light",
+            Self::SpotLight(_) => "Spot Light",
             Self::DirectionalLight(_) => "Directional Light",
             Self::Ambient(_) => "Ambient",
             Self::Camera(_) => "Camera",
+            Self::CameraLookAt(_) => "Camera: Look At",
             Self::ToneCurve(_) => "Tone Curve",
             Self::Skybox(_) => "Skybox",
             Self::Ground(_) => "Ground",
@@ -182,23 +207,28 @@ impl NodeKind {
             // straight from its own solver.
             Self::Blend(_) => &[PinKind::Volume, PinKind::Simulation],
             Self::PointLight(_)
+            | Self::SpotLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
             | Self::Camera(_)
+            | Self::CameraLookAt(_)
             | Self::ToneCurve(_)
             | Self::Skybox(_)
             | Self::Ground(_)
             | Self::VolumeShade(_) => &[PinKind::Scene],
-            Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
-                &[PinKind::Colour]
-            }
+            Self::ColourRamp(_)
+            | Self::GradientMap(_)
+            | Self::ColourAdjust(_)
+            | Self::Colour(_)
+            | Self::ColourSelector(_) => &[PinKind::Colour],
             Self::Force(_) => &[
                 PinKind::Shape,
                 PinKind::Force,
                 PinKind::Mask,
                 PinKind::Modulator,
             ],
-            Self::Modulator(_) => &[PinKind::Modulator],
+            Self::Modulator(_) | Self::ModCycle(_) | Self::ModCombine(_) => &[PinKind::Modulator],
+            Self::ModConstant(_) | Self::ModAdsr(_) => &[],
             // An oscillator reads nothing: its own rows are its whole input.
             Self::Oscillator(_) => &[PinKind::Modulator],
             Self::Collider(_) | Self::CylinderCollider(_) => &[PinKind::Shape],
@@ -220,14 +250,23 @@ impl NodeKind {
         match self {
             Self::Simulation(_) => &[PinKind::Simulation],
             Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
-            Self::Modulator(_) | Self::Oscillator(_) => &[PinKind::Modulator],
-            Self::ColourRamp(_) | Self::GradientMap(_) | Self::ColourAdjust(_) => {
-                &[PinKind::Colour]
-            }
+            Self::Modulator(_)
+            | Self::ModConstant(_)
+            | Self::ModCycle(_)
+            | Self::ModCombine(_)
+            | Self::ModAdsr(_)
+            | Self::Oscillator(_) => &[PinKind::Modulator],
+            Self::ColourRamp(_)
+            | Self::GradientMap(_)
+            | Self::ColourAdjust(_)
+            | Self::Colour(_)
+            | Self::ColourSelector(_) => &[PinKind::Colour],
             Self::PointLight(_)
+            | Self::SpotLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
             | Self::Camera(_)
+            | Self::CameraLookAt(_)
             | Self::ToneCurve(_)
             | Self::Skybox(_)
             | Self::Ground(_)
@@ -283,10 +322,28 @@ impl NodeKind {
             Self::ColourRamp(ColourRampParams::default()),
             Self::GradientMap(GradientMapParams::default()),
             Self::ColourAdjust(ColourAdjustParams::default()),
+            Self::Colour(ColourParams::default()),
+            Self::ColourSelector(ColourSelectorParams::default()),
             Self::PointLight(PointLightParams::default()),
+            Self::SpotLight(SpotLightParams::default()),
             Self::DirectionalLight(DirectionalLightParams::default()),
             Self::Ambient(AmbientParams::default()),
             Self::Camera(CameraNodeParams::default()),
+            Self::CameraLookAt(CameraLookAtParams::default()),
+            Self::Modulator(ModulatorParams::default()),
+            Self::ModConstant(ModulatorParams::constant(0.5)),
+            Self::ModCycle(ModulatorParams {
+                kind: crate::params::ModulatorKind::Cycle,
+                ..ModulatorParams::default()
+            }),
+            Self::ModCombine(ModulatorParams {
+                kind: crate::params::ModulatorKind::Combine,
+                ..ModulatorParams::default()
+            }),
+            Self::ModAdsr(ModulatorParams {
+                kind: crate::params::ModulatorKind::Adsr,
+                ..ModulatorParams::default()
+            }),
             Self::ToneCurve(ToneCurveParams::default()),
             Self::Skybox(SkyboxParams::default()),
             Self::Ground(GroundParams::default()),
@@ -301,9 +358,32 @@ impl NodeKind {
             Self::CameraImport(CameraImportParams::default()),
             Self::MidiImport(MidiImportParams::default()),
             Self::Render(RenderParams::default()),
-            Self::Modulator(ModulatorParams::default()),
             Self::Oscillator(OscillatorParams::default()),
         ]
+    }
+
+    /// The parameters of a modulator node kind, in any of its forms.
+    pub fn modulator_params(&self) -> Option<&ModulatorParams> {
+        match self {
+            Self::Modulator(params)
+            | Self::ModConstant(params)
+            | Self::ModCycle(params)
+            | Self::ModCombine(params)
+            | Self::ModAdsr(params) => Some(params),
+            _ => None,
+        }
+    }
+
+    /// The same, mutably.
+    pub fn modulator_params_mut(&mut self) -> Option<&mut ModulatorParams> {
+        match self {
+            Self::Modulator(params)
+            | Self::ModConstant(params)
+            | Self::ModCycle(params)
+            | Self::ModCombine(params)
+            | Self::ModAdsr(params) => Some(params),
+            _ => None,
+        }
     }
 
     /// True for the one Simulation node.
@@ -317,7 +397,11 @@ impl NodeKind {
             Self::Simulation(params) => params.summary(),
             Self::Emitter(params) => params.summary(),
             Self::ParticleEmitter(params) => params.summary(),
-            Self::Modulator(params) => params.summary(),
+            Self::Modulator(params)
+            | Self::ModConstant(params)
+            | Self::ModCycle(params)
+            | Self::ModCombine(params)
+            | Self::ModAdsr(params) => params.summary(),
             Self::Oscillator(params) => params.summary(),
             Self::Import(params) => params.summary(),
             Self::Shape(params) => params.summary(),
@@ -332,10 +416,14 @@ impl NodeKind {
             Self::ColourRamp(params) => params.summary(),
             Self::GradientMap(params) => params.summary(),
             Self::ColourAdjust(params) => params.summary(),
+            Self::Colour(params) => params.summary(),
+            Self::ColourSelector(params) => params.summary(),
             Self::PointLight(params) => params.summary(),
+            Self::SpotLight(params) => params.summary(),
             Self::DirectionalLight(params) => params.summary(),
             Self::Ambient(params) => params.summary(),
             Self::Camera(params) => params.summary(),
+            Self::CameraLookAt(params) => params.summary(),
             Self::ToneCurve(params) => params.summary(),
             Self::Skybox(params) => params.summary(),
             Self::Ground(params) => params.summary(),

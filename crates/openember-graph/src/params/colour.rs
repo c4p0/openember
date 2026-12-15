@@ -91,6 +91,77 @@ impl RampChannel {
     }
 }
 
+/// A flat colour for the shading of the smoke.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColourParams {
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+}
+
+impl Default for ColourParams {
+    fn default() -> Self {
+        Self {
+            color: [0.90, 0.36, 0.12],
+        }
+    }
+}
+
+impl ColourParams {
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "color [{:.2}, {:.2}, {:.2}]",
+            self.color[0], self.color[1], self.color[2]
+        )
+    }
+}
+
+/// A Color Selector: reads one spark colour at a position along the ramp.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColourSelectorParams {
+    /// Position along the selector ramp, 0 to 1.
+    pub position: f32,
+}
+
+impl Default for ColourSelectorParams {
+    fn default() -> Self {
+        Self { position: 0.5 }
+    }
+}
+
+impl ColourSelectorParams {
+    /// The picked colour, read from the fixed ember selector ramp.
+    pub fn sample(&self) -> [f32; 3] {
+        let t = self.position.clamp(0.0, 1.0);
+        let stops = [
+            (0.0, [0.08, 0.02, 0.12]),
+            (0.35, [0.85, 0.14, 0.05]),
+            (0.70, [1.0, 0.62, 0.12]),
+            (1.0, [1.0, 0.96, 0.82]),
+        ];
+        for pair in stops.windows(2) {
+            let (left, right) = (pair[0], pair[1]);
+            if t <= right.0 {
+                let span = (right.0 - left.0).max(1.0e-5);
+                let k = ((t - left.0) / span).clamp(0.0, 1.0);
+                return [
+                    left.1[0] + (right.1[0] - left.1[0]) * k,
+                    left.1[1] + (right.1[1] - left.1[1]) * k,
+                    left.1[2] + (right.1[2] - left.1[2]) * k,
+                ];
+            }
+        }
+        stops[3].1
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!("position {:.2}", self.position)
+    }
+}
+
 /// A ramp of colour stops.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

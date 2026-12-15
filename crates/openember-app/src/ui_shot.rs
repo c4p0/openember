@@ -81,6 +81,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "ramp" => ShotView::Ramp,
                     "shading" => ShotView::Shading,
                     "grade" => ShotView::Grade,
+                    "node-set" => ShotView::NodeSet,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
