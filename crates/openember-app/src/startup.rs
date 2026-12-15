@@ -159,6 +159,7 @@ impl State {
             ShotView::Shading => app.shot_shading(),
             ShotView::Grade => app.shot_grade(),
             ShotView::NodeSet => app.shot_node_set(),
+            ShotView::BurstSpot => app.shot_burst_spot(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -390,6 +391,36 @@ impl State {
         self.ui.shading_tab = openember_ui::ShadingTab::Smoke;
         self.ui.details_scroll = 3685.0;
         self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Opens the 0.16.0 Burst + Spot light example with the Node Details tabs
+    /// open, and selects the Spot light to show its Light and Shading tabs.
+    fn shot_burst_spot(&mut self) {
+        if let Err(error) =
+            self.open_scene_path(std::path::Path::new("assets/examples/burst_spot.ember"))
+        {
+            self.menu.message = Some(error);
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Burst(_)))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.ui.shading_tab = openember_ui::ShadingTab::Lighting;
+        self.ui.node_tab = 0;
+        self.library.settings.splits.graph = 0.46;
+        self.library.settings.splits.top = 0.50;
+        self.library.settings.splits.timeline = 150.0;
+        self.ui.details_scroll = 0.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();

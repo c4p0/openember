@@ -1,5 +1,6 @@
 mod app;
 mod blend_map;
+mod burst_panel;
 mod camera;
 mod camera_bar;
 mod capture;
@@ -53,6 +54,7 @@ mod oscillator_panel;
 mod paint;
 mod palette;
 mod panels;
+mod particle_export;
 mod particle_panel;
 mod pass_kind;
 mod preset_source;

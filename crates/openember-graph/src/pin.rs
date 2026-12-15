@@ -48,6 +48,8 @@ pub enum PinKind {
     Modulator,
     /// A colour ramp that colours the render.
     Colour,
+    /// A Color Gradient ramp wired into a selector.
+    Gradient,
     /// A scene setting: a light, the camera or the tone curve.
     Scene,
 }
@@ -65,6 +67,7 @@ impl PinKind {
             Self::Volume => "volume",
             Self::Modulator => "modulator",
             Self::Colour => "colour",
+            Self::Gradient => "gradient",
             Self::Scene => "scene",
         }
     }

@@ -32,6 +32,7 @@ fn source(shape: ShapeParams) -> EmitterSource {
         forces: Vec::new(),
         masks: Vec::new(),
         particles: None,
+        burst: None,
     }
 }
 

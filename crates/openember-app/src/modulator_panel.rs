@@ -84,7 +84,40 @@ pub fn panel(
             changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
         }
         ModulatorKind::Cycle => {
-            changed |= row(ui, "Period (frames)", &mut params.period, 1.0, 1.0..=600.0);
+            for (axis, label) in [(0usize, "Mode X"), (1, "Mode Y"), (2, "Mode Z")] {
+                changed |= ui
+                    .horizontal(|ui| {
+                        ui.label(
+                            RichText::new(label)
+                                .size(theme::FONT_LABEL)
+                                .color(theme::muted()),
+                        );
+                        let mut value = params.cycle_modes[axis];
+                        let changed = egui::ComboBox::from_id_salt(("cycle_mode", axis))
+                            .selected_text(match value {
+                                0 => "Off",
+                                1 => "Normal",
+                                _ => "Inverted",
+                            })
+                            .show_ui(ui, |ui| {
+                                axis_mode(ui, &mut value, 0, "Off")
+                                    || axis_mode(ui, &mut value, 1, "Normal")
+                                    || axis_mode(ui, &mut value, 2, "Inverted")
+                            })
+                            .inner
+                            .unwrap_or(false);
+                        params.cycle_modes[axis] = value;
+                        changed
+                    })
+                    .inner;
+            }
+            changed |= row(
+                ui,
+                "Frequency (Hz)",
+                &mut params.frequency,
+                0.01,
+                0.0..=20.0,
+            );
             changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
         }
         ModulatorKind::Math => {
@@ -116,7 +149,6 @@ pub fn panel(
             );
         }
     }
-    changed |= write_rows(ui, id, &writable, &mut params.target, &mut params.amount);
     ui.separator();
     // The live value on this frame.
     ui.label(
@@ -343,6 +375,14 @@ fn pinned_targets(graph: &Graph, id: NodeId) -> Vec<String> {
     out.sort();
     out.dedup();
     out
+}
+
+fn axis_mode(ui: &mut Ui, value: &mut u8, code: u8, label: &str) -> bool {
+    if ui.selectable_label(*value == code, label).clicked() {
+        *value = code;
+        return true;
+    }
+    false
 }
 
 fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ModulatorKind) -> bool {

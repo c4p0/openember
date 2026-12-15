@@ -1,9 +1,11 @@
 //! Typed parameter sets, one per node kind.
 
+mod burst;
 mod channel_mask;
 mod collider;
 mod colour;
 mod emitter;
+mod export_particles;
 mod falloff;
 mod force;
 mod grids;
@@ -23,6 +25,7 @@ mod simulation;
 mod sky;
 mod volume_ops;
 
+pub use burst::{BurstParams, BurstParticle, burst_particles};
 pub use channel_mask::ChannelMask;
 pub use collider::{ColliderKind, ColliderParams};
 pub use colour::{
@@ -30,6 +33,7 @@ pub use colour::{
     RampChannel, RampStop, turn_hue,
 };
 pub use emitter::{EmitterParams, Mask, MaskKind};
+pub use export_particles::{ExportParticlesParams, ParticleFileFormat, ParticleStreamType};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceParams};
 pub use grids::{GridRow, GridSettings, role_index};

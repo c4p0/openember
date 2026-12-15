@@ -42,6 +42,14 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         return EmitterFields::default();
     }
 
+    let clouds: Vec<Vec<Puff>> = active
+        .iter()
+        .map(|emitter| match (&emitter.burst, &emitter.particles) {
+            (Some(burst), _) => burst_puffs(burst, time),
+            (None, Some(params)) => puffs(params, time),
+            _ => Vec::new(),
+        })
+        .collect();
     let mut low = [f32::MAX; 3];
     let mut high = [f32::MIN; 3];
     for emitter in &active {
@@ -58,15 +66,8 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
             }
         }
     }
-    // The puffs of every particle emitter, placed from their own age, so the
-    // same frame always gives the same cloud.
-    let clouds: Vec<Vec<Puff>> = active
-        .iter()
-        .map(|emitter| match &emitter.particles {
-            Some(params) => puffs(params, time),
-            None => Vec::new(),
-        })
-        .collect();
+    // The puffs of every particle emitter and burst, placed from their own
+    // age, so the same frame always gives the same cloud.
     for cloud in &clouds {
         for puff in cloud {
             for axis in 0..3 {
@@ -131,6 +132,18 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         if cloud.is_empty() {
             continue;
         }
+        if let Some(burst) = &emitter.burst {
+            let params = ParticleParams {
+                fuel: burst.fuel,
+                heat: burst.heat,
+                roundness: 1.0,
+                sharpness: 0.5,
+                colour_over_life: vec![crate::params::ColourStop::new(0.0, [1.0; 3])],
+                ..ParticleParams::default()
+            };
+            splat(&mut out, grid, cloud, &params);
+            continue;
+        }
         let Some(params) = &emitter.particles else {
             continue;
         };
@@ -169,6 +182,18 @@ pub fn sprite_puffs(params: &ParticleParams, time: f32) -> Vec<SpritePuff> {
             at: puff.at,
             radius: puff.radius,
             life: puff.life,
+        })
+        .collect()
+}
+
+/// Every particle of a burst at `time`, as puffs for the splat.
+fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
+    crate::params::burst_particles(params, time)
+        .into_iter()
+        .map(|particle| Puff {
+            at: particle.at,
+            radius: particle.radius,
+            life: particle.life,
         })
         .collect()
 }

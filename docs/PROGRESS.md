@@ -3,6 +3,20 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.16.0 node set, second pass
+
+### Done
+
+- Shapes: Burst and Export: Particles nodes, wired into the volume fields and
+  disk export (JSON / CSV) respectively.
+- Spot light Penumbra angle and Bulb size, Camera: Look At Field of view,
+  Coordinate Space, Camera Position, Camera Radius, Yaw Angle and Pitch Angle,
+  Color: Selector Color Gradient pin, Cycle Mode and Frequency labels.
+- Universal Node Details tab strip for every node kind; most secondary tabs are
+  still placeholders.
+- New GPU, document round-trip, old-default and particle export tests; new
+  example `burst_spot.ember` and screenshot `ui_burst_spot_016.png`.
+
 ## 2026-12-11 — Spectrum 2 dark UI restyle
 
 ### Done

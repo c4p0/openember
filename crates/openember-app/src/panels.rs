@@ -309,20 +309,28 @@ impl State {
                         );
                         child.separator();
                     }
-                    // The scene groups first, with a section header each, then
-                    // the rows of the selected node. A filter that is set hides
-                    // the groups, since their controls carry no name to match.
-                    if details_search.trim().is_empty() {
-                        openember_ui::node_info(&mut child, ui_state);
+                    // The selected node comes first, with its tab strip, then
+                    // the scene groups. A filter that is set hides the groups,
+                    // since their controls carry no name to match.
+                    let has_node = selected_node
+                        .and_then(|id| document.graph.node(id))
+                        .is_some();
+                    if has_node {
+                        crate::graph_panel::inspector(
+                            &mut child,
+                            document,
+                            theme,
+                            selected_node,
+                            ui_state,
+                        );
                         child.separator();
                     }
-                    crate::graph_panel::inspector(
-                        &mut child,
-                        document,
-                        theme,
-                        selected_node,
-                        ui_state,
-                    );
+                    if details_search.trim().is_empty() {
+                        openember_ui::node_info(&mut child, ui_state);
+                        if !has_node {
+                            child.separator();
+                        }
+                    }
                     // A click on a row's chip moves that row's state on, and a
                     // pick in its menu resets the row or randomizes it.
                     if let Some((label, action)) = openember_ui::details::take_action(ui.ctx()) {

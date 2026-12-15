@@ -165,6 +165,8 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
         look.spot_elevation = spot.elevation;
         look.spot_cone_angle = spot.cone_angle;
         look.spot_target = spot.target;
+        look.spot_penumbra = spot.penumbra_angle;
+        look.spot_bulb = spot.bulb_size;
     }
     if let Some(camera) = &scene.camera {
         look.exposure = camera.exposure;
@@ -172,6 +174,12 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
     if let Some(look_at) = &scene.camera_look {
         look.camera_look_at = look_at.position;
         look.camera_look_on = u32::from(look_at.active);
+        look.camera_look_fov = look_at.fov;
+        look.camera_look_space = look_at.coordinate_space;
+        look.camera_look_position = look_at.camera_position;
+        look.camera_look_radius = look_at.camera_radius;
+        look.camera_look_yaw = look_at.yaw;
+        look.camera_look_pitch = look_at.pitch;
     }
     if let Some(sky) = &scene.sky {
         look.sky_top = sky.top;
@@ -455,6 +463,7 @@ mod tests {
                 elevation: 22.0,
                 target: [0.1, -0.3, 0.4],
                 cone_angle: 37.5,
+                ..SpotLightParams::default()
             }))
             .expect("a spot");
         wire(&mut graph, spot, render);
@@ -462,6 +471,7 @@ mod tests {
             .add_node(NodeKind::CameraLookAt(CameraLookAtParams {
                 active: true,
                 position: [0.3, -0.1, 0.2],
+                ..CameraLookAtParams::default()
             }))
             .expect("a look at");
         wire(&mut graph, look_at, render);

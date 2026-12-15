@@ -28,6 +28,7 @@ fn spot() -> SpotLightParams {
         elevation: 22.0,
         target: [0.1, -0.3, 0.4],
         cone_angle: 37.5,
+        ..SpotLightParams::default()
     }
 }
 
@@ -39,6 +40,7 @@ fn every_new_node_and_row_round_trips_through_an_ember_document() {
         NodeKind::CameraLookAt(CameraLookAtParams {
             active: true,
             position: [0.4, -0.2, 0.3],
+            ..CameraLookAtParams::default()
         }),
     ];
     let mut ids = Vec::new();

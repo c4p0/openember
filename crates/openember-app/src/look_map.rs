@@ -220,8 +220,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 316);
-        for index in 292..316 {
+        assert_eq!(a.len(), 328);
+        for index in 292..328 {
             assert_eq!(a[index], b[index], "index {index}");
         }
     }

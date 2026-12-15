@@ -50,6 +50,8 @@ pub struct EmitterSource {
     pub masks: Vec<CompiledMask>,
     /// Set when this source is a particle emitter.
     pub particles: Option<crate::params::ParticleParams>,
+    /// Set when this source is a Shapes: Burst node.
+    pub burst: Option<crate::params::BurstParams>,
 }
 
 impl EmitterSource {
@@ -214,6 +216,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
     ids.into_iter()
         .filter_map(|id| {
             let node = graph.node(id)?;
+            let mut burst = None;
             let (params, particles) = match &node.kind {
                 NodeKind::Emitter(params) => (params.clone(), None),
                 NodeKind::ParticleEmitter(particles) => {
@@ -227,6 +230,27 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                     };
                     params.shape.density = 1.0;
                     (params, Some(particles.clone()))
+                }
+                NodeKind::Burst(burst_params) => {
+                    if !burst_params.active {
+                        return None;
+                    }
+                    let life =
+                        burst_params.lifespan * (1.0 + burst_params.lifespan_randomness.max(0.0));
+                    let shape =
+                        ShapeParams::sphere(burst_params.radius.max(0.01), burst_params.position);
+                    let params = crate::params::EmitterParams {
+                        fuel: burst_params.fuel,
+                        temperature: burst_params.heat,
+                        velocity: burst_params.direction,
+                        velocity_rate: burst_params.velocity,
+                        shape,
+                        start_time: burst_params.burst_time,
+                        duration: Some(burst_params.duration.max(0.0) + life),
+                        ..crate::params::EmitterParams::default()
+                    };
+                    burst = Some(burst_params.clone());
+                    (params, None)
                 }
                 _ => return None,
             };
@@ -260,6 +284,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 forces,
                 masks,
                 particles,
+                burst,
             })
         })
         .collect()

@@ -62,6 +62,11 @@ pub use params::{
     VolumeBlend,
 };
 pub use params::{
+    BurstParams, BurstParticle, ColourAdjustParams, ColourParams, ColourRampParams,
+    ColourSelectorParams, ExportParticlesParams, GradientMapParams, ParticleFileFormat,
+    ParticleStreamType, RampChannel, RampStop, burst_particles, turn_hue,
+};
+pub use params::{
     CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MeshShape, MidiImportParams,
     MidiTarget, VdbImportParams,
 };
@@ -70,10 +75,6 @@ pub use params::{
     ForceKind, ForceParams, GridRow, GridSettings, Hole, HoleKind, LightParams, MAX_LIGHTS, Mask,
     MaskChannel, MaskKind, MaskShape, Quality, RenderParams, ShapeKind, ShapeParams,
     SimulationParams, VolumeMaskParams, role_index,
-};
-pub use params::{
-    ColourAdjustParams, ColourParams, ColourRampParams, ColourSelectorParams, GradientMapParams,
-    RampChannel, RampStop, turn_hue,
 };
 pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,

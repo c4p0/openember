@@ -132,8 +132,23 @@ impl Default for ColourSelectorParams {
 }
 
 impl ColourSelectorParams {
-    /// The picked colour, read from the fixed ember selector ramp.
+    /// The picked colour from the fixed ember selector ramp.
     pub fn sample(&self) -> [f32; 3] {
+        self.sample_with(None)
+    }
+
+    /// The picked colour from a wired Color Gradient ramp, or the fixed ramp
+    /// when no gradient is wired.
+    pub fn sample_with(&self, gradient: Option<&[RampStop]>) -> [f32; 3] {
+        if let Some(stops) = gradient
+            && !stops.is_empty()
+        {
+            let ramp = ColourRampParams {
+                stops: stops.to_vec(),
+                ..ColourRampParams::default()
+            };
+            return ramp.sample(self.position);
+        }
         let t = self.position.clamp(0.0, 1.0);
         let stops = [
             (0.0, [0.08, 0.02, 0.12]),

@@ -1896,9 +1896,9 @@ impl VolumeRenderer {
         let offset = (self.camera_position - self.camera_target) * settings.zoom.clamp(0.1, 10.0);
         let rotation =
             Mat4::from_rotation_y(self.orbit_yaw) * Mat4::from_rotation_x(self.orbit_pitch);
-        let eye = self.camera_target + rotation.transform_vector3(offset);
+        let mut eye = self.camera_target + rotation.transform_vector3(offset);
         let mut target = self.camera_target;
-        // A Camera: Look At turns the eye without moving it.
+        // A Camera: Look At aims the camera at the focus point.
         let [nx, ny, nz] = self.grid.size;
         let cell = self.grid.cell_size;
         if self.look.camera_look_on > 0 {
@@ -1909,13 +1909,35 @@ impl VolumeRenderer {
             );
             let metres = Vec3::from_array(self.look.camera_look_at);
             let look_at = center + metres;
+            if self.look.camera_look_space == 1 {
+                let yaw = self.look.camera_look_yaw.to_radians();
+                let pitch = self.look.camera_look_pitch.clamp(-89.0, 89.0).to_radians();
+                let radius = self.look.camera_look_radius.max(0.05);
+                let horizontal = pitch.cos() * radius;
+                eye = look_at
+                    + Vec3::new(
+                        yaw.sin() * horizontal,
+                        pitch.sin() * radius,
+                        yaw.cos() * horizontal,
+                    );
+            } else if self.look.camera_look_position[0] != 0.0
+                || self.look.camera_look_position[1] != 0.0
+                || self.look.camera_look_position[2] != 0.0
+            {
+                eye = center + Vec3::from_array(self.look.camera_look_position);
+            }
             if (look_at - eye).length_squared() > 1.0e-6 {
                 target = look_at;
             }
         }
         let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let fov = if self.look.camera_look_on > 0 && self.look.camera_look_fov > 0.0 {
+            self.look.camera_look_fov
+        } else {
+            self.fov_degrees
+        };
         let projection = Mat4::perspective_rh(
-            self.fov_degrees.clamp(2.0, 150.0).to_radians(),
+            fov.clamp(2.0, 150.0).to_radians(),
             aspect,
             NEAR_PLANE,
             FAR_PLANE,

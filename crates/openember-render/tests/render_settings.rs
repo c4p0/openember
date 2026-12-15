@@ -267,6 +267,11 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
         &packed_fire[292..316],
         "the 0.15.0 rows start off in both shipped looks"
     );
+    assert_eq!(
+        &packed_default[316..328],
+        &packed_fire[316..328],
+        "the 0.16.0 rows start at the old values in both shipped looks"
+    );
 }
 
 /// The v0.14.0 default look packs exactly the floats v0.13.0 wrote, and the
@@ -290,6 +295,21 @@ fn the_default_look_pack_matches_0_13_0() {
     assert_eq!(pack[299], 0.0, "spot light starts dark");
     assert_eq!(pack[311], 0.0, "colour override starts off");
     assert_eq!(pack[315], 0.0, "camera look at starts off");
+    assert_eq!(pack[316], 0.0, "spot penumbra keeps the old edge");
+    assert_eq!(pack[317], 0.0, "spot bulb starts as a point");
+    assert_eq!(pack[318], 0.0, "camera look fov keeps the lens fov");
+    assert_eq!(
+        pack[319], 0.0,
+        "camera look space defaults to Fixed Position"
+    );
+    assert_eq!(
+        &pack[320..323],
+        &[0.0, 0.0, 0.0],
+        "camera position keeps the eye"
+    );
+    assert_eq!(pack[323], 3.0, "camera radius default");
+    assert_eq!(pack[324], 0.0, "camera yaw default");
+    assert_eq!(pack[325], 0.0, "camera pitch default");
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,

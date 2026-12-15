@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 316;
+pub const LOOK_FLOATS: usize = 328;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -374,6 +374,23 @@ pub struct LookSettings {
     pub camera_look_on: u32,
     /// Look-at point in metres from the box centre.
     pub camera_look_at: [f32; 3],
+    // ---- 0.16.0: spot penumbra and bulb, camera look-at rows ----
+    /// Soft edge of the spot cone in degrees; 0 keeps the old edge.
+    pub spot_penumbra: f32,
+    /// Radius of the spot bulb in metres; 0 keeps a point source.
+    pub spot_bulb: f32,
+    /// Camera field of view in degrees; 0 keeps the lens field of view.
+    pub camera_look_fov: f32,
+    /// 0 Fixed Position, 1 Fixed Orientation.
+    pub camera_look_space: u32,
+    /// Camera position in metres, Fixed Position mode.
+    pub camera_look_position: [f32; 3],
+    /// Distance from the focus point, Fixed Orientation mode.
+    pub camera_look_radius: f32,
+    /// Yaw around the focus point in degrees, Fixed Orientation mode.
+    pub camera_look_yaw: f32,
+    /// Pitch above the focus point in degrees, Fixed Orientation mode.
+    pub camera_look_pitch: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -603,6 +620,14 @@ impl LookSettings {
             shade_colour: [0.66, 0.68, 0.72],
             camera_look_on: 0,
             camera_look_at: [0.0; 3],
+            spot_penumbra: 0.0,
+            spot_bulb: 0.0,
+            camera_look_fov: 0.0,
+            camera_look_space: 0,
+            camera_look_position: [0.0; 3],
+            camera_look_radius: 3.0,
+            camera_look_yaw: 0.0,
+            camera_look_pitch: 0.0,
         }
     }
 
@@ -774,6 +799,14 @@ impl LookSettings {
             shade_colour: [0.66, 0.68, 0.72],
             camera_look_on: 0,
             camera_look_at: [0.0; 3],
+            spot_penumbra: 0.0,
+            spot_bulb: 0.0,
+            camera_look_fov: 0.0,
+            camera_look_space: 0,
+            camera_look_position: [0.0; 3],
+            camera_look_radius: 3.0,
+            camera_look_yaw: 0.0,
+            camera_look_pitch: 0.0,
         }
     }
 
@@ -1026,6 +1059,15 @@ impl LookSettings {
         out[311] = f32::from(u8::from(self.shade_colour_on > 0));
         out[312..315].copy_from_slice(&self.camera_look_at);
         out[315] = f32::from(u8::from(self.camera_look_on > 0));
+        // 0.16.0 block, appended so the 0.15.0 floats keep their values.
+        out[316] = self.spot_penumbra.clamp(0.0, 89.0);
+        out[317] = self.spot_bulb.max(0.0);
+        out[318] = self.camera_look_fov.clamp(0.0, 150.0);
+        out[319] = self.camera_look_space as f32;
+        out[320..323].copy_from_slice(&self.camera_look_position);
+        out[323] = self.camera_look_radius.max(0.0);
+        out[324] = self.camera_look_yaw;
+        out[325] = self.camera_look_pitch;
         out
     }
 }

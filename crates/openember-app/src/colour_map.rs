@@ -111,7 +111,8 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
                 changed = true;
             }
             NodeKind::ColourSelector(params) => {
-                look.shade_colour = params.sample();
+                let stops = gradient_of(graph, id);
+                look.shade_colour = params.sample_with(stops.as_deref());
                 look.shade_colour_on = 1;
                 changed = true;
             }
@@ -119,6 +120,20 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
         }
     }
     changed
+}
+
+/// The Color Ramp wired into a selector's Gradient input, if any.
+fn gradient_of(graph: &Graph, selector: NodeId) -> Option<Vec<openember_graph::RampStop>> {
+    let link = graph.links().iter().find(|link| {
+        link.to.node == selector
+            && link.to.pin.kind == PinKind::Gradient
+            && link.to.pin.direction == Direction::Input
+    })?;
+    let node = graph.node(link.from.node)?;
+    match &node.kind {
+        NodeKind::ColourRamp(params) => Some(params.stops.clone()),
+        _ => None,
+    }
 }
 
 /// Four control points in the renderer's ramp block, `[position, r, g, b]`.

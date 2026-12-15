@@ -93,6 +93,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         }
         NodeKind::ColourSelector(params) => {
             section(ui, "Color: Selector", "▣ one colour picked from a ramp");
+            ui.label(
+                RichText::new(
+                    "Wire a Color Ramp into the Gradient input to replace the fixed ramp.",
+                )
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+            );
             changed |= row(ui, "Position", &mut params.position, 0.01, 0.0..=1.0);
             let picked = params.sample();
             let mut shown = picked;

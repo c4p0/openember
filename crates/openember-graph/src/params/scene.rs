@@ -62,6 +62,10 @@ pub struct SpotLightParams {
     pub target: [f32; 3],
     /// Half angle of the cone, in degrees.
     pub cone_angle: f32,
+    /// Soft edge of the cone in degrees; 0 keeps the old soft edge.
+    pub penumbra_angle: f32,
+    /// Radius of the light bulb in metres; 0 keeps a point source.
+    pub bulb_size: f32,
 }
 
 impl Default for SpotLightParams {
@@ -76,6 +80,8 @@ impl Default for SpotLightParams {
             elevation: 45.0,
             target: [0.0, 0.0, 0.0],
             cone_angle: 28.0,
+            penumbra_angle: 0.0,
+            bulb_size: 0.0,
         }
     }
 }
@@ -107,9 +113,10 @@ impl SpotLightParams {
     /// One line for the read-only panel.
     pub fn summary(&self) -> String {
         format!(
-            "spot {:.2}, cone {:.0}°, {}",
+            "spot {:.2}, cone {:.0}°, penumbra {:.0}°, {}",
             self.intensity,
             self.cone_angle,
+            self.penumbra_angle,
             if self.active { "on" } else { "off" }
         )
     }
@@ -123,6 +130,18 @@ pub struct CameraLookAtParams {
     pub active: bool,
     /// Look-at point in metres from the box centre.
     pub position: [f32; 3],
+    /// Field of view in degrees; 0 keeps the lens field of view.
+    pub fov: f32,
+    /// 0 Fixed Position, 1 Fixed Orientation.
+    pub coordinate_space: u32,
+    /// Camera position in metres, Fixed Position mode.
+    pub camera_position: [f32; 3],
+    /// Distance from the focus point in metres, Fixed Orientation mode.
+    pub camera_radius: f32,
+    /// Turn around the focus point in degrees, Fixed Orientation mode.
+    pub yaw: f32,
+    /// Angle above the focus point in degrees, Fixed Orientation mode.
+    pub pitch: f32,
 }
 
 impl Default for CameraLookAtParams {
@@ -130,6 +149,12 @@ impl Default for CameraLookAtParams {
         Self {
             active: true,
             position: [0.0, 0.0, 0.0],
+            fov: 0.0,
+            coordinate_space: 0,
+            camera_position: [0.0, 0.0, 0.0],
+            camera_radius: 3.0,
+            yaw: 0.0,
+            pitch: 0.0,
         }
     }
 }

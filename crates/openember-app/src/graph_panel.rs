@@ -121,12 +121,47 @@ pub(crate) fn inspector(
                 shape_changed |= crate::particle_panel::panel(ui, &mut document.graph, id);
             }
             if let Some(id) = id
+                && state.node_tab == 0
+                && matches!(
+                    document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::Burst(_))
+                )
+            {
+                shape_changed |= crate::burst_panel::burst_panel(ui, &mut document.graph, id);
+            }
+            if let Some(id) = id
+                && state.node_tab == 0
+                && matches!(
+                    document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::ExportParticles(_))
+                )
+            {
+                shape_changed |= crate::burst_panel::export_panel(ui, &mut document.graph, id);
+            }
+            if let Some(id) = id
                 && matches!(
                     document.graph.node(id).map(|node| &node.kind),
                     Some(openember_graph::NodeKind::Import(_))
                 )
             {
                 shape_changed |= crate::import_panel::panel(ui, &mut document.graph, id);
+            }
+            if let Some(id) = id
+                && state.node_tab > 0
+                && !matches!(
+                    document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::Modulator(_))
+                        | Some(openember_graph::NodeKind::ModConstant(_))
+                        | Some(openember_graph::NodeKind::ModCycle(_))
+                        | Some(openember_graph::NodeKind::ModCombine(_))
+                        | Some(openember_graph::NodeKind::ModAdsr(_))
+                )
+            {
+                ui.label(
+                    RichText::new("No controls on this tab yet.")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::faint()),
+                );
             }
             if let Some(id) = id
                 && matches!(
@@ -204,6 +239,16 @@ pub(crate) fn inspector(
             ui.add_space(6.0);
         });
     let _ = theme;
+    // A node kind can change under the same selection (a switch from one
+    // kind to another), so the active tab is kept inside the strip.
+    if let Some(id) = *selected
+        && let Some(node) = document.graph.node(id)
+    {
+        let count = node_tabs(&node.kind).len().max(1);
+        if state.node_tab >= count {
+            state.node_tab = 0;
+        }
+    }
     force_changed || mesh_changed || shape_changed || mask_changed
 }
 
@@ -223,17 +268,54 @@ pub(crate) fn keyed_labels(document: &Document) -> Vec<String> {
     labels
 }
 
-/// The EmberGen parameter tabs of a node kind. Empty means the node has one
-/// flat group, as the EmberGen docs show for Spot, Color and Color Selector.
+/// The EmberGen parameter tabs of a node kind, in EmberGen 0.5 order.
 fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
     use openember_graph::NodeKind;
     match kind {
+        NodeKind::Simulation(_) => &["Simulation", "Grids", "Output"],
+        NodeKind::Emitter(_) => &["Emitter", "Shapes", "Output"],
+        NodeKind::ParticleEmitter(_) => &["Particles", "Shading", "Output"],
+        NodeKind::Burst(_) => &["Burst", "Output"],
+        NodeKind::ExportParticles(_) => &["Export", "Output"],
         NodeKind::Modulator(_) => &["Modulator", "Output"],
         NodeKind::ModConstant(_) => &["Constant", "Output"],
         NodeKind::ModCycle(_) => &["Cycle", "Output"],
         NodeKind::ModCombine(_) => &["Combine", "Output"],
         NodeKind::ModAdsr(_) => &["ADSR", "Output"],
-        _ => &[],
+        NodeKind::Oscillator(_) => &["Oscillator", "Output"],
+        NodeKind::Import(_) => &["Import", "Output"],
+        NodeKind::Shape(_) => &["Shape", "Transform", "Output"],
+        NodeKind::ShapeTransform(_) => &["Transform", "Output"],
+        NodeKind::ShapeBlend(_) => &["Blend", "Output"],
+        NodeKind::ShapeModifier(_) => &["Modifier", "Output"],
+        NodeKind::ShapeNoise(_) => &["Noise", "Output"],
+        NodeKind::Force(_) => &["Force", "Shapes", "Output"],
+        NodeKind::Collider(_) | NodeKind::CylinderCollider(_) => &["Collider", "Shapes", "Output"],
+        NodeKind::VolumeMask(_) => &["Mask", "Shapes", "Output"],
+        NodeKind::ColourRamp(_) => &["Ramp", "Output"],
+        NodeKind::GradientMap(_) => &["Gradient", "Input", "Output"],
+        NodeKind::ColourAdjust(_) => &["Adjust", "Input", "Output"],
+        NodeKind::Colour(_) => &["Color", "Output"],
+        NodeKind::ColourSelector(_) => &["Selector", "Gradient", "Output"],
+        NodeKind::PointLight(_) => &["Light", "Shading"],
+        NodeKind::SpotLight(_) => &["Light", "Shading"],
+        NodeKind::DirectionalLight(_) => &["Light", "Shading"],
+        NodeKind::Ambient(_) => &["Light", "Shading"],
+        NodeKind::Camera(_) => &["Camera", "Lens"],
+        NodeKind::CameraLookAt(_) => &["Camera", "Position", "Orientation"],
+        NodeKind::ToneCurve(_) => &["Tone Curve", "Curve"],
+        NodeKind::Skybox(_) => &["Skybox", "Stars"],
+        NodeKind::Ground(_) => &["Ground", "Shading"],
+        NodeKind::VolumeShade(_) => &["Shading", "Flames", "Smoke", "AO (adv)"],
+        NodeKind::Blur(_) => &["Blur", "Output"],
+        NodeKind::Remap(_) => &["Remap", "Output"],
+        NodeKind::Transform(_) => &["Transform", "Output"],
+        NodeKind::Blend(_) => &["Blend", "Output"],
+        NodeKind::MeshImport(_) => &["Import", "Output"],
+        NodeKind::VdbImport(_) => &["Import", "Output"],
+        NodeKind::CameraImport(_) => &["Import", "Output"],
+        NodeKind::MidiImport(_) => &["Import", "Output"],
+        NodeKind::Render(_) => &["Render", "Output", "Passes"],
     }
 }
 
@@ -269,6 +351,7 @@ fn node_tab_bar(
             if ui.selectable_label(picked, text).clicked() {
                 active = index;
             }
+            let _ = &active;
         }
     });
     ui.separator();
@@ -327,10 +410,23 @@ mod tests {
     }
 
     #[test]
-    fn spot_color_and_look_at_keep_one_group_as_in_the_embergen_docs() {
-        assert!(node_tabs(&NodeKind::SpotLight(Default::default())).is_empty());
-        assert!(node_tabs(&NodeKind::Colour(Default::default())).is_empty());
-        assert!(node_tabs(&NodeKind::ColourSelector(Default::default())).is_empty());
-        assert!(node_tabs(&NodeKind::CameraLookAt(Default::default())).is_empty());
+    fn every_node_kind_has_a_real_tab_strip() {
+        for kind in NodeKind::catalogue() {
+            let tabs = node_tabs(&kind);
+            assert!(tabs.len() >= 2, "{} has only {tabs:?}", kind.label());
+            assert!(!tabs[0].is_empty());
+        }
+        assert_eq!(
+            node_tabs(&NodeKind::SpotLight(Default::default())),
+            &["Light", "Shading"]
+        );
+        assert_eq!(
+            node_tabs(&NodeKind::ColourSelector(Default::default())),
+            &["Selector", "Gradient", "Output"]
+        );
+        assert_eq!(
+            node_tabs(&NodeKind::CameraLookAt(Default::default())),
+            &["Camera", "Position", "Orientation"]
+        );
     }
 }

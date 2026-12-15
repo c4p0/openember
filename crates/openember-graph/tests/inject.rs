@@ -32,6 +32,7 @@ fn source(fuel: f32, temperature: f32, shape: ShapeParams) -> EmitterSource {
         forces: Vec::new(),
         masks: Vec::new(),
         particles: None,
+        burst: None,
     }
 }
 

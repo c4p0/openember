@@ -318,6 +318,9 @@ pub(crate) enum ShotView {
     /// The 0.15.0 node set example: Spot light into the scene and Color:
     /// Selector into the shading colour.
     NodeSet,
+    /// The 0.16.0 example: Shapes: Burst and Spot light together, with the
+    /// Node Details tabs open.
+    BurstSpot,
 }
 
 /// What one drawn frame asked the app to do.

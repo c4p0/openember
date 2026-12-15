@@ -2,6 +2,82 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.16.0] — 2026-12-15
+
+The node set takes its next step: Shapes: Burst, Export: Particles, the rest of
+Spot light and Camera: Look At, the Color: Selector gradient pin, the Cycle
+labels and a universal Node Details tab strip. Every new render row has a
+device pixel test; the 0.14.0 look block keeps its golden hash.
+
+### Added
+
+- **Shapes: Burst.** A new `Shapes: Burst` node with Active, Count, Burst time,
+  Duration, Radius, Radius randomness, Position, Direction, Direction spread,
+  Velocity, Velocity randomness, Size, Size randomness, Lifespan, Lifespan
+  randomness, Fuel and Heat. Its particles are injected in one go into the
+  volume fields; a GPU test renders the volume before and after the burst.
+- **Export: Particles.** A new `Export: Particles` node with Active, Filename,
+  Format (JSON / CSV), Spawn frame range, Frame step, Frame range, One file per
+  frame, Spawn per frame and Particle stream type. It writes real particle rows
+  to disk (JSON or CSV) from Burst nodes; a test exports a small run and reads
+  the file back.
+- **Spot light:** Penumbra angle and Bulb size, packed in the new 0.16.0 block
+  after float 316 so older projects render the same.
+- **Camera: Look At:** Field of view, Coordinate Space (Fixed Position / Fixed
+  Orientation), Camera Position, Camera Radius, Yaw Angle and Pitch Angle.
+- **Color: Selector:** a Color Gradient input pin. A Colour Ramp wired into it
+  replaces the fixed selector ramp.
+- **Modulator: Cycle:** Mode X/Y/Z and Frequency (Hz) labels; the Output tab
+  has the real write target and amount and the main tab no longer duplicates
+  them.
+- **Universal Node Details tab strip.** Every node kind now has a real tab
+  widget with an EmberGen-style tab order and names; new nodes and modulators
+  distribute their rows across tabs. Most other nodes show their rows on the
+  primary tab and a placeholder on the remaining tabs.
+- **Example and screenshot:** [assets/examples/burst_spot.ember](assets/examples/burst_spot.ember)
+  and `assets/screenshots/ui_burst_spot_016.png` show a Burst and the Spot
+  light together in the graph with the Node Details tabs open.
+
+### Tests
+
+- `crates/openember-render/tests/render_settings_16_gpu.rs`: pixel cases for
+  Spot penumbra, Spot bulb, Camera Look At fov, coordinate space, position
+  x/y/z, radius, yaw and pitch, plus the selector gradient colour; a default
+  look leaves the 0.16.0 rows off.
+- `crates/openember-render/tests/render_settings.rs`: the first 292 floats of
+  the default look pack still hash to `0x2307701e2c7e1cc0`; the 0.16.0 block is
+  appended after 316.
+- `crates/openember-graph/tests/node_set_16.rs`: Burst, Export: Particles, the
+  extended Spot and Look At rows, the selector gradient pin and Cycle mode and
+  frequency round-trip through an `.ember` document; old files without the new
+  keys load with the old defaults; Burst adds density and heat to the emitter
+  fields.
+- `crates/openember-app/src/particle_export.rs`: a small burst export writes
+  JSON that reads back, and a CSV export has a header and rows.
+- `crates/openember-app/src/burst_panel.rs`: a GPU test that a burst turns the
+  pixels of the rendered frame.
+- `crates/openember-app/src/graph_panel.rs`: every node kind in the catalogue
+  has a real tab strip.
+
+### Not in this release
+
+- Full parameter content on every EmberGen tab for the existing nodes. The tab
+  widget is universal, but many tabs are placeholders; the exact node count is
+  listed in the release report and README.
+- Export: Particles reads Shapes: Burst particles; it does not yet export the
+  Particle Emitter stream.
+- The full EmberGen modulator range editor.
+- The Fuel render tab, 512³ runs or any new speed claim.
+
+### Notes
+
+- **The 32³ sums did not move:** 2392.1367 and -44307.55 over twelve steps
+  with every row at its default. The slab equality test and the in-place
+  versus ping-pong test still pass.
+- **No timing was measured for this release.** No 512³ claim is made.
+- **Old look block unchanged:** the 0.15.0 block stays at floats 292 to 315
+  and the new spot and camera fields follow at 316 to 327.
+
 ## [0.15.0] — 2026-12-15
 
 The node set closes its 0.14.0 gaps in part, with a Spot light, Color and

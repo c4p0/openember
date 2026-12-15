@@ -147,6 +147,14 @@ fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams) -> bool {
         changed |= xyz_rows(ui, "Target position", &mut params.target, 2.0);
     }
     changed |= row(ui, "Cone angle", &mut params.cone_angle, 0.5, 1.0..=89.0);
+    changed |= row(
+        ui,
+        "Penumbra angle",
+        &mut params.penumbra_angle,
+        0.5,
+        0.0..=60.0,
+    );
+    changed |= row(ui, "Bulb size", &mut params.bulb_size, 0.01, 0.0..=1.0);
     let direction = params.direction();
     ui.label(
         RichText::new(format!(
@@ -174,6 +182,40 @@ fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams) -> bool {
         })
         .inner;
     changed |= xyz_rows(ui, "Focus position", &mut params.position, 2.0);
+    changed |= row(ui, "Field of view", &mut params.fov, 0.5, 0.0..=150.0);
+    changed |= ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new("Coordinate Space")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            let mut value = params.coordinate_space;
+            let changed = egui::ComboBox::from_id_salt("camera_look_space")
+                .selected_text(match value {
+                    0 => "Fixed Position",
+                    _ => "Fixed Orientation",
+                })
+                .show_ui(ui, |ui| {
+                    changed_combo(ui, &mut value, 0, "Fixed Position")
+                        || changed_combo(ui, &mut value, 1, "Fixed Orientation")
+                })
+                .inner
+                .unwrap_or(false);
+            params.coordinate_space = value;
+            changed
+        })
+        .inner;
+    changed |= xyz_rows(ui, "Camera Position", &mut params.camera_position, 2.0);
+    changed |= row(
+        ui,
+        "Camera Radius",
+        &mut params.camera_radius,
+        0.05,
+        0.05..=20.0,
+    );
+    changed |= row(ui, "Yaw Angle", &mut params.yaw, 1.0, -180.0..=180.0);
+    changed |= row(ui, "Pitch Angle", &mut params.pitch, 1.0, -89.0..=89.0);
     ui.label(
         RichText::new("Metres from the box centre. The eye turns without moving.")
             .size(theme::FONT_SMALL)
@@ -788,6 +830,14 @@ fn colour_row(ui: &mut Ui, id: NodeId, color: &mut [f32; 3]) -> bool {
         let _ = id;
     });
     changed
+}
+
+fn changed_combo(ui: &mut Ui, value: &mut u32, code: u32, label: &str) -> bool {
+    if ui.selectable_label(*value == code, label).clicked() {
+        *value = code;
+        return true;
+    }
+    false
 }
 
 fn xyz_rows(ui: &mut Ui, label: &str, value: &mut [f32; 3], speed: f32) -> bool {

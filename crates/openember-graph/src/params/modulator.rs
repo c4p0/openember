@@ -352,6 +352,10 @@ pub struct ModulatorParams {
     pub sustain: f32,
     /// ADSR: frames to fall from the sustain level to zero.
     pub release: f32,
+    /// Cycle mode for X, Y and Z: 0 none, 1 normal, 2 inverted.
+    pub cycle_modes: [u8; 3],
+    /// Cycle frequency in hertz; 0 uses the old `period` in frames.
+    pub frequency: f32,
 }
 
 impl Default for ModulatorParams {
@@ -373,6 +377,8 @@ impl Default for ModulatorParams {
             decay: 30.0,
             sustain: 0.4,
             release: 40.0,
+            cycle_modes: [1, 0, 0],
+            frequency: 0.0,
         }
     }
 }
@@ -499,9 +505,22 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
             wave(params.shape, seconds * params.rate + params.phase) * params.value
         }
         ModulatorKind::Cycle => {
-            let period = params.period.max(1.0);
-            let f = (frame / period).fract();
-            (f * 2.0 - 1.0) * params.value
+            let mode = params.cycle_modes[0];
+            if mode == 0 {
+                0.0
+            } else {
+                let f = if params.frequency > 0.0 {
+                    (seconds * params.frequency).fract()
+                } else {
+                    (frame / params.period.max(1.0)).fract()
+                };
+                let wave = if mode == 1 {
+                    f * 2.0 - 1.0
+                } else {
+                    1.0 - f * 2.0
+                };
+                wave * params.value
+            }
         }
         ModulatorKind::Math => params
             .operation

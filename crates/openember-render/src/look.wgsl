@@ -119,6 +119,12 @@ struct Look {
     shade_tint: vec4<f32>,
     // camera look-at xyz in metres, on
     camera_look: vec4<f32>,
+    // spot penumbra angle, bulb size, camera fov, camera coordinate space
+    spot_extra: vec4<f32>,
+    // camera position xyz, camera radius
+    camera_pos: vec4<f32>,
+    // camera yaw, camera pitch, unused, unused
+    camera_angles: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -560,8 +566,18 @@ fn look_spot_at(point: vec3<f32>, center: vec3<f32>, extent: f32) -> vec3<f32> {
             direction = normalize(to_target);
         }
     }
-    let cos_cone = cos(radians(clamp(look.spot_angles.z, 1.0, 89.0)));
-    let spot = smoothstep(cos_cone, cos_cone + (1.0 - cos_cone) * 0.35, dot(ray, direction));
+    let cone = clamp(look.spot_angles.z, 1.0, 89.0);
+    let cos_cone = cos(radians(cone));
+    let pen = clamp(look.spot_extra.x, 0.0, 89.0);
+    let bulb = max(look.spot_extra.y, 0.0);
+    let outer = select(cone + pen, cone + bulb * 4.0, pen <= 0.0 && bulb > 0.0);
+    let cos_outer = cos(radians(clamp(outer, 1.0, 89.0)));
+    let edge = select(
+        cos_cone + (1.0 - cos_cone) * 0.35,
+        cos_outer,
+        pen > 0.0 || bulb > 0.0,
+    );
+    let spot = smoothstep(min(cos_cone, edge), max(cos_cone, edge), dot(ray, direction));
     if (spot <= 0.0) {
         return vec3<f32>(0.0);
     }

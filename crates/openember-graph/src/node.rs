@@ -3,14 +3,14 @@
 use std::fmt;
 
 use crate::params::{
-    AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraLookAtParams,
+    AmbientParams, BlendParams, BlurParams, BurstParams, CameraImportParams, CameraLookAtParams,
     CameraNodeParams, ColliderParams, ColourAdjustParams, ColourParams, ColourRampParams,
-    ColourSelectorParams, DirectionalLightParams, EmitterParams, ForceParams, GradientMapParams,
-    GroundParams, ImportParams, MeshImportParams, MidiImportParams, ModulatorParams,
-    OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams, ShadeParams,
-    ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams, ShapeTransformParams,
-    SimulationParams, SkyboxParams, SpotLightParams, ToneCurveParams, TransformParams,
-    VdbImportParams, VolumeMaskParams,
+    ColourSelectorParams, DirectionalLightParams, EmitterParams, ExportParticlesParams,
+    ForceParams, GradientMapParams, GroundParams, ImportParams, MeshImportParams, MidiImportParams,
+    ModulatorParams, OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
+    ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
+    ShapeTransformParams, SimulationParams, SkyboxParams, SpotLightParams, ToneCurveParams,
+    TransformParams, VdbImportParams, VolumeMaskParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,10 @@ pub enum NodeKind {
     Emitter(EmitterParams),
     /// A cloud of small puffs that writes into the same fields.
     ParticleEmitter(ParticleParams),
+    /// A Shapes: Burst node: one packet of particles into the volume.
+    Burst(BurstParams),
+    /// An Export: Particles node: writes the particle stream to disk.
+    ExportParticles(ExportParticlesParams),
     /// A number that moves over the timeline.
     Modulator(ModulatorParams),
     /// A modulator that holds one constant value.
@@ -133,6 +137,8 @@ impl NodeKind {
             Self::Simulation(_) => "Simulation",
             Self::Emitter(_) => "Emitter",
             Self::ParticleEmitter(_) => "Particle Emitter",
+            Self::Burst(_) => "Shapes: Burst",
+            Self::ExportParticles(_) => "Export: Particles",
             Self::Modulator(_) => "Modulator",
             Self::ModConstant(_) => "Modulator: Constant",
             Self::ModCycle(_) => "Modulator: Cycle",
@@ -193,6 +199,8 @@ impl NodeKind {
                 PinKind::Mask,
                 PinKind::Modulator,
             ],
+            Self::Burst(_) => &[PinKind::Shape, PinKind::Modulator],
+            Self::ExportParticles(_) => &[],
             Self::Render(_) => &[
                 PinKind::Simulation,
                 PinKind::Volume,
@@ -219,8 +227,8 @@ impl NodeKind {
             Self::ColourRamp(_)
             | Self::GradientMap(_)
             | Self::ColourAdjust(_)
-            | Self::Colour(_)
-            | Self::ColourSelector(_) => &[PinKind::Colour],
+            | Self::Colour(_) => &[PinKind::Colour],
+            Self::ColourSelector(_) => &[PinKind::Colour, PinKind::Gradient],
             Self::Force(_) => &[
                 PinKind::Shape,
                 PinKind::Force,
@@ -249,18 +257,16 @@ impl NodeKind {
     pub fn outputs(&self) -> &'static [PinKind] {
         match self {
             Self::Simulation(_) => &[PinKind::Simulation],
-            Self::Emitter(_) | Self::ParticleEmitter(_) => &[PinKind::Emitter],
+            Self::Emitter(_) | Self::ParticleEmitter(_) | Self::Burst(_) => &[PinKind::Emitter],
             Self::Modulator(_)
             | Self::ModConstant(_)
             | Self::ModCycle(_)
             | Self::ModCombine(_)
             | Self::ModAdsr(_)
             | Self::Oscillator(_) => &[PinKind::Modulator],
-            Self::ColourRamp(_)
-            | Self::GradientMap(_)
-            | Self::ColourAdjust(_)
-            | Self::Colour(_)
-            | Self::ColourSelector(_) => &[PinKind::Colour],
+            Self::Colour(_) | Self::ColourSelector(_) => &[PinKind::Colour],
+            Self::ColourRamp(_) => &[PinKind::Colour, PinKind::Gradient],
+            Self::GradientMap(_) | Self::ColourAdjust(_) => &[PinKind::Colour],
             Self::PointLight(_)
             | Self::SpotLight(_)
             | Self::DirectionalLight(_)
@@ -292,7 +298,7 @@ impl NodeKind {
             Self::MeshImport(_) => &[PinKind::Shape, PinKind::Collider],
             Self::VdbImport(_) | Self::CameraImport(_) | Self::MidiImport(_) => &[PinKind::Scene],
             Self::VolumeMask(_) => &[PinKind::Mask],
-            Self::Render(_) => &[],
+            Self::Render(_) | Self::ExportParticles(_) => &[],
         }
     }
 
@@ -305,6 +311,8 @@ impl NodeKind {
             Self::Simulation(SimulationParams::default()),
             Self::Emitter(EmitterParams::default()),
             Self::ParticleEmitter(ParticleParams::default()),
+            Self::Burst(BurstParams::default()),
+            Self::ExportParticles(ExportParticlesParams::default()),
             Self::Shape(ShapeParams::default()),
             Self::ShapeTransform(ShapeTransformParams::default()),
             Self::ShapeBlend(ShapeBlendParams::default()),
@@ -397,6 +405,8 @@ impl NodeKind {
             Self::Simulation(params) => params.summary(),
             Self::Emitter(params) => params.summary(),
             Self::ParticleEmitter(params) => params.summary(),
+            Self::Burst(params) => params.summary(),
+            Self::ExportParticles(params) => params.summary(),
             Self::Modulator(params)
             | Self::ModConstant(params)
             | Self::ModCycle(params)

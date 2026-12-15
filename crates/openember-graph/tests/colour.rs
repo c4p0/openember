@@ -118,7 +118,7 @@ fn the_three_nodes_are_in_the_catalogue_with_a_colour_pin() {
         .find(|kind| matches!(kind, NodeKind::ColourRamp(_)))
         .expect("a colour ramp");
     assert_eq!(ramp.label(), "Colour Ramp");
-    assert_eq!(ramp.outputs(), &[PinKind::Colour]);
+    assert_eq!(ramp.outputs(), &[PinKind::Colour, PinKind::Gradient]);
     let map = catalogue
         .iter()
         .find(|kind| matches!(kind, NodeKind::GradientMap(_)))
