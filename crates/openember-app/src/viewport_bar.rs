@@ -113,6 +113,8 @@ pub fn corner_kind(ui: &Ui, viewport: Rect, pass: Pass, kind: Option<PassKind>, 
         Pass::Depth => "depth between the box planes",
         Pass::Isosurface => "density surface, gradient shading",
         Pass::Shaded => "graded look, stronger light",
+        Pass::SixPoint => "six point directional lighting",
+        Pass::Fuel => "fuel field, fuel ramp",
     };
     chip_text(
         ui,

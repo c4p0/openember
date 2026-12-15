@@ -323,6 +323,8 @@ pub(crate) enum ShotView {
     BurstSpot,
     /// The 0.17.0 Particle Emitter with its Shading tab open and filled.
     NodeTabs,
+    /// The 0.18.0 Fuel tab open with the Six Point pass in the viewport.
+    Fuel,
 }
 
 /// What one drawn frame asked the app to do.

@@ -24,11 +24,15 @@ pub enum Pass {
     Isosurface,
     /// The graded look with a stronger light term, for shape over glow.
     Shaded,
+    /// The volume lit from six directions around each sample.
+    SixPoint,
+    /// The solver fuel field through the Fuel tab range and colour.
+    Fuel,
 }
 
 impl Pass {
     /// Every pass, in id order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Beauty,
         Self::Density,
         Self::Temperature,
@@ -38,6 +42,8 @@ impl Pass {
         Self::Depth,
         Self::Isosurface,
         Self::Shaded,
+        Self::SixPoint,
+        Self::Fuel,
     ];
 
     /// The id the shader reads, the index in [`Self::ALL`].
@@ -52,6 +58,8 @@ impl Pass {
             Self::Depth => 6,
             Self::Isosurface => 7,
             Self::Shaded => 8,
+            Self::SixPoint => 9,
+            Self::Fuel => 10,
         }
     }
 
@@ -67,6 +75,8 @@ impl Pass {
             Self::Depth => "depth",
             Self::Isosurface => "isosurface",
             Self::Shaded => "shaded",
+            Self::SixPoint => "six-point",
+            Self::Fuel => "fuel",
         }
     }
 
@@ -82,6 +92,8 @@ impl Pass {
             Self::Depth => "Depth",
             Self::Isosurface => "Isosurface",
             Self::Shaded => "Shaded",
+            Self::SixPoint => "Six Point",
+            Self::Fuel => "Fuel",
         }
     }
 
@@ -93,7 +105,7 @@ impl Pass {
 
     /// True when the pass shows raw field values instead of the graded look.
     pub fn is_data(self) -> bool {
-        !matches!(self, Self::Beauty | Self::Shaded)
+        !matches!(self, Self::Beauty | Self::Shaded | Self::SixPoint)
     }
 
     /// True when the pass writes a transparent background.

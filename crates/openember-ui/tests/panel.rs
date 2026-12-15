@@ -97,7 +97,14 @@ fn panel_builds_a_widget_for_every_sim_param() {
     );
     assert_eq!(
         openember_ui::ShadingTab::ALL.map(openember_ui::ShadingTab::label),
-        ["Lighting", "Scattering", "AO", "Flames", "Smoke"],
+        [
+            "Lighting",
+            "Scattering",
+            "AO (adv)",
+            "Flames",
+            "Smoke",
+            "Fuel"
+        ],
         "the Shading tabs are in EmberGen's order"
     );
     assert!(

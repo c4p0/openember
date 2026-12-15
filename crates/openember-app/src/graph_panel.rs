@@ -287,7 +287,7 @@ fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
         NodeKind::Emitter(_) => &["Emitter", "Shapes", "Output"],
         NodeKind::ParticleEmitter(_) => &["Particles", "Shading", "Output"],
         NodeKind::Burst(_) => &["Burst", "Output"],
-        NodeKind::ExportParticles(_) => &["Export", "Output"],
+        NodeKind::ExportParticles(_) => &["Export", "Controls"],
         NodeKind::Modulator(_) => &["Modulator", "Output"],
         NodeKind::ModConstant(_) => &["Constant", "Output"],
         NodeKind::ModCycle(_) => &["Cycle", "Output"],

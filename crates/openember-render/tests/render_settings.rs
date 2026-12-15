@@ -272,6 +272,11 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
         &packed_fire[316..328],
         "the 0.16.0 rows start at the old values in both shipped looks"
     );
+    assert_eq!(
+        &packed_default[328..340],
+        &packed_fire[328..340],
+        "the 0.18.0 rows start off in both shipped looks"
+    );
 }
 
 /// The v0.14.0 default look packs exactly the floats v0.13.0 wrote, and the

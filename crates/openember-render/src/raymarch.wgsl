@@ -29,6 +29,8 @@ struct Camera {
 @group(0) @binding(7) var velocity_volume: texture_3d<f32>;
 @group(0) @binding(8) var pressure_volume: texture_3d<f32>;
 @group(0) @binding(9) var age_volume: texture_3d<f32>;
+@group(0) @binding(10) var fuel_volume: texture_3d<f32>;
+@group(0) @binding(11) var particle_depth: texture_2d<f32>;
 
 const NEAR_PLANE: f32 = 0.02;
 const FIRE_GAIN: f32 = 6.0;
@@ -195,6 +197,36 @@ fn sample_age_field(position: vec3<f32>) -> f32 {
 fn sample_pressure(position: vec3<f32>) -> f32 {
     let cell = aux_cell(position, textureDimensions(pressure_volume));
     return textureLoad(pressure_volume, cell, 0).r;
+}
+
+// The live fuel field, in the volume's own space.
+fn sample_fuel_field(position: vec3<f32>) -> f32 {
+    let point = look_volume_point(position);
+    let cell = aux_cell(point, textureDimensions(fuel_volume));
+    return textureLoad(fuel_volume, cell, 0).r * camera.sky.z;
+}
+
+// Velocity blurred in the data pass by the MV Outer Blur and MV Inner Blur
+// rows. With both at zero this is the plain sample.
+fn blurred_velocity(position: vec3<f32>) -> vec3<f32> {
+    let outer = max(look.output_e.w, 0.0);
+    let inner = max(look.output_f.x, 0.0);
+    if (outer <= 0.0 && inner <= 0.0) {
+        return sample_velocity(position);
+    }
+    let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
+    let reach = max(outer * 0.04, inner * 0.01) * extent;
+    let centre = sample_velocity(position);
+    let ring = (
+        sample_velocity(position + vec3<f32>(reach, 0.0, 0.0))
+        + sample_velocity(position - vec3<f32>(reach, 0.0, 0.0))
+        + sample_velocity(position + vec3<f32>(0.0, reach, 0.0))
+        + sample_velocity(position - vec3<f32>(0.0, reach, 0.0))
+        + sample_velocity(position + vec3<f32>(0.0, 0.0, reach))
+        + sample_velocity(position - vec3<f32>(0.0, 0.0, reach))
+    ) / 6.0;
+    let blend = clamp((outer + inner) * 0.5, 0.0, 0.85);
+    return mix(centre, ring, blend);
 }
 
 fn blue_noise_at(position: vec2<f32>) -> f32 {
@@ -511,6 +543,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         jitter = 0.5;
     }
     let mode = pass_id();
+    let particle_mask = textureSampleLevel(particle_depth, volume_sampler, input.uv, 0.0);
 
     // Matte and depth are cut-outs, so they get no sky and no ground.
     var sky = vec3<f32>(0.0);
@@ -682,9 +715,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var data_velocity = vec3<f32>(0.0);
     var data_speed = 0.0;
     var data_pressure = 0.0;
+    var data_fuel = 0.0;
 
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
-    if (march_end > start && look_render_volume()) {
+    if (mode == 10u && march_end > start && look_render_volume()) {
         let primary_steps = i32(camera.quality.x);
         let step_length = (march_end - start) / f32(primary_steps);
         var t = start + jitter * step_length;
@@ -692,8 +726,62 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             if (t > march_end) {
                 break;
             }
+            if (look.output_c.x > 0.5 && particle_mask.a > 0.05 && particle_mask.r < t) {
+                break;
+            }
             let point = origin + direction * t;
-            let density = look_smoke_density(sample_density(point));
+            let fuel = max(sample_fuel_field(point), 0.0);
+            if (fuel > 0.0) {
+                let segment = exp(-fuel * camera.settings.y * step_length);
+                let alpha = 1.0 - segment;
+                let weight = transmittance * alpha;
+                optical = optical + weight;
+                data_fuel = data_fuel + weight * fuel;
+                if (first_depth > 1.0e8) {
+                    first_depth = t;
+                }
+                transmittance = transmittance * segment;
+                if (transmittance < 0.008) {
+                    break;
+                }
+            }
+            t = t + step_length;
+        }
+    }
+    if (mode != 10u && march_end > start && look_render_volume()) {
+        let primary_steps = i32(camera.quality.x);
+        let step_length = (march_end - start) / f32(primary_steps);
+        var t = start + jitter * step_length;
+        for (var i = 0; i < primary_steps; i = i + 1) {
+            if (t > march_end) {
+                break;
+            }
+            if (look.output_c.x > 0.5 && particle_mask.a > 0.05 && particle_mask.r < t) {
+                break;
+            }
+            var point = origin + direction * t;
+            let blur = look_motion_blur();
+            var density = 0.0;
+            if (blur > 0.0) {
+                let flow = sample_velocity(point);
+                let spread = flow * blur * 0.02;
+                density = look_smoke_density(
+                    0.5 * (sample_density(point - spread) + sample_density(point + spread))
+                );
+                point = point + spread * 0.25;
+            } else {
+                density = look_smoke_density(sample_density(point));
+            }
+            if (mode == 0u && look_render_fuel()) {
+                let fuel = look_fuel_density(sample_fuel_field(point));
+                if (fuel > 0.0) {
+                    let weight = transmittance * (1.0 - exp(-fuel * camera.settings.y * step_length));
+                    let glow = vec3<f32>(look.fuel_c.r, look.fuel_c.g, look.fuel_c.b)
+                        * (0.55 + 0.9 * clamp(fuel, 0.0, 1.0));
+                    scattered = scattered + weight * glow;
+                    hit_depth = min(hit_depth, t);
+                }
+            }
             if (density > 0.002) {
                 let temperature = sample_temperature(point);
                 let segment = exp(-density * camera.settings.y * step_length);
@@ -716,14 +804,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     } else if (mode == 2u) {
                         data_temperature = data_temperature + weight * temperature;
                     } else if (mode == 3u) {
-                        let flow = sample_velocity(point);
+                        let flow = blurred_velocity(point);
                         data_velocity = data_velocity + weight * flow;
                         data_speed = data_speed + weight * length(flow);
                     } else if (mode == 4u) {
                         data_pressure = data_pressure + weight * sample_pressure(point);
                     }
                 }
-                if (mode == 8u) {
+                if (mode == 9u) {
+                    // Six Point: six directional samples around the sample,
+                    // mapped to three opposite pairs in red, green and blue.
+                    let reach = extent * 0.06;
+                    let top = exp(-sample_density(point + vec3<f32>(0.0, reach, 0.0)) * 8.0);
+                    let bottom = exp(-sample_density(point - vec3<f32>(0.0, reach, 0.0)) * 8.0);
+                    let left = exp(-sample_density(point - vec3<f32>(reach, 0.0, 0.0)) * 8.0);
+                    let right = exp(-sample_density(point + vec3<f32>(reach, 0.0, 0.0)) * 8.0);
+                    let back = exp(-sample_density(point - vec3<f32>(0.0, 0.0, reach)) * 8.0);
+                    let front = exp(-sample_density(point + vec3<f32>(0.0, 0.0, reach)) * 8.0);
+                    let six = vec3<f32>(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
+                    let lit = max(six, vec3<f32>(0.0)) * 2.0;
+                    let smoke = look_albedo() * lit * phase;
+                    scattered = scattered + transmittance * alpha * smoke;
+                    hit_depth = min(hit_depth, t);
+                } else if (mode == 8u) {
                     // Shaded: the look with a stronger diffuse term.
                     let gain = pass_shade_gain();
                     var lit = look_ambient() + look_key() * 0.9 * shadow;
@@ -930,6 +1033,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             depth = clamp((depth - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
         }
         color = vec3<f32>(1.0 - depth) * select(0.0, 1.0, first_depth < 1.0e8);
+    } else if (mode == 10u) {
+        // Fuel: the field through the Fuel tab range and colour.
+        let weight = max(optical, 1.0e-4);
+        var value = data_fuel / weight;
+        let lo = look.fuel_b.x;
+        let hi = look.fuel_b.y;
+        if (lo != 0.0 || hi != 1.0) {
+            value = clamp((value - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
+        }
+        value = clamp(value, 0.0, 1.0);
+        let tint = mix(vec3<f32>(1.0), vec3<f32>(look.fuel_c.r, look.fuel_c.g, look.fuel_c.b), 0.75);
+        color = mix(look_background(direction), vec3<f32>(value) * tint, clamp(optical, 0.0, 1.0));
     }
     if (mode >= 1u && mode <= 4u) {
         // Data passes sit on the look background and stay opaque; only matte
@@ -939,7 +1054,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = coverage;
     if (mode == 0u || mode == 8u) {
         alpha = hit_depth;
-    } else if (mode <= 4u) {
+    } else if (mode <= 4u || mode == 9u || mode == 10u) {
         alpha = 1.0;
     }
     if (holdout_hit) {

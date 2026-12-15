@@ -180,6 +180,90 @@ pub fn panel(
                         0.01,
                         0.0..=10.0,
                     );
+                    changed |= num_row(
+                        ui,
+                        "Flames range min",
+                        &mut params.flames_range_min,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Flames range max",
+                        &mut params.flames_range_max,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Temperature range min",
+                        &mut params.temperature_range_min,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Temperature range max",
+                        &mut params.temperature_range_max,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= bool_u32_row(ui, "Render volume", &mut params.render_volume);
+                    changed |= bool_u32_row(ui, "Render particles", &mut params.render_particles);
+                    changed |= bool_u32_row(
+                        ui,
+                        "Particles occlude volume",
+                        &mut params.particles_occlude_volume,
+                    );
+                    changed |= bool_u32_row(
+                        ui,
+                        "Volume occlude particles",
+                        &mut params.volume_occlude_particles,
+                    );
+                    changed |= num_row(ui, "Motion blur", &mut params.motion_blur, 0.01, 0.0..=4.0);
+                    changed |= num_row(
+                        ui,
+                        "MV outer blur radius",
+                        &mut params.mv_outer_blur,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "MV inner blur radius",
+                        &mut params.mv_inner_blur,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= bool_u32_row(ui, "Render fuel", &mut params.render_fuel);
+                    changed |= num_row(
+                        ui,
+                        "Fuel density min limit",
+                        &mut params.fuel_min_limit,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Fuel density scale",
+                        &mut params.fuel_density_scale,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Fuel range min",
+                        &mut params.fuel_range_min,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Fuel range max",
+                        &mut params.fuel_range_max,
+                        0.01,
+                        0.0..=1.0,
+                    );
                 }
                 1 => {
                     section(ui, "Output", "◇ exposure, glow, grade and layers");
@@ -334,6 +418,15 @@ fn int_row(
     .inner
 }
 
+fn bool_u32_row(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
+    let mut on = *value > 0;
+    let changed = bool_row(ui, label, &mut on);
+    if changed {
+        *value = u32::from(on);
+    }
+    changed
+}
+
 fn bool_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
     if !openember_ui::details::row_visible(ui, label) {
         return false;
@@ -404,6 +497,8 @@ fn pass_row(ui: &mut Ui, value: &mut String) -> bool {
             "depth",
             "isosurface",
             "shaded",
+            "six-point",
+            "fuel",
         ] {
             if ui.selectable_label(value == choice, choice).clicked() {
                 *value = choice.to_string();

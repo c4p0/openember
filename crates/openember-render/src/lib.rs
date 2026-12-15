@@ -214,6 +214,11 @@ pub struct VolumeRenderer {
     volume_bind_group: wgpu::BindGroup,
     density: wgpu::Texture,
     temperature: wgpu::Texture,
+    fuel: wgpu::Texture,
+    fuel_size: [u32; 3],
+    particle_pipeline: wgpu::RenderPipeline,
+    particle_view: wgpu::TextureView,
+    _particle_texture: wgpu::Texture,
     external_volume: Option<(wgpu::Texture, wgpu::Texture)>,
     /// The second volume a Blend node brings in.
     /// The second solver's fields, as views, so the caller keeps the textures.
@@ -378,6 +383,8 @@ impl VolumeRenderer {
                 aux_entry(7),
                 aux_entry(8),
                 aux_entry(9),
+                aux_entry(10),
+                texture_entry(11, wgpu::TextureViewDimension::D2, true),
             ],
         });
         let volume_pipeline = make_pipeline(
@@ -648,6 +655,22 @@ impl VolumeRenderer {
         });
         let shadow_view = dummy_shadow.create_view(&wgpu::TextureViewDescriptor::default());
         let aux = aux_fields::AuxFields::new(device);
+        let dummy_particle = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dummy particle depth"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let particle_view = dummy_particle.create_view(&wgpu::TextureViewDescriptor::default());
+        let fuel = field_texture(device, "fuel", [1, 1, 1]);
         let volume_bind_group = make_volume_bind_group(
             device,
             &volume_layout,
@@ -659,6 +682,8 @@ impl VolumeRenderer {
             &look_buffer,
             (&aux.velocity_view, &aux.pressure_view),
             &aux.age_view,
+            &aux.fuel_view,
+            &particle_view,
         );
 
         // The sprite pass: camera-facing quads for the particle emitters.
@@ -715,6 +740,11 @@ impl VolumeRenderer {
             ),
         });
         let sprite_pipeline = make_sprite_pipeline(device, &sprite_shader, &sprite_layout);
+        let particle_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("particle depth shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("sprites_depth.wgsl").into()),
+        });
+        let particle_pipeline = make_particle_pipeline(device, &particle_shader, &sprite_layout);
         let sprite_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sprite params"),
             size: 160,
@@ -780,6 +810,11 @@ impl VolumeRenderer {
             volume_bind_group,
             density,
             temperature,
+            fuel,
+            fuel_size: [1, 1, 1],
+            particle_pipeline,
+            particle_view,
+            _particle_texture: dummy_particle,
             external_volume: None,
             second_volume: None,
             blend_pass: blend::Blend::new(device),
@@ -892,6 +927,47 @@ impl VolumeRenderer {
         self.aux.upload(device, queue, grid, velocity, pressure)?;
         self.volume_bind_group_dirty = true;
         Ok(())
+    }
+
+    /// Uploads a fuel field for the Fuel tab and the Fuel pass. The grid size
+    /// must match the volume set for this frame.
+    pub fn set_fuel(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Grid,
+        fuel: &[f32],
+    ) -> Result<(), RenderError> {
+        let cells = grid.cell_count();
+        if fuel.len() != cells {
+            return Err(RenderError::DimensionMismatch {
+                expected: cells,
+                found: fuel.len(),
+            });
+        }
+        if grid.size != self.fuel_size {
+            self.fuel = field_texture(device, "fuel", grid.size);
+            self.fuel_size = grid.size;
+        }
+        upload_field(queue, &self.fuel, fuel, grid.size);
+        self.aux.set_fuel(Some(&self.fuel));
+        self.volume_bind_group_dirty = true;
+        Ok(())
+    }
+
+    /// Points the beauty pass at a live fuel texture. The caller keeps the
+    /// texture alive; the renderer holds a handle until it is cleared.
+    pub fn set_fuel_gpu(&mut self, device: &wgpu::Device, texture: &wgpu::Texture) {
+        self.aux.set_fuel(Some(texture));
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
+    }
+
+    /// Drops the fuel texture; the Fuel tab and pass then read zero fuel.
+    pub fn clear_fuel_gpu(&mut self, device: &wgpu::Device) {
+        self.aux.set_fuel(None);
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
     }
 
     /// Points the beauty pass at a live smoke age texture. The caller keeps
@@ -1027,6 +1103,8 @@ impl VolumeRenderer {
                 &self.look_buffer,
                 aux,
                 &age_view,
+                &self.aux.fuel_view,
+                &self.particle_view,
             );
             self.sprite_bind_group = make_sprite_bind_group_view(
                 device,
@@ -1039,7 +1117,7 @@ impl VolumeRenderer {
             self.volume_bind_group_dirty = false;
             return;
         }
-        self.volume_bind_group = match &self.external_volume {
+        let (volume_group, sprite_density) = match &self.external_volume {
             Some((density, temperature)) => {
                 let density_view = density.create_view(&wgpu::TextureViewDescriptor {
                     dimension: Some(wgpu::TextureViewDimension::D3),
@@ -1049,32 +1127,60 @@ impl VolumeRenderer {
                     dimension: Some(wgpu::TextureViewDimension::D3),
                     ..Default::default()
                 });
-                make_volume_bind_group_views(
-                    device,
-                    &self.volume_layout,
-                    &self.uniform,
-                    &density_view,
-                    &temperature_view,
-                    &self.sampler,
-                    overlays,
-                    &self.look_buffer,
-                    aux,
-                    &self.aux.age_view,
+                (
+                    make_volume_bind_group_views(
+                        device,
+                        &self.volume_layout,
+                        &self.uniform,
+                        &density_view,
+                        &temperature_view,
+                        &self.sampler,
+                        overlays,
+                        &self.look_buffer,
+                        aux,
+                        &self.aux.age_view,
+                        &self.aux.fuel_view,
+                        &self.particle_view,
+                    ),
+                    density_view,
                 )
             }
-            None => make_volume_bind_group(
-                device,
-                &self.volume_layout,
-                &self.uniform,
-                &self.density,
-                &self.temperature,
-                &self.sampler,
-                overlays,
-                &self.look_buffer,
-                aux,
-                &self.aux.age_view,
-            ),
+            None => {
+                let density_view = self.density.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D3),
+                    ..Default::default()
+                });
+                (
+                    make_volume_bind_group_views(
+                        device,
+                        &self.volume_layout,
+                        &self.uniform,
+                        &density_view,
+                        &self.temperature.create_view(&wgpu::TextureViewDescriptor {
+                            dimension: Some(wgpu::TextureViewDimension::D3),
+                            ..Default::default()
+                        }),
+                        &self.sampler,
+                        overlays,
+                        &self.look_buffer,
+                        aux,
+                        &self.aux.age_view,
+                        &self.aux.fuel_view,
+                        &self.particle_view,
+                    ),
+                    density_view,
+                )
+            }
         };
+        self.volume_bind_group = volume_group;
+        self.sprite_bind_group = make_sprite_bind_group_view(
+            device,
+            &self.sprite_layout,
+            &self.sprite_params,
+            &sprite_density,
+            &self.sampler,
+            &self.look_buffer,
+        );
         self.volume_bind_group_dirty = false;
     }
 
@@ -1119,6 +1225,7 @@ impl VolumeRenderer {
             }
         }
         self.external_volume = None;
+        self.volume_bind_group_dirty = true;
         if grid.size != self.grid.size {
             self.density = field_texture(device, "density", grid.size);
             self.temperature = field_texture(device, "temperature", grid.size);
@@ -1133,6 +1240,8 @@ impl VolumeRenderer {
                 &self.look_buffer,
                 (&self.aux.velocity_view, &self.aux.pressure_view),
                 &self.aux.age_view,
+                &self.aux.fuel_view,
+                &self.particle_view,
             );
         }
         upload_field(queue, &self.density, &volume.density, grid.size);
@@ -1170,8 +1279,11 @@ impl VolumeRenderer {
             &self.look_buffer,
             (&self.aux.velocity_view, &self.aux.pressure_view),
             &self.aux.age_view,
+            &self.aux.fuel_view,
+            &self.particle_view,
         );
         self.external_volume = Some((density.clone(), temperature.clone()));
+        self.volume_bind_group_dirty = true;
         self.grid = grid;
         self.frame_camera(grid);
         Ok(())
@@ -1359,6 +1471,40 @@ impl VolumeRenderer {
             pass.set_pipeline(&self.blur_pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
+        }
+
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("particle depth"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.particle_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 10000.0,
+                            g: 10000.0,
+                            b: 10000.0,
+                            a: 0.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+            }
+            if self.sprite_count > 0 {
+                pass.set_pipeline(&self.particle_pipeline);
+                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
+                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
+                pass.draw(0..4, 0..self.sprite_count);
+            }
         }
 
         {
@@ -1803,6 +1949,22 @@ impl VolumeRenderer {
         }
 
         self.shadow_view = shadow_final_view.clone();
+        let particle_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("particle depth"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        self.particle_view = particle_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self._particle_texture = particle_texture;
         // A blend that is on replaces the smoke for this frame, and for the
         // shadow pass too, so both read the blended volume.
         if let Some((density, temperature, age)) = self.blended.clone() {
@@ -1825,6 +1987,8 @@ impl VolumeRenderer {
                 &self.look_buffer,
                 (&self.aux.velocity_view, &self.aux.pressure_view),
                 &age_view,
+                &self.aux.fuel_view,
+                &self.particle_view,
             );
         } else {
             let (density, temperature) = match &self.external_volume {
@@ -1842,6 +2006,8 @@ impl VolumeRenderer {
                 &self.look_buffer,
                 (&self.aux.velocity_view, &self.aux.pressure_view),
                 &self.aux.age_view,
+                &self.aux.fuel_view,
+                &self.particle_view,
             );
         }
         self.samples = 0;
@@ -2444,6 +2610,8 @@ fn make_volume_bind_group_views(
     look: &wgpu::Buffer,
     aux: (&wgpu::TextureView, &wgpu::TextureView),
     age: &wgpu::TextureView,
+    fuel: &wgpu::TextureView,
+    particle: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("GPU volume bind group"),
@@ -2489,6 +2657,14 @@ fn make_volume_bind_group_views(
                 binding: 9,
                 resource: wgpu::BindingResource::TextureView(age),
             },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::TextureView(fuel),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::TextureView(particle),
+            },
         ],
     })
 }
@@ -2506,6 +2682,8 @@ fn make_volume_bind_group(
     look: &wgpu::Buffer,
     aux: (&wgpu::TextureView, &wgpu::TextureView),
     age: &wgpu::TextureView,
+    fuel: &wgpu::TextureView,
+    particle: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     let density_view = density.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D3),
@@ -2558,6 +2736,14 @@ fn make_volume_bind_group(
             wgpu::BindGroupEntry {
                 binding: 9,
                 resource: wgpu::BindingResource::TextureView(age),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::TextureView(fuel),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::TextureView(particle),
             },
         ],
     })
@@ -2622,6 +2808,60 @@ fn make_sprite_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format: HDR_FORMAT,
                 blend: Some(additive),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleStrip,
+            ..Default::default()
+        },
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The particle depth pipeline: minimum depth and maximum coverage over the
+/// particle quads, written to the Rgba16Float mask the volume march reads.
+fn make_particle_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("particle depth pipeline layout"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let mask = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Min,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Max,
+        },
+    };
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("particle depth pipeline"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            buffers: &sprite_vertex_layout(),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba16Float,
+                blend: Some(mask),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),

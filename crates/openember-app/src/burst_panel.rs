@@ -104,7 +104,7 @@ pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> b
         changed |= int_row(ui, "Frame step", &mut params.frame_step, 1, 1..=120);
         changed |= range_row(ui, "Frame range", &mut params.frame_range);
         if tab == 1 {
-            section(ui, "Output", "◇ files, stream type and the export action");
+            section(ui, "Controls", "◇ files, stream type and the export action");
             ui.horizontal(|ui| {
                 changed |= ui
                     .checkbox(&mut params.one_file_per_frame, "One file per frame")

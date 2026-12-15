@@ -161,6 +161,7 @@ impl State {
             ShotView::NodeSet => app.shot_node_set(),
             ShotView::BurstSpot => app.shot_burst_spot(),
             ShotView::NodeTabs => app.shot_node_tabs(),
+            ShotView::Fuel => app.shot_fuel(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -391,6 +392,31 @@ impl State {
         // is picked so the grid rows of the Simulation node do not lead it.
         self.ui.shading_tab = openember_ui::ShadingTab::Smoke;
         self.ui.details_scroll = 3685.0;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Shows the Fuel tab of the Shading panel and the Six Point pass in the
+    /// viewport, with the Render tab's pass list open.
+    fn shot_fuel(&mut self) {
+        self.shot_node("vortex_plume", "", |_| false);
+        // Clear the node selection so the scene Shading panel, with its Fuel
+        // tab, fills the Node Info panel beside the node inspector.
+        self.canvas.selection.clear();
+        self.selected_node = None;
+        self.ui.shading_tab = openember_ui::ShadingTab::Fuel;
+        self.ui.details_scroll = 3720.0;
+        self.viewport_tab = crate::app::ViewportTab::Render;
+        self.pass = openember_render::Pass::SixPoint;
+        crate::pass_kind::set_kind(
+            &mut self.library.settings.view,
+            "beauty",
+            crate::pass_kind::PassKind::SixPoint,
+        );
+        self.library.settings.splits.graph = 0.34;
+        self.library.settings.splits.top = 0.28;
         self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;

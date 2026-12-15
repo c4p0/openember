@@ -552,6 +552,13 @@ pub struct RenderExtras {
     pub smoke_min_limit: f32,
     pub smoke_density_clamp: f32,
     pub smoke_density_scale: f32,
+    pub render_fuel: bool,
+    pub fuel_min_limit: f32,
+    pub fuel_density_scale: f32,
+    pub fuel_color: [f32; 3],
+    pub fuel_range_min: f32,
+    pub fuel_range_max: f32,
+    pub motion_blur: f32,
 }
 
 impl Default for RenderExtras {
@@ -649,6 +656,13 @@ impl Default for RenderExtras {
             smoke_min_limit: d.smoke_min_limit,
             smoke_density_clamp: d.smoke_density_clamp,
             smoke_density_scale: d.smoke_density_scale,
+            render_fuel: d.render_fuel > 0,
+            fuel_min_limit: d.fuel_min_limit,
+            fuel_density_scale: d.fuel_density_scale,
+            fuel_color: d.fuel_color,
+            fuel_range_min: d.fuel_range_min,
+            fuel_range_max: d.fuel_range_max,
+            motion_blur: d.motion_blur,
         }
     }
 }
@@ -754,6 +768,13 @@ impl RenderExtras {
             smoke_min_limit: look.smoke_min_limit,
             smoke_density_clamp: look.smoke_density_clamp,
             smoke_density_scale: look.smoke_density_scale,
+            render_fuel: look.render_fuel > 0,
+            fuel_min_limit: look.fuel_min_limit,
+            fuel_density_scale: look.fuel_density_scale,
+            fuel_color: look.fuel_color,
+            fuel_range_min: look.fuel_range_min,
+            fuel_range_max: look.fuel_range_max,
+            motion_blur: look.motion_blur,
         }
     }
 
@@ -848,6 +869,13 @@ impl RenderExtras {
         look.smoke_min_limit = self.smoke_min_limit;
         look.smoke_density_clamp = self.smoke_density_clamp;
         look.smoke_density_scale = self.smoke_density_scale;
+        look.render_fuel = u32::from(u8::from(self.render_fuel));
+        look.fuel_min_limit = self.fuel_min_limit;
+        look.fuel_density_scale = self.fuel_density_scale;
+        look.fuel_color = self.fuel_color;
+        look.fuel_range_min = self.fuel_range_min;
+        look.fuel_range_max = self.fuel_range_max;
+        look.motion_blur = self.motion_blur;
         // The default angles are the key light the look already ships with, so
         // they are left alone and the direction stays bit for bit the same.
         if self.light_azimuth != Self::DEFAULT_AZIMUTH
@@ -873,16 +901,19 @@ pub enum ShadingTab {
     Flames,
     /// Smoke: the smoke rows and the smoke pass range.
     Smoke,
+    /// Fuel: the fuel rows and the fuel pass range.
+    Fuel,
 }
 
 impl ShadingTab {
     /// Every tab, in the order of the row.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Lighting,
         Self::Scattering,
         Self::Ao,
         Self::Flames,
         Self::Smoke,
+        Self::Fuel,
     ];
 
     /// The name on the tab.
@@ -890,9 +921,10 @@ impl ShadingTab {
         match self {
             Self::Lighting => "Lighting",
             Self::Scattering => "Scattering",
-            Self::Ao => "AO",
+            Self::Ao => "AO (adv)",
             Self::Flames => "Flames",
             Self::Smoke => "Smoke",
+            Self::Fuel => "Fuel",
         }
     }
 }
@@ -1158,13 +1190,94 @@ fn shading_tabs(ui: &mut Ui, state: &mut UiState) {
         ShadingTab::Ao => ao_group(ui, state),
         ShadingTab::Flames => {
             flames_group(ui, state);
+            flames_range_rows(ui, state);
             temperature_range_rows(ui, state);
         }
         ShadingTab::Smoke => {
             smoke_group(ui, state);
             smoke_range_rows(ui, state);
         }
+        ShadingTab::Fuel => fuel_group(ui, state),
     }
+}
+
+/// The flames pass range, in the Flames tab.
+fn flames_range_rows(ui: &mut Ui, state: &mut UiState) {
+    let defaults = RenderExtras::default();
+    ui.label("Flames Pass");
+    slider(
+        ui,
+        "Flames Range Min",
+        &mut state.extras.flames_range_min,
+        0.0..=1.0,
+        defaults.flames_range_min,
+    );
+    state.touch("flames_range_min");
+    slider(
+        ui,
+        "Flames Range Max",
+        &mut state.extras.flames_range_max,
+        0.0..=1.0,
+        defaults.flames_range_max,
+    );
+    state.touch("flames_range_max");
+    state.extras.apply(&mut state.look);
+    ui.add_space(4.0);
+}
+
+/// The Fuel tab: the fuel rows and the fuel pass range.
+fn fuel_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Fuel");
+    let defaults = RenderExtras::default();
+    toggle_row(ui, "Render Fuel", &mut state.extras.render_fuel);
+    state.touch("render_fuel");
+    colour_row(ui, "Fuel Color", &mut state.extras.fuel_color);
+    state.touch("fuel_color");
+    slider(
+        ui,
+        "Fuel Density Min Limit",
+        &mut state.extras.fuel_min_limit,
+        0.0..=1.0,
+        defaults.fuel_min_limit,
+    );
+    state.touch("fuel_min_limit");
+    slider(
+        ui,
+        "Fuel Density Scale",
+        &mut state.extras.fuel_density_scale,
+        0.0..=4.0,
+        defaults.fuel_density_scale,
+    );
+    state.touch("fuel_density_scale");
+    ui.label("Fuel Pass");
+    slider(
+        ui,
+        "Fuel Range Min",
+        &mut state.extras.fuel_range_min,
+        0.0..=1.0,
+        defaults.fuel_range_min,
+    );
+    state.touch("fuel_range_min");
+    slider(
+        ui,
+        "Fuel Range Max",
+        &mut state.extras.fuel_range_max,
+        0.0..=1.0,
+        defaults.fuel_range_max,
+    );
+    state.touch("fuel_range_max");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.render_fuel = defaults.render_fuel;
+        state.extras.fuel_min_limit = defaults.fuel_min_limit;
+        state.extras.fuel_density_scale = defaults.fuel_density_scale;
+        state.extras.fuel_color = defaults.fuel_color;
+        state.extras.fuel_range_min = defaults.fuel_range_min;
+        state.extras.fuel_range_max = defaults.fuel_range_max;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
 }
 
 /// The smoke pass range, in the Smoke tab.
@@ -1959,6 +2072,42 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
     state.touch("render_volume");
     toggle_row(ui, "Render Particles", &mut state.extras.render_particles);
     state.touch("render_particles");
+    toggle_row(
+        ui,
+        "Particles Occlude Volume",
+        &mut state.extras.particles_occlude_volume,
+    );
+    state.touch("particles_occlude_volume");
+    toggle_row(
+        ui,
+        "Volume Occlude Particles",
+        &mut state.extras.volume_occlude_particles,
+    );
+    state.touch("volume_occlude_particles");
+    slider(
+        ui,
+        "Motion Blur",
+        &mut state.extras.motion_blur,
+        0.0..=4.0,
+        extras_defaults.motion_blur,
+    );
+    state.touch("motion_blur");
+    slider(
+        ui,
+        "MV Outer Blur Radius",
+        &mut state.extras.mv_outer_blur,
+        0.0..=4.0,
+        extras_defaults.mv_outer_blur,
+    );
+    state.touch("mv_outer_blur");
+    slider(
+        ui,
+        "MV Inner Blur Radius",
+        &mut state.extras.mv_inner_blur,
+        0.0..=4.0,
+        extras_defaults.mv_inner_blur,
+    );
+    state.touch("mv_inner_blur");
     state.extras.apply(&mut state.look);
     if reset {
         state.render = state.preset.render();
@@ -1997,6 +2146,13 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         state.extras.depth_max = defaults.depth_max;
         state.extras.mv_outer_blur = defaults.mv_outer_blur;
         state.extras.mv_inner_blur = defaults.mv_inner_blur;
+        state.extras.render_fuel = defaults.render_fuel;
+        state.extras.fuel_min_limit = defaults.fuel_min_limit;
+        state.extras.fuel_density_scale = defaults.fuel_density_scale;
+        state.extras.fuel_color = defaults.fuel_color;
+        state.extras.fuel_range_min = defaults.fuel_range_min;
+        state.extras.fuel_range_max = defaults.fuel_range_max;
+        state.extras.motion_blur = defaults.motion_blur;
     }
     ui.add_space(4.0);
 }

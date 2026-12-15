@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 328;
+pub const LOOK_FLOATS: usize = 340;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -391,6 +391,21 @@ pub struct LookSettings {
     pub camera_look_yaw: f32,
     /// Pitch above the focus point in degrees, Fixed Orientation mode.
     pub camera_look_pitch: f32,
+    // ---- 0.18.0: fuel rendering, motion blur and render parity ----
+    /// Set draws the fuel field in the beauty pass.
+    pub render_fuel: u32,
+    /// Densest the fuel reads, 0 keeps every value.
+    pub fuel_min_limit: f32,
+    /// How opaque the fuel is.
+    pub fuel_density_scale: f32,
+    /// Low end of the fuel pass range.
+    pub fuel_range_min: f32,
+    /// High end of the fuel pass range.
+    pub fuel_range_max: f32,
+    /// The colour the fuel glows in the volume.
+    pub fuel_color: [f32; 3],
+    /// Blurs the volume along its velocity, 0 keeps it sharp.
+    pub motion_blur: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -628,6 +643,13 @@ impl LookSettings {
             camera_look_radius: 3.0,
             camera_look_yaw: 0.0,
             camera_look_pitch: 0.0,
+            render_fuel: 0,
+            fuel_min_limit: 0.0,
+            fuel_density_scale: 1.0,
+            fuel_range_min: 0.0,
+            fuel_range_max: 1.0,
+            fuel_color: [1.0, 0.55, 0.15],
+            motion_blur: 0.0,
         }
     }
 
@@ -807,6 +829,13 @@ impl LookSettings {
             camera_look_radius: 3.0,
             camera_look_yaw: 0.0,
             camera_look_pitch: 0.0,
+            render_fuel: 0,
+            fuel_min_limit: 0.0,
+            fuel_density_scale: 1.0,
+            fuel_range_min: 0.0,
+            fuel_range_max: 1.0,
+            fuel_color: [1.0, 0.55, 0.15],
+            motion_blur: 0.0,
         }
     }
 
@@ -1068,6 +1097,14 @@ impl LookSettings {
         out[323] = self.camera_look_radius.max(0.0);
         out[324] = self.camera_look_yaw;
         out[325] = self.camera_look_pitch;
+        // 0.18.0 block, appended so the old look hash keeps its value.
+        out[328] = f32::from(u8::from(self.render_fuel > 0));
+        out[329] = self.fuel_min_limit.max(0.0);
+        out[330] = self.fuel_density_scale.max(0.0);
+        out[331] = self.motion_blur.max(0.0);
+        out[332] = self.fuel_range_min;
+        out[333] = self.fuel_range_max.max(1.0e-4);
+        out[336..339].copy_from_slice(&self.fuel_color);
         out
     }
 }

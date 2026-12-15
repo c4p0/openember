@@ -85,6 +85,13 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
     params.depth_max = look.depth_max;
     params.mv_outer_blur = look.mv_outer_blur;
     params.mv_inner_blur = look.mv_inner_blur;
+    params.render_fuel = look.render_fuel;
+    params.fuel_min_limit = look.fuel_min_limit;
+    params.fuel_density_scale = look.fuel_density_scale;
+    params.fuel_range_min = look.fuel_range_min;
+    params.fuel_range_max = look.fuel_range_max;
+    params.fuel_color = look.fuel_color;
+    params.motion_blur = look.motion_blur;
     // Shading node, Lighting advanced.
     params.volumetric_shadow_intensity = look.volumetric_shadow_intensity;
     params.shapes_shadow_intensity = look.shapes_shadow_intensity;

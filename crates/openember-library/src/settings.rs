@@ -68,14 +68,28 @@ pub struct ViewSettings {
     /// 0 combined, 1 motion vector, 2 six point, 3 data. `u8::MAX` means no
     /// choice yet, so the pass keeps its own default. The Render tab writes it,
     /// the viewport corner and the exporter read it.
-    #[serde(default = "unset_pass_kinds")]
-    pub pass_kinds: [u8; 9],
+    #[serde(default = "unset_pass_kinds", deserialize_with = "pass_kinds_from_seq")]
+    pub pass_kinds: [u8; 11],
 }
 
 /// One slot per pass with no choice yet, also for a settings file written
 /// before the Render tab had its dropdowns.
-fn unset_pass_kinds() -> [u8; 9] {
-    [u8::MAX; 9]
+fn unset_pass_kinds() -> [u8; 11] {
+    [u8::MAX; 11]
+}
+
+/// Reads an older settings file whose pass list is shorter, padding the rest
+/// with no choice so every old file still loads.
+fn pass_kinds_from_seq<'de, D>(deserializer: D) -> Result<[u8; 11], D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let values = Vec::<u8>::deserialize(deserializer)?;
+    let mut out = [u8::MAX; 11];
+    for (slot, value) in out.iter_mut().zip(values) {
+        *slot = value;
+    }
+    Ok(out)
 }
 
 impl Default for ViewSettings {
@@ -216,7 +230,7 @@ mod tests {
         assert_eq!(settings.view.quality, 1);
         assert_eq!(
             settings.view.pass_kinds,
-            [u8::MAX; 9],
+            [u8::MAX; 11],
             "an older file holds no pass choice yet"
         );
         // The other rows still read from the file.

@@ -16,18 +16,24 @@ pub(crate) struct AuxFields {
     _pressure: Option<wgpu::Texture>,
     /// Texture behind [`Self::age_view`], kept alive.
     _age: Option<wgpu::Texture>,
+    /// Texture behind [`Self::fuel_view`], kept alive.
+    _fuel: Option<wgpu::Texture>,
     /// The zeros used when no field is set.
     dummy_velocity: wgpu::TextureView,
     /// The zeros used when no field is set.
     dummy_pressure: wgpu::TextureView,
     /// The zeros used when no field is set.
     dummy_age: wgpu::TextureView,
+    /// The zeros used when no field is set.
+    dummy_fuel: wgpu::TextureView,
     /// What the shader reads as velocity.
     pub(crate) velocity_view: wgpu::TextureView,
     /// What the shader reads as pressure.
     pub(crate) pressure_view: wgpu::TextureView,
     /// What the shader reads as smoke age.
     pub(crate) age_view: wgpu::TextureView,
+    /// What the shader reads as fuel.
+    pub(crate) fuel_view: wgpu::TextureView,
     /// Size of the real textures, zero when the dummies are bound.
     size: [u32; 3],
 }
@@ -38,16 +44,20 @@ impl AuxFields {
         let velocity = dummy(device, "dummy velocity", wgpu::TextureFormat::Rgba32Float);
         let pressure = dummy(device, "dummy pressure", wgpu::TextureFormat::R32Float);
         let age = dummy(device, "dummy age", wgpu::TextureFormat::R32Float);
+        let fuel = dummy(device, "dummy fuel", wgpu::TextureFormat::R32Float);
         Self {
             _velocity: None,
             _pressure: None,
             _age: None,
+            _fuel: None,
             dummy_velocity: velocity.clone(),
             dummy_pressure: pressure.clone(),
             dummy_age: age.clone(),
+            dummy_fuel: fuel.clone(),
             velocity_view: velocity,
             pressure_view: pressure,
             age_view: age,
+            fuel_view: fuel,
             size: [0; 3],
         }
     }
@@ -121,6 +131,21 @@ impl AuxFields {
     /// The age texture the blend reads, when one is bound.
     pub(crate) fn age_texture(&self) -> Option<&wgpu::Texture> {
         self._age.as_ref()
+    }
+
+    /// Points the shader at a live fuel texture, kept alive here. Passing
+    /// `None` goes back to zero fuel.
+    pub(crate) fn set_fuel(&mut self, texture: Option<&wgpu::Texture>) {
+        match texture {
+            Some(texture) => {
+                self.fuel_view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                self._fuel = Some(texture.clone());
+            }
+            None => {
+                self._fuel = None;
+                self.fuel_view = self.dummy_fuel.clone();
+            }
+        }
     }
 
     /// Goes back to the zero textures.

@@ -61,6 +61,14 @@ fn frame(gpu: &openember_gpu::HeadlessGpu, pass: Pass) -> Vec<u8> {
     renderer
         .set_aux(&gpu.device, &gpu.queue, grid, &velocity, &pressure)
         .expect("aux");
+    let fuel: Vec<f32> = volume
+        .density
+        .iter()
+        .map(|density| density * 0.8 + 0.05)
+        .collect();
+    renderer
+        .set_fuel(&gpu.device, &gpu.queue, grid, &fuel)
+        .expect("fuel");
     assert_eq!(renderer.pass(), pass);
     openember_render::render_to_buffer(&gpu.device, &gpu.queue, &mut renderer, 64, 64, &settings, 1)
         .expect("pixels")

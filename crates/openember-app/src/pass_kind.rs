@@ -16,7 +16,7 @@ use openember_render::Pass;
 /// It is `Pass::ALL.len()`: the settings crate takes no dependency on the
 /// renderer, so a test in this file holds the two numbers together.
 #[cfg(test)]
-pub const PASS_SLOTS: usize = 9;
+pub const PASS_SLOTS: usize = 11;
 
 /// A slot that holds no choice yet, so the pass keeps its own default.
 pub const UNSET: u8 = u8::MAX;
@@ -123,7 +123,7 @@ impl PassKind {
                 ("pressure", Pass::Pressure),
             ],
             Self::MotionVector => &[("motion_vector", Pass::Velocity)],
-            Self::SixPoint => &[("six_point", Pass::Shaded)],
+            Self::SixPoint => &[("six_point", Pass::SixPoint)],
             Self::Data => &[
                 ("density", Pass::Density),
                 ("temperature", Pass::Temperature),
@@ -136,7 +136,7 @@ impl PassKind {
         match self {
             Self::Combined => Pass::Beauty,
             Self::MotionVector => Pass::Velocity,
-            Self::SixPoint => Pass::Shaded,
+            Self::SixPoint => Pass::SixPoint,
             Self::Data => Pass::Density,
         }
     }
@@ -150,7 +150,9 @@ impl PassKind {
             Pass::Beauty => Self::Combined,
             Pass::Velocity => Self::MotionVector,
             Pass::Shaded => Self::SixPoint,
+            Pass::SixPoint => Self::SixPoint,
             Pass::Density => Self::Data,
+            Pass::Fuel => Self::Data,
             _ => Self::Combined,
         }
     }
@@ -241,7 +243,7 @@ mod tests {
         }
         // The three data kinds render the pass they name.
         assert_eq!(PassKind::MotionVector.pass(), Pass::Velocity);
-        assert_eq!(PassKind::SixPoint.pass(), Pass::Shaded);
+        assert_eq!(PassKind::SixPoint.pass(), Pass::SixPoint);
         assert_eq!(PassKind::Data.pass(), Pass::Density);
         assert_eq!(PassKind::Combined.pass(), Pass::Beauty);
     }
@@ -271,7 +273,7 @@ mod tests {
         );
         assert_eq!(
             PassKind::SixPoint.layer_passes(),
-            &[("six_point", Pass::Shaded)]
+            &[("six_point", Pass::SixPoint)]
         );
         let combined: Vec<&str> = PassKind::Combined
             .layer_passes()

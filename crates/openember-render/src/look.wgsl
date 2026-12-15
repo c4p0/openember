@@ -125,6 +125,12 @@ struct Look {
     camera_pos: vec4<f32>,
     // camera yaw, camera pitch, unused, unused
     camera_angles: vec4<f32>,
+    // render fuel, fuel min limit, fuel density scale, motion blur
+    fuel_a: vec4<f32>,
+    // fuel pass range min, fuel pass range max, unused, unused
+    fuel_b: vec4<f32>,
+    // fuel colour rgb, unused
+    fuel_c: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -239,6 +245,36 @@ fn look_render_volume() -> bool {
     return look.output_c.y > 0.5;
 }
 
+// Set draws the live fuel field in the beauty pass.
+fn look_render_fuel() -> bool {
+    return look.fuel_a.x > 0.5;
+}
+
+// The fuel density after the Fuel tab rows.
+fn look_fuel_density(fuel: f32) -> f32 {
+    var out = max(fuel, 0.0) * look.fuel_a.z;
+    if (look.fuel_a.y > 0.0 && out < look.fuel_a.y) {
+        out = 0.0;
+    }
+    return out;
+}
+
+// The motion blur multiplier on a ray sample, zero keeps the frame sharp.
+fn look_motion_blur() -> f32 {
+    return max(look.fuel_a.w, 0.0);
+}
+
+// The Flames Range Min/Max rows, applied to the flame heat.
+fn look_flames_range(temperature: f32) -> f32 {
+    let heat = clamp(temperature / 4.0, 0.0, 1.0);
+    let lo = look.output_d.y;
+    let hi = look.output_d.z;
+    if (lo == 0.0 && hi == 1.0) {
+        return 1.0;
+    }
+    return clamp((heat - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
+}
+
 // Set draws the smoke.
 fn look_render_smoke() -> bool {
     return look.smoke_a.x > 0.5;
@@ -325,6 +361,7 @@ fn look_flame_colour(temperature: f32, density: f32, blackbody: vec3<f32>) -> ve
     if (look.flames_d.x != 1.0) {
         colour = colour * look.flames_d.x;
     }
+    colour = colour * look_flames_range(temperature);
     return colour;
 }
 
@@ -347,6 +384,7 @@ fn look_flame_emission(temperature: f32, density: f32, emission: vec3<f32>) -> v
     if (look.flames_d.x != 1.0) {
         out = out * look.flames_d.x;
     }
+    out = out * look_flames_range(temperature);
     return out;
 }
 

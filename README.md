@@ -15,9 +15,9 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.17.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.18.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
-> large one fits, nine render passes, 63 presets, export variations, the
+> large one fits, eleven render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
 > [Roadmap](#roadmap).
 
@@ -139,6 +139,24 @@ cargo test --workspace
   a tone map choice and gamma row beside the exposure. Every row starts at the
   look 0.11.0 drew, and every row is saved on the Render node, so an older
   project opens unchanged.
+- **AOV and render parity, 0.18.0.** The Shading panel now has the **Fuel** tab
+  over a live main-grid fuel field copied from the solver: Render Fuel, Fuel
+  Color, Fuel Density Min Limit, Fuel Density Scale and the Fuel Range Min/Max
+  rows. `Particles Occlude Volume` and `Volume Occlude Particles` are wired
+  both ways with a particle depth/coverage texture; Flames Range Min/Max and
+  MV Outer/Inner Blur Radius change their passes; Motion Blur is a real row that
+  bends the beauty march along the velocity; and the **Six Point** pass lights
+  the volume from six sides (pass 9, with the Fuel pass at 10). Every row has a
+  pixel test in `crates/openember-render/tests/render_settings_18_gpu.rs`.
+  New screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
+  Six Point pass in the viewport). The old look hash and 32³ sums are unchanged
+  and old `.ember` files load with today's defaults.
+- **Node parity check, 0.18.0.** The live EmberGen node reference was read and
+  checked against all 45 node kinds; the full table is in
+  [docs/ROADMAP.md](docs/ROADMAP.md). The Shading `AO` tab is now `AO (adv)`, the
+  Fuel tab is added, MV blur labels use the radius names and Export: Particles
+  uses the `Export` / `Controls` tabs. Other tab sets and many parameter names
+  still differ, so the node parity box stays open.
 - **Node set, 0.17.0.** All 45 node kinds now have real wired controls on
   every tab of their EmberGen-style Node Details tab strip (emitters and shapes,
   forces, colliders and masks, render and export nodes, utility and math nodes);
@@ -222,7 +240,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.17.0 |
+| EmberGen node | OpenEmber 0.18.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -231,14 +249,15 @@ cargo test --workspace
 | Modulator: Constant / Cycle / Combine / ADSR | In: the four nodes with their Output tab showing the write target, amount and the output range editor (min, max and readout). |
 | Export: Particles | In: Active, Filename, Format (JSON / CSV), Spawn frame range, Frame step, Frame range, One file per frame, Spawn per frame and Particle stream type. Writes real particle rows to disk for Burst nodes and Particle Emitter puffs. |
 | Shapes: Burst | In: Active, Count, Burst time, Duration, Radius, Radius randomness, Position, Direction, Direction spread, Velocity, Velocity randomness, Size, Size randomness, Lifespan, Lifespan randomness (plus Fuel and Heat). Injects particles into the volume fields. |
-| Shading tabs | In: Lighting, Scattering, AO, Flames and Smoke, in EmberGen order (0.14.0). |
+| Shading tabs | In: Lighting, Scattering, AO (adv), Flames, Smoke and Fuel, in EmberGen order (0.14.0; Fuel and the AO (adv) name in 0.18.0). |
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | All tabs in the universal Node Details tab strip are filled with real wired controls for all 45 node kinds (0.17.0); no placeholder tab remains. Parameters EmberGen has that OpenEmber has no field for yet are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their tabs filled with real controls (0.17.0). |
 
-**Not in this release (0.17.0):** exact EmberGen 0.5.x parameter-list parity
-where EmberGen has a parameter OpenEmber has no field for yet (for example the
-Fuel render tab, the Six Point pass, motion-blur rows and some advanced shading
-rows); multi-emitter blending weights; the undo stack in the project file;
+**Not in this release (0.18.0):** exact EmberGen node tab and parameter-name
+parity on every one of the 45 nodes (the mismatch table is in
+[docs/ROADMAP.md](docs/ROADMAP.md)); the Shading `Emissive Masking` and
+`Rendering` tabs; Six Point world-space, black-background and normal-map
+options; multi-emitter blending weights; the undo stack in the project file;
 512³ claims or new timing numbers.
 
 **Simulation**
@@ -313,6 +332,8 @@ rows); multi-emitter blending weights; the undo stack in the project file;
 ![The 0.16.0 node set: Shapes: Burst and Spot light in the graph with the Node Details tabs open](assets/screenshots/ui_burst_spot_016.png)
 
 ![The 0.17.0 Node Details tabs filled: a Particle Emitter with its Shading tab open and real controls](assets/screenshots/ui_node_tabs_017.png)
+
+![The 0.18.0 Fuel tab open with the Six Point pass in the viewport and the Render passes list](assets/screenshots/ui_fuel_six_point_018.png)
 
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 

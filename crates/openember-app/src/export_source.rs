@@ -331,9 +331,19 @@ impl SceneSource {
                 )
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
             self.renderer.set_age_gpu(device, self.solver.age_texture());
+            self.renderer
+                .set_fuel_gpu(device, self.solver.fuel_texture());
         } else {
             self.renderer
                 .set_volume(device, queue, self.grid, &volume)
+                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            self.renderer.set_age_gpu(device, self.solver.age_texture());
+            let fuel = self
+                .solver
+                .read_fuel()
+                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            self.renderer
+                .set_fuel(device, queue, self.grid, &fuel)
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         }
         // The pressure pass shows the solver's pressure, not a divergence

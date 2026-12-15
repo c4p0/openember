@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.17.0** (15 December 2026).
+**Current version: 0.18.0** (15 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -12,9 +12,9 @@ screenshot proves it, and every tick names its proof.
 | --- | --- | --- | --- | --- |
 | A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
-| C | The features that reach 80% of EmberGen | 18 | 20 | 90% |
+| C | The features that reach 80% of EmberGen | 19 | 20 | 95% |
 | D | The features that reach 100% | 2 | 8 | 25% |
-| **All** | | **35** | **48** | **73%** |
+| **All** | | **36** | **48** | **75%** |
 
 ## Next three releases
 
@@ -53,6 +53,12 @@ screenshot proves it, and every tick names its proof.
   writes the Particle Emitter stream and all modulators have the output range
   editor. Exact EmberGen 0.5.x parameter-list parity where OpenEmber has no
   field yet is still open. (shipped)
+- **0.18.0 — AOV and render parity closed.** Fuel tab over the solver's main-grid
+  fuel field, Particles Occlude Volume, Volume Occlude Particles, Flames
+  Range Min/Max, MV Outer/Inner Blur radius, a real Motion Blur row and the
+  Six Point pass. Node parity was checked against the live EmberGen node
+  reference and the tab table is below; the node parity box stays open because
+  most tab sets and parameter names still differ. (shipped)
 
 ## How this file is kept
 
@@ -130,10 +136,69 @@ screenshot Cudic sent.
 
 - [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
 - [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
-- [ ] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Still missing: the Fuel tab (the volume has no fuel field yet), `Particles Occlude Volume`, `Volume Occlude Particles`, `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` (no motion blur pass), and the Six Point pass. The fields are saved in the `.ember` file already; they wait for the renderer work.
-- [ ] Node set parity: every EmberGen node, with the same tabs and parameter names. Partial in 0.17.0: all 45 node kinds have every tab filled with real wired controls, Export: Particles reads the Particle Emitter stream and the modulator output range editor is in, with tab-group tests and `.ember` round-trip. Still open: exact EmberGen 0.5.x parameter-list parity where EmberGen has a parameter OpenEmber has no field for yet (for example the Fuel render tab, the Six Point pass and motion-blur rows).
+- [x] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Closed in 0.18.0: the Fuel tab over the solver's main-grid fuel field (Render Fuel, Fuel Color, Fuel Density Min Limit, Fuel Density Scale, Fuel Range Min/Max), `Particles Occlude Volume` and `Volume Occlude Particles` (particle depth/coverage texture), `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` radius rows, a real `Motion Blur` setting that bends the beauty samples along the velocity, and the Six Point pass (id 9, six-axis directional lighting; Fuel pass id 10). (proof: `crates/openember-gpu/src/solver/mod.rs`, `crates/openember-render/src/{lib.rs,aux_fields.rs,look.rs,look.wgsl,raymarch.wgsl,sprites_depth.wgsl,pass.rs}`, `crates/openember-app/src/{look_map.rs,render_sync.rs,paint.rs,export_source.rs,pass_kind.rs,node_extra_panel.rs}`, `crates/openember-ui/src/lib.rs`, tests in `crates/openember-render/tests/render_settings_18_gpu.rs`: `fuel_tab_and_pass_change_the_frame`, `the_solver_fuel_field_feeds_the_fuel_texture_and_pass`, `particles_hide_the_volume_when_the_row_is_on`, `the_volume_hides_particles_when_the_row_is_on`, `flames_range_rows_change_the_flames`, `motion_vector_blur_rows_change_the_velocity_pass`, `motion_blur_changes_the_beauty_frame`, `the_six_point_pass_is_a_real_shaded_pass`, `a_default_look_keeps_the_0_18_rows_at_the_old_values`; `assets/screenshots/ui_fuel_six_point_018.png`)
+- [ ] Node set parity: every EmberGen node, with the same tabs and parameter names. Partial in 0.17.0: all 45 node kinds have every tab filled with real wired controls, Export: Particles reads the Particle Emitter stream and the modulator output range editor is in, with tab-group tests and `.ember` round-trip. In 0.18.0 the live EmberGen node reference was reached and checked node by node; the result is the table at the end of this file. Fixed: the Shading AO tab is named `AO (adv)`, the Fuel tab was added to the Shading tabs, MV blur rows use the EmberGen radius names, and Export: Particles uses the `Export` / `Controls` tabs. Still open: most tab sets, their order and many parameter names differ (for example our universal `Output` tab, our merged Render node tabs, missing Shading `Emissive Masking` and `Rendering` tabs, and missing EmberGen parameter fields). The box stays open.
 - [ ] Particle system parity: emission, forces on particles, sprite render.
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
 - [ ] Full keybinding editor and preferences parity.
 - [ ] Headless CLI, render farm scripts, sequencer export.
 - [ ] Documentation and examples for every node.
+
+## Node parity check (0.18.0)
+
+The EmberGen node reference at
+`https://docs.jangafx.com/embergen/pages/references/node_list.html` was
+reached on 2026-12-15 and read node by node. The table records the Node
+Details tab strip of each of the 45 OpenEmber `NodeKind`s against the
+tabs the reference lists for the matching EmberGen node. A match means the
+same tab names in the same order; parameter names were checked too. Where
+OpenEmber has no one-to-one EmberGen node, the closest reference node is
+named. Mismatches that remain are why the node parity box is still open.
+
+| OpenEmber node | Our tabs | EmberGen tabs | Match? |
+| --- | --- | --- | --- |
+| Simulation | Simulation, Grids, Output | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask (Visual, Particles) | No |
+| Emitter | Emitter, Shapes, Output | Activity, Transform, Emission, Pressure, Forces, Visuals | No |
+| Particle Emitter | Particles, Shading, Output | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | No |
+| Shapes: Burst | Burst, Output | Main, Transform, Positions, Shapes | No |
+| Export: Particles | Export, Controls | Export, Controls | Tabs match; parameter names differ (Directory, Single file, First Frame, Num Frames, Frame Stride, Numbering offset, Export colors/densities/lifetimes/sizes, Coordinate System) |
+| Modulator | Modulator, Output | no generic Modulator node (Constant, Oscillator, Cycle, Math, Time Shift, Combine, ADSR, MIDI; Output tab mentioned for all modulators) | No |
+| Modulator: Constant | Constant, Output | Constant rows inline; Output tab documented | No |
+| Modulator: Cycle | Cycle, Output | Cycle rows inline; Output tab documented | No |
+| Modulator: Combine | Combine, Output | Combine rows inline; Output tab documented | No |
+| Modulator: ADSR | ADSR, Output | ADSR rows inline; Output tab documented | No |
+| Oscillator | Oscillator, Output | Oscillator rows inline; Output tab documented | No |
+| Import | Import, Output | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | No |
+| Shape | Shape, Transform, Output | General, Transform (Primitive) | No |
+| Shape: Transform | Transform, Output | Transform (no tabs) | No |
+| Shape: Blend | Blend, Output | Blend (no tabs) | No |
+| Shape: Modifier | Modifier, Output | Modifier (no tabs) | No |
+| Shape: Noise | Noise, Output | Noise (no tabs) | No |
+| Force | Force, Shapes, Output | Line: General, Transform, Chaos, Masking; Toroidal/Noise/Point: General, Transform; Vector Field: Asset, Transform; Vorticles: Main, Transform, Position, Orientation, Life, Force, Size | No |
+| Collider | Collider, Shapes, Output | General, Transform, Physics, Visuals | No |
+| Cylinder Collider | Collider, Shapes, Output | General, Physics, Visuals | No |
+| Mask | Mask, Shapes, Output | Simulation Mask: Visual, Particles | No |
+| Colour Ramp | Ramp, Output | Color Gradient (no tabs) | No |
+| Gradient Map | Gradient, Output | no matching Gradient Map node | No |
+| Colour Adjust | Adjust, Color, Output | no matching Colour Adjust node; Scene Colors is the closest | No |
+| Color | Color, Output | Color (no tabs) | No |
+| Color: Selector | Selector, Output | Color Selector (no tabs) | No |
+| Point Light | Light, Shading | Point (no tabs) | No |
+| Spot Light | Light, Shading | Spot (no tabs) | No |
+| Directional Light | Light, Shading | Directional (no tabs) | No |
+| Ambient | Light, Shading | Ambient (no tabs) | No |
+| Camera | Camera, Lens | General, Transform, Display, Preview, Backplate | No |
+| Camera: Look At | Camera, Position, Orientation | no tabs | No |
+| Tone Curve | Tone Curve, Curve | Scene Tonemapping (tab, not a node) | No |
+| Skybox | Skybox, Stars | Skybox (no tabs) | No |
+| Ground | Ground, Shading | Ground (no tabs) | No |
+| Volume Shade | Shading, Advanced | Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering (side Shading panel has 6: Lighting, Scattering, AO (adv), Flames, Smoke, Fuel; Emissive Masking and Rendering are missing) | No |
+| Blur | Blur, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
+| Remap | Remap, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
+| Transform | Transform, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
+| Blend | Blend, Output | Blend (Shapes) or Volume Processing (no tabs matching) | No |
+| Mesh Import | Import, Output | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | No |
+| VDB Import | Import, Output | no VDB Import node listed | No |
+| Camera Import | Import, Output | no Camera Import node listed | No |
+| MIDI Import | Import, Output | MIDI (Modulators; rows inline; Output tab documented) | No |
+| Render | Render, Output, Passes | Render Passes, Export, Render Settings | No |

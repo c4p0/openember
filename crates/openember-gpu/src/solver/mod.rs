@@ -209,6 +209,7 @@ pub struct GpuSolver {
     level_dims: Vec<[u32; 3]>,
     density_texture: wgpu::Texture,
     temperature_texture: wgpu::Texture,
+    fuel_texture: wgpu::Texture,
     age_texture: wgpu::Texture,
     max_speed_buffer: wgpu::Buffer,
     max_speed_readback: wgpu::Buffer,
@@ -252,6 +253,7 @@ pub struct GpuSolver {
     /// The texture each field is copied into for the renderer, one slab a pass.
     density_view: wgpu::TextureView,
     temperature_view: wgpu::TextureView,
+    fuel_view: wgpu::TextureView,
     age_view: wgpu::TextureView,
     /// The layouts the per-slab boundary and gradient groups are built from.
     boundaries_layout: wgpu::BindGroupLayout,
@@ -489,10 +491,12 @@ impl GpuSolver {
             .collect();
         let density_texture = field_texture(&device, "density field", grid.size);
         let temperature_texture = field_texture(&device, "temperature field", grid.size);
+        let fuel_texture = field_texture(&device, "fuel field", grid.size);
         let age_texture = field_texture(&device, "age field", grid.size);
         let density_view = density_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let temperature_view =
             temperature_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let fuel_view = fuel_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let divergence = FieldList::new(
             &device,
@@ -1059,6 +1063,7 @@ impl GpuSolver {
             level_dims,
             density_texture,
             temperature_texture,
+            fuel_texture,
             age_texture,
             max_speed_buffer,
             max_speed_readback,
@@ -1094,6 +1099,7 @@ impl GpuSolver {
             max_speed_layout,
             density_view: density_view.clone(),
             temperature_view: temperature_view.clone(),
+            fuel_view: fuel_view.clone(),
             age_view: age_view.clone(),
             smooth_runs,
             smooth_uniforms,
@@ -1154,6 +1160,11 @@ impl GpuSolver {
     /// The live temperature field as a 3D texture.
     pub fn temperature_texture(&self) -> &wgpu::Texture {
         &self.temperature_texture
+    }
+
+    /// The live fuel field as a 3D texture.
+    pub fn fuel_texture(&self) -> &wgpu::Texture {
+        &self.fuel_texture
     }
 
     /// The smoke age field as a 3D texture, in seconds.
@@ -1312,6 +1323,7 @@ impl GpuSolver {
             for (field, view) in [
                 (&scalars.density, &self.density_view),
                 (&scalars.temperature, &self.temperature_view),
+                (&scalars.fuel, &self.fuel_view),
                 (&scalars.age, &self.age_view),
             ] {
                 let group =
@@ -1382,7 +1394,38 @@ impl GpuSolver {
         }
         let cells = self.cells as u64;
         write_field(&self.queue, &self.buffers.scalars.fuel, cells, fuel);
+        // Keep the live fuel texture in step with the uploaded field, so a
+        // paused frame shows the new fuel before the next solver step. The
+        // field-copy pass reads its grid bounds from the advect uniforms, so
+        // make sure they hold the grid even before the first step.
+        let mut base = Uniforms::zeroed();
+        base.nx = self.grid.size[0];
+        base.ny = self.grid.size[1];
+        base.nz = self.grid.size[2];
+        base.cell_size = self.grid.cell_size;
+        base.slab_depth_z = self.grid.size[2];
+        for (run, buffer) in self.advect_runs.iter().zip(&self.advect_uniforms) {
+            let mut slab = base;
+            slab.slab_start_z = run.z_start;
+            slab.slab_depth_z = run.depth;
+            self.queue
+                .write_buffer(buffer, 0, bytemuck::bytes_of(&slab));
+        }
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("fuel upload copy"),
+            });
+        self.encode_fields(&mut encoder);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))?;
         Ok(())
+    }
+
+    /// Reads the internal fuel field back in grid order.
+    pub fn read_fuel(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.scalars.fuel)
     }
 
     /// Runs the substeps on the current device state, without upload or

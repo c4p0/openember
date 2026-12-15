@@ -136,6 +136,8 @@ impl State {
                 )?;
                 self.renderer
                     .set_age_gpu(&self.device, self.solver.age_texture());
+                self.renderer
+                    .set_fuel_gpu(&self.device, self.solver.fuel_texture());
                 // A Blend node folds its second volume into the beauty pass
                 // and the shadow pass at once.
                 if let Some(second) = &self.second {
@@ -188,6 +190,14 @@ impl State {
                     &volume.velocity,
                     &pressure,
                 )?;
+                self.renderer
+                    .set_age_gpu(&self.device, self.solver.age_texture());
+                let fuel = self
+                    .solver
+                    .read_fuel()
+                    .map_err(|error| AppError::Simulation(error.to_string()))?;
+                self.renderer
+                    .set_fuel(&self.device, &self.queue, self.grid, &fuel)?;
                 self.ui.look.velocity_scale = 4.0;
                 self.ui.look.pressure_scale = scale;
             }

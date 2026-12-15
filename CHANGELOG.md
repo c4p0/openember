@@ -2,6 +2,72 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.18.0] — 2026-12-15
+
+The AOV and render parity box is closed: the Fuel render tab now drives a real
+solver fuel field, both occlusion rows have a particle depth/coverage texture,
+Flames Range Min/Max and MV Outer/Inner Blur change their passes, Motion Blur is
+a real row and Six Point is a real render pass. The EmberGen node reference was
+reached and checked node by node; the full mismatch table is in `docs/ROADMAP.md`
+and the node parity box stays open.
+
+### Added
+
+- **Fuel tab over a real solver fuel field.** The solver's main-grid fuel buffer
+  is now copied to a live `fuel_texture` alongside density and temperature;
+  `GpuSolver::read_fuel`, `fuel_texture` and `upload_fuel` keep it in step even
+  before the first step. The Shading panel has a **Fuel** tab with Render Fuel,
+  Fuel Color, Fuel Density Min Limit, Fuel Density Scale, Fuel Range Min and
+  Fuel Range Max. Beauty draws the fuel glow when Render Fuel is on; the new
+  Fuel pass shows the field through the Fuel Range rows and colour.
+- **Particles Occlude Volume and Volume Occlude Particles.** A new
+  `sprites_depth.wgsl` pass writes particle depth and coverage into a
+  half-float target; the volume march stops behind a nearer particle when
+  Particles Occlude Volume is on, and the sprite pass marches the smoke in front
+  of each sprite when Volume Occlude Particles is on.
+- **Flames Range Min/Max.** Both rows scale the flame term in the beauty and
+  flame passes.
+- **Real Motion Blur row.** Beauty density samples are offset along the
+  velocity by the Motion Blur amount, so the frame changes when it moves.
+- **MV Outer Blur Radius and MV Inner Blur Radius.** Data/velocity output reads
+  velocity samples spread by the outer and inner radius rows.
+- **Six Point pass.** Pass id 9 lights the volume from six directions; the
+  viewport pass bar and export pass kind both offer it, and it writes separate
+  layers from Beauty and the legacy Shaded pass.
+- **Settings compatibility.** `pass_kinds` now has 11 slots with a tolerant
+  deserializer for old 9-entry files; the look pack has 340 floats with the new
+  rows appended after the old 328, so old files keep today's defaults.
+- **Screenshot:** `assets/screenshots/ui_fuel_six_point_018.png` shows the Fuel
+  tab open, the Render passes list with Beauty on Six Point, and the Six Point
+  pass in the viewport.
+
+### Changed
+
+- **Node parity check against the live EmberGen reference.** Checked all 45 node
+  kinds against `docs.jangafx.com/embergen/pages/references/node_list.html`.
+  Fixed names where they were only labels: Shading `AO` is now `AO (adv)`, MV
+  rows use the radius names, and Export: Particles uses the `Export` /
+  `Controls` tabs. The table in `docs/ROADMAP.md` records every node; most tab
+  sets, orders and parameter names still differ, so node parity stays open.
+
+### Tests
+
+- `crates/openember-render/tests/render_settings_18_gpu.rs`: nine pixel tests
+  cover the Fuel field/pass/colour/limits/ranges, solver fuel texture reaching
+  the Fuel pass, Six Point against Beauty and Shaded, both occlusion directions,
+  Flames Range, MV Outer/Inner Blur, Motion Blur and the old defaults.
+- `openember-render/tests/pass_pixels.rs` uploads fuel so the Fuel pass is
+  distinct; UI and pass-slot tests cover 11 passes and the Fuel tab.
+
+### Not in this release
+
+- Exact EmberGen node tab and parameter-name parity across all 45 nodes (see
+  `docs/ROADMAP.md`); the Shading `Emissive Masking` and `Rendering` tabs;
+  Six Point world-space, black-background and normal-map options.
+- Multi-emitter blending weights, the undo stack in the project file,
+  turbulence presets, the Blender bridge, 512³ / 768³ runs and new timing
+  claims.
+
 ## [0.17.0] — 2026-12-15
 
 The Node Details tabs are now filled for all 45 node kinds: every tab of every

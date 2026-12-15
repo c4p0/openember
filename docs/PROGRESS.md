@@ -3,6 +3,39 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.18.0 AOV/render parity closed, node parity checked
+
+### Done
+
+- Closed the AOV and render parity box: Shading Fuel tab over the solver's
+  main-grid fuel field (live texture, `read_fuel`, `fuel_texture`, `upload_fuel`),
+  Particles Occlude Volume (particle depth/coverage texture), Volume Occlude
+  Particles, Flames Range Min/Max, MV Outer/Inner Blur radius, real Motion Blur
+  in the beauty march, and the Six Point pass (id 9; Fuel pass id 10).
+- Node parity reference reached and checked node by node against all 45 node
+  kinds; fixed `AO` -> `AO (adv)`, added the Fuel Shading tab, MV radius names,
+  and Export: Particles `Controls` tab. Full table in `docs/ROADMAP.md`; the
+  box stays open because most tab sets and many parameter names differ.
+- `pass_kinds` is 11 slots with a tolerant old-file deserializer; look pack is
+  340 floats with defaults preserving the old 292-float hash
+  `0x2307701e2c7e1cc0` and 32³ sums 2392.1367 / -44307.55.
+- Screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
+  Beauty pass kind Six Point, viewport Six Point pass).
+
+### Tests
+
+- `crates/openember-render/tests/render_settings_18_gpu.rs`: 9 GPU pixel tests
+  for Fuel tab/pass/field, Six Point, both occlusion directions, Flames ranges,
+  MV blur, Motion Blur and old defaults.
+- Updated pass/UI/settings tests for 11 pass slots and the Fuel tab.
+
+### Notes
+
+- Version 0.18.0; docs/README/CHANGELOG/ROADMAP updated; fmt, clippy, plain
+  tests, GPU suites one at a time under lavapipe, release build after
+  `cargo clean`, tag `v0.18.0` and GitHub release with three archives and
+  `.sha256` files.
+
 ## 2026-12-15 — OpenEmber 0.17.0 Node Details tabs filled
 
 ### Done

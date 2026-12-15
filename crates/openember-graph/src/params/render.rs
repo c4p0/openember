@@ -150,6 +150,14 @@ pub struct RenderParams {
     pub depth_max: f32,
     pub mv_outer_blur: f32,
     pub mv_inner_blur: f32,
+    /// 0.18.0: Fuel tab, render motion blur and pass range.
+    pub render_fuel: u32,
+    pub fuel_min_limit: f32,
+    pub fuel_density_scale: f32,
+    pub fuel_range_min: f32,
+    pub fuel_range_max: f32,
+    pub fuel_color: [f32; 3],
+    pub motion_blur: f32,
     /// Shading node, Lighting advanced.
     pub volumetric_shadow_intensity: f32,
     pub shapes_shadow_intensity: f32,
@@ -273,6 +281,13 @@ impl Default for RenderParams {
             depth_max: 100.0,
             mv_outer_blur: 0.0,
             mv_inner_blur: 0.0,
+            render_fuel: 0,
+            fuel_min_limit: 0.0,
+            fuel_density_scale: 1.0,
+            fuel_range_min: 0.0,
+            fuel_range_max: 1.0,
+            fuel_color: [1.0, 0.55, 0.15],
+            motion_blur: 0.0,
             volumetric_shadow_intensity: 1.0,
             shapes_shadow_intensity: 1.0,
             shadow_density_clamp: 0.0,
@@ -334,7 +349,7 @@ impl RenderParams {
     pub fn pass_name(&self) -> &str {
         match self.pass.as_str() {
             "density" | "temperature" | "velocity" | "pressure" | "matte" | "depth"
-            | "isosurface" | "shaded" => self.pass.as_str(),
+            | "isosurface" | "shaded" | "six-point" | "fuel" => self.pass.as_str(),
             _ => "beauty",
         }
     }

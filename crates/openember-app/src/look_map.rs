@@ -92,6 +92,13 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.depth_max = params.depth_max;
     look.mv_outer_blur = params.mv_outer_blur;
     look.mv_inner_blur = params.mv_inner_blur;
+    look.render_fuel = params.render_fuel;
+    look.fuel_min_limit = params.fuel_min_limit;
+    look.fuel_density_scale = params.fuel_density_scale;
+    look.fuel_range_min = params.fuel_range_min;
+    look.fuel_range_max = params.fuel_range_max;
+    look.fuel_color = params.fuel_color;
+    look.motion_blur = params.motion_blur;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
     look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
@@ -220,8 +227,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 328);
-        for index in 292..328 {
+        assert_eq!(a.len(), 340);
+        for index in 292..340 {
             assert_eq!(a[index], b[index], "index {index}");
         }
     }
