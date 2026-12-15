@@ -385,7 +385,7 @@ impl State {
         self.library.settings.splits.top = 0.06;
         // The four groups sit at the end of the panel; a scroll past the end
         // stays at the last rows.
-        self.ui.details_scroll = 99999.0;
+        self.ui.details_scroll = 5060.0;
         self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
@@ -407,7 +407,7 @@ impl State {
         self.ui.extras.apply(&mut self.ui.look);
         self.library.settings.splits.graph = 0.36;
         self.library.settings.splits.top = 0.06;
-        self.ui.details_scroll = 99999.0;
+        self.ui.details_scroll = 2650.0;
         self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
