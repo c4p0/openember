@@ -15,11 +15,12 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.20.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.21.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 63 presets, export variations, the
-> exports, a project file and the Project manager. Expect things to move. See
-> [Roadmap](#roadmap).
+> exports, a project file, the Project manager, an editable keymap with
+> preferences, a headless render farm CLI and one example for every node kind.
+> Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
 
@@ -151,6 +152,27 @@ cargo test --workspace
   New screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
   Six Point pass in the viewport). The old look hash and 32³ sums are unchanged
   and old `.ember` files load with today's defaults.
+- **Keybindings, preferences and render farm, 0.21.0.** One editable keymap
+  table has every action with its EmberGen default, search, a **Conflicts
+  only** filter and red conflict rows that name both actions. The Preferences
+  panel sets timeline unit, timeline frame rate, autosave interval and folder,
+  default project folder, undo depth and UI scale; each row saves at once to
+  the user settings file and survives a restart, and **Reset to defaults**
+  restores EmberGen's values. The keymap and preferences also save in each
+  `.ember` project (project version stays 4; old files load). `openember render`
+  and `openember-cli render` load an `.ember` project with no window and write
+  PNG, EXR or VDB frames from a frame range, a sequencer JSON file or a job
+  JSON file, with progress lines and a clean exit code. PNG frames are
+  byte-for-byte identical on a second run on the same backend. Every one of
+  the 45 node kinds has a loadable example under `assets/examples/nodes/` and
+  a row in [docs/NODES.md](docs/NODES.md). The 256³ step on software Vulkan
+  fell from 13180.6 ms to 11601.8 ms (0.0759 to 0.0862 frames/s at one step per
+  frame) by skipping a duplicate sanitize pass; the look hash and 32³ sums are
+  unchanged. Docs: [docs/FORMATS.md](docs/FORMATS.md),
+  [docs/RENDER-FARM.md](docs/RENDER-FARM.md). New screenshots:
+  `assets/screenshots/ui_keybindings_021.png` and
+  `assets/screenshots/ui_preferences_021.png`. Open rows are listed in
+  [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Particle parity, 0.20.0.** The Particle Emitter now drives a real puff
   simulation: continuous and burst emission, lifetime range, speed range and
   birth cone, size range with a size-over-life curve, colour and opacity over
@@ -263,7 +285,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.20.0 |
+| EmberGen node | OpenEmber 0.21.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -276,7 +298,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.20.0):** particle unfreeze threshold rows (the
+**Not in this release (0.21.0):** particle unfreeze threshold rows (the
 reference gives no names or units); static mesh collider triangle collision for
 puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
 toggles remain an open row); full EmberGen parameter lists on every node (many
@@ -286,7 +308,11 @@ Modulator and its undocumented main tab names, MIDI Import main tab name,
 Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
 volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
 world-space, black-background and normal-map options; multi-emitter blending
-weights; the undo stack in the project file; 512³ claims or new timing numbers.
+weights; the undo stack in the project file; separate Scene-node looks,
+particle sprite drawing and a non-default FOV in the headless render farm (the
+Render node look, emitters, particles, bursts, masks, colliders, forces and
+camera orbit/zoom are used; the CPU fallback is capped at 32³); hardware GPU
+numbers, 512³ claims or a 60 fps claim.
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.
@@ -369,6 +395,10 @@ weights; the undo stack in the project file; 512³ claims or new timing numbers.
 
 ![The 0.20.0 soft round particle sprites in the viewport](assets/screenshots/ui_particle_sprites_020.png)
 
+![The 0.21.0 keybinding editor with the Conflicts only filter and two conflicting rows in red](assets/screenshots/ui_keybindings_021.png)
+
+![The 0.21.0 Preferences panel with timeline unit, frame rate, autosave, project folder, undo depth and UI scale](assets/screenshots/ui_preferences_021.png)
+
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
@@ -393,10 +423,12 @@ The plan to EmberGen parity is one checkbox per item in
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
 - [docs/PARTICLES.md](docs/PARTICLES.md): the Particle Emitter controls, units and pictures.
+- [docs/NODES.md](docs/NODES.md): one example and one row for each of the 45 node kinds.
+- [docs/RENDER-FARM.md](docs/RENDER-FARM.md): headless render jobs, frame shards and determinism.
 - [docs/REPO-MAP.md](docs/REPO-MAP.md): where each file and crate lives in the repository.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
-- [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook and scene JSON.
+- [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook, scene JSON, keymaps, preferences and render farm files.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark method and tables.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
 

@@ -58,6 +58,7 @@ mod panels;
 mod particle_export;
 mod particle_panel;
 mod pass_kind;
+mod preferences;
 mod preset_source;
 mod project_file;
 mod project_manager;
@@ -104,6 +105,30 @@ fn report_export_error(error: &str) {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("render") {
+        return match openember_cli::execute(&args) {
+            Ok(output) => {
+                let want_json = args.iter().any(|arg| arg == "--json");
+                if want_json {
+                    let mut object = serde_json::Map::new();
+                    object.insert("version".to_owned(), serde_json::json!(1));
+                    object.insert("command".to_owned(), serde_json::json!("render"));
+                    object.insert("ok".to_owned(), serde_json::json!(true));
+                    if let serde_json::Value::Object(fields) = output.value {
+                        object.extend(fields);
+                    }
+                    println!("{}", serde_json::Value::Object(object));
+                } else {
+                    println!("{}", output.text);
+                }
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("error: {}", error.message);
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(options) = ui_shot::parse(&args) {
         return match ui_shot::run(&options) {
             Ok(()) => {

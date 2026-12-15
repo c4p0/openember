@@ -3,6 +3,48 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.21.0 Keybindings, preferences, render farm and node examples
+
+### Done
+
+- Keybinding editor: 64 actions with EmberGen defaults, search, Conflicts only
+  filter, red rows and a summary naming both actions, rebind, reset one, reset
+  all; new grid/wireframe/AOV/frame-all/scrub/add-node/group/export/curve rows.
+  New project is Ctrl+N and recent projects Ctrl+Shift+P, as the EmberGen docs
+  bind them.
+- Preferences: timeline unit, timeline frame rate, autosave interval and folder,
+  default project folder, undo depth and UI scale; each saves at once to the
+  user settings file, survives restart and resets to EmberGen defaults.
+- Keymap and preferences save in each `.ember` project as optional fields;
+  project format stays version 4 and old files load.
+- Headless `render` command: project, frame range, sequencer JSON or job JSON;
+  PNG/EXR/VDB; progress lines; exit 0/1; deterministic PNG bytes on a repeat
+  run. `openember` forwards `render` to the same code as `openember-cli`.
+- 45 node examples under `assets/examples/nodes/`, 45 rows in `docs/NODES.md`,
+  and a test that every file parses, contains its node kind and compiles.
+- Solver: skip the leading sanitize when the previous write already sanitized;
+  external writes mark the fields dirty. 256³ llvmpipe step 13180.6 to 11601.8
+  ms (0.0759 to 0.0862 frames/s at one step per frame). Look hash
+  `0x2307701e2c7e1cc0`, 32³ sums 2392.1367 / -44307.55, slab and in-place gates
+  unchanged.
+- Docs: `docs/RENDER-FARM.md`, `docs/NODES.md`, FORMATS keymap/preferences and
+  render farm sections, guide keybindings/preferences and render farm sections,
+  PERFORMANCE 256³ before/after table, README, ROADMAP, CHANGELOG.
+
+### Tests
+
+- `render_farm.rs` (3 tests: PNG names/sizes/byte match, VDB/EXR/job, bad input)
+  passes with CPU fallback and lavapipe; `node_examples.rs` passes; app keymap,
+  preferences and project tests pass; golden and slab gates pass.
+
+### Notes
+
+- Open rows: Ctrl+H note, Shift+click node toggle/multi-select, exact numpad
+  8/9/10 tools; Scene-node look, sprite drawing, FOV and CPU Force parity in the
+  render farm; hardware GPU, 30 fps
+  at 256³ and 512³. Reasons are in `docs/ROADMAP.md`.
+- Screenshots: `ui_keybindings_021.png`, `ui_preferences_021.png`.
+
 ## 2026-12-15 — OpenEmber 0.20.0 Particle parity closed
 
 ### Done

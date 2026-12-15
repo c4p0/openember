@@ -31,7 +31,9 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("device step with forces"),
             });
-        self.encode_sanitize(&mut encoder);
+        if !self.sanitized {
+            self.encode_sanitize(&mut encoder);
+        }
         for _ in 0..last_substeps {
             self.encode_forces(&mut encoder, p, forces);
             self.encode_substep(&mut encoder, p);
@@ -40,7 +42,9 @@ impl GpuSolver {
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.sanitized = true;
+        Ok(())
     }
 
     /// Encodes one dispatch per force on the current parity.

@@ -69,6 +69,8 @@ pub struct Canvas {
     pub debug_cursor: Option<Pos2>,
     /// True when the document changed this frame.
     pub edited: bool,
+    /// Most edits the undo stack keeps. The Preferences window sets it.
+    pub undo_limit: usize,
     undo: Vec<Graph>,
     redo: Vec<Graph>,
 }
@@ -87,6 +89,7 @@ impl Default for Canvas {
             pointer_screen: None,
             debug_cursor: None,
             edited: false,
+            undo_limit: openember_graph::Preferences::UNDO_DEPTH as usize,
             undo: Vec::new(),
             redo: Vec::new(),
         }

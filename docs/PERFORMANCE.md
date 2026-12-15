@@ -144,6 +144,30 @@ noise, dominates that number. The Phase 6a high-pass numbers were 1.093,
   The smoke has a warm base, a dark horizon and a soft contact shadow; its
   lit/dark side is visible but still gentle.
 
+## 256³ before and after (0.21.0)
+
+Device: llvmpipe (LLVM 17.0.6, 256 bits), software Vulkan through lavapipe, on
+this build machine. Release build. Grid 256³, 8 pressure iterations, 1
+substep, adaptive substeps off, buoyancy 2.0, vorticity 0.5, turbulence 0.5,
+one burner injection then one warm step and two timed `step_device` steps per
+run. The number is one full solver step; frames per second is `1000 / ms` for
+one step per frame, not a claim about the live app frame rate.
+
+| | Run 1 | Run 2 | Steps/s | Frames/s (1 step/frame) |
+| --- | --- | --- | --- | --- |
+| Before | 13108, 12590 ms (mean 12849.1) | 14016, 13008 ms (mean 13512.1) | 0.0759 | 0.0759 |
+| After | 11572, 11146 ms (mean 11358.8) | 11762, 11928 ms (mean 11844.7) | 0.0862 | 0.0862 |
+
+The change skips the leading sanitize pass when the fields are already known
+to be finite. Every step still ends with a sanitize pass, and every external
+write (`load_volume`, `upload_fuel`, an emitter injection) marks the fields as
+unsanitized so the next step sanitizes them. The arithmetic of every other
+pass is unchanged: the 32³ sums stay `2392.1367 / -44307.55`, the golden look
+hash stays `0x2307701e2c7e1cc0`, and the slab and in-place gates pass. Mean step
+time fell by 12.0% (13180.6 to 11601.8 ms) and frames/s rose by 13.6%
+(0.0759 to 0.0862). The run-to-run spread on this shared software driver is
+wide, so read the two runs as a range, not a precise constant.
+
 ## Not measured
 
 - The live app frame time on a hardware GPU, at 128³ or any size.

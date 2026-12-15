@@ -13,6 +13,7 @@ fn the_table_has_every_required_verb_once() {
         "set",
         "export vdb",
         "export flipbook",
+        "render",
         "render still",
         "params",
         "preset list",

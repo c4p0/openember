@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.20.0** (15 December 2026).
+**Current version: 0.21.0** (15 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -13,8 +13,8 @@ screenshot proves it, and every tick names its proof.
 | A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
 | C | The features that reach 80% of EmberGen | 20 | 20 | 100% |
-| D | The features that reach 100% | 2 | 8 | 25% |
-| **All** | | **37** | **48** | **77%** |
+| D | The features that reach 100% | 5 | 8 | 63% |
+| **All** | | **40** | **48** | **83%** |
 
 ## Next three releases
 
@@ -66,6 +66,17 @@ screenshot proves it, and every tick names its proof.
   are listed as known differences with reasons. Shared controls take EmberGen
   names and units, the Shading panel has all eight tabs, and the node parity
   box is ticked with the table below as proof. (shipped)
+- **0.21.0 — keybindings, preferences, render farm and node examples.** One
+  editable keymap table with search, a Conflicts only filter and red rows that
+  name both actions; a Preferences panel for timeline unit, frame rate,
+  autosave interval and folder, default project folder, undo depth and UI
+  scale; both save in the user settings file and in each `.ember` project. A
+  headless `render` command writes PNG, EXR or VDB frames from a frame range,
+  sequencer JSON or job JSON with progress lines and a clean exit code. All 45
+  node kinds have a loadable example and a row in `docs/NODES.md`. A duplicate
+  sanitize pass was removed: 256³ on software Vulkan fell from 13180.6 ms to
+  11601.8 ms a step (0.0759 to 0.0862 frames/s at one step per frame), with the
+  look hash and 32³ sums unchanged. (shipped)
 
 ## How this file is kept
 
@@ -147,9 +158,9 @@ screenshot Cudic sent.
 - [x] Node set parity: every EmberGen node, with the same tabs and parameter names. Closed in 0.19.0: every one of the 45 node kinds was checked against the live EmberGen node reference; 28 rows match the EmberGen tab set and order exactly, and the 17 remaining rows are listed as known differences with a real reason in the table below. Shared controls use the EmberGen names and units; the Shading panel now has all eight tabs including `Emissive Masking` and `Rendering`; Feature Group C is 20 of 20. (proof: `crates/openember-app/src/graph_panel.rs` test `every_node_kind_has_the_embergen_tabs`, `crates/openember-ui/tests/panel.rs`, table below, `assets/screenshots/ui_node_tabs_019.png`)
 - [x] Particle system parity: emission, forces on particles, sprite render. Closed in 0.20.0: emission/burst/lifetime range/speed range and cone/size range and curve/colour ramp and spawn shape with size and rotation/sub-frame emission/seed; gravity, drag, wind, vortex, turbulence (strength and scale), point attractor with falloff, analytic colliders and box/ground bounds with bounce and friction; soft round sprites with size, colour and opacity over life, sorting and additive/translucent blend in viewport and render. Open rows and reasons are listed in the 0.20.0 particle parity check below. (proof: `crates/openember-graph/src/sample/flight.rs`, `crates/openember-render/src/{sprites.rs,sprites.wgsl,sprites_depth.wgsl,lib.rs}`, `crates/openember-app/src/{sprite_map.rs,particle_panel.rs,keyed_params.rs,node_details.rs,export_source.rs}`, tests in `crates/openember-graph/tests/particle_controls.rs` (33), `crates/openember-render/tests/sprites_20_gpu.rs` (2 pixel tests), `particle_row_tests`, `particle_key_tests`, `docs/PARTICLES.md`, `assets/examples/particles.ember`, `assets/screenshots/ui_particle_tabs_020.png`, `assets/screenshots/ui_particle_sprites_020.png`)
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
-- [ ] Full keybinding editor and preferences parity.
-- [ ] Headless CLI, render farm scripts, sequencer export.
-- [ ] Documentation and examples for every node.
+- [x] Full keybinding editor and preferences parity. Closed in 0.21.0: one table for all 64 actions with EmberGen defaults, search, Conflicts only filter, red conflict rows naming both actions, rebind, reset one and reset all; Preferences rows for timeline unit, frame rate, autosave interval and folder, default project folder, undo depth and UI scale, saved to the user settings file and each `.ember` project. (proof: `crates/openember-app/src/{shortcuts.rs,preferences.rs}`, `crates/openember-library/src/settings.rs`, `crates/openember-graph/src/project.rs`, tests `a_rebound_key_creates_a_named_conflict`, `the_full_project_map_round_trips_and_keeps_conflicts`, `the_preferences_round_trip_through_disk`, `ui_keybindings_021.png`, `ui_preferences_021.png`)
+- [x] Headless CLI, render farm scripts, sequencer export. Closed in 0.21.0: `openember render` and `openember-cli render` load an `.ember` project, simulate from frame 0 at the project frame rate and write PNG, EXR or VDB frames from `--frame`, `--sequence` or `--job`; progress lines and exit code 0/1; PNG bytes match on a second run. (proof: `crates/openember-cli/src/actions/render_farm.rs`, `crates/openember-cli/tests/render_farm.rs`, `docs/RENDER-FARM.md`, `docs/FORMATS.md`)
+- [x] Documentation and examples for every node. Closed in 0.21.0: 45 example `.ember` files under `assets/examples/nodes/`, one row each in `docs/NODES.md`, and a test that every file parses, contains its node kind and compiles. (proof: `crates/openember-graph/tests/node_examples.rs`, `docs/NODES.md`, `assets/examples/nodes/`)
 
 ## Node parity check (0.19.0)
 
@@ -255,3 +266,13 @@ envelope did not change; old files load).
 - Screenshots: `assets/screenshots/ui_particle_tabs_020.png` (ten tabs and
   Emission rows), `assets/screenshots/ui_particle_sprites_020.png` (soft round
   sprites in the viewport). Example: `assets/examples/particles.ember`.
+
+## Render farm and keymap check (0.21.0)
+
+| Area | Closed in 0.21.0 | Still open | Reason |
+| --- | --- | --- | --- |
+| Keymap | 64 actions with EmberGen defaults, search, Conflicts only filter, red rows and a summary that names both actions, rebind, reset one, reset all; map saved in the user settings file and the project | Ctrl+H create note, Shift+click node toggle and multi-select, and exact numpad 8/9/10 transform tools | The note and multi-select gestures are not wired to commands yet; egui reads the number row and numpad as one key, so Move/Rotate/Scale use Shift+8/9/0 and pan uses Ctrl+Shift with the numpad arrows. |
+| Preferences | Timeline unit, timeline frame rate, autosave interval and folder, default project folder, undo depth, UI scale; each saves at once, survives restart, Reset to defaults | None | All seven rows are persisted and applied. |
+| Render farm | `render` command with `--project`, `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`, `--resolution`, `--bit-depth`, `--samples`; progress lines; exit 0/1; PNG byte repeat test | Separate Scene-node look, particle sprite drawing, non-default camera FOV, and full Force parity on the CPU fallback | The farm maps the Render node look and applies emitters, particles, bursts, masks, colliders, forces and camera orbit/zoom; Scene nodes and sprites are app-only, the offscreen lens is fixed at 42°, and the CPU fallback is capped at 32³ and skips graph Force nodes. |
+| Node examples | 45 `.ember` files, 45 rows in `docs/NODES.md`, a test that all parse, contain their node and compile; all 45 also opened through the app's `OPENEMBER_PROJECT` headless hook and wrote a 320x180 shot | None | The app loads each example through the same project and compile path the window uses, then renders and writes a PNG. The test proves load and compile; the 45 shots prove the app path. |
+| Speed | 256³ step 13180.6 to 11601.8 ms (0.0759 to 0.0862 frames/s at one step per frame) on llvmpipe; look hash and 32³ sums unchanged | Hardware GPU, 30 fps at 256³, 512³ | This machine has no hardware GPU and 7 GB of RAM; the software device is still far from real time. |

@@ -23,10 +23,16 @@ pub enum Command {
     NextKey,
     Loop,
     FramesSeconds,
+    ScrubStart,
+    ScrubEnd,
+    CurveEditor,
     // Viewport views
     Unlit,
     SimulationView,
     BoundingBox,
+    Grid,
+    Wireframe,
+    Aov,
     ShapesView,
     ParticlesView,
     Backplates,
@@ -39,6 +45,7 @@ pub enum Command {
     QualityHigh,
     // Camera
     FrameShape,
+    FrameAll,
     Front,
     Right,
     Top,
@@ -56,6 +63,8 @@ pub enum Command {
     // Node graph and node details
     FitGraph,
     SearchGraph,
+    AddNode,
+    GroupNodes,
     ShowTree,
     SearchDetails,
     KeyFilter,
@@ -69,6 +78,7 @@ pub enum Command {
     OpenProject,
     SaveProject,
     SaveProjectAs,
+    ExportProject,
     // Edit and app
     Undo,
     Redo,
@@ -121,7 +131,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 54] = [
+    pub const ALL: [Command; 64] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -129,9 +139,15 @@ impl Command {
         Self::NextKey,
         Self::Loop,
         Self::FramesSeconds,
+        Self::ScrubStart,
+        Self::ScrubEnd,
+        Self::CurveEditor,
         Self::Unlit,
         Self::SimulationView,
         Self::BoundingBox,
+        Self::Grid,
+        Self::Wireframe,
+        Self::Aov,
         Self::ShapesView,
         Self::ParticlesView,
         Self::Backplates,
@@ -143,6 +159,7 @@ impl Command {
         Self::QualityMedium,
         Self::QualityHigh,
         Self::FrameShape,
+        Self::FrameAll,
         Self::Front,
         Self::Right,
         Self::Top,
@@ -159,6 +176,8 @@ impl Command {
         Self::Roll,
         Self::FitGraph,
         Self::SearchGraph,
+        Self::AddNode,
+        Self::GroupNodes,
         Self::ShowTree,
         Self::SearchDetails,
         Self::KeyFilter,
@@ -170,6 +189,7 @@ impl Command {
         Self::OpenProject,
         Self::SaveProject,
         Self::SaveProjectAs,
+        Self::ExportProject,
         Self::Undo,
         Self::Redo,
         Self::RedoAlt,
@@ -188,9 +208,15 @@ impl Command {
             Self::NextKey => "next_key",
             Self::Loop => "loop",
             Self::FramesSeconds => "frames_seconds",
+            Self::ScrubStart => "scrub_start",
+            Self::ScrubEnd => "scrub_end",
+            Self::CurveEditor => "curve_editor",
             Self::Unlit => "unlit",
             Self::SimulationView => "simulation_view",
             Self::BoundingBox => "bounding_box",
+            Self::Grid => "grid",
+            Self::Wireframe => "wireframe",
+            Self::Aov => "aov",
             Self::ShapesView => "shapes",
             Self::ParticlesView => "particles",
             Self::Backplates => "backplates",
@@ -202,6 +228,7 @@ impl Command {
             Self::QualityMedium => "quality_medium",
             Self::QualityHigh => "quality_high",
             Self::FrameShape => "frame_shape",
+            Self::FrameAll => "frame_all",
             Self::Front => "front_view",
             Self::Right => "right_view",
             Self::Top => "top_view",
@@ -218,6 +245,8 @@ impl Command {
             Self::Roll => "roll",
             Self::FitGraph => "fit_graph",
             Self::SearchGraph => "search_graph",
+            Self::AddNode => "add_node",
+            Self::GroupNodes => "group_nodes",
             Self::ShowTree => "show_tree",
             Self::SearchDetails => "search_details",
             Self::KeyFilter => "key_filter",
@@ -229,6 +258,7 @@ impl Command {
             Self::OpenProject => "open_project",
             Self::SaveProject => "save_project",
             Self::SaveProjectAs => "save_project_as",
+            Self::ExportProject => "export_project",
             Self::Undo => "undo",
             Self::Redo => "redo",
             Self::RedoAlt => "redo_alt",
@@ -248,9 +278,15 @@ impl Command {
             Self::NextKey => "Next key",
             Self::Loop => "Toggle loop",
             Self::FramesSeconds => "Frames / seconds",
+            Self::ScrubStart => "Scrub to start",
+            Self::ScrubEnd => "Scrub to end",
+            Self::CurveEditor => "Toggle curve editor",
             Self::Unlit => "Unlit",
             Self::SimulationView => "Simulation",
-            Self::BoundingBox => "Bounding box",
+            Self::BoundingBox => "Bounds",
+            Self::Grid => "Grid",
+            Self::Wireframe => "Wireframe",
+            Self::Aov => "AOV pass",
             Self::ShapesView => "Shapes",
             Self::ParticlesView => "Particles",
             Self::Backplates => "Backplates",
@@ -261,7 +297,8 @@ impl Command {
             Self::QualityLow => "Low quality",
             Self::QualityMedium => "Medium quality",
             Self::QualityHigh => "High quality",
-            Self::FrameShape => "Frame active shape",
+            Self::FrameShape => "Focus active shape",
+            Self::FrameAll => "Frame all",
             Self::Front => "Front view",
             Self::Right => "Right view",
             Self::Top => "Top view",
@@ -276,8 +313,10 @@ impl Command {
             Self::ZoomIn => "Zoom in",
             Self::ZoomOut => "Zoom out",
             Self::Roll => "Roll",
-            Self::FitGraph => "Fit graph to view",
+            Self::FitGraph => "Frame / fit node graph",
             Self::SearchGraph => "Search the node graph",
+            Self::AddNode => "Add node",
+            Self::GroupNodes => "Group nodes",
             Self::ShowTree => "Toggle the node tree",
             Self::SearchDetails => "Search the node details",
             Self::KeyFilter => "Keyed rows only",
@@ -289,6 +328,7 @@ impl Command {
             Self::OpenProject => "Open project",
             Self::SaveProject => "Save project",
             Self::SaveProjectAs => "Save project as",
+            Self::ExportProject => "Export project",
             Self::Undo => "Undo",
             Self::Redo => "Redo",
             Self::RedoAlt => "Redo (second key)",
@@ -309,9 +349,15 @@ impl Command {
             Self::NextKey => "jump to the next keyframe",
             Self::Loop => "loop the playback range",
             Self::FramesSeconds => "switch the timeline between frames and seconds",
+            Self::ScrubStart => "jump the playhead to the first frame",
+            Self::ScrubEnd => "jump the playhead to the last frame",
+            Self::CurveEditor => "open or close the curve editor",
             Self::Unlit => "draw the volume without lighting",
             Self::SimulationView => "show the simulated density",
             Self::BoundingBox => "show the bounds of the simulation",
+            Self::Grid => "show the floor grid under the volume",
+            Self::Wireframe => "show the voxel mask wireframe",
+            Self::Aov => "cycle the viewport render pass",
             Self::ShapesView => "show the shape outlines",
             Self::ParticlesView => "show the particle puffs in the viewport",
             Self::Backplates => "show the backplate images",
@@ -322,7 +368,8 @@ impl Command {
             Self::QualityLow => "render at low quality",
             Self::QualityMedium => "render at medium quality",
             Self::QualityHigh => "render at high quality",
-            Self::FrameShape => "frame the active shape in the camera",
+            Self::FrameShape => "focus the active shape in the camera",
+            Self::FrameAll => "frame the whole simulation box",
             Self::Front => "look at the scene from the front",
             Self::Right => "look at the scene from the right",
             Self::Top => "look at the scene from the top",
@@ -339,6 +386,8 @@ impl Command {
             Self::Roll => "roll the camera",
             Self::FitGraph => "fit the node graph to the panel",
             Self::SearchGraph => "put the cursor in the node graph search",
+            Self::AddNode => "open the add-node menu in the graph",
+            Self::GroupNodes => "select linked nodes and frame them",
             Self::ShowTree => "show or hide the node tree",
             Self::SearchDetails => "put the cursor in the node details search",
             Self::KeyFilter => "show only the keyed rows in the node details",
@@ -350,6 +399,7 @@ impl Command {
             Self::OpenProject => "open a .ember project file",
             Self::SaveProject => "save the project, with every setting in it",
             Self::SaveProjectAs => "save the project to another file",
+            Self::ExportProject => "open the export window for this project",
             Self::Undo => "undo the last graph change",
             Self::Redo | Self::RedoAlt => "redo the last graph change",
             Self::Delete | Self::DeleteBack => "delete the selected nodes",
@@ -366,10 +416,16 @@ impl Command {
             | Self::PrevKey
             | Self::NextKey
             | Self::Loop
-            | Self::FramesSeconds => Section::Timeline,
+            | Self::FramesSeconds
+            | Self::ScrubStart
+            | Self::ScrubEnd
+            | Self::CurveEditor => Section::Timeline,
             Self::Unlit
             | Self::SimulationView
             | Self::BoundingBox
+            | Self::Grid
+            | Self::Wireframe
+            | Self::Aov
             | Self::ShapesView
             | Self::ParticlesView
             | Self::Backplates
@@ -381,6 +437,7 @@ impl Command {
             | Self::QualityMedium
             | Self::QualityHigh => Section::Viewport,
             Self::FrameShape
+            | Self::FrameAll
             | Self::Front
             | Self::Right
             | Self::Top
@@ -397,14 +454,18 @@ impl Command {
             | Self::Roll => Section::Camera,
             Self::FitGraph
             | Self::SearchGraph
+            | Self::AddNode
+            | Self::GroupNodes
             | Self::ShowTree
             | Self::SearchDetails
             | Self::KeyFilter
             | Self::RandomSeeds => Section::Graph,
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
-            Self::NewProject | Self::OpenProject | Self::SaveProject | Self::SaveProjectAs => {
-                Section::Project
-            }
+            Self::NewProject
+            | Self::OpenProject
+            | Self::SaveProject
+            | Self::SaveProjectAs
+            | Self::ExportProject => Section::Project,
             Self::Undo
             | Self::Redo
             | Self::RedoAlt
@@ -443,9 +504,17 @@ impl Command {
             Self::NextKey => plain(Key::ArrowRight),
             Self::Loop => plain(Key::L),
             Self::FramesSeconds => shift(Key::F),
+            Self::ScrubStart => plain(Key::Home),
+            Self::ScrubEnd => plain(Key::End),
+            Self::CurveEditor => plain(Key::Backtick),
             Self::Unlit => plain(Key::U),
             Self::SimulationView => plain(Key::M),
             Self::BoundingBox => plain(Key::B),
+            // EmberGen documents no key for the grid, wireframe or AOV cycle;
+            // these three are clear and do not collide with its keys.
+            Self::Grid => plain(Key::G),
+            Self::Wireframe => plain(Key::W),
+            Self::Aov => plain(Key::A),
             Self::ShapesView => plain(Key::H),
             Self::ParticlesView => plain(Key::P),
             Self::Backplates => shift(Key::B),
@@ -460,6 +529,7 @@ impl Command {
             Self::QualityMedium => ctrl(Key::Num2),
             Self::QualityHigh => ctrl(Key::Num3),
             Self::FrameShape => plain(Key::T),
+            Self::FrameAll => shift(Key::T),
             Self::Front => plain(Key::Num1),
             Self::Right => plain(Key::Num3),
             Self::Top => plain(Key::Num7),
@@ -481,6 +551,8 @@ impl Command {
             // keeps the search boxes on Ctrl+F, as every other tool does.
             Self::FitGraph => plain(Key::F),
             Self::SearchGraph => ctrl(Key::F),
+            Self::AddNode => shift(Key::A),
+            Self::GroupNodes => ctrl(Key::G),
             Self::ShowTree => ctrl(Key::B),
             Self::SearchDetails => Binding {
                 key: Key::F,
@@ -501,16 +573,18 @@ impl Command {
             Self::OpenCommands => ctrl(Key::Enter),
             Self::OpenParameters => ctrl(Key::P),
             Self::OpenProjects => Binding {
-                key: Key::O,
+                key: Key::P,
                 ctrl: true,
                 shift: true,
                 alt: false,
             },
-            // The project keys, as EmberGen binds them.
-            Self::NewProject => ctrl_shift(Key::N),
+            // The project keys, as EmberGen binds them. Export has no key in
+            // the EmberGen docs, so it takes Ctrl+E.
+            Self::NewProject => ctrl(Key::N),
             Self::OpenProject => ctrl(Key::O),
             Self::SaveProject => ctrl(Key::S),
             Self::SaveProjectAs => ctrl_shift(Key::S),
+            Self::ExportProject => ctrl(Key::E),
             Self::Undo => ctrl(Key::Z),
             Self::Redo => ctrl(Key::Y),
             Self::RedoAlt => Binding {
@@ -739,17 +813,44 @@ impl KeyMap {
             .map(|row| row.command)
     }
 
-    /// Gives a command a new key. When another command already holds it, the
-    /// two swap, so no command is left without a key.
+    /// Gives a command a new key. A key that another command already holds
+    /// creates a conflict instead of swapping: both rows turn red in the
+    /// Keybindings window with both action names, so the user can pick.
     pub fn set(&mut self, command: Command, binding: Binding) {
         let Some(index) = self.rows.iter().position(|row| row.command == command) else {
             return;
         };
-        let previous = self.rows[index].binding;
-        if let Some(other) = self.rows.iter().position(|row| row.binding == binding) {
-            self.rows[other].binding = previous;
-        }
         self.rows[index].binding = binding;
+    }
+
+    /// Every pair of commands that answer to the same key, in list order.
+    pub fn conflicts(&self) -> Vec<(Command, Command, Binding)> {
+        let mut pairs = Vec::new();
+        for (index, row) in self.rows.iter().enumerate() {
+            for other in &self.rows[index + 1..] {
+                if row.binding == other.binding {
+                    pairs.push((row.command, other.command, row.binding));
+                }
+            }
+        }
+        pairs
+    }
+
+    /// The other commands that share this command's key.
+    pub fn conflict_partners(&self, command: Command) -> Vec<Command> {
+        let Some(binding) = self.binding(command) else {
+            return Vec::new();
+        };
+        self.rows
+            .iter()
+            .filter(|row| row.command != command && row.binding == binding)
+            .map(|row| row.command)
+            .collect()
+    }
+
+    /// True when another command shares this command's key.
+    pub fn has_conflict(&self, command: Command) -> bool {
+        !self.conflict_partners(command).is_empty()
     }
 
     /// Puts one command back on its EmberGen key.
@@ -798,6 +899,14 @@ impl KeyMap {
             .collect()
     }
 
+    /// The full map a project file keeps: every command id to its key text.
+    pub fn to_map(&self) -> BTreeMap<String, String> {
+        self.rows
+            .iter()
+            .map(|row| (row.command.id().to_string(), row.binding.label()))
+            .collect()
+    }
+
     /// Reads the saved lines over the defaults. An unknown command or a key
     /// this build cannot name keeps the default.
     pub fn from_settings(saved: &BTreeMap<String, String>) -> Self {
@@ -826,7 +935,10 @@ pub fn tip(keys: &KeyMap, command: Command, action: &str) -> String {
     }
 }
 
-/// What the Shortcuts window keeps between frames.
+/// Red used for a conflicting row and its summary line.
+const CONFLICT_RED: egui::Color32 = egui::Color32::from_rgb(240, 82, 82);
+
+/// What the Keybindings window keeps between frames.
 #[derive(Default)]
 pub struct ShortcutsUi {
     /// True while the window is shown.
@@ -835,36 +947,86 @@ pub struct ShortcutsUi {
     pub query: String,
     /// The command waiting for a new key.
     pub capture: Option<Command>,
+    /// True to list only commands whose key is shared.
+    pub conflicts_only: bool,
 }
 
-/// Draws the Shortcuts window. Returns true when a key changed.
+/// Draws the Keybindings window. Returns true when a key changed.
 pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -> bool {
     let mut changed = false;
     let mut open = state.open;
-    egui::Window::new("Shortcuts")
+    let frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
+        .fill(openember_ui::theme::surface())
+        .stroke(egui::Stroke::new(1.0, openember_ui::theme::line()));
+    egui::Window::new("Keybindings")
         .open(&mut open)
-        .default_size([560.0, 640.0])
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .frame(frame)
+        .default_pos([30.0, 90.0])
+        .default_size([720.0, 430.0])
+        .min_width(680.0)
         .resizable(true)
         .show(ctx, |ui| {
+            let conflicts = keys.conflicts();
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut state.query)
-                        .hint_text("search commands")
+                        .hint_text("search actions or keys")
                         .desired_width(260.0),
                 );
-                if ui.button("Reset all to defaults").clicked() {
-                    keys.reset_all();
-                    changed = true;
+                let label = if conflicts.is_empty() {
+                    "Conflicts only".to_string()
+                } else {
+                    format!("Conflicts only ({})", conflicts.len())
+                };
+                if ui
+                    .selectable_label(state.conflicts_only, label)
+                    .on_hover_text("show only actions whose key is shared by another action")
+                    .clicked()
+                {
+                    state.conflicts_only = !state.conflicts_only;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Reset all to defaults").clicked() {
+                        keys.reset_all();
+                        state.capture = None;
+                        changed = true;
+                    }
+                });
             });
+            if conflicts.is_empty() {
+                ui.label(
+                    egui::RichText::new("No conflicts")
+                        .size(openember_ui::theme::FONT_SMALL)
+                        .color(openember_ui::theme::muted()),
+                );
+            } else {
+                for (a, b, binding) in &conflicts {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Conflict: {} and {} both use {}",
+                            a.label(),
+                            b.label(),
+                            binding.label()
+                        ))
+                        .strong()
+                        .color(CONFLICT_RED),
+                    );
+                }
+            }
             if state.capture.is_some() {
                 ui.label(
-                    egui::RichText::new("Press a key for the command, or Escape to cancel")
-                        .color(openember_ui::theme::accent()),
+                    egui::RichText::new(
+                        "Press a key for the action, or Escape to cancel. A used key makes a conflict.",
+                    )
+                    .color(openember_ui::theme::accent()),
                 );
             }
+            ui.separator();
             let query = state.query.to_lowercase();
             let list_height = (ui.available_height() - 8.0).max(120.0);
+            let mut shown = 0usize;
             egui::ScrollArea::vertical()
                 .max_height(list_height)
                 .auto_shrink([false, false])
@@ -875,8 +1037,12 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                             .copied()
                             .filter(|command| command.section() == section)
                             .filter(|command| {
+                                !state.conflicts_only || keys.has_conflict(*command)
+                            })
+                            .filter(|command| {
                                 query.is_empty()
                                     || command.label().to_lowercase().contains(&query)
+                                    || command.purpose().to_lowercase().contains(&query)
                                     || keys.binding(*command).is_some_and(|binding| {
                                         binding.label().to_lowercase().contains(&query)
                                     })
@@ -885,6 +1051,7 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                         if rows.is_empty() {
                             continue;
                         }
+                        shown += rows.len();
                         ui.add_space(6.0);
                         ui.label(
                             egui::RichText::new(section.label().to_uppercase())
@@ -894,9 +1061,15 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                         );
                         for command in rows {
                             ui.horizontal(|ui| {
+                                let conflicted = keys.has_conflict(command);
+                                let ink = if conflicted {
+                                    CONFLICT_RED
+                                } else {
+                                    openember_ui::theme::text()
+                                };
                                 // A fixed column, so every key sits in line.
                                 let (label_rect, _) = ui.allocate_exact_size(
-                                    egui::vec2(230.0, 20.0),
+                                    egui::vec2(260.0, 20.0),
                                     egui::Sense::hover(),
                                 );
                                 ui.painter().text(
@@ -904,7 +1077,7 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                                     egui::Align2::LEFT_CENTER,
                                     command.label(),
                                     egui::TextStyle::Body.resolve(ui.style()),
-                                    openember_ui::theme::text(),
+                                    ink,
                                 );
                                 let text = if state.capture == Some(command) {
                                     "press a key…".to_string()
@@ -913,14 +1086,33 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                                         .map(|binding| binding.label())
                                         .unwrap_or_else(|| "unset".to_string())
                                 };
-                                if ui
-                                    .add_sized([120.0, 20.0], egui::Button::new(text))
-                                    .on_hover_text("click, then press the new key")
-                                    .clicked()
-                                {
+                                let key_text = if conflicted {
+                                    egui::RichText::new(text).color(CONFLICT_RED)
+                                } else {
+                                    egui::RichText::new(text)
+                                };
+                                let key_button = ui
+                                    .add_sized([150.0, 20.0], egui::Button::new(key_text))
+                                    .on_hover_text("click, then press the new key");
+                                if key_button.clicked() {
                                     state.capture = Some(command);
                                 }
-                                if ui.small_button("Reset").clicked() {
+                                if let Some(partners) = conflicted
+                                    .then(|| keys.conflict_partners(command))
+                                    .filter(|partners| !partners.is_empty())
+                                {
+                                    let names: Vec<&str> =
+                                        partners.iter().map(|other| other.label()).collect();
+                                    key_button.on_hover_text(format!(
+                                        "conflict with {}",
+                                        names.join(", ")
+                                    ));
+                                }
+                                if ui
+                                    .add_sized([52.0, 20.0], egui::Button::new("Reset"))
+                                    .on_hover_text("put this action back on its EmberGen key")
+                                    .clicked()
+                                {
                                     keys.reset(command);
                                     state.capture = None;
                                     changed = true;
@@ -928,16 +1120,23 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                             });
                         }
                     }
+                    if shown == 0 {
+                        ui.add_space(8.0);
+                        ui.label(
+                            egui::RichText::new("No actions match this filter.")
+                                .color(openember_ui::theme::muted()),
+                        );
+                    }
                 });
         });
     state.open = open;
     if let Some(command) = state.capture {
-        if let Some(binding) = captured_binding(ctx) {
+        if ctx.input(|input| input.key_pressed(Key::Escape)) {
+            state.capture = None;
+        } else if let Some(binding) = captured_binding(ctx) {
             keys.set(command, binding);
             state.capture = None;
             changed = true;
-        } else if ctx.input(|input| input.key_pressed(Key::Escape)) {
-            state.capture = None;
         }
     }
     changed
@@ -1004,6 +1203,17 @@ impl crate::app::State {
             Command::Loop => self.document.timeline.looping = !self.document.timeline.looping,
             Command::FramesSeconds => {
                 self.timeline_ui.show_seconds = !self.timeline_ui.show_seconds;
+                self.library.settings.preferences.timeline_unit = if self.timeline_ui.show_seconds {
+                    openember_library::TimelineUnit::Seconds
+                } else {
+                    openember_library::TimelineUnit::Frames
+                };
+                self.library.save_settings();
+            }
+            Command::ScrubStart => self.seek(self.document.timeline.start),
+            Command::ScrubEnd => self.seek(self.document.timeline.end),
+            Command::CurveEditor => {
+                self.timeline_ui.curve_open = !self.timeline_ui.curve_open;
             }
             Command::Undo => {
                 let changed = self.canvas.undo(&mut self.document);
@@ -1049,6 +1259,47 @@ impl crate::app::State {
                 self.mode = crate::app::ViewMode::Graph;
                 self.graph_search_focus = true;
             }
+            Command::AddNode => {
+                self.mode = crate::app::ViewMode::Graph;
+                let area = if self.graph_area.width() > 8.0 {
+                    self.graph_area
+                } else {
+                    egui::Rect::from_min_size(egui::pos2(240.0, 120.0), egui::vec2(420.0, 320.0))
+                };
+                let screen = self.canvas.pointer_screen.unwrap_or_else(|| area.center());
+                let at = self.canvas.view.graph(area, screen);
+                self.canvas.menu = Some(crate::graph_canvas::menu::AddMenu::new(at, screen));
+            }
+            Command::GroupNodes => {
+                self.mode = crate::app::ViewMode::Graph;
+                let mut selected: std::collections::BTreeSet<openember_graph::NodeId> =
+                    self.canvas.selection.iter().copied().collect();
+                if selected.is_empty() {
+                    selected.extend(self.document.graph.nodes().iter().map(|node| node.id));
+                } else {
+                    let mut todo: Vec<openember_graph::NodeId> = selected.iter().copied().collect();
+                    while let Some(id) = todo.pop() {
+                        for link in self.document.graph.links() {
+                            let other = if link.from.node == id {
+                                Some(link.to.node)
+                            } else if link.to.node == id {
+                                Some(link.from.node)
+                            } else {
+                                None
+                            };
+                            if let Some(other) = other
+                                && selected.insert(other)
+                            {
+                                todo.push(other);
+                            }
+                        }
+                    }
+                }
+                let count = selected.len();
+                self.canvas.selection = selected.into_iter().collect();
+                crate::graph_toolbar::focus(&mut self.canvas, &self.document, self.graph_area);
+                self.canvas.status = format!("grouped {count} connected node(s)");
+            }
             Command::ShowTree => {
                 self.graph_tree_open = !self.graph_tree_open;
                 let state = if self.graph_tree_open { "on" } else { "off" };
@@ -1083,15 +1334,69 @@ impl crate::app::State {
                     Err(error) => self.menu.message = Some(error),
                 },
                 // No file behind the project yet: the dialog asks for one.
-                None => self.menu.open(crate::app::DialogKind::SaveProject),
+                None => {
+                    let folder = self
+                        .library
+                        .settings
+                        .preferences
+                        .default_project_folder
+                        .clone();
+                    self.menu
+                        .open_in(crate::app::DialogKind::SaveProject, &folder);
+                }
             },
-            Command::SaveProjectAs => self.menu.open(crate::app::DialogKind::SaveProject),
-            Command::OpenProject => self.menu.open(crate::app::DialogKind::OpenProject),
+            Command::SaveProjectAs => {
+                let folder = self
+                    .library
+                    .settings
+                    .preferences
+                    .default_project_folder
+                    .clone();
+                self.menu
+                    .open_in(crate::app::DialogKind::SaveProject, &folder);
+            }
+            Command::OpenProject => {
+                let folder = self
+                    .library
+                    .settings
+                    .preferences
+                    .default_project_folder
+                    .clone();
+                self.menu
+                    .open_in(crate::app::DialogKind::OpenProject, &folder);
+            }
+            Command::ExportProject => {
+                self.export.open = true;
+                self.menu.message = Some("export".into());
+            }
             Command::Quit => self
                 .egui_ctx
                 .send_viewport_cmd(egui::ViewportCommand::Close),
             Command::FrameShape => {
                 self.ui.zoom = crate::camera::frame_zoom(self.grid, 16.0 / 9.0);
+            }
+            Command::FrameAll => {
+                let (yaw, pitch, zoom) = crate::camera::view(
+                    crate::camera::ViewButton::FrameVolume,
+                    self.grid,
+                    16.0 / 9.0,
+                );
+                self.ui.yaw = yaw;
+                self.ui.pitch = pitch;
+                self.ui.zoom = zoom;
+                self.document.camera.target = [0.0, 0.0, 0.0];
+                self.menu.message = Some("framed all".into());
+            }
+            Command::Aov => {
+                let options = openember_render::Pass::ALL;
+                let at = options
+                    .iter()
+                    .position(|pass| *pass == self.pass)
+                    .unwrap_or(0);
+                self.pass = options[(at + 1) % options.len()];
+                self.document.graph.set_render_pass(self.pass.name());
+                self.ui.look.pass = self.pass.id();
+                self.menu.message = Some(format!("AOV pass {}", self.pass.name()));
             }
             Command::Front | Command::Right | Command::Top => {
                 let button = match command {
@@ -1120,6 +1425,8 @@ impl crate::app::State {
             Command::Unlit
             | Command::SimulationView
             | Command::BoundingBox
+            | Command::Grid
+            | Command::Wireframe
             | Command::ShapesView
             | Command::ParticlesView
             | Command::Backplates
@@ -1135,7 +1442,9 @@ impl crate::app::State {
                     self.menu.message = Some(match command {
                         Command::SimulationView => state_line("simulation", view.simulation),
                         Command::Unlit => state_line("unlit view", view.unlit),
-                        Command::BoundingBox => state_line("bounding box", view.bounds),
+                        Command::BoundingBox => state_line("bounds", view.bounds),
+                        Command::Grid => state_line("grid", view.grid),
+                        Command::Wireframe => state_line("wireframe", view.masking),
                         Command::ShapesView => state_line("shapes", view.shapes),
                         Command::ParticlesView => state_line("particles", view.particles),
                         Command::Manipulators => state_line("manipulators", view.manipulators),
@@ -1248,8 +1557,10 @@ mod tests {
         assert_eq!(text(Command::SaveProject), "Ctrl+S");
         assert_eq!(text(Command::SaveProjectAs), "Ctrl+Shift+S");
         assert_eq!(text(Command::OpenProject), "Ctrl+O");
-        assert_eq!(text(Command::NewProject), "Ctrl+Shift+N");
-        assert_eq!(text(Command::OpenProjects), "Ctrl+Shift+O");
+        assert_eq!(text(Command::NewProject), "Ctrl+N");
+        assert_eq!(text(Command::OpenProjects), "Ctrl+Shift+P");
+        assert_eq!(text(Command::ExportProject), "Ctrl+E");
+        assert_eq!(text(Command::GroupNodes), "Ctrl+G");
         // Random seeds gave Ctrl+Shift+S up to Save project as.
         assert_eq!(text(Command::RandomSeeds), "Ctrl+Shift+R");
         for command in [
@@ -1257,6 +1568,7 @@ mod tests {
             Command::OpenProject,
             Command::SaveProject,
             Command::SaveProjectAs,
+            Command::ExportProject,
         ] {
             assert_eq!(command.section(), Section::Project, "{}", command.label());
         }
@@ -1340,7 +1652,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rebound_key_swaps_with_the_command_that_held_it() {
+    fn a_rebound_key_creates_a_named_conflict() {
         let mut keys = KeyMap::default();
         keys.set(Command::MoveTool, Command::PlayPause.default_binding());
         assert_eq!(
@@ -1349,10 +1661,42 @@ mod tests {
         );
         assert_eq!(
             keys.binding(Command::PlayPause),
-            Some(Command::MoveTool.default_binding()),
-            "the two commands swap, so none is left without a key"
+            Some(Command::PlayPause.default_binding()),
+            "the first command keeps its key; both now share Space"
         );
-        assert_eq!(keys.to_settings().len(), 2, "both swaps are saved");
+        let conflicts = keys.conflicts();
+        assert_eq!(conflicts.len(), 1);
+        let (a, b, binding) = conflicts[0];
+        assert_eq!(a, Command::PlayPause);
+        assert_eq!(b, Command::MoveTool);
+        assert_eq!(binding.label(), "Space");
+        assert_eq!(
+            keys.conflict_partners(Command::PlayPause),
+            vec![Command::MoveTool]
+        );
+        assert_eq!(
+            keys.conflict_partners(Command::MoveTool),
+            vec![Command::PlayPause]
+        );
+        assert!(keys.has_conflict(Command::MoveTool));
+        // The conflict survives the settings text, so the next run shows it.
+        let back = KeyMap::from_settings(&keys.to_settings());
+        assert_eq!(back.conflicts().len(), 1);
+        // Reset all brings the EmberGen map back with no conflict.
+        keys.reset_all();
+        assert_eq!(keys, KeyMap::default());
+        assert!(keys.conflicts().is_empty());
+    }
+
+    #[test]
+    fn the_full_project_map_round_trips_and_keeps_conflicts() {
+        let mut keys = KeyMap::default();
+        keys.set(Command::Loop, Command::PlayPause.default_binding());
+        let map = keys.to_map();
+        assert_eq!(map.len(), Command::ALL.len());
+        let back = KeyMap::from_settings(&map);
+        assert_eq!(back, keys);
+        assert_eq!(back.conflicts().len(), 1);
     }
 
     #[test]
@@ -1366,14 +1710,21 @@ mod tests {
             (Command::NextKey, "Right"),
             (Command::Loop, "L"),
             (Command::FramesSeconds, "Shift+F"),
+            (Command::ScrubStart, "Home"),
+            (Command::ScrubEnd, "End"),
+            (Command::CurveEditor, "`"),
             (Command::Unlit, "U"),
             (Command::SimulationView, "M"),
             (Command::BoundingBox, "B"),
+            (Command::Grid, "G"),
+            (Command::Wireframe, "W"),
+            (Command::Aov, "A"),
             (Command::ShapesView, "H"),
             (Command::ParticlesView, "P"),
             (Command::Backplates, "Shift+B"),
             (Command::Manipulators, "Shift+Q"),
             (Command::FrameShape, "T"),
+            (Command::FrameAll, "Shift+T"),
             (Command::Front, "1"),
             (Command::Right, "3"),
             (Command::Top, "7"),
@@ -1382,6 +1733,10 @@ mod tests {
             (Command::OrbitLeft, "4"),
             (Command::OrbitRight, "6"),
             (Command::PanUp, "Ctrl+Shift+8"),
+            (Command::FitGraph, "F"),
+            (Command::SearchGraph, "Ctrl+F"),
+            (Command::AddNode, "Shift+A"),
+            (Command::GroupNodes, "Ctrl+G"),
             (Command::ZoomIn, "+"),
             (Command::ZoomOut, "-"),
             (Command::Roll, "9"),

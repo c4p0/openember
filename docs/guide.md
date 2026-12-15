@@ -439,6 +439,14 @@ no network calls and collects no data. `OPENEMBER_CPU=1` is optional.
 - **Scene JSON**: version 1, with all simulation fields, the render look and
   the preset name. Four presets ship: `plume`, `explosion`, `candle`,
   `chimney`.
+- **Keymap and preferences**: the small user settings file holds the sparse
+  `keys` map and the seven preference rows; each `.ember` project holds the
+  full keymap and the same preference object. See
+  [docs/FORMATS.md](FORMATS.md).
+- **Render farm**: a sequencer JSON file names frames, resolution, camera keys
+  and output names; a job JSON file names the project, frames, output and
+  format. See [docs/FORMATS.md](FORMATS.md) and
+  [docs/RENDER-FARM.md](RENDER-FARM.md).
 
 ## Resolution and quality
 
@@ -473,7 +481,53 @@ OPENEMBER_QUALITY=low OPENEMBER_PRESET=chimney_smoke ./target/release/openember 
 ```
 
 `OPENEMBER_QUALITY=low|medium|high|ultra` sets the level at startup and wins
-over the preset's own resolution.
+over the preset's own resolution. `OPENEMBER_PROJECT=path.ember` opens a
+project before the shot, so any example can be captured through the app path.
+
+## Keybindings and preferences
+
+Open **Edit > Keybindings…** for the editable key map. Every action is in one
+table, grouped by section. Type in the search box to find an action by name,
+purpose or key. **Conflicts only** shows actions that share a key. A conflict
+is drawn in red and the line above the table names both actions and the key,
+for example `Conflict: Play / Pause and Move both use Space`. To rebind, click
+the key button, press the new key, and press Escape to cancel. **Reset** puts
+one action back on its EmberGen key; **Reset all to defaults** restores the
+whole map.
+
+The defaults follow the EmberGen documentation: Space play/pause, R reset, Z
+step, Left/Right previous and next key, L loop, Shift+F frames/seconds, M
+simulation, U unlit, B bounds, H shapes, Shift+B backplates, Shift+Q
+manipulators, Ctrl+1/2/3 viewport quality, T focus active shape, numpad views
+and orbit, Ctrl+F graph search, F frame the graph, Ctrl+G group, Delete/Backspace
+delete, Ctrl+N new, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as, Ctrl+E
+export, Ctrl+Z undo, Ctrl+Y and Ctrl+Shift+Z redo, Ctrl+P parameter palette,
+Ctrl+Shift+P recent projects and Ctrl+Q quit. Where the EmberGen docs give no
+key, OpenEmber uses a clear key that does not collide: Home and End scrub to
+the start and end, Shift+T frames all, G toggles the floor grid, W toggles the
+wireframe mask, A cycles the AOV pass, Shift+A opens the add-node menu, ` opens
+the curve editor. The numpad cannot be told from the number row here, so Move,
+Rotate and Scale use Shift+8, Shift+9 and Shift+0, and pan uses Ctrl+Shift with
+the numpad arrows.
+
+Open **Edit > Preferences…** for the editor rows:
+
+| row | default | what it does |
+| --- | --- | --- |
+| Timeline unit | Frames | the timeline clock shows frames or seconds |
+| Timeline frame rate | 60 fps | the frame rate the timeline simulates at |
+| Autosave interval | 5 minutes | minutes between recovery autosaves; 0 turns it off |
+| Autosave folder | `autosave` | folder recovery `.ember` files are written into |
+| Default project folder | `projects` | starting folder of the Open and Save project dialogs |
+| Undo depth | 100 actions | graph edits that can be undone |
+| UI scale | 1.00x | scale of all text and icons, 0.75x to 2.00x |
+
+Every row saves at once to the small user settings file
+(`~/.local/share/openember/settings.json` on Linux). **Reset to defaults**
+restores the EmberGen values. The key map and the preferences also go into each
+`.ember` project, so two users can keep different maps; opening a project
+restores its map and rows and writes them to the user settings file. The file
+layout is in [docs/FORMATS.md](docs/FORMATS.md).
 
 ## Performance
 
@@ -489,6 +543,14 @@ and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 | CPU 128³ | 248.3 | 900.5 | 1974.6 |
 | GPU 64³ | 34.7 | 118.2 | 247.3 |
 | CPU 64³ | 32.9 | 122.1 | 294.7 |
+| GPU 256³, before 0.21.0 | 13180.6 | — | — |
+| GPU 256³, after 0.21.0 | 11601.8 | — | — |
+
+The 256³ rows are one full step at 8 pressure iterations on this build machine
+with llvmpipe (LLVM 17.0.6), release build. They are step milliseconds, not a
+60 fps claim. The 0.21.0 change skips a duplicate sanitize pass and keeps the
+look hash and 32³ sums unchanged; full method is in
+[docs/PERFORMANCE.md](PERFORMANCE.md).
 
 Run it yourself:
 
@@ -500,6 +562,17 @@ OPENEMBER_CPU=1 cargo run --release -p openember-cli -- benchmark --matrix
 With no adapter at all, the matrix uses the 32³ CPU fallback for every row.
 With `OPENEMBER_CPU=1` it runs the CPU solver at all three sizes.
 
+## Render farm and node examples
+
+`openember render` (and `openember-cli render`) writes an `.ember` project to
+PNG, EXR or VDB frames with no window. One frame range, a sequencer JSON file
+or a job JSON file can name the frames, resolution, camera keys and output
+names; the frame list, sequencer format and job format are in
+[docs/FORMATS.md](FORMATS.md), and farm shards and determinism are in
+[docs/RENDER-FARM.md](RENDER-FARM.md). Every one of the 45 node kinds has a
+loadable example under `assets/examples/nodes/` with a row in
+[docs/NODES.md](NODES.md).
+
 ## What it does not do yet
 
 - No one has opened an exported VDB in Blender or Houdini. The format passes an
@@ -507,7 +580,9 @@ With `OPENEMBER_CPU=1` it runs the CPU solver at all three sizes.
 - No hardware GPU was measured. All GPU numbers come from software Vulkan.
 - The MCP server is local stdio only: no HTTP transport, auth or multi-client
   support.
-- No image import, no multiple lights, no render farm.
+- No image import and no multiple lights. The render farm does not apply
+  separate Scene nodes, particle sprite drawing or a non-default camera FOV;
+  its CPU fallback is capped at 32³ and skips graph Force nodes.
 - An EXR holds one RGBA colour layer: no named AOVs, no deep samples, and no
   white point baked in (only the exposure).
 - The exporter writes one 128³ field per file, with no animation or velocity

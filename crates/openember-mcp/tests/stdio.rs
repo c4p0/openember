@@ -116,7 +116,7 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
         .map(|command| command.name.to_owned())
         .collect();
     assert_eq!(cli, mcp, "the CLI verbs and MCP tools differ");
-    assert_eq!(mcp.len(), 12);
+    assert_eq!(mcp.len(), openember_core::COMMANDS.len());
 
     let help = openember_core::help_text();
     let help_verbs: Vec<String> = help

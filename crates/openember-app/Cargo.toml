@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 openember-core = { path = "../openember-core" }
+openember-cli = { path = "../openember-cli" }
 openember-gpu.workspace = true
 openember-graph.workspace = true
 openember-mesh.workspace = true

@@ -219,6 +219,10 @@ pub struct GpuSolver {
     emit_origin: [f32; 4],
     emit_phase: u32,
     last_substeps: u32,
+    /// True when the last write to the live fields ended with a sanitize pass
+    /// or only zeroed buffers were written. A step then skips the leading
+    /// sanitize, because the trailing one already guaranteed finite fields.
+    sanitized: bool,
     /// Jacobi sweeps per multigrid level, from the pressure iteration count.
     sweeps: u32,
     pipelines: Pipelines,
@@ -1073,6 +1077,7 @@ impl GpuSolver {
             emit_origin: [0.0; 4],
             emit_phase: 0,
             last_substeps: 1,
+            sanitized: true,
             sweeps: 2,
             pipelines,
             buffers,
@@ -1200,6 +1205,7 @@ impl GpuSolver {
         radius: f32,
         origin: [f32; 4],
     ) {
+        self.sanitized = false;
         self.emit_noise = noise;
         self.emit_heat = heat;
         self.emit_radius = radius;
@@ -1230,7 +1236,9 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("device step"),
             });
-        self.encode_sanitize(&mut encoder);
+        if !self.sanitized {
+            self.encode_sanitize(&mut encoder);
+        }
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
@@ -1238,7 +1246,9 @@ impl GpuSolver {
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.sanitized = true;
+        Ok(())
     }
 
     /// Reduces the maximum speed on the device and reads back that one
@@ -1392,6 +1402,7 @@ impl GpuSolver {
                 found: fuel.len(),
             });
         }
+        self.sanitized = false;
         let cells = self.cells as u64;
         write_field(&self.queue, &self.buffers.scalars.fuel, cells, fuel);
         // Keep the live fuel texture in step with the uploaded field, so a
@@ -1440,7 +1451,9 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("solver substeps"),
             });
-        self.encode_sanitize(&mut encoder);
+        if !self.sanitized {
+            self.encode_sanitize(&mut encoder);
+        }
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
@@ -1448,7 +1461,9 @@ impl GpuSolver {
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.sanitized = true;
+        Ok(())
     }
 
     /// Copies density, temperature and velocity back into a volume.
@@ -2413,6 +2428,7 @@ impl GpuSolver {
     }
 
     fn upload_volume(&mut self, vol: &Volume) {
+        self.sanitized = false;
         let cells = self.cells as usize;
         for host in [&mut self.host_x, &mut self.host_y, &mut self.host_z] {
             host.resize(cells, 0.0);
@@ -2863,7 +2879,9 @@ impl Solver for GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("solver step"),
             });
-        self.encode_sanitize(&mut encoder);
+        if !self.sanitized {
+            self.encode_sanitize(&mut encoder);
+        }
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
@@ -2872,6 +2890,7 @@ impl Solver for GpuSolver {
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
             .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.sanitized = true;
 
         let result = self
             .read_volume()

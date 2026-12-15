@@ -307,3 +307,151 @@ volume and grades it with the new path.
 
 Three collider presets ship: `smoke_wall`, `smoke_block` and `floor_mask`,
 from `presets::graph_preset(name)`.
+
+## Keymap and preferences
+
+### User settings file
+
+The small user settings file is `~/.local/share/openember/settings.json` on
+Linux (`$XDG_DATA_HOME/openember/settings.json` when `XDG_DATA_HOME` is set).
+It holds favourites, use counts, recent files, panel splits, Scene-view
+options, the sparse `keys` map and the complete `preferences` object:
+
+```json
+{
+  "keys": {
+    "play_pause": "Space",
+    "move_tool": "Shift+8"
+  },
+  "preferences": {
+    "timeline_unit": "frames",
+    "frame_rate": 60,
+    "autosave_interval": 5,
+    "autosave_folder": "autosave",
+    "default_project_folder": "projects",
+    "undo_depth": 100,
+    "ui_scale": 1.0
+  }
+}
+```
+
+- `keys` holds only commands rebound away from the EmberGen default. The key
+text is `Ctrl+`, `Shift+`, `Alt+` modifiers plus a key name such as `Space`,
+`Enter`, `1` or `A`, for example `Ctrl+Shift+Z`.
+- `preferences.timeline_unit` is `frames` or `seconds`. `frame_rate` is the
+timeline simulation rate in frames per second (default 60). `autosave_interval`
+is minutes between recovery autosaves; 0 turns autosave off. `autosave_folder`
+is the folder for recovery `.ember` files; an empty value uses the data-folder
+`autosave` folder. `default_project_folder` is the folder the Open and Save
+dialogs start in. `undo_depth` is the number of graph edits that can be undone
+(1 to 500). `ui_scale` is 0.75 to 2.00 and scales text and icons.
+- Every field has a default. A settings file written before 0.21.0 loads with
+the defaults above and keeps its other fields.
+
+### Project file fields
+
+A 0.21.0 `ember-project` file adds two optional top-level fields:
+
+```json
+"keymap": {
+  "play_pause": "Space",
+  "move_tool": "Shift+8"
+},
+"preferences": {
+  "timeline_unit": "frames",
+  "frame_rate": 60,
+  "autosave_interval": 5,
+  "autosave_folder": "autosave",
+  "default_project_folder": "projects",
+  "undo_depth": 100,
+  "ui_scale": 1.0
+}
+```
+
+`keymap` in a project is the full map, all 64 command ids to key text. It is
+not sparse: a project carries the whole map so two users can open the same file
+on different machines and see the same keys. `preferences` is the same object
+as in the user settings file. Missing fields take their defaults. The project
+format version stays **4** because the additions are optional and old files
+load unchanged; an old project with an empty `keymap` keeps the user's current
+map, and an old project with no `preferences` restores the EmberGen defaults.
+Opening a project applies its `keymap` and `preferences` and writes them to the
+user settings file; saving a project writes the current map and rows.
+
+## Render farm files
+
+### Sequencer JSON
+
+`openember render` (or `openember-cli render`) loads an `.ember` project with
+`Project::parse_json`, compiles its graph with `compile_with_root`, and
+simulates from frame 0 with the Simulation node's `1 / frame_rate` step. Frame
+`N` is the state after simulation steps `0..=N`; frames are inclusive, sorted
+and de-duplicated. A sequence file is a JSON object:
+
+```json
+{
+  "name": "farm",
+  "frames": [0, 1, 2],
+  "resolution": "160x90",
+  "camera": [
+    { "frame": 0, "yaw": 0.0, "pitch": 0.0, "zoom": 1.0 },
+    { "frame": 2, "yaw": 0.2, "pitch": 0.1, "zoom": 1.1 }
+  ],
+  "output": { "name": "farm", "pattern": "farm_{frame:04}.{ext}" }
+}
+```
+
+- `frames` is an array of frame numbers or a string range (`"0..120"`, comma
+  lists allowed).
+- `resolution` is `"WIDTHxHEIGHT"` or `[width, height]`; a missing value uses
+  the project export size.
+- `camera` is an optional list of keys, one per frame or sparse. `yaw` and
+  `pitch` are radians and `zoom` is the camera distance multiplier; missing
+  fields take the project camera (`render.yaw`, `render.pitch`, `render.zoom`).
+  Between two keys values interpolate linearly; before the first and after the
+  last key the nearest key holds. A `camera` list in a job overrides one in the
+  sequence and the sequence overrides the project camera. The offscreen
+  renderer applies yaw, pitch and zoom through the same orbit and zoom controls
+  as the viewport.
+- `output` is an object with `name` and `pattern`, or a string pattern. `name`
+  and `pattern` can also appear at the top level.
+- `output.pattern` supports `{name}`, `{ext}`, `{frame}` and `{frame:0N}`
+  (zero-padded to N digits). Without `{ext}` the format extension is added.
+  The default pattern is `{name}_{frame:04}.{ext}`. The default name is the job
+  name, sequence name, project export name, document name, then `frame`.
+- `bit_depth` (16 or 32 for EXR, default 32) and `samples` (default 8) may be
+  set in the sequence.
+
+### Job JSON
+
+A job file is one JSON object:
+
+```json
+{
+  "project": "../shots/plume.ember",
+  "sequence": "seq.json",
+  "frame": "0..39",
+  "out": "frames/shard_000",
+  "format": "png",
+  "resolution": "320x180",
+  "bit_depth": 32,
+  "samples": 8,
+  "name": "plume",
+  "pattern": "plume_{frame:04}.{ext}",
+  "camera": [ { "frame": 0, "yaw": 0.0, "pitch": 0.0, "zoom": 1.0 } ]
+}
+```
+
+- `project` is required. `sequence` is optional.
+- `frame` is a range string (`0..120`, comma lists allowed) or `frames` is an
+  array of frame numbers. An explicit CLI `--frame` wins.
+- `out` is the output folder, relative to the job file's folder when given in
+  the job. `format` is `png` (default), `exr` or `vdb`.
+- `resolution` is `WIDTHxHEIGHT` or `[width, height]`. `bit_depth`, `samples`,
+  `name`, `pattern` and `camera` are optional.
+- Relative paths in a job file (`project`, `sequence`, `out`) resolve against
+  the folder that holds the job file. CLI flag paths resolve against the
+  current directory. CLI flags override job fields.
+- `--json` prints one result object on success; progress lines go to stderr
+  in that mode and to stdout in text mode. Exit code is 0 on success and 1
+  with one `error:` line on bad input. See [RENDER-FARM.md](RENDER-FARM.md).

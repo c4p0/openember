@@ -49,6 +49,13 @@ CommandSpec {
 and `--help` use this table; they do not keep a second copy. `MAX_VOXELS` is
 2,097,152 (128³).
 
+The `render` command is the headless farm path. It takes `--project`,
+`--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`,
+`--resolution`, `--bit-depth` and `--samples`. It prints one progress line per
+frame and exits 0 on success or 1 on bad input. The sequencer and job formats
+are in [FORMATS.md](FORMATS.md); farm sharding and determinism are in
+[RENDER-FARM.md](RENDER-FARM.md).
+
 ## Output contract
 
 Success, exit 0:

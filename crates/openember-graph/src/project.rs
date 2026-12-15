@@ -43,6 +43,110 @@ pub struct Project {
     pub render: ProjectRender,
     /// The export window.
     pub export: ProjectExport,
+    /// The key bindings of this project: command id to key text. An empty
+    /// map keeps the user's current keymap, so older files never clear it.
+    pub keymap: BTreeMap<String, String>,
+    /// The editor preferences of this project.
+    pub preferences: Preferences,
+}
+
+/// The unit the timeline clock shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimelineUnit {
+    /// Whole frames, as EmberGen opens.
+    #[default]
+    Frames,
+    /// Seconds, from the frame rate.
+    Seconds,
+}
+
+impl TimelineUnit {
+    /// Both choices, in menu order.
+    pub const ALL: [Self; 2] = [Self::Frames, Self::Seconds];
+
+    /// The word shown in the Preferences window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Frames => "Frames",
+            Self::Seconds => "Seconds",
+        }
+    }
+}
+
+/// The editor preferences. Each row is saved in the user settings file and
+/// in a project file; the defaults are EmberGen's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preferences {
+    /// Unit shown by the timeline clock.
+    pub timeline_unit: TimelineUnit,
+    /// Frames per second the timeline simulates at.
+    pub frame_rate: u32,
+    /// Minutes between recovery autosaves. Zero turns autosave off.
+    pub autosave_interval: u32,
+    /// Folder recovery autosave files are written into.
+    pub autosave_folder: String,
+    /// Folder the project open and save dialogs start in.
+    pub default_project_folder: String,
+    /// Number of graph edits that can be undone.
+    pub undo_depth: u32,
+    /// Interface scale, from 0.75 to 2.0.
+    pub ui_scale: f32,
+}
+
+impl Preferences {
+    /// Smallest interface scale.
+    pub const UI_SCALE_MIN: f32 = 0.75;
+    /// Largest interface scale.
+    pub const UI_SCALE_MAX: f32 = 2.0;
+    /// Default recovery autosave interval, in minutes.
+    pub const AUTOSAVE_MINUTES: u32 = 5;
+    /// Default undo depth.
+    pub const UNDO_DEPTH: u32 = 100;
+
+    /// Keeps every row in its safe range, so a hand-edited file can never
+    /// put the interface off screen or spin autosave at zero minutes.
+    pub fn normalized(&self) -> Self {
+        let frame_rate = if self.frame_rate == 0 {
+            60
+        } else {
+            self.frame_rate.min(240)
+        };
+        let undo_depth = if self.undo_depth == 0 {
+            1
+        } else {
+            self.undo_depth.min(500)
+        };
+        let ui_scale = if self.ui_scale.is_finite() {
+            self.ui_scale.clamp(Self::UI_SCALE_MIN, Self::UI_SCALE_MAX)
+        } else {
+            1.0
+        };
+        Self {
+            timeline_unit: self.timeline_unit,
+            frame_rate,
+            autosave_interval: self.autosave_interval.min(240),
+            autosave_folder: self.autosave_folder.trim().to_string(),
+            default_project_folder: self.default_project_folder.trim().to_string(),
+            undo_depth,
+            ui_scale,
+        }
+    }
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            timeline_unit: TimelineUnit::Frames,
+            frame_rate: 60,
+            autosave_interval: Self::AUTOSAVE_MINUTES,
+            autosave_folder: "autosave".to_string(),
+            default_project_folder: "projects".to_string(),
+            undo_depth: Self::UNDO_DEPTH,
+            ui_scale: 1.0,
+        }
+    }
 }
 
 /// The render choices: which pass is shown, what each pass writes, and where
@@ -144,6 +248,8 @@ impl Default for Project {
             document: Document::default(),
             render: ProjectRender::default(),
             export: ProjectExport::default(),
+            keymap: BTreeMap::new(),
+            preferences: Preferences::default(),
         }
     }
 }
@@ -292,6 +398,16 @@ mod tests {
         project.export.end = 12;
         project.export.folder = "exports".to_string();
         project
+            .keymap
+            .insert("play_pause".to_string(), "Ctrl+Space".to_string());
+        project.preferences.timeline_unit = TimelineUnit::Seconds;
+        project.preferences.frame_rate = 30;
+        project.preferences.autosave_interval = 12;
+        project.preferences.autosave_folder = "recovery".to_string();
+        project.preferences.default_project_folder = "shots".to_string();
+        project.preferences.undo_depth = 250;
+        project.preferences.ui_scale = 1.25;
+        project
     }
 
     #[test]
@@ -310,6 +426,11 @@ mod tests {
             Some("motion-vector")
         );
         assert_eq!(back.export.format, "exr-layers");
+        assert_eq!(
+            back.keymap.get("play_pause").map(String::as_str),
+            Some("Ctrl+Space")
+        );
+        assert_eq!(back.preferences, project.preferences);
         assert!(!back.is_newer());
     }
 
@@ -342,6 +463,8 @@ mod tests {
         assert_eq!(project.version, PROJECT_VERSION);
         assert_eq!(project.render, ProjectRender::default());
         assert_eq!(project.export, ProjectExport::default());
+        assert!(project.keymap.is_empty());
+        assert_eq!(project.preferences, Preferences::default());
         assert!(project.document.variations.is_empty());
         assert_eq!(project.document.timeline, Timeline::default());
     }

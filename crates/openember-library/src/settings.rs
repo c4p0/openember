@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub use openember_graph::{Preferences, TimelineUnit};
 use serde::{Deserialize, Serialize};
 
 /// One recently opened scene.
@@ -32,6 +33,9 @@ pub struct Settings {
     pub splits: Splits,
     /// What the Scene view shows.
     pub view: ViewSettings,
+    /// The editor preferences: timeline unit and rate, autosave, folders,
+    /// undo depth and interface scale.
+    pub preferences: Preferences,
 }
 
 /// The Scene view options: the toggles of its menu, the transform tool and the
@@ -62,6 +66,8 @@ pub struct ViewSettings {
     pub entity_icons: bool,
     /// True when the three axis dots are drawn in the corner.
     pub camera_gizmo: bool,
+    /// True when the floor grid is drawn under the volume.
+    pub grid: bool,
     /// Render quality: 0 low, 1 medium, 2 high.
     pub quality: u8,
     /// The EmberGen output picked for each render pass, indexed by the pass id:
@@ -106,6 +112,7 @@ impl Default for ViewSettings {
             tool: 0,
             entity_icons: true,
             camera_gizmo: true,
+            grid: false,
             quality: 2,
             pass_kinds: unset_pass_kinds(),
         }
@@ -238,6 +245,36 @@ mod tests {
             settings.view.simulation,
             "the rest of the view keeps its defaults"
         );
+    }
+
+    #[test]
+    fn preferences_round_trip_through_the_settings_file() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.preferences, Preferences::default());
+        settings.preferences.timeline_unit = TimelineUnit::Seconds;
+        settings.preferences.frame_rate = 30;
+        settings.preferences.autosave_interval = 12;
+        settings.preferences.autosave_folder = "recovery".to_string();
+        settings.preferences.default_project_folder = "shots".to_string();
+        settings.preferences.undo_depth = 250;
+        settings.preferences.ui_scale = 1.25;
+        let path = std::env::temp_dir().join(format!(
+            "openember-prefs-{}-{:?}.json",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        settings.save(&path).expect("write the settings file");
+        let back = Settings::load(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(back.preferences, settings.preferences);
+    }
+
+    #[test]
+    fn an_old_settings_file_without_preferences_keeps_the_defaults() {
+        let settings: Settings =
+            serde_json::from_str(r#"{"view":{"quality":1}}"#).expect("old file");
+        assert_eq!(settings.preferences, Preferences::default());
+        assert!(!settings.view.grid, "the floor grid starts off");
     }
 
     #[test]

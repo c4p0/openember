@@ -57,6 +57,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "graph" => ShotView::Graph,
                     "library" => ShotView::Library,
                     "shortcuts" => ShotView::Shortcuts,
+                    "keybindings" => ShotView::Keybindings,
+                    "preferences" => ShotView::Preferences,
                     "tip" => ShotView::Tip,
                     "menu" => ShotView::Menu,
                     "overlays" => ShotView::Overlays,

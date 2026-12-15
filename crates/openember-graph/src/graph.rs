@@ -276,6 +276,21 @@ impl Graph {
         false
     }
 
+    /// Sets the frame rate of the Simulation node. True when there is a
+    /// Simulation node to change.
+    pub fn set_frame_rate(&mut self, frame_rate: f32) -> bool {
+        if !frame_rate.is_finite() || frame_rate <= 0.0 {
+            return false;
+        }
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Simulation(params) = &mut node.kind {
+                params.frame_rate = frame_rate;
+                return true;
+            }
+        }
+        false
+    }
+
     /// The cells and substeps the Simulation node holds, if there is one.
     pub fn simulation_settings(&self) -> Option<(u32, u32)> {
         self.nodes.iter().find_map(|node| match &node.kind {

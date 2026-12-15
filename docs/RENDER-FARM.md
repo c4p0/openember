@@ -1,0 +1,214 @@
+# Headless render farm
+
+`render` turns an `.ember` project into frames with no window. It loads the
+project, compiles the node graph, simulates from frame 0 with the project's
+fixed `1 / frame_rate` step, and writes one file per requested frame. It uses a
+headless GPU device when one exists and falls back to a CPU path when no
+adapter is found.
+
+The command is in `openember-cli` and is also forwarded by the app binary, so
+both forms below work after install:
+
+```sh
+openember render --project x.ember --frame 0..120 --out frames --format png
+openember-cli render --project x.ember --frame 0..120 --out frames --format png
+```
+
+`openember-cli` is the reference binary for a farm because it has no window
+dependencies. From a source checkout:
+
+```sh
+cargo run --release -p openember-cli -- render --project x.ember \
+  --sequence seq.json --out frames --format png
+```
+
+## Direct render
+
+```sh
+# One frame range, default PNG output at the project export size.
+openember-cli render --project plume.ember --frame 0..120 --out frames --format png
+
+# A sequencer file supplies frames, resolution, camera keys and names.
+openember-cli render --project plume.ember --sequence seq.json --out frames --format png
+
+# VDB writes density and temperature; EXR writes linear RGBA (16 or 32 bit).
+openember-cli render --project plume.ember --frame 0..120 --out vdb --format vdb
+openember-cli render --project plume.ember --frame 0..120 --out exr --format exr --bit-depth 16
+```
+
+Flags:
+
+- `--project <x.ember>`: project file to load. A bare graph document also loads.
+- `--sequence <seq.json>`: sequencer file. See the format below.
+- `--frame <range>`: inclusive range such as `0..120`, a single frame `5`, or
+  a comma list of ranges and frames such as `0..39,120..159`. Frames are
+  sorted and duplicates are removed. It overrides frames in a sequence or job.
+- `--out <dir>`: output folder. It is created when missing. Required unless a
+  job file supplies `out`.
+- `--format png|exr|vdb`: output format, default `png`.
+- `--resolution <W>x<H>`: image size for PNG and EXR. It overrides the project
+  export size and the sequence resolution.
+- `--bit-depth 16|32`: bits per channel for EXR, default 32.
+- `--samples <n>`: accumulated samples per PNG or EXR frame on the GPU
+  renderer, default 8. The CPU fallback draws one front projection.
+- `--job <job.json>`: read a job file. Explicit CLI flags override its fields.
+- `--json`: print one JSON result object on stdout. Progress lines then go to
+  stderr; in text mode progress lines go to stdout.
+
+Exit code is `0` when every requested frame was written. Bad input (unknown
+format, reversed frame range, missing project, broken JSON) exits with code
+`1` and one `error:` line on stderr. A bad `--format` or range fails before
+any simulation starts.
+
+Each frame prints one progress line, for example:
+
+```text
+frame 0/120 png 512x288 25712 bytes 6031 ms
+frame 1/120 png 512x288 25912 bytes 4120 ms
+done: 121 frame(s) in 602000 ms on gpu
+```
+
+## Job files
+
+A job file is one JSON object. It describes one run:
+
+```json
+{
+  "project": "../shots/plume.ember",
+  "sequence": "seq.json",
+  "frame": "0..39",
+  "out": "frames/shard_000",
+  "format": "png",
+  "resolution": "320x180",
+  "bit_depth": 32,
+  "samples": 8,
+  "name": "plume",
+  "pattern": "plume_{frame:04}.{ext}",
+  "camera": [
+    { "frame": 0, "yaw": 0.0, "pitch": 0.0, "zoom": 1.0 }
+  ]
+}
+```
+
+- `project` is required. `sequence` is optional.
+- `frame` is a range string (`0..120`, comma lists allowed) or `frames` is an
+  array of frame numbers. An explicit `--frame` on the command line wins.
+- `out` is the output folder. It is relative to the job file's folder.
+- `format` is `png`, `exr` or `vdb`.
+- `resolution` is `WIDTHxHEIGHT` or `[width, height]`.
+- `bit_depth`, `samples`, `name`, `pattern` and `camera` are optional.
+- Relative paths in a job file (`project`, `sequence`, `out`) resolve against
+  the folder that holds the job file, not the current directory. A CLI flag
+  path resolves against the current directory.
+
+## Sequencer file
+
+```json
+{
+  "name": "plume",
+  "frames": [0, 1, 2],
+  "resolution": "160x90",
+  "camera": [
+    { "frame": 0, "yaw": 0.0, "pitch": 0.0, "zoom": 1.0 },
+    { "frame": 1, "yaw": 0.1, "pitch": 0.05, "zoom": 1.05 },
+    { "frame": 2, "yaw": 0.2, "pitch": 0.10, "zoom": 1.10 }
+  ],
+  "output": {
+    "name": "farm",
+    "pattern": "farm_{frame:04}.{ext}"
+  }
+}
+```
+
+- `frames` is an array of frame numbers, or a string range like `"0..120"`
+  (inclusive, comma lists allowed).
+- `resolution` is `WIDTHxHEIGHT` or `[width, height]`. Missing means the
+  project export size.
+- `camera` is an optional list of keys, one per frame or sparse. `yaw` and
+  `pitch` are radians and `zoom` is the camera distance multiplier; missing
+  fields take the project camera (`render.yaw`, `render.pitch`,
+  `render.zoom`). Between two keys values interpolate linearly; before the
+  first and after the last key the nearest key holds. A `camera` list in a job
+  overrides one in the sequence and the project camera. The offscreen renderer
+  applies yaw, pitch and zoom through the same orbit and zoom controls as the
+  viewport.
+- `output` is an object with `name` and `pattern`, or a string pattern.
+  `name` and `pattern` can also appear at the top level.
+- `output.pattern` understands `{name}`, `{ext}`, `{frame}` and `{frame:0N}`
+  (zero-padded to N digits). Without `{ext}`, the format extension is added.
+  The default pattern is `{name}_{frame:04}.{ext}`. The default name is the
+  job name, sequence name, project export name, document name, then `frame`.
+- `bit_depth` and `samples` may be set in the sequence like in a job file.
+
+Frame numbers are inclusive. Frame `N` is the state after simulation steps
+`0..=N` (frame 0 is the first simulated frame, not an empty volume). All
+requested frames come from one run: the simulation steps forward from 0 to
+the highest requested frame and only the requested frames are written. A
+second run of the same job starts again from an empty volume and produces the
+same frames.
+
+## Determinism
+
+Deterministic on the same machine, backend and driver:
+
+- The simulation step is fixed at `1 / frame_rate` from the project's
+  Simulation node; there is no wall-clock time and no random source at run
+  time. Emitter particle seeds and turbulence seeds come from the project.
+- The frame list is sorted and de-duplicated, and output names are a pure
+  function of the pattern and frame number. No timestamp or temporary path is
+  written into a PNG or EXR file.
+- PNG bytes are byte-for-byte identical for the same project, sequence, format
+  and render resolution on the same backend. The test
+  `crates/openember-cli/tests/render_farm.rs` renders three frames twice and
+  compares every PNG byte for byte.
+- The CPU fallback is single-threaded in its solver path and deterministic.
+  It simulates at up to 32³ and renders the front projection (the same image
+  as `render still` fallback). It applies emitters, particles, bursts, masks
+  and colliders, but not graph Force nodes and not the GPU look renderer;
+  camera yaw and pitch do not change the front projection. Use a GPU device
+  for full look and Force parity.
+
+Not deterministic across machines:
+
+- Different GPU vendors, drivers, or software vs hardware Vulkan can differ by
+  a few low bits in PNG or EXR pixels because floating-point rounding and
+  texture filtering order differ. A farm should keep one backend per shot or
+  accept per-machine variation.
+- A project that reads external mesh or camera files renders what those files
+  hold; changing a file between runs changes the output.
+- Files written in parallel are independent, so folder listing order is not
+  deterministic; file names and each file's bytes are.
+- Changing the project, sequence, format, bit depth, resolution, sample count
+  or renderer version is a new render.
+
+## Running a farm
+
+One job per shard. Give each shard a non-overlapping frame range and its own
+output folder:
+
+```sh
+# Four shards of 121 frames: 0..120 split into 0..30, 31..60, 61..90, 91..120.
+for start in 0 31 61 91; do
+  end=$((start + 29)); [ "$start" = 91 ] && end=120
+  openember-cli render --job "jobs/shot_${start}.json" > "logs/shot_${start}.log" 2>&1 &
+done
+wait
+```
+
+Each `jobs/shot_<start>.json` names the same project and sequence, sets its
+own `frame` range and sets `out` to `frames/shard_<start>`. Every shard steps
+the simulation from frame 0 up to its own frames, so shards do not depend on
+each other and can run in any order or on any machine. Stepping from 0 and
+discarding earlier frames is the cost of sharding without a snapshot file; a
+shard that starts late does more solver work than one that starts early.
+
+If all frames are wanted, one job can render the whole range and a farm queue
+can hand each job file to a worker. Collect the frame files from all shard
+folders into one sequence after the workers exit. A worker that exits with
+code 1 wrote no further frames from that defect onward; logs show the last
+frame line before the error.
+
+A minimal farm manifest is a folder of job JSON files plus a launcher that
+runs `openember-cli render --job <job>` for each and checks the exit code.
+No window, display server or GPU window is opened. `OPENEMBER_CPU=1` forces
+the CPU fallback for a worker with no adapter.

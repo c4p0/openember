@@ -152,6 +152,8 @@ pub fn apply(view: &mut ViewSettings, command: Command) -> bool {
         Command::SimulationView => view.simulation = !view.simulation,
         Command::Unlit => view.unlit = !view.unlit,
         Command::BoundingBox => view.bounds = !view.bounds,
+        Command::Grid => view.grid = !view.grid,
+        Command::Wireframe => view.masking = !view.masking,
         Command::ShapesView => view.shapes = !view.shapes,
         Command::ParticlesView => view.particles = !view.particles,
         Command::Backplates => {
@@ -202,8 +204,10 @@ pub enum Field {
     Particles,
     /// The camera backplate.
     Backplates,
-    /// The voxel mask.
+    /// The voxel mask wireframe.
     Masking,
+    /// The floor grid.
+    Grid,
     /// The transform handles.
     Manipulators,
     /// The transform tool.
@@ -285,7 +289,8 @@ pub fn menu_rows(view: &ViewSettings) -> Vec<Row> {
                 Some("no backplate")
             },
         },
-        plain("Masking", Field::Masking, view.masking),
+        toggle("Masking", Field::Masking, Command::Wireframe, view.masking),
+        toggle("Grid", Field::Grid, Command::Grid, view.grid),
         toggle(
             "Manipulators",
             Field::Manipulators,
@@ -333,6 +338,7 @@ pub fn click(view: &mut ViewSettings, row: &Row) {
         Field::Particles => view.particles = !view.particles,
         Field::Backplates => view.backplates = !view.backplates,
         Field::Masking => view.masking = !view.masking,
+        Field::Grid => view.grid = !view.grid,
         Field::Manipulators => view.manipulators = !view.manipulators,
         Field::EntityIcons => view.entity_icons = !view.entity_icons,
         Field::CameraGizmo => view.camera_gizmo = !view.camera_gizmo,
@@ -517,6 +523,35 @@ pub fn shapes_to_draw(
         let stroke = Stroke::new(1.0, theme::muted());
         for [from, to] in bounds_lines(scene.grid) {
             line(from, to, stroke, &mut out);
+        }
+    }
+    if view.grid {
+        // A floor grid under the box, drawn in the same camera as the volume.
+        let stroke = Stroke::new(1.0, theme::line());
+        let cell = scene.grid.cell_size;
+        let low = Vec3::splat(-0.5 * cell);
+        let high = Vec3::new(
+            (scene.grid.size[0] as f32 - 0.5) * cell,
+            low.y,
+            (scene.grid.size[2] as f32 - 0.5) * cell,
+        );
+        let steps = 8;
+        for index in 0..=steps {
+            let t = index as f32 / steps as f32;
+            let x = low.x + (high.x - low.x) * t;
+            let z = low.z + (high.z - low.z) * t;
+            line(
+                Vec3::new(x, low.y, low.z),
+                Vec3::new(x, low.y, high.z),
+                stroke,
+                &mut out,
+            );
+            line(
+                Vec3::new(low.x, low.y, z),
+                Vec3::new(high.x, low.y, z),
+                stroke,
+                &mut out,
+            );
         }
     }
     // One box per extra grid the grid list has its box on for, so a half grid
@@ -757,6 +792,8 @@ mod tests {
             ),
             (Command::Unlit, |v: &ViewSettings| v.unlit),
             (Command::BoundingBox, |v: &ViewSettings| v.bounds),
+            (Command::Grid, |v: &ViewSettings| v.grid),
+            (Command::Wireframe, |v: &ViewSettings| v.masking),
             (Command::ShapesView, |v: &ViewSettings| v.shapes),
             (Command::Manipulators, |v: &ViewSettings| v.manipulators),
         ] {

@@ -10,7 +10,8 @@ impl Canvas {
     /// Remembers the graph before an edit.
     pub fn snapshot(&mut self, document: &Document) {
         self.undo.push(document.graph.clone());
-        if self.undo.len() > 64 {
+        let limit = self.undo_limit.max(1);
+        while self.undo.len() > limit {
             self.undo.remove(0);
         }
         self.redo.clear();

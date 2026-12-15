@@ -1,5 +1,6 @@
 //! Building the state: the window, the device and the first scene.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use openember_gpu::Gpu;
@@ -40,6 +41,24 @@ impl State {
             ShotView::Shortcuts => {
                 app.shortcuts.open = true;
                 app.shortcuts.query = "".to_string();
+            }
+            ShotView::Keybindings => {
+                // The picture starts from the EmberGen defaults, then makes one
+                // conflict in memory so the red rows and both action names show.
+                app.keys = crate::shortcuts::KeyMap::default();
+                app.keys.set(
+                    crate::shortcuts::Command::MoveTool,
+                    crate::shortcuts::Command::PlayPause.default_binding(),
+                );
+                app.shortcuts.open = true;
+                app.shortcuts.query = "".to_string();
+                app.shortcuts.conflicts_only = true;
+                app.shortcuts.capture = None;
+            }
+            ShotView::Preferences => {
+                app.library.settings.preferences = openember_graph::Preferences::default();
+                app.apply_preferences();
+                app.preferences_ui.open = true;
             }
             ShotView::Tree => {
                 app.mode = ViewMode::Graph;
@@ -772,6 +791,8 @@ impl State {
             library,
             keys,
             shortcuts: crate::shortcuts::ShortcutsUi::default(),
+            preferences_ui: crate::preferences::PreferencesUi::default(),
+            autosave_clock: std::time::Instant::now(),
             hover: None,
             layout,
             info_tab: crate::app::InfoTab::Properties,
@@ -790,6 +811,7 @@ impl State {
             tracker: crate::node_details::Tracker::default(),
             graph_rect: None,
         };
+        app.apply_preferences();
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;
             app.document.graph.set_render_pass(pass.name());
@@ -807,6 +829,13 @@ impl State {
             && let Err(error) = app.apply_graph_preset(&name)
         {
             eprintln!("openember: cannot load {name}: {error}");
+        }
+        // A capture can open any .ember project, so every example can be
+        // checked through the same load and render path the window uses.
+        if let Ok(path) = std::env::var("OPENEMBER_PROJECT")
+            && let Err(error) = app.open_project(PathBuf::from(path))
+        {
+            eprintln!("openember: cannot open project: {error}");
         }
         // A capture can open the export panel on the multi-layer choice, so a
         // still shows what a user gets in one file. It runs after the preset,

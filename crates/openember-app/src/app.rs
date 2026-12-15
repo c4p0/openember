@@ -131,8 +131,13 @@ pub(crate) struct State {
     pub(crate) show_stats: bool,
     /// One key map for the whole app, with the EmberGen bindings.
     pub(crate) keys: crate::shortcuts::KeyMap,
-    /// The Shortcuts window.
+    /// The Keybindings window.
     pub(crate) shortcuts: crate::shortcuts::ShortcutsUi,
+    /// The Preferences window.
+    pub(crate) preferences_ui: crate::preferences::PreferencesUi,
+    /// When the last recovery autosave ran; the Preferences row sets the
+    /// interval.
+    pub(crate) autosave_clock: std::time::Instant,
     /// Where the pointer is, for a headless shot that shows a hover tip.
     pub(crate) hover: Option<egui::Pos2>,
     /// True when the view menu is drawn open, for a headless shot.
@@ -264,6 +269,10 @@ pub(crate) enum ShotView {
     Library,
     /// The Shortcuts window, open on its list.
     Shortcuts,
+    /// The Keybindings window with a conflict listed in red.
+    Keybindings,
+    /// The Preferences window with every row.
+    Preferences,
     /// The viewport with the pointer over a button that has a key.
     Tip,
     /// The Scene tab with its view menu open.
@@ -338,6 +347,8 @@ pub(crate) struct DrawOut {
     pub(crate) graph_changed: bool,
     /// True when a key was rebound or reset, so the settings file needs it.
     pub(crate) keys_changed: bool,
+    /// True when a preference changed or Reset was clicked.
+    pub(crate) preferences_changed: bool,
     /// The row a palette picked this frame.
     pub(crate) palette_action: Option<crate::palette::Action>,
     /// What the Project manager asked for this frame.
@@ -472,7 +483,22 @@ impl Default for MenuState {
 
 impl MenuState {
     pub(crate) fn open(&mut self, kind: DialogKind) {
+        self.open_in(kind, "projects");
+    }
+
+    /// Opens a dialog with its starting path inside `folder`. The project
+    /// open and save rows use the Default project folder preference.
+    pub(crate) fn open_in(&mut self, kind: DialogKind, folder: &str) {
         self.dialog = Some(kind);
-        self.path = kind.default_path().to_owned();
+        self.path = match kind {
+            DialogKind::SaveProject | DialogKind::OpenProject => {
+                let folder = crate::preferences::resolved_folder(
+                    folder,
+                    std::path::PathBuf::from("projects"),
+                );
+                folder.join("untitled.ember").display().to_string()
+            }
+            _ => kind.default_path().to_owned(),
+        };
     }
 }

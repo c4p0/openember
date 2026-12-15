@@ -2,6 +2,79 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.21.0] — 2026-12-15
+
+Keybindings and preferences are editable and saved, the headless render farm
+and sequencer are real commands, every node kind has an example and a docs row,
+and a duplicate solver pass was removed. The old look hash
+`0x2307701e2c7e1cc0`, 32³ sums `2392.1367 / -44307.55`, slab and in-place gates
+are unchanged; old `.ember` files still load.
+
+### Added
+
+- **Keybinding editor.** One table for all 64 actions with EmberGen defaults,
+  search by action, purpose or key, a **Conflicts only** filter, red conflict
+  rows and a summary that names both actions and the shared key, click-to-capture
+  rebind, reset one and reset all. New rows cover grid, wireframe, AOV, frame
+  all, scrub start/end, add node, group, export and the curve editor. New
+  project is Ctrl+N and recent projects is Ctrl+Shift+P, as EmberGen binds them.
+- **Preferences.** Timeline unit (frames/seconds), timeline frame rate (60),
+  autosave interval (5 minutes) and folder, default project folder, undo depth
+  (100) and a UI scale slider (0.75–2.00). Each row saves at once to the user
+  settings file, survives a restart and has **Reset to defaults**.
+- **Project keymap and preferences.** A project saves the full keymap and the
+  preference rows; opening it restores both and writes the user settings file.
+  The additions are optional, so the project format stays version 4 and old
+  files load with defaults.
+- **Headless render farm.** `openember render` and `openember-cli render` load
+  an `.ember` project, simulate from frame 0 at the project frame rate and write
+  PNG, EXR or VDB frames from `--frame 0..120`, `--sequence seq.json` or
+  `--job job.json`, with `--out`, `--format`, `--resolution`, `--bit-depth` and
+  `--samples`. Progress lines print per frame and the exit code is 0 on success
+  and 1 on bad input. The sequencer has frames, resolution, camera keys per
+  frame and output names; the job file names the project, frames, output and
+  format. PNG frames match byte for byte on a second run on the same backend.
+- **Node examples and docs.** One loadable `.ember` project for each of the 45
+  node kinds under `assets/examples/nodes/`, one row each in `docs/NODES.md`
+  with what the node does, its inputs, outputs and viewport look, and a test
+  that all 45 parse, contain their node kind and compile.
+- **Docs.** `docs/RENDER-FARM.md`, the keymap/preferences and render farm
+  sections of `docs/FORMATS.md`, a keybindings/preferences section in
+  `docs/guide.md`, and the 256³ before/after table in `docs/PERFORMANCE.md`.
+
+### Changed
+
+- **One sanitize pass fewer.** A step skips the leading sanitize when the last
+  write already ended with one; external writes still mark the fields dirty.
+  At 256³ on llvmpipe (LLVM 17.0.6, 8 pressure iterations, 1 substep) the mean
+  step fell from 13180.6 ms to 11601.8 ms, and frames/s at one step per frame
+  rose from 0.0759 to 0.0862. This is a software-device measurement, not a
+  hardware or 60 fps claim.
+
+### Tests
+
+- `crates/openember-cli/tests/render_farm.rs`: three-frame sequencer run twice,
+  output names, PNG sizes and byte-for-byte match; VDB and EXR output; job file
+  path; bad input exit codes. Passes with the CPU fallback and with lavapipe.
+- `crates/openember-graph/tests/node_examples.rs`: all 45 examples load,
+  contain their node kind and compile. All 45 also opened through the app's
+  `OPENEMBER_PROJECT` headless hook and wrote a 320x180 shot.
+- App tests for the keymap conflict pair, reset, project round-trip and
+  preferences restart; library and project round-trip tests.
+- Golden look hash, 32³ sums, slab and in-place gates pass after the solver
+  change.
+
+### Notes
+
+- **Open rows:** Ctrl+H note, Shift+click node toggle/multi-select and exact
+  numpad 8/9/10 transform tools; separate Scene-node look, particle sprite
+  drawing, non-default camera FOV and full Force parity on the CPU fallback in
+  the render farm; hardware GPU, 30 fps at 256³ and 512³. Reasons are in
+  `docs/ROADMAP.md`.
+- Screenshots: `assets/screenshots/ui_keybindings_021.png` (Conflicts only,
+  two red rows and the named conflict) and `ui_preferences_021.png` (all seven
+  rows and the UI scale slider).
+
 ## [0.20.0] — 2026-12-15
 
 Particle parity is closed for emission, forces on particles and sprite render.

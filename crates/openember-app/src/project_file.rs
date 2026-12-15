@@ -27,6 +27,8 @@ impl State {
                 zoom: self.ui.zoom,
             },
             export: export_to_file(self.export.settings()),
+            keymap: self.keys.to_map(),
+            preferences: self.library.settings.preferences.clone(),
             ..Project::default()
         }
     }
@@ -59,6 +61,16 @@ impl State {
         self.ui.pitch = project.render.pitch;
         self.ui.zoom = project.render.zoom;
         self.export.set_settings(export_from_file(&project.export));
+        // A project keeps its own keymap and preferences, so two users can
+        // keep different maps. An older project has no keymap entries and
+        // keeps the current map; its preferences take the EmberGen defaults.
+        if !project.keymap.is_empty() {
+            self.keys = crate::shortcuts::KeyMap::from_settings(&project.keymap);
+            self.library.settings.keys = self.keys.to_settings();
+        }
+        self.library.settings.preferences = project.preferences.normalized();
+        self.library.save_settings();
+        self.apply_preferences();
         self.document_path = Some(path.clone());
         let variations = self.document.variations.len();
         Ok(format!(

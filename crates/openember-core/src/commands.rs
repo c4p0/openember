@@ -320,6 +320,68 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "render",
+        summary: "Render frames of an .ember project headlessly from a sequence or a job file.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--project",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: ".ember project file to load.",
+            },
+            FlagSpec {
+                name: "--frame",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Inclusive frame range such as 0..120, or a comma list of ranges.",
+            },
+            FlagSpec {
+                name: "--sequence",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Sequencer JSON file with frames, resolution, camera keys and output names.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Output folder for the rendered frame files.",
+            },
+            FlagSpec {
+                name: "--format",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Output format: png, exr or vdb (default png).",
+            },
+            FlagSpec {
+                name: "--job",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Job JSON file; other flags override its fields.",
+            },
+            FlagSpec {
+                name: "--resolution",
+                kind: Some(ArgKind::Size),
+                default: None,
+                help: "Image size WIDTHxHEIGHT for png and exr; overrides the sequence.",
+            },
+            FlagSpec {
+                name: "--bit-depth",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "EXR bits per channel, 16 or 32 (default 32).",
+            },
+            FlagSpec {
+                name: "--samples",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Accumulated samples per png or exr frame (default 8).",
+            },
+        ],
+    },
+    CommandSpec {
         name: "params",
         summary: "List every simulation and render field with its type and default.",
         args: &[],

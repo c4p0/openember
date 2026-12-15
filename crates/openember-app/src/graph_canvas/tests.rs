@@ -35,6 +35,22 @@ fn undo_puts_a_deleted_node_and_its_links_back() {
 }
 
 #[test]
+fn the_undo_limit_follows_the_preference() {
+    let mut document = presets::plume_document();
+    let mut canvas = Canvas {
+        undo_limit: 3,
+        ..Canvas::default()
+    };
+    for _ in 0..5 {
+        canvas.snapshot(&document);
+    }
+    assert!(canvas.undo(&mut document));
+    assert!(canvas.undo(&mut document));
+    assert!(canvas.undo(&mut document));
+    assert!(!canvas.undo(&mut document), "only three edits are kept");
+}
+
+#[test]
 fn the_pointer_finds_the_port_that_takes_the_drag() {
     let mut graph = Graph::default();
     let sim = graph

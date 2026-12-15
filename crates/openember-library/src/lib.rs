@@ -23,6 +23,8 @@ pub use library::Library;
 pub use meta::{Filter, Kind, PresetInfo, Sort};
 pub use recent::{RECENTS_LIMIT, RecentItem, Recents, recents_path, size_text};
 pub use save::{duplicate_title, save_preset, save_preset_in, slug};
-pub use settings::{RecentFile, Settings, presets_folder, settings_path};
+pub use settings::{
+    Preferences, RecentFile, Settings, TimelineUnit, data_folder, presets_folder, settings_path,
+};
 pub use thumb::{render_thumbnail, thumbnail_key, thumbnail_path};
 pub use thumb_batch::{ThumbnailRenderer, render_thumbnails};

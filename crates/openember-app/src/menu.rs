@@ -6,13 +6,16 @@ use crate::app::{DialogKind, MenuState};
 
 /// The menubar of the window: File, Edit and License, then the message line
 /// and the window buttons at the far right.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn menu_bar(
     ui: &mut Ui,
     menu: &mut MenuState,
     library_open: &mut bool,
     shortcuts_open: &mut bool,
+    preferences_open: &mut bool,
     variations_open: &mut bool,
     keys: &crate::shortcuts::KeyMap,
+    default_project_folder: &str,
 ) {
     use crate::shortcuts::{Command, tip};
     ui.horizontal(|ui| {
@@ -30,7 +33,7 @@ pub(crate) fn menu_bar(
                 .on_hover_text(tip(keys, Command::OpenProject, "open a .ember project"))
                 .clicked()
             {
-                menu.open(DialogKind::OpenProject);
+                menu.open_in(DialogKind::OpenProject, default_project_folder);
                 ui.close();
             }
             if ui
@@ -38,7 +41,7 @@ pub(crate) fn menu_bar(
                 .on_hover_text(tip(keys, Command::SaveProject, "save the whole project"))
                 .clicked()
             {
-                menu.open(DialogKind::SaveProject);
+                menu.open_in(DialogKind::SaveProject, default_project_folder);
                 ui.close();
             }
             if ui
@@ -108,8 +111,12 @@ pub(crate) fn menu_bar(
                 ui.close();
             }
             ui.separator();
-            if ui.button("Shortcuts…").clicked() {
+            if ui.button("Keybindings…").clicked() {
                 *shortcuts_open = true;
+                ui.close();
+            }
+            if ui.button("Preferences…").clicked() {
+                *preferences_open = true;
                 ui.close();
             }
         });

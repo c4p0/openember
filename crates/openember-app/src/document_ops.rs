@@ -174,6 +174,7 @@ impl State {
         self.graph_forces = compiled.forces;
         self.ui.scene_label = Some(self.document.name.clone());
         self.resize_grid().map_err(|error| error.to_string())?;
+        self.apply_preferences();
         Ok(format!(
             "loaded {}: {} emitter(s), {} force(s)",
             self.document.name,

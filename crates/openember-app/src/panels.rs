@@ -59,6 +59,12 @@ impl State {
         let needs_fit = std::mem::take(&mut self.canvas_needs_fit);
         let fit_request = &mut self.canvas_needs_fit;
         let timeline_ui = &mut self.timeline_ui;
+        let default_project_folder = self
+            .library
+            .settings
+            .preferences
+            .default_project_folder
+            .clone();
         let library = &mut self.library;
         let view_menu_open = self.view_menu_open;
         let graph_tree_open = &mut self.graph_tree_open;
@@ -74,6 +80,8 @@ impl State {
         let palette_keys = self.keys.clone();
         let shortcuts = &mut self.shortcuts;
         let mut shortcuts_open = shortcuts.open;
+        let preferences_ui = &mut self.preferences_ui;
+        let mut preferences_open = preferences_ui.open;
         let keys = &self.keys;
         let layout = &mut self.layout;
         let info_tab = &mut self.info_tab;
@@ -94,8 +102,10 @@ impl State {
                     menu,
                     &mut library.open,
                     &mut shortcuts_open,
+                    &mut preferences_open,
                     &mut variations.open,
                     keys,
+                    &default_project_folder,
                 );
             });
         crate::status_bar::bar(ui, &facts);
@@ -548,7 +558,10 @@ impl State {
         ));
         let library_actions = crate::library_view::window(ui, library);
         shortcuts.open |= shortcuts_open;
+        preferences_ui.open |= preferences_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
+        let preferences_changed =
+            crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         menu_dialog(ui.ctx(), menu);
         // The palettes sit over everything else.
         self.tracker.set_states(row_overrides);
@@ -574,6 +587,7 @@ impl State {
             pass_changed,
             graph_changed: graph_changed || export_changed || variations_changed,
             keys_changed,
+            preferences_changed,
             palette_action,
             manager_action,
         }
@@ -621,6 +635,7 @@ impl State {
             pass_changed,
             graph_changed,
             keys_changed,
+            preferences_changed,
             palette_action,
             manager_action,
         } = out;
@@ -632,6 +647,10 @@ impl State {
         }
         if keys_changed {
             self.save_keys();
+        }
+        if preferences_changed {
+            self.library.save_settings();
+            self.apply_preferences();
         }
         // A click on Reload in the import panel re-reads both files, so the
         // panel shows the new triangle count or the new error on this frame.
@@ -682,6 +701,7 @@ impl State {
         }
         self.sync_simulation_node();
         self.publish_timing();
+        self.maybe_autosave();
         Ok(())
     }
 
