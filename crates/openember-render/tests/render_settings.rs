@@ -264,6 +264,36 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
     );
 }
 
+/// A v0.14.0 default look packs exactly the floats v0.13.0 wrote. The hash is
+/// FNV-1a over the bit patterns of every float in `LookSettings::pack()`.
+#[test]
+fn the_default_look_pack_matches_0_13_0() {
+    let pack = LookSettings::default().pack();
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for value in pack {
+        for byte in value.to_bits().to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    assert_eq!(
+        hash, 0x2307701e2c7e1cc0,
+        "the default look pack moved away from the v0.13.0 frame (hash {hash:#018x})"
+    );
+}
+
+/// The three alpha blending modes keep their saved numbers: Opaque is 0,
+/// Alpha is 1, and Straight Alpha is 2, the colour-divide branch.
+#[test]
+fn the_alpha_blending_modes_are_opaque_alpha_and_straight_alpha() {
+    let mut look = LookSettings::fire();
+    assert_eq!(look.pack()[201], 0.0, "Opaque starts at 0");
+    look.alpha_blend = 1;
+    assert_eq!(look.pack()[201], 1.0, "Alpha is 1");
+    look.alpha_blend = 2;
+    assert_eq!(look.pack()[201], 2.0, "Straight Alpha is 2");
+}
+
 /// The new block is guarded so the defaults of 0.13.0 give back exactly the
 /// floats 0.12.0 wrote for the old block (indices 0 to 188).
 #[test]

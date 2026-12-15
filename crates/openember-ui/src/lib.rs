@@ -859,6 +859,47 @@ impl RenderExtras {
     }
 }
 
+/// The tabs of the Shading node's parameter set, in EmberGen's order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShadingTab {
+    /// Lighting: shadows and the Lighting advanced rows.
+    #[default]
+    Lighting,
+    /// Scattering: the scatter rows and the Scattering advanced rows.
+    Scattering,
+    /// AO (adv): the ambient occlusion rows.
+    Ao,
+    /// Flames: the flame rows and the temperature pass range.
+    Flames,
+    /// Smoke: the smoke rows and the smoke pass range.
+    Smoke,
+}
+
+impl ShadingTab {
+    /// Every tab, in the order of the row.
+    pub const ALL: [Self; 5] = [
+        Self::Lighting,
+        Self::Scattering,
+        Self::Ao,
+        Self::Flames,
+        Self::Smoke,
+    ];
+
+    /// The name on the tab.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Lighting => "Lighting",
+            Self::Scattering => "Scattering",
+            Self::Ao => "AO",
+            Self::Flames => "Flames",
+            Self::Smoke => "Smoke",
+        }
+    }
+}
+
+/// The three alpha blending modes of the Render node, by saved value.
+pub const ALPHA_BLEND_MODES: [&str; 3] = ["Opaque", "Alpha", "Straight Alpha"];
+
 /// The state the panel edits and reads.
 #[derive(Clone, Debug)]
 pub struct UiState {
@@ -868,6 +909,8 @@ pub struct UiState {
     pub render: RenderKnobs,
     /// Shadows, scattering, the emission ramp and the tone curve.
     pub extras: RenderExtras,
+    /// The picked tab of the Shading parameter panel.
+    pub shading_tab: ShadingTab,
     /// The graded look of the viewport. `LookSettings::legacy()` draws the old
     /// look.
     pub look: openember_render::LookSettings,
@@ -927,6 +970,7 @@ impl Default for UiState {
             sim: SimParams::default(),
             render: RenderKnobs::default(),
             extras: RenderExtras::default(),
+            shading_tab: ShadingTab::default(),
             look: openember_render::LookSettings::legacy(),
             resolution: Resolution::Final,
             preset: ScenePreset::Plume,
@@ -1071,13 +1115,125 @@ pub fn inspector(ui: &mut Ui, state: &mut UiState) {
     advection_group(ui, state);
     projection_group(ui, state);
     render_group(ui, state);
-    shadows_group(ui, state);
-    scattering_group(ui, state);
     emission_group(ui, state);
-    advanced_group(ui, state);
-    ao_group(ui, state);
-    flames_group(ui, state);
-    smoke_group(ui, state);
+    shading_tabs(ui, state);
+}
+
+/// The Shading node: one tab per parameter group, the way EmberGen shows it.
+/// The per-pass ranges live in the tab of the channel they belong to.
+fn shading_tabs(ui: &mut Ui, state: &mut UiState) {
+    ui.separator();
+    ui.label(
+        egui::RichText::new("SHADING")
+            .size(theme::FONT_LABEL)
+            .strong()
+            .color(theme::muted()),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for tab in ShadingTab::ALL {
+            let active = state.shading_tab == tab;
+            let text = egui::RichText::new(tab.label())
+                .size(theme::FONT_SMALL)
+                .color(if active {
+                    theme::text()
+                } else {
+                    theme::muted()
+                });
+            if ui.selectable_label(active, text).clicked() {
+                state.shading_tab = tab;
+            }
+        }
+    });
+    ui.separator();
+    match state.shading_tab {
+        ShadingTab::Lighting => {
+            shadows_group(ui, state);
+            advanced_group(ui, state);
+            depth_range_rows(ui, state);
+        }
+        ShadingTab::Scattering => scattering_group(ui, state),
+        ShadingTab::Ao => ao_group(ui, state),
+        ShadingTab::Flames => {
+            flames_group(ui, state);
+            temperature_range_rows(ui, state);
+        }
+        ShadingTab::Smoke => {
+            smoke_group(ui, state);
+            smoke_range_rows(ui, state);
+        }
+    }
+}
+
+/// The smoke pass range, in the Smoke tab.
+fn smoke_range_rows(ui: &mut Ui, state: &mut UiState) {
+    let defaults = RenderExtras::default();
+    ui.label("Smoke Pass");
+    slider(
+        ui,
+        "Smoke Range Min",
+        &mut state.extras.smoke_range_min,
+        0.0..=1.0,
+        defaults.smoke_range_min,
+    );
+    state.touch("smoke_range_min");
+    slider(
+        ui,
+        "Smoke Range Max",
+        &mut state.extras.smoke_range_max,
+        0.0..=1.0,
+        defaults.smoke_range_max,
+    );
+    state.touch("smoke_range_max");
+    state.extras.apply(&mut state.look);
+    ui.add_space(4.0);
+}
+
+/// The temperature pass range, in the Flames tab.
+fn temperature_range_rows(ui: &mut Ui, state: &mut UiState) {
+    let defaults = RenderExtras::default();
+    ui.label("Temperature Pass");
+    slider(
+        ui,
+        "Temperature Range Min",
+        &mut state.extras.temperature_range_min,
+        0.0..=1.0,
+        defaults.temperature_range_min,
+    );
+    state.touch("temperature_range_min");
+    slider(
+        ui,
+        "Temperature Range Max",
+        &mut state.extras.temperature_range_max,
+        0.0..=1.0,
+        defaults.temperature_range_max,
+    );
+    state.touch("temperature_range_max");
+    state.extras.apply(&mut state.look);
+    ui.add_space(4.0);
+}
+
+/// The depth pass range, in the Lighting tab.
+fn depth_range_rows(ui: &mut Ui, state: &mut UiState) {
+    let defaults = RenderExtras::default();
+    ui.label("Depth Pass");
+    slider(
+        ui,
+        "Depth Min",
+        &mut state.extras.depth_min,
+        0.0..=100.0,
+        defaults.depth_min,
+    );
+    state.touch("depth_min");
+    slider(
+        ui,
+        "Depth Max",
+        &mut state.extras.depth_max,
+        0.0..=100.0,
+        defaults.depth_max,
+    );
+    state.touch("depth_max");
+    state.extras.apply(&mut state.look);
+    ui.add_space(4.0);
 }
 
 /// The scrollable body of the node info panel.
@@ -1085,7 +1241,7 @@ pub fn node_info(ui: &mut Ui, state: &mut UiState) {
     egui::ScrollArea::vertical()
         .id_salt("openember_node_info")
         .auto_shrink([false, false])
-        .vertical_scroll_offset(state.details_scroll)
+        .vertical_scroll_offset(state.details_scroll.max(0.0))
         .show(ui, |ui| inspector(ui, state));
 }
 
@@ -1763,7 +1919,7 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         ui,
         "Alpha Blending Mode",
         &mut state.extras.alpha_blend,
-        &["Premultiplied Alpha", "Straight Alpha"],
+        &ALPHA_BLEND_MODES,
     );
     state.touch("alpha_blend");
     choice_row(
@@ -1800,55 +1956,6 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
     state.touch("render_volume");
     toggle_row(ui, "Render Particles", &mut state.extras.render_particles);
     state.touch("render_particles");
-    ui.label("Per Pass");
-    slider(
-        ui,
-        "Smoke Range Min",
-        &mut state.extras.smoke_range_min,
-        0.0..=1.0,
-        extras_defaults.smoke_range_min,
-    );
-    state.touch("smoke_range_min");
-    slider(
-        ui,
-        "Smoke Range Max",
-        &mut state.extras.smoke_range_max,
-        0.0..=1.0,
-        extras_defaults.smoke_range_max,
-    );
-    state.touch("smoke_range_max");
-    slider(
-        ui,
-        "Temperature Range Min",
-        &mut state.extras.temperature_range_min,
-        0.0..=1.0,
-        extras_defaults.temperature_range_min,
-    );
-    state.touch("temperature_range_min");
-    slider(
-        ui,
-        "Temperature Range Max",
-        &mut state.extras.temperature_range_max,
-        0.0..=1.0,
-        extras_defaults.temperature_range_max,
-    );
-    state.touch("temperature_range_max");
-    slider(
-        ui,
-        "Depth Min",
-        &mut state.extras.depth_min,
-        0.0..=100.0,
-        extras_defaults.depth_min,
-    );
-    state.touch("depth_min");
-    slider(
-        ui,
-        "Depth Max",
-        &mut state.extras.depth_max,
-        0.0..=100.0,
-        extras_defaults.depth_max,
-    );
-    state.touch("depth_max");
     state.extras.apply(&mut state.look);
     if reset {
         state.render = state.preset.render();

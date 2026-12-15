@@ -2,6 +2,57 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.14.0] — 2026-12-15
+
+The Shading parameter panel gets real tabs, and Alpha Blending Mode gets its
+three reachable entries. Every row starts at the value 0.13.0 drew, so a
+project opens and renders the same image.
+
+### Added
+
+- **Shading tabs.** The parameters panel shows a Shading tab row in EmberGen's
+  order: Lighting, Scattering, AO, Flames and Smoke. The flat rows of 0.13.0
+  keep their names and saved keys and now sit in their tab.
+- **Per-pass ranges in their tabs.** The flat Per Pass rows moved into the tab
+  of the channel they belong to: Smoke Range Min/Max in Smoke, Temperature
+  Range Min/Max in Flames, and Depth Min/Max in Lighting. The rows and their
+  saved keys did not change.
+- **Alpha Blending Mode has three entries.** Opaque (0), Alpha (1) and Straight
+  Alpha (2) are all selectable. Straight Alpha is the colour-divide branch,
+  which was saved as 2 but could not be picked from the panel before.
+
+### Tests
+
+- `crates/openember-ui/tests/panel.rs`: the Shading tabs are in EmberGen's
+  order, every Shading row is built on its tab, and Alpha Blending Mode has
+  the three named entries.
+- `crates/openember-render/tests/render_settings.rs`: the default look pack
+  matches v0.13.0 (FNV-1a hash `0x2307701e2c7e1cc0`), and the three alpha
+  modes pack as 0, 1 and 2.
+- `crates/openember-render/tests/render_settings_13_gpu.rs`:
+  `opaque_and_straight_alpha_render_different_frames` proves Opaque (0) and
+  Straight Alpha (2) are not the same frame on the device. The existing row
+  pixel tests still run one at a time.
+- `crates/openember-graph/tests/look_render_parity.rs`: all three alpha modes
+  round-trip through the `.ember` save, and an old file loads as Opaque (0).
+
+### Notes
+
+- **The 32³ sums did not move:** 2392.1367 and -44307.55 over twelve steps
+  with every row at its default. The slab equality test and the in-place
+  versus ping-pong test still pass.
+- **No timing was measured for this release.**
+
+### Not in this release
+
+- **Node set parity is not complete.** EmberGen nodes still missing or only
+  partly represented: Camera: Look At; Color; Color: Selector; the Constant,
+  Cycle, Combine and ADSR modulators; Export: Particles; Spot light; Shapes:
+  Burst; and the full EmberGen tab sets of several existing nodes.
+- **Parameter tabs cover the Shading node only.** Other nodes still show one
+  flat list.
+- **No new-node-set screenshot.** There is no new node set to show yet.
+
 ## [0.13.0] — 2026-12-15
 
 EmberGen's render pages, continued: the Scene grade rows, the Render alpha,

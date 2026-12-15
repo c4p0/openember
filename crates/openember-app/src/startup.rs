@@ -379,13 +379,15 @@ impl State {
     /// node groups of 0.13.0: Advanced, AO, Flames and Smoke.
     fn shot_shading(&mut self) {
         self.shot_node("vortex_plume", "", |kind| {
-            matches!(kind, openember_graph::NodeKind::Simulation(_))
+            matches!(kind, openember_graph::NodeKind::Render(_))
         });
         self.library.settings.splits.graph = 0.36;
-        self.library.settings.splits.top = 0.06;
-        // The four groups sit at the end of the panel; a scroll past the end
-        // stays at the last rows.
-        self.ui.details_scroll = 5060.0;
+        self.library.settings.splits.top = 0.30;
+        // The Shading tabs sit at the end of the panel; a scroll past the end
+        // stays at the tab row and the rows of the picked tab. The Render node
+        // is picked so the grid rows of the Simulation node do not lead it.
+        self.ui.shading_tab = openember_ui::ShadingTab::Smoke;
+        self.ui.details_scroll = 3685.0;
         self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;

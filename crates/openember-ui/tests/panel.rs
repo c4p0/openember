@@ -64,12 +64,42 @@ fn panel_builds_a_widget_for_every_sim_param() {
     });
     result.textures_delta.clear();
 
+    // The Shading rows live on five tabs, so walk every tab and collect the
+    // controls each one builds.
+    let mut touched: Vec<&'static str> = state.touched().to_vec();
+    for tab in openember_ui::ShadingTab::ALL {
+        state.shading_tab = tab;
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))),
+            ..RawInput::default()
+        };
+        let mut result = context.run_ui(input, |ui| {
+            show(
+                ui,
+                &mut state,
+                "headless test adapter",
+                &openember_ui::KeyTips::default(),
+            );
+        });
+        result.textures_delta.clear();
+        touched.extend_from_slice(state.touched());
+    }
     let missing: Vec<&str> = FIELDS
         .iter()
         .copied()
-        .filter(|id| !state.touched().contains(id))
+        .filter(|id| !touched.contains(id))
         .collect();
     assert!(missing.is_empty(), "no widget was built for {missing:?}");
+    assert_eq!(
+        openember_ui::ALPHA_BLEND_MODES,
+        ["Opaque", "Alpha", "Straight Alpha"],
+        "the alpha blending mode has three named entries"
+    );
+    assert_eq!(
+        openember_ui::ShadingTab::ALL.map(openember_ui::ShadingTab::label),
+        ["Lighting", "Scattering", "AO", "Flames", "Smoke"],
+        "the Shading tabs are in EmberGen's order"
+    );
     assert!(
         state.touched().contains(&"resolution"),
         "the grid control was not built"

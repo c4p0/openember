@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.13.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.14.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -139,6 +139,13 @@ cargo test --workspace
   a tone map choice and gamma row beside the exposure. Every row starts at the
   look 0.11.0 drew, and every row is saved on the Render node, so an older
   project opens unchanged.
+- **Shading tabs and alpha modes, 0.14.0.** The Shading parameter panel has
+  tabs in EmberGen's order: Lighting, Scattering, AO, Flames and Smoke. The
+  Per Pass rows live in the tab of their channel: Smoke Range in Smoke,
+  Temperature Range in Flames, and Depth Min/Max in Lighting. Alpha Blending
+  Mode has three entries: Opaque (0), Alpha (1) and Straight Alpha (2, the
+  colour-divide branch). Every row starts at the 0.13.0 value. Node set parity
+  is still open; see `CHANGELOG.md` for the missing nodes.
 - **Render pages, 0.13.0.** The Scene node takes colour vibrance, brightness,
   saturation, channel swizzling, the vignette rows, dithering, a style choice
   (Realistic, Pixelized, Edge Detect, Quantized) with pixel size and quantize
@@ -266,7 +273,7 @@ cargo test --workspace
 
 ![A still with the emission ramp on: the fire reads the ramp, not the blackbody](assets/screenshots/render_emission_ramp.png)
 
-![The Shading node groups of 0.13.0: Advanced, AO, Flames and Smoke](assets/screenshots/ui_shading_tabs.png)
+![The Shading parameter tabs: Lighting, Scattering, AO, Flames and Smoke](assets/screenshots/ui_shading_tabs.png)
 
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 

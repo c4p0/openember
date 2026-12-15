@@ -860,6 +860,28 @@ fn the_default_look_renders_the_same_frame_twice_with_the_new_rows() {
 }
 
 #[test]
+fn opaque_and_straight_alpha_render_different_frames() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let mut opaque = graded();
+    opaque.alpha_blend = 0;
+    let mut straight = graded();
+    straight.alpha_blend = 2;
+    // The divide branch reads the emissive alpha, so give it a channel to
+    // divide with: luminance turns the frame into a partial alpha image.
+    opaque.emissive_alpha = 1;
+    straight.emissive_alpha = 1;
+    let shot = beauty();
+    let before = shoot(&gpu, opaque, &shot);
+    let after = shoot(&gpu, straight, &shot);
+    assert_ne!(
+        before, after,
+        "Opaque (0) and Straight Alpha (2) must not render the same frame"
+    );
+}
+
+#[test]
 fn the_default_tone_map_params_keep_a_full_alpha() {
     let look = LookSettings::default();
     let gpu = gpu();

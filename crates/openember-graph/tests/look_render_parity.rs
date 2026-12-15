@@ -113,6 +113,21 @@ fn an_old_render_node_without_the_new_rows_loads_with_the_defaults() {
 }
 
 #[test]
+fn the_three_alpha_modes_round_trip_and_an_old_file_loads_opaque() {
+    for mode in 0u32..=2 {
+        let params = RenderParams {
+            alpha_blend: mode,
+            ..RenderParams::default()
+        };
+        let json = serde_json::to_string(&params).expect("saves");
+        let loaded: RenderParams = serde_json::from_str(&json).expect("loads");
+        assert_eq!(loaded.alpha_blend, mode);
+    }
+    let old: RenderParams = serde_json::from_str("{\"exposure\": 1.2}").expect("old loads");
+    assert_eq!(old.alpha_blend, 0, "an old file loads as Opaque");
+}
+
+#[test]
 fn a_saved_project_keeps_the_new_rows() {
     let params = RenderParams {
         vibrance: 0.6,
