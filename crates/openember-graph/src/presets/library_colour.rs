@@ -31,7 +31,7 @@ pub fn colour_fade_document() -> Document {
     // The ramp adds its colour, so the emission is on and the exposure keeps it
     // out of white.
     let look = RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.30,
         exposure: 1.4,

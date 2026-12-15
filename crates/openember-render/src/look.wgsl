@@ -131,6 +131,8 @@ struct Look {
     fuel_b: vec4<f32>,
     // fuel colour rgb, unused
     fuel_c: vec4<f32>,
+    // blackbody ramp on, unused, unused, unused
+    look_extra: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -568,8 +570,27 @@ fn look_on() -> bool {
     return look.flags.x > 0.5;
 }
 
+// The LOOK SPEC blackbody ramp in linear sRGB. Zero below 700 K (soot),
+// dark red skirt, orange body, white-yellow core that clips.
+fn look_blackbody(kelvin: f32) -> vec3<f32> {
+    if (kelvin <= 700.0) {
+        return vec3<f32>(0.0);
+    }
+    var colour = vec3<f32>(0.15, 0.01, 0.00) * clamp((kelvin - 700.0) / 100.0, 0.0, 1.0);
+    colour = mix(colour, vec3<f32>(0.55, 0.08, 0.01), clamp((kelvin - 800.0) / 200.0, 0.0, 1.0));
+    colour = mix(colour, vec3<f32>(1.00, 0.30, 0.04), clamp((kelvin - 1000.0) / 300.0, 0.0, 1.0));
+    colour = mix(colour, vec3<f32>(1.00, 0.62, 0.18), clamp((kelvin - 1300.0) / 400.0, 0.0, 1.0));
+    colour = mix(colour, vec3<f32>(1.00, 0.86, 0.55), clamp((kelvin - 1700.0) / 500.0, 0.0, 1.0));
+    colour = mix(colour, vec3<f32>(1.00, 0.95, 0.85), clamp((kelvin - 2200.0) / 800.0, 0.0, 1.0));
+    colour = mix(colour, vec3<f32>(0.95, 0.97, 1.00), clamp((kelvin - 3000.0) / 2000.0, 0.0, 1.0));
+    return colour;
+}
+
 // Linear between the control points, clamped at both ends.
 fn look_ramp(kelvin: f32) -> vec3<f32> {
+    if (look.look_extra.x > 0.5) {
+        return look_blackbody(kelvin);
+    }
     var color = look.ramp[0].yzw;
     var previous = look.ramp[0].x;
     for (var i = 1u; i < 4u; i = i + 1u) {

@@ -94,7 +94,15 @@ fn vs_main(
     // The same ramp the volume reads: a temperature ramp wants kelvin, the
     // others want the value scaled to the ramp.
     var ramp_at = life * sprites.ramp.x;
-    if (u32(sprites.shape.w + 0.5) == 0u) {
+    if (look.look_extra.x > 0.5) {
+        // Blackbody ramp reads kelvin. A temperature sprite spans the same
+        // 300 to 1500 K as the volume; other channels spread over 700 to 5000 K.
+        if (u32(sprites.shape.w + 0.5) == 0u) {
+            ramp_at = 300.0 + life * 1200.0;
+        } else {
+            ramp_at = 700.0 + clamp(life, 0.0, 1.0) * 4300.0;
+        }
+    } else if (u32(sprites.shape.w + 0.5) == 0u) {
         ramp_at = 300.0 + life * 620.0;
     }
     let ramp = look_ramp(ramp_at);

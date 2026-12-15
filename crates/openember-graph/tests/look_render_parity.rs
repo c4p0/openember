@@ -109,7 +109,12 @@ fn an_old_render_node_without_the_new_rows_loads_with_the_defaults() {
     // A file from 0.12.0 holds none of the 0.13.0 keys.
     let json = r#"{"exposure": 1.2, "ramp": "fire", "gamma": 2.2}"#;
     let params: RenderParams = serde_json::from_str(json).expect("the old node loads");
-    assert_eq!(params, RenderParams::default());
+    let expected = RenderParams {
+        ramp: "fire".to_string(),
+        ..RenderParams::default()
+    };
+    assert_eq!(params, expected);
+    assert_eq!(params.ramp, "fire", "old files keep the artist ramp");
 }
 
 #[test]

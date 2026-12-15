@@ -103,7 +103,7 @@ pub fn plume_around_box_document() -> Document {
     let collider =
         ColliderParams::boxed([0.66, 0.66, 0.66], [0.0, -0.28, 0.0]).with_feel(0.2, 0.5, false);
     let look = RenderParams {
-        ramp: "fire".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 1.6,
         emission_strength: 0.9,
         exposure: 2.4,

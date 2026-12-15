@@ -55,7 +55,7 @@ fn main() -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
     let volume = build_volume("box_jet", 150)?;
 
-    let fire = look(BlackbodyRamp::fire(), Curve::Aces, -0.2);
+    let fire = look(BlackbodyRamp::blackbody(), Curve::Aces, -0.2);
     let raw = raymarch(&volume, &fire.ramp, 2.4, &[[0.0; 3]]);
     write(
         &format!("{out}/look_fire.png"),
@@ -77,7 +77,7 @@ fn main() -> Result<(), String> {
     )?;
 
     // A near plume and a far one: the focus sits on the near one.
-    let mut soft = look(BlackbodyRamp::fire(), Curve::Aces, -0.2);
+    let mut soft = look(BlackbodyRamp::blackbody(), Curve::Aces, -0.2);
     soft.dof = Dof {
         focus: 1.05,
         strength: 2.6,

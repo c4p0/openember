@@ -30,7 +30,7 @@ pub fn single_light_document() -> Document {
         ..base_sim()
     };
     let look = RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         exposure: 0.4,

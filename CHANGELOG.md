@@ -2,6 +2,41 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased]
+
+Phase 1 of the v0.22.0 look: fire reads as heat, with a blackbody default and
+hot-core bloom. `.ember` version 4 files still load; old files with
+`"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
+
+### Changed
+
+- **Blackbody fire default.** The default ramp in `openember-render` and
+  `openember-look` is the LOOK SPEC blackbody table in linear sRGB: zero below
+  700 K, dark red at 800 K (0.15, 0.01, 0.00), orange at 1300 K
+  (1.00, 0.30, 0.04), white-yellow at 2200–5000 K (1.00, 0.86, 0.55 to
+  0.95, 0.97, 1.00). The blackbody emission gain is 12, scaled by the scene
+  emission strength, so the hottest fire pixels exceed 1.0 before the tone map;
+  a GPU test checks the hottest 0.5% of a fire frame is above 1.0.
+- **Every shipped scene preset uses blackbody.** All graph presets now write
+  `"ramp": "blackbody"`. The artist `fire`, `smoke` and `ember` ramps stay
+  available as options in the UI and by name (`ramp_by_name`, `look_preset`),
+  and old `.ember` files keep their saved artist ramp.
+- **Tone map and bloom.** ACES with exposure remains the default. Default bloom
+  is 0.25 with a 1.2 linear threshold (LOOK SPEC: 0.15–0.4 strength,
+  1.0–1.5 threshold), two blur levels added in linear before the tone map. The
+  GPU bloom reach is 1.5 times the old reach, about 12–24 px at 1080p, and the
+  CPU `openember-look` bloom uses a 24 px wide radius at 1080p scaled by frame
+  height.
+- **Look pack layout.** `LookSettings` grows from 340 to 344 floats: the new
+  blackbody switch is appended at index 340 (`ramp_blackbody`, 1 for blackbody,
+  0 for a packed artist ramp). The golden hash test over the first 292 floats
+  moves from `0x2307701e2c7e1cc0` to `0x2e5fa74e50250053` because the default
+  ramp is now blackbody and default bloom is now 0.25 / 1.2 instead of
+  the artist default; the old value and the reason are recorded in the test.
+- **Look proof renders.** `assets/showcase/` holds before (v0.21.0 look) and
+  after 1920×1080 PNG frames for the `look_fire` plume and `campfire_ring`
+  scenes, with a README naming each file.
+
 ## [0.21.0] — 2026-12-15
 
 Keybindings and preferences are editable and saved, the headless render farm

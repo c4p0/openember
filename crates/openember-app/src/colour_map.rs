@@ -67,6 +67,7 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
         match &node.kind {
             NodeKind::ColourRamp(params) => {
                 look.ramp = pack_ramp(params);
+                look.ramp_blackbody = 0;
                 let age_field = params.age_field || std::env::var("OPENEMBER_AGE").is_ok();
                 look.ramp_source = if age_field && params.channel == RampChannel::Age {
                     4
@@ -387,6 +388,7 @@ mod tests {
         let (graph, render, _) = scene();
         let mut look = LookSettings::fire();
         assert!(!apply(&graph, render, &mut look));
-        assert_eq!(look.ramp, openember_render::fire_ramp());
+        assert_eq!(look.ramp, openember_render::blackbody_ramp());
+        assert_eq!(look.ramp_blackbody, 1);
     }
 }

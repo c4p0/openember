@@ -30,7 +30,7 @@ pub fn midi_pulse_document() -> Document {
         ..base_sim()
     };
     let look = RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         emission_strength: 0.0,
         exposure: 0.25,
         bloom_strength: 0.05,

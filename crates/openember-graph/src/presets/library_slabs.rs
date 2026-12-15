@@ -28,7 +28,7 @@ fn source(graph: &mut Graph, shape: ShapeParams, emitter: EmitterParams) -> crat
 /// The grey smoke look the two slab presets share.
 fn smoke_render() -> RenderParams {
     RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         ambient_light: 0.0,

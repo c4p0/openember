@@ -20,9 +20,9 @@ pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub mod sprites;
 pub use look::{
-    LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, bloom_weight,
-    direction_from_angles, ember_ramp, emission_at, emission_stops, fire_ramp, primary_steps,
-    ramp_by_name, sky_colour, smoke_ramp,
+    LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, blackbody_color, blackbody_ramp,
+    bloom_weight, direction_from_angles, ember_ramp, emission_at, emission_stops, fire_ramp,
+    primary_steps, ramp_by_name, ramp_is_blackbody, sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;
@@ -102,8 +102,8 @@ impl Default for RenderSettings {
         Self {
             exposure: 0.0,
             white_point: 8.0,
-            bloom: 0.10,
-            bloom_threshold: 1.0,
+            bloom: 0.25,
+            bloom_threshold: 1.2,
             smoke_sigma: 5.0,
             emission: 0.0,
             fire_threshold: 1.2,
@@ -1974,8 +1974,10 @@ impl VolumeRenderer {
         let axis_y = [0.0, 1.0 / size[1] as f32, 0.0, 0.0];
         queue.write_buffer(&self.blur_x, 0, bytemuck::bytes_of(&axis_x));
         queue.write_buffer(&self.blur_y, 0, bytemuck::bytes_of(&axis_y));
-        // The bloom radius row widens or tightens the blur step.
-        let reach = self.look.bloom_radius.clamp(0.05, 4.0);
+        // The bloom radius row widens or tightens the blur step. One unit is
+        // the shipped LOOK SPEC reach: about 12 to 24 full pixels at 1080p
+        // across the half and quarter blur levels.
+        let reach = self.look.bloom_radius.clamp(0.05, 4.0) * 1.5;
         let bloom_axes = [
             [reach / half_size[0] as f32, 0.0, 0.0, 0.0],
             [0.0, reach / half_size[1] as f32, 0.0, 0.0],

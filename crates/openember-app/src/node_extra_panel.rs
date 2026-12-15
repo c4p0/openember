@@ -388,7 +388,7 @@ pub fn panel(
                         ui,
                         "Colour ramp",
                         &mut params.ramp,
-                        &["fire", "smoke", "ember"],
+                        &["blackbody", "fire", "smoke", "ember"],
                     );
                     changed |= choice_row(ui, "Tone map", &mut params.tonemap, &["aces", "filmic"]);
                     changed |= choice_row(

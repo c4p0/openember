@@ -34,6 +34,8 @@ struct Camera {
 
 const NEAR_PLANE: f32 = 0.02;
 const FIRE_GAIN: f32 = 6.0;
+// LOOK SPEC emission gain for blackbody: 8 to 30 after the preset emission.
+const BLACKBODY_GAIN: f32 = 12.0;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -168,8 +170,10 @@ fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
 // control points; every other channel is a 0 to 1 value scaled to the ramp.
 fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32> {
     let source = u32(look.pass_extra.z + 0.5);
+    let blackbody = look.look_extra.x > 0.5;
     if (source == 0u) {
-        return look_ramp(300.0 + temperature * 620.0);
+        let kelvin = select(300.0 + temperature * 620.0, 300.0 + temperature * 1200.0, blackbody);
+        return look_ramp(kelvin);
     }
     var t = density;
     if (source == 2u) {
@@ -180,7 +184,11 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
     } else if (source == 4u) {
         t = sample_age_field(point) / 4.0;
     }
-    return look_ramp(clamp(t, 0.0, 1.0) * look.pass_extra.w);
+    let place = clamp(t, 0.0, 1.0);
+    if (blackbody) {
+        return look_ramp(700.0 + place * 4300.0);
+    }
+    return look_ramp(place * look.pass_extra.w);
 }
 
 fn sample_velocity(position: vec3<f32>) -> vec3<f32> {
@@ -838,7 +846,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
-                            * (FIRE_GAIN * camera.settings.z * 0.35);
+                            * (select(FIRE_GAIN, BLACKBODY_GAIN, look.look_extra.x > 0.5) * camera.settings.z * 0.35);
                         // Soft knee per channel before the tone map: the hottest
                         // centre stays coloured instead of clipping to white.
                         emission = emission / (vec3<f32>(1.0) + emission * 1.20);
@@ -886,17 +894,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         place = clamp(place, 0.0, 1.0);
                         smoke = smoke * pow(max(place, 0.0), max(look.smoke_b.x, 0.05));
                     }
-                    var emission = ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                    let heat = select(FIRE_GAIN, BLACKBODY_GAIN, look.look_extra.x > 0.5);
+                    var emission = ramp;
                     if (look_emission_ramp_on()) {
-                        emission = look_flame_colour(
-                            temperature,
-                            density,
-                            look_emission_ramp(look_emission_position(temperature, density)),
-                        ) * (FIRE_GAIN * camera.settings.z * look_emission_scale());
-                    } else {
-                        emission = look_flame_colour(temperature, density, ramp)
-                            * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                        emission = look_emission_ramp(look_emission_position(temperature, density));
                     }
+                    emission = look_flame_colour(temperature, density, emission)
+                        * (heat * camera.settings.z * look_emission_scale());
                     if (look.ao_a.x > 0.5) {
                         let occ = look_occlusion(point, density, extent);
                         let cap = look.ao_b.z;
@@ -998,7 +1002,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         if (lo != 0.0 || hi != 1.0) {
             heat = clamp((heat - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
         }
-        color = look_ramp(300.0 + heat * 620.0);
+        let span = select(620.0, 1200.0, look.look_extra.x > 0.5);
+        color = look_ramp(300.0 + heat * span);
     } else if (mode == 3u) {
         let weight = max(optical, 1.0e-4);
         let speed = data_speed / weight;
@@ -1011,7 +1016,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         } else {
             // Speed through the ramp, |scale| is the reference speed.
             let reference = max(-scale, 0.5);
-            color = look_ramp(300.0 + clamp(speed / reference, 0.0, 1.0) * 620.0);
+            let place = clamp(speed / reference, 0.0, 1.0);
+            color = select(
+                look_ramp(300.0 + place * 620.0),
+                look_ramp(700.0 + place * 4300.0),
+                look.look_extra.x > 0.5,
+            );
         }
     } else if (mode == 4u) {
         let weight = max(optical, 1.0e-4);

@@ -35,7 +35,7 @@ fn source(graph: &mut Graph, shape: ShapeParams, emitter: EmitterParams) -> crat
 /// A warm fire look.
 fn fire_render() -> RenderParams {
     RenderParams {
-        ramp: "fire".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 1.2,
         emission_strength: 1.6,
         exposure: 2.2,
@@ -46,7 +46,7 @@ fn fire_render() -> RenderParams {
 /// A cool smoke look.
 fn smoke_render() -> RenderParams {
     RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         ambient_light: 0.0,

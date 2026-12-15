@@ -283,7 +283,7 @@ The Render node carries the look, so it saves and loads with the document:
 
 | field | meaning |
 | --- | --- |
-| `ramp` | `fire`, `smoke` or `ember`; the temperature to colour table |
+| `ramp` | `blackbody` (default), `fire`, `smoke` or `ember`; the temperature to colour table. Old files with `fire`, `smoke` or `ember` keep that artist ramp |
 | `tonemap` | `aces` or `filmic` |
 | `gamma` | display gamma, default 2.2 |
 | `bloom_strength`, `bloom_threshold` | glow on the brightest parts |
@@ -297,8 +297,8 @@ turns the new look off, and **Low quality** drops the raymarch to 96 primary
 steps and 8 shadow steps.
 
 The look maths lives in the new `openember-look` crate: `BlackbodyRamp` with
-editable control points (`kelvin`, `color`, `brightness`) and the `fire`,
-`smoke` and `ember` presets, `Tonemap` with the two curves, `Bloom`, `Dof`,
+editable control points (`kelvin`, `color`, `brightness`) and the `blackbody`,
+`fire`, `smoke` and `ember` presets (`blackbody` is the default), `Tonemap` with the two curves, `Bloom`, `Dof`,
 `Light` with `glow`, `Background`, and `grade` / `grade_with_world`, which turn
 a linear frame into a display frame. `openember-render` is frozen, so the live
 viewport still uses its own fixed look; the stills in `assets/screenshots` come

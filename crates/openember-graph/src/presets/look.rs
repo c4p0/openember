@@ -1,11 +1,14 @@
-//! The look of the finished volume: ramp presets and the `look_fire` preset.
+//! The look of the finished volume: ramp option presets and the `look_fire`
+//! preset.
 
 use crate::params::{LightParams, RenderParams};
 use crate::{Document, NodeKind};
 
 use super::box_jet_document;
 
-/// Render settings for one ramp preset name: `fire`, `smoke` or `ember`.
+/// Render settings for one artist ramp option: `fire`, `smoke` or `ember`.
+/// The default of every shipped scene preset is the blackbody ramp; these
+/// three stay available as explicit ramp choices.
 ///
 /// These are settings only, not documents: an app can drop them onto any
 /// Render node.
@@ -23,8 +26,8 @@ pub fn look_preset(name: &str) -> Option<RenderParams> {
         blackbody_ramp_position: ramp_position,
         tonemap: "aces".to_string(),
         gamma: 2.2,
-        bloom_strength: 0.10,
-        bloom_threshold: 1.0,
+        bloom_strength: 0.25,
+        bloom_threshold: 1.2,
         background: "gradient".to_string(),
         background_top,
         background_bottom: [0.02, 0.02, 0.03],
@@ -60,11 +63,12 @@ pub fn look_fire_document() -> Document {
     let mut document = box_jet_document();
     document.name = "look_fire".to_string();
     let look = RenderParams {
-        ramp: "fire".to_string(),
+        ramp: "blackbody".to_string(),
         tonemap: "aces".to_string(),
         emission_strength: 0.45,
         exposure: 1.2,
-        bloom_strength: 0.12,
+        bloom_strength: 0.25,
+        bloom_threshold: 1.2,
         background: "gradient".to_string(),
         background_top: [0.05, 0.04, 0.06],
         background_bottom: [0.02, 0.02, 0.03],

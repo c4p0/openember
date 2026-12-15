@@ -6,6 +6,9 @@ use crate::look::LookSettings;
 impl LookSettings {
     /// Colour of the ramp at `kelvin`, the same as `look_ramp`.
     pub fn ramp_color(&self, kelvin: f32) -> [f32; 3] {
+        if self.ramp_blackbody != 0 {
+            return crate::look::blackbody_color(kelvin);
+        }
         let mut color = [self.ramp[0][1], self.ramp[0][2], self.ramp[0][3]];
         let mut previous = self.ramp[0][0];
         for point in self.ramp.iter().skip(1) {

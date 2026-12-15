@@ -255,3 +255,95 @@ fn the_sky_runs_from_the_top_colour_to_the_bottom_colour() {
         "the top stop must be further from the bottom of the frame than from the top"
     );
 }
+
+#[test]
+fn the_blackbody_fire_has_a_hot_core_above_one_before_tonemap() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let grid = Grid {
+        size: [24, 24, 24],
+        cell_size: 0.08,
+    };
+    let cells = grid.cell_count();
+    let mut density = vec![0.0; cells];
+    let mut temperature = vec![0.0; cells];
+    let [nx, ny, nz] = grid.size;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let px = x as f32 / nx as f32 - 0.5;
+                let py = y as f32 / ny as f32 - 0.5;
+                let pz = z as f32 / nz as f32 - 0.5;
+                let radius = (px * px + py * py + pz * pz).sqrt();
+                let inside = (0.35 - radius).max(0.0) / 0.35;
+                let index = ((z * ny + y) * nx + x) as usize;
+                density[index] = 1.2 * inside;
+                // A hot core: the middle of the sphere is hotter than its skin.
+                temperature[index] = inside * (1.0 + inside * 0.8);
+            }
+        }
+    }
+    let volume = Volume {
+        density,
+        temperature,
+        velocity: vec![[0.0; 3]; cells],
+    };
+    let settings = RenderSettings {
+        exposure: 0.0,
+        white_point: 8.0,
+        bloom: 0.25,
+        bloom_threshold: 1.2,
+        smoke_sigma: 5.0,
+        emission: 1.0,
+        fire_threshold: 0.9,
+        zoom: 1.0,
+        detail: 1.0,
+        solid: 0,
+    };
+    let mut renderer = openember_render::VolumeRenderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+    )
+    .expect("renderer");
+    renderer.set_look(LookSettings::fire());
+    renderer
+        .set_volume(&gpu.device, &gpu.queue, grid, &volume)
+        .expect("volume");
+    let (width, height) = (160u32, 90u32);
+    let (_rgba8, radiance) = openember_render::render_frame_to_buffer(
+        &gpu.device,
+        &gpu.queue,
+        &mut renderer,
+        width,
+        height,
+        &settings,
+        1,
+        true,
+    )
+    .expect("frame");
+    let radiance = radiance.expect("hdr readback");
+    assert_eq!(radiance.len(), (width * height * 4) as usize);
+    let mut luma: Vec<f32> = radiance
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|pixel| 0.2126 * pixel[0] + 0.7152 * pixel[1] + 0.0722 * pixel[2])
+        .collect();
+    luma.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let top = (luma.len() as f32 * 0.005).ceil() as usize;
+    let hottest = luma[top - 1];
+    assert!(
+        hottest > 1.0,
+        "the hottest 0.5% of pixels must be above 1.0 before tonemap, got {hottest}"
+    );
+}

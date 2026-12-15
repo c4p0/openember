@@ -1,7 +1,7 @@
 //! Turns the Render node's settings into the renderer's look.
 
 use openember_graph::params::RenderParams;
-use openember_render::{LookLight, LookSettings, Pass, ramp_by_name};
+use openember_render::{LookLight, LookSettings, Pass, ramp_by_name, ramp_is_blackbody};
 
 /// The look the viewport draws for one Render node.
 ///
@@ -11,6 +11,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     let mut look = LookSettings::fire();
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
+    look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
     look.tonemap = u32::from(params.tonemap == "filmic");
     look.exposure = params.exposure;
     look.gamma = params.gamma;

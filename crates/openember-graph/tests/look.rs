@@ -16,12 +16,13 @@ fn light(x: f32) -> LightParams {
 #[test]
 fn the_defaults_are_the_expected_look() {
     let render = RenderParams::default();
-    assert_eq!(render.ramp, "fire");
+    assert_eq!(render.ramp, "blackbody");
     assert_eq!(render.tonemap, "aces");
     assert_eq!(render.gamma, 2.2);
     assert!(render.lights.is_empty());
     assert_eq!(render.background, "flat");
-    assert_eq!(render.bloom_threshold, 1.0);
+    assert_eq!(render.bloom_threshold, 1.2);
+    assert!((0.15..=0.4).contains(&render.bloom_strength));
 }
 
 #[test]
@@ -85,7 +86,7 @@ fn an_old_render_node_still_loads_and_keeps_the_new_defaults() {
         panic!("expected a render node");
     };
     assert_eq!(render.exposure, 2.4);
-    assert_eq!(render.ramp, "fire");
+    assert_eq!(render.ramp, "blackbody");
     assert_eq!(render.tonemap, "aces");
     assert_eq!(render.gamma, 2.2);
     assert!(render.used_lights().is_empty());
@@ -95,7 +96,7 @@ fn an_old_render_node_still_loads_and_keeps_the_new_defaults() {
 fn the_look_fire_preset_carries_a_light() {
     let document = graph_preset("look_fire").expect("preset");
     let compiled = document.compile().expect("compile");
-    assert_eq!(compiled.render.ramp, "fire");
+    assert_eq!(compiled.render.ramp, "blackbody");
     assert_eq!(compiled.render.tonemap, "aces");
     assert!(compiled.render.bloom_strength > 0.0);
     let lights = compiled.render.used_lights();

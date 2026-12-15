@@ -6,7 +6,8 @@
 //! result.
 
 use openember_render::{
-    LookSettings, emission_at, emission_stops, fire_ramp, primary_steps, ramp_by_name,
+    LookSettings, blackbody_color, blackbody_ramp, emission_at, emission_stops, fire_ramp,
+    primary_steps, ramp_by_name, ramp_is_blackbody,
 };
 
 fn transmissions() -> Vec<f32> {
@@ -182,8 +183,45 @@ fn exposure_moves_the_graded_value_up_and_down() {
 
 #[test]
 fn the_ramp_names_and_colours_are_untouched() {
-    // A sanity check on the old table, so a change of the defaults shows up.
+    // The artist ramps stay available as options.
     assert_eq!(ramp_by_name("fire"), fire_ramp());
+    assert_eq!(ramp_by_name("blackbody"), blackbody_ramp());
+    assert!(ramp_is_blackbody("blackbody"));
+    assert!(!ramp_is_blackbody("fire"));
+}
+
+#[test]
+fn the_blackbody_ramp_runs_from_soot_to_a_white_yellow_core() {
+    assert_eq!(blackbody_color(300.0), [0.0; 3], "nothing below 700 K");
+    assert_eq!(blackbody_color(700.0), [0.0; 3], "700 K is soot");
+    let red = blackbody_color(1000.0);
+    assert!(
+        red[0] > red[1] && red[1] >= red[2],
+        "dark red skirt: {red:?}"
+    );
+    let orange = blackbody_color(1700.0);
+    assert!(
+        orange[0] > 0.99 && orange[1] > 0.5 && orange[1] < 0.7,
+        "orange body: {orange:?}"
+    );
+    let core = blackbody_color(5000.0);
+    assert!(
+        core[0] > 0.9 && core[1] > 0.9 && core[2] > 0.9,
+        "white-yellow core: {core:?}"
+    );
+    // The default look is blackbody, and bloom sits in the LOOK SPEC ranges.
+    let look = LookSettings::fire();
+    assert_eq!(look.ramp_blackbody, 1);
+    assert_eq!(look.ramp, blackbody_ramp());
+    assert_eq!(look.pack()[340], 1.0);
+    assert!((0.15..=0.4).contains(&look.bloom));
+    assert!((1.0..=1.5).contains(&look.bloom_threshold));
+    // An artist ramp is still selectable by clearing the flag.
+    let mut artist = look;
+    artist.ramp_blackbody = 0;
+    artist.ramp = fire_ramp();
+    assert_eq!(artist.pack()[340], 0.0);
+    assert_eq!(artist.ramp_color(300.0), [0.020, 0.020, 0.024]);
 }
 
 /// A default look is the look 0.12.0 drew: every 0.13.0 row starts at the
@@ -282,6 +320,11 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 /// The v0.14.0 default look packs exactly the floats v0.13.0 wrote, and the
 /// 0.15.0 rows are appended after them. The hash is FNV-1a over the bit
 /// patterns of the first 292 floats of `LookSettings::pack()`.
+///
+/// v0.22.0 moved the hash from `0x2307701e2c7e1cc0` to
+/// `0x2e5fa74e50250053`: the default ramp is now the LOOK SPEC blackbody
+/// ramp instead of the artist fire ramp, and the default hot-core bloom is
+/// 0.25 with threshold 1.2 instead of 0.10 with threshold 1.0.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
@@ -293,8 +336,8 @@ fn the_default_look_pack_matches_0_13_0() {
         }
     }
     assert_eq!(
-        hash, 0x2307701e2c7e1cc0,
-        "the default look pack moved away from the v0.13.0 frame (hash {hash:#018x})"
+        hash, 0x2e5fa74e50250053,
+        "the default look pack moved away from the v0.22.0 frame (hash {hash:#018x})"
     );
     assert_eq!(pack[292], 0.0, "spot light starts off");
     assert_eq!(pack[299], 0.0, "spot light starts dark");

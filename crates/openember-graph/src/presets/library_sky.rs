@@ -32,7 +32,7 @@ pub fn dusk_plume_document() -> Document {
     };
     let look = RenderParams {
         // The sky node draws the background, so the Render ramp stays plain.
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         exposure: 0.2,

@@ -1,7 +1,7 @@
 //! Turns the Render node's settings into the renderer's look.
 
 use openember_graph::params::RenderParams;
-use openember_render::{LookLight, LookSettings, Pass, ramp_by_name};
+use openember_render::{LookLight, LookSettings, Pass, ramp_by_name, ramp_is_blackbody};
 
 /// The azimuth of the key light when the artist has not turned it, in degrees.
 pub const DEFAULT_AZIMUTH: f32 = -52.0;
@@ -16,6 +16,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     let mut look = LookSettings::fire();
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
+    look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
     look.tonemap = u32::from(params.tonemap == "filmic");
     look.exposure = params.exposure;
     look.gamma = params.gamma;
@@ -227,10 +228,11 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 340);
-        for index in 292..340 {
+        assert_eq!(a.len(), 344);
+        for index in 292..344 {
             assert_eq!(a[index], b[index], "index {index}");
         }
+        assert_eq!(a[340], 1.0, "the default ramp is blackbody");
     }
 
     #[test]

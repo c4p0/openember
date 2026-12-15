@@ -25,7 +25,7 @@ use openember_graph::{
 use openember_io::export::exr::write_exr_rgba_with_depth;
 use openember_io::{density_front, write_rgba_png, write_vdb};
 use openember_render::{
-    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, ramp_by_name,
+    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, ramp_by_name, ramp_is_blackbody,
     render_frame_to_buffer,
 };
 use serde_json::{Value, json};
@@ -1238,6 +1238,7 @@ fn look_from(params: &RenderParams) -> LookSettings {
     let mut look = LookSettings::fire();
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
+    look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
     look.tonemap = u32::from(params.tonemap == "filmic");
     look.exposure = params.exposure;
     look.gamma = params.gamma;

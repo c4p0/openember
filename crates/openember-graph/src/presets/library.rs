@@ -34,7 +34,7 @@ pub(crate) fn base_sim() -> SimulationParams {
 /// A render node with the fire look at a given exposure and emission.
 pub(crate) fn fire_look(exposure: f32, emission: f32, ramp: f32) -> RenderParams {
     RenderParams {
-        ramp: "fire".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: ramp,
         emission_strength: emission,
         exposure,
@@ -49,7 +49,7 @@ pub(crate) fn fire_look(exposure: f32, emission: f32, ramp: f32) -> RenderParams
 /// contrast, and a card is only 320 pixels wide.
 pub(crate) fn smoke_look(exposure: f32, top: [f32; 3], bottom: [f32; 3]) -> RenderParams {
     RenderParams {
-        ramp: "smoke".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         exposure: exposure * 1.4,

@@ -18,7 +18,7 @@ const SEED: u32 = 2_654_435_769;
 /// A warm fire look.
 fn fire_render() -> RenderParams {
     RenderParams {
-        ramp: "fire".to_string(),
+        ramp: "blackbody".to_string(),
         blackbody_ramp_position: 1.2,
         emission_strength: 0.8,
         exposure: 1.15,

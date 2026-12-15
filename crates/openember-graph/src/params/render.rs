@@ -54,7 +54,8 @@ pub struct RenderParams {
     pub ambient_light: f32,
     /// Exposure in stops before tone mapping.
     pub exposure: f32,
-    /// Colour ramp preset: `fire`, `smoke` or `ember`.
+    /// Colour ramp preset: `blackbody` (default) or the artist ramps `fire`,
+    /// `smoke` or `ember`.
     pub ramp: String,
     /// Tone curve: `aces` or `filmic`.
     pub tonemap: String,
@@ -215,11 +216,11 @@ impl Default for RenderParams {
             emission_strength: 0.0,
             ambient_light: 0.0,
             exposure: 1.2,
-            ramp: "fire".to_string(),
+            ramp: "blackbody".to_string(),
             tonemap: "aces".to_string(),
             gamma: 2.2,
-            bloom_strength: 0.06,
-            bloom_threshold: 1.0,
+            bloom_strength: 0.25,
+            bloom_threshold: 1.2,
             dof_focus: 1.0,
             dof_strength: 0.0,
             background: "flat".to_string(),

@@ -47,7 +47,12 @@ fn the_look_reaches_the_uniform_block() {
     assert_eq!(packed[55], 2.0, "light strength");
     assert_eq!(packed[104], 0.42, "isosurface threshold");
     assert_eq!(packed[105], 3.0, "shaded gain");
-    assert_eq!(&packed[84..88], &[300.0, 0.020, 0.020, 0.024], "ramp point");
+    assert_eq!(
+        &packed[84..88],
+        &[700.0, 0.0, 0.0, 0.0],
+        "blackbody ramp point"
+    );
+    assert_eq!(packed[340], 1.0, "blackbody ramp on");
     // The last vec4 carries the pass id and the two data-pass scales.
     assert_eq!(&packed[100..104], &[4.0, 2.5, 0.5, 0.0], "pass info");
 }
@@ -137,7 +142,12 @@ fn quality_low_is_cheaper_than_high() {
 fn the_ramp_names_map_to_three_ramps() {
     assert_ne!(ramp_by_name("fire"), ramp_by_name("smoke"));
     assert_ne!(ramp_by_name("ember"), ramp_by_name("smoke"));
-    assert_eq!(ramp_by_name("nonsense"), ramp_by_name("fire"));
+    assert_eq!(ramp_by_name("nonsense"), ramp_by_name("blackbody"));
+    assert_eq!(
+        ramp_by_name("blackbody"),
+        openember_render::blackbody_ramp()
+    );
+    assert_eq!(ramp_by_name("fire"), openember_render::fire_ramp());
 }
 
 #[test]

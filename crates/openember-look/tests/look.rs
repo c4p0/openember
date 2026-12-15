@@ -27,6 +27,23 @@ fn the_fire_ramp_is_dark_at_the_bottom_and_bright_at_the_top() {
 }
 
 #[test]
+fn the_blackbody_ramp_is_zero_below_700_k_and_has_a_hot_core() {
+    let ramp = BlackbodyRamp::blackbody();
+    assert_eq!(ramp.sample(300.0), [0.0; 3]);
+    assert_eq!(ramp.sample(700.0), [0.0; 3]);
+    let red = ramp.sample(1000.0);
+    assert!(red[0] > red[1] && red[1] >= red[2], "dark red: {red:?}");
+    let core = ramp.sample(5000.0);
+    assert!(
+        core.iter().all(|&value| value > 0.9),
+        "white core: {core:?}"
+    );
+    assert_eq!(BlackbodyRamp::default(), ramp, "blackbody is the default");
+    assert_eq!(Look::default().ramp, ramp, "the default look is blackbody");
+    assert_eq!(Look::fire().ramp, ramp);
+}
+
+#[test]
 fn the_smoke_ramp_is_grey_and_the_ember_ramp_stays_red() {
     let smoke = BlackbodyRamp::smoke();
     for kelvin in [300.0, 1200.0, 2200.0] {
@@ -43,8 +60,10 @@ fn the_smoke_ramp_is_grey_and_the_ember_ramp_stays_red() {
 
 #[test]
 fn the_named_ramps_and_looks_exist() {
-    for name in ["fire", "smoke", "ember"] {
+    for name in ["blackbody", "fire", "smoke", "ember"] {
         assert!(BlackbodyRamp::preset(name).is_some(), "{name}");
+    }
+    for name in ["fire", "smoke", "ember"] {
         assert!(Look::preset(name).is_some(), "{name}");
     }
     assert!(BlackbodyRamp::preset("plasma").is_none());

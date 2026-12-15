@@ -67,7 +67,24 @@ impl BlackbodyRamp {
         scaled(last)
     }
 
-    /// The `fire` look: dark soot, orange flame, white-yellow core.
+    /// The blackbody ramp of the LOOK SPEC: zero below 700 K, dark red skirt,
+    /// orange body, white-yellow core that clips, in linear sRGB.
+    pub fn blackbody() -> Self {
+        Self {
+            points: vec![
+                RampPoint::new(700.0, [0.0, 0.0, 0.0], 1.0),
+                RampPoint::new(800.0, [0.15, 0.01, 0.00], 1.0),
+                RampPoint::new(1000.0, [0.55, 0.08, 0.01], 1.0),
+                RampPoint::new(1300.0, [1.00, 0.30, 0.04], 1.0),
+                RampPoint::new(1700.0, [1.00, 0.62, 0.18], 1.0),
+                RampPoint::new(2200.0, [1.00, 0.86, 0.55], 1.0),
+                RampPoint::new(3000.0, [1.00, 0.95, 0.85], 1.0),
+                RampPoint::new(5000.0, [0.95, 0.97, 1.00], 1.0),
+            ],
+        }
+    }
+
+    /// The artist `fire` ramp: dark soot, orange flame, white-yellow core.
     pub fn fire() -> Self {
         Self {
             points: vec![
@@ -104,6 +121,7 @@ impl BlackbodyRamp {
     /// One of the three shipped ramps, by name.
     pub fn preset(name: &str) -> Option<Self> {
         match name {
+            "blackbody" => Some(Self::blackbody()),
             "fire" => Some(Self::fire()),
             "smoke" => Some(Self::smoke()),
             "ember" => Some(Self::ember()),
@@ -114,7 +132,7 @@ impl BlackbodyRamp {
 
 impl Default for BlackbodyRamp {
     fn default() -> Self {
-        Self::fire()
+        Self::blackbody()
     }
 }
 

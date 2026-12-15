@@ -28,18 +28,18 @@ pub struct Look {
 }
 
 impl Look {
-    /// The `fire` look: hot ramp, ACES, a little bloom, a warm background.
+    /// The `fire` look: blackbody hot ramp, ACES, hot-core bloom, a warm background.
     pub fn fire() -> Self {
         Self {
-            ramp: BlackbodyRamp::fire(),
+            ramp: BlackbodyRamp::blackbody(),
             tonemap: Tonemap {
                 curve: Curve::Aces,
                 exposure: 1.0,
                 gamma: 2.2,
             },
             bloom: Bloom {
-                strength: 0.45,
-                threshold: 0.9,
+                strength: 0.25,
+                threshold: 1.2,
             },
             dof: Dof::default(),
             background: Background::Gradient {
@@ -61,8 +61,8 @@ impl Look {
                 gamma: 2.2,
             },
             bloom: Bloom {
-                strength: 0.25,
-                threshold: 0.8,
+                strength: 0.20,
+                threshold: 1.2,
             },
             dof: Dof {
                 focus: 3.0,

@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 340;
+pub const LOOK_FLOATS: usize = 344;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,6 +47,9 @@ pub struct LookSettings {
     /// Control points as `[kelvin, r, g, b]`, brightness folded into the
     /// colour, sorted by temperature.
     pub ramp: [[f32; 4]; RAMP_POINTS],
+    /// True selects the blackbody temperature ramp of the LOOK SPEC; false
+    /// uses the packed artist `ramp` points.
+    pub ramp_blackbody: u32,
     /// 0 is the ACES fit, 1 is the filmic curve.
     pub tonemap: u32,
     /// Exposure in stops before the tone curve.
@@ -471,12 +474,13 @@ impl LookSettings {
     pub fn legacy() -> Self {
         Self {
             enabled: false,
-            ramp: fire_ramp(),
+            ramp: blackbody_ramp(),
+            ramp_blackbody: 1,
             tonemap: 0,
             exposure: 0.0,
             gamma: 2.2,
-            bloom: 0.10,
-            bloom_threshold: 1.0,
+            bloom: 0.25,
+            bloom_threshold: 1.2,
             dof_focus: 1.0,
             dof_strength: 0.0,
             background: 0,
@@ -657,12 +661,13 @@ impl LookSettings {
     pub fn fire() -> Self {
         Self {
             enabled: true,
-            ramp: fire_ramp(),
+            ramp: blackbody_ramp(),
+            ramp_blackbody: 1,
             tonemap: 0,
             exposure: 0.0,
             gamma: 2.2,
-            bloom: 0.06,
-            bloom_threshold: 1.0,
+            bloom: 0.25,
+            bloom_threshold: 1.2,
             dof_focus: 1.0,
             dof_strength: 0.0,
             background: 1,
@@ -1105,6 +1110,9 @@ impl LookSettings {
         out[332] = self.fuel_range_min;
         out[333] = self.fuel_range_max.max(1.0e-4);
         out[336..339].copy_from_slice(&self.fuel_color);
+        // 0.22.0: blackbody ramp switch, appended so the old look block keeps
+        // its layout. 1 selects the LOOK SPEC blackbody ramp.
+        out[340] = f32::from(u8::from(self.ramp_blackbody > 0));
         out
     }
 }
@@ -1155,7 +1163,58 @@ pub fn bloom_weight(luminance: f32, threshold: f32) -> f32 {
     soft * (luminance - threshold).max(0.0) / luminance.max(1.0e-4)
 }
 
-/// The `fire` ramp: dark soot, orange flame, white-yellow core.
+/// The blackbody ramp of the LOOK SPEC, compacted to four packed points.
+/// The shader reads the full eight-stop table in `look_blackbody`; these
+/// points keep the old uniform layout and the CPU mirror in step.
+pub fn blackbody_ramp() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [700.0, 0.00, 0.00, 0.00],
+        [1300.0, 1.00, 0.30, 0.04],
+        [2200.0, 1.00, 0.86, 0.55],
+        [5000.0, 0.95, 0.97, 1.00],
+    ]
+}
+
+/// Colour of the LOOK SPEC blackbody ramp at `kelvin`, in linear sRGB.
+/// 700 K and below gives zero emission (soot).
+pub fn blackbody_color(kelvin: f32) -> [f32; 3] {
+    const STOPS: [(f32, [f32; 3]); 8] = [
+        (700.0, [0.00, 0.00, 0.00]),
+        (800.0, [0.15, 0.01, 0.00]),
+        (1000.0, [0.55, 0.08, 0.01]),
+        (1300.0, [1.00, 0.30, 0.04]),
+        (1700.0, [1.00, 0.62, 0.18]),
+        (2200.0, [1.00, 0.86, 0.55]),
+        (3000.0, [1.00, 0.95, 0.85]),
+        (5000.0, [0.95, 0.97, 1.00]),
+    ];
+    if kelvin <= STOPS[0].0 {
+        return [0.0; 3];
+    }
+    let last = STOPS[STOPS.len() - 1];
+    if kelvin >= last.0 {
+        return last.1;
+    }
+    for pair in STOPS.windows(2) {
+        let (low, high) = (pair[0], pair[1]);
+        if kelvin >= low.0 && kelvin <= high.0 {
+            let t = (kelvin - low.0) / (high.0 - low.0);
+            return [
+                low.1[0] + (high.1[0] - low.1[0]) * t,
+                low.1[1] + (high.1[1] - low.1[1]) * t,
+                low.1[2] + (high.1[2] - low.1[2]) * t,
+            ];
+        }
+    }
+    last.1
+}
+
+/// True when a ramp name selects the LOOK SPEC blackbody ramp.
+pub fn ramp_is_blackbody(name: &str) -> bool {
+    name == "blackbody" || !matches!(name, "fire" | "smoke" | "ember")
+}
+
+/// The artist `fire` ramp: dark soot, orange flame, white-yellow core.
 pub fn fire_ramp() -> [[f32; 4]; RAMP_POINTS] {
     [
         [300.0, 0.020, 0.020, 0.024],
@@ -1185,11 +1244,13 @@ pub fn ember_ramp() -> [[f32; 4]; RAMP_POINTS] {
     ]
 }
 
-/// One of the three shipped ramps, by name.
+/// One of the shipped ramps, by name. `blackbody` is the default; `fire`,
+/// `smoke` and `ember` stay available as artist ramps.
 pub fn ramp_by_name(name: &str) -> [[f32; 4]; RAMP_POINTS] {
     match name {
         "smoke" => smoke_ramp(),
         "ember" => ember_ramp(),
-        _ => fire_ramp(),
+        "fire" => fire_ramp(),
+        _ => blackbody_ramp(),
     }
 }
