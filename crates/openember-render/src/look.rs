@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 188;
+pub const LOOK_FLOATS: usize = 292;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,6 +187,166 @@ pub struct LookSettings {
     pub emission_source: u32,
     /// Emission control points as `[r, g, b, position]`, position 0 to 1.
     pub emission_ramp: [[f32; 4]; RAMP_POINTS],
+    // ---- Scene node: the grade of the frame ----
+    /// Colour vibrance, 0 leaves the colours alone.
+    pub vibrance: f32,
+    /// Brightness multiplier after the tone curve, 1 leaves it alone.
+    pub brightness: f32,
+    /// Saturation multiplier after the tone curve, 1 leaves it alone.
+    pub saturation: f32,
+    /// Channel order: 0 rgb, 1 rbg, 2 grb, 3 gbr, 4 brg, 5 bgr.
+    pub swizzle: u32,
+    /// Width of the vignette, 0 to 1.
+    pub vignette_width: f32,
+    /// Where the vignette starts, 0 is the centre.
+    pub vignette_offset: f32,
+    /// Roundness of the vignette, 1 is a circle.
+    pub vignette_roundness: f32,
+    /// How dark the vignette gets, 0 is no vignette.
+    pub vignette_intensity: f32,
+    /// Ordered dither strength that hides banding, 0 is off.
+    pub dithering: f32,
+    /// 0 realistic, 1 pixelized, 2 edge detect, 3 quantized.
+    pub style: u32,
+    /// Width of one pixelized block, in pixels.
+    pub pixel_size: f32,
+    /// How many levels a quantized style keeps per channel.
+    pub quantize_levels: f32,
+    /// How far the glow spreads, 1 is the shipped radius.
+    pub bloom_radius: f32,
+    // ---- Render node: the output ----
+    /// 0 premultiplied alpha, 1 straight alpha.
+    pub alpha_blend: u32,
+    /// 0 none, 1 black to alpha, 2 luminance.
+    pub emissive_alpha: u32,
+    /// Set inverts the rendered alpha.
+    pub invert_alpha: u32,
+    /// 0 ignore, 1 lit, 2 unlit, 3 black, 4 holdout.
+    pub shapes_rendering: u32,
+    /// How much of the solids shows, 1 is all of it.
+    pub shapes_masking: f32,
+    /// Set inverts the alpha of the shapes.
+    pub invert_shapes_alpha: u32,
+    /// Set lets the volume hide the particles.
+    pub volume_occlude_particles: u32,
+    /// Set lets the particles hide the volume.
+    pub particles_occlude_volume: u32,
+    /// Set draws the volume.
+    pub render_volume: u32,
+    /// Set draws the particles.
+    pub render_particles: u32,
+    // ---- Per pass controls ----
+    /// Low end of the smoke pass range.
+    pub smoke_range_min: f32,
+    /// High end of the smoke pass range.
+    pub smoke_range_max: f32,
+    /// Low end of the flames pass range.
+    pub flames_range_min: f32,
+    /// High end of the flames pass range.
+    pub flames_range_max: f32,
+    /// Low end of the temperature pass range.
+    pub temperature_range_min: f32,
+    /// High end of the temperature pass range.
+    pub temperature_range_max: f32,
+    /// Near end of the depth pass range, in metres.
+    pub depth_min: f32,
+    /// Far end of the depth pass range, in metres.
+    pub depth_max: f32,
+    /// Outer blur radius of the motion vector pass, in pixels.
+    pub mv_outer_blur: f32,
+    /// Inner blur radius of the motion vector pass, in pixels.
+    pub mv_inner_blur: f32,
+    // ---- Shading node, Lighting tab, advanced rows ----
+    /// Depth of the shadow the volume casts inside itself, 1 keeps it whole.
+    pub volumetric_shadow_intensity: f32,
+    /// Depth of the shadow the volume casts on the shapes.
+    pub shapes_shadow_intensity: f32,
+    /// Highest density the light march uses, 0 keeps every value.
+    pub shadow_density_clamp: f32,
+    /// How much density the light march counts.
+    pub smoke_shadow_density: f32,
+    /// How much of the shadow the smoke keeps, lower lets light through.
+    pub smoke_shadow_intensity: f32,
+    // ---- Shading node, Scattering tab, advanced rows ----
+    /// Light the flames add to the smoke.
+    pub flames_contribution: f32,
+    /// How far the scattered light bleeds into the smoke, in cells.
+    pub scattering_radius: f32,
+    /// How much the smoke hides its own scattering, 0 leaves it alone.
+    pub scattering_occlusion: f32,
+    /// How soft the shadow edge is, 0 keeps it sharp.
+    pub shadow_softness: f32,
+    /// Powder effect on the lit side of the smoke, 0 turns it off.
+    pub cloud_powder: f32,
+    // ---- Shading node, AO (adv) tab ----
+    /// Set turns the ambient occlusion on.
+    pub ao_active: u32,
+    /// How dark the occluded parts go.
+    pub ao_intensity: f32,
+    /// How far the occlusion reaches, in cells.
+    pub ao_radius: f32,
+    /// How much the occlusion darkens the direct light.
+    pub ao_direct_scale: f32,
+    /// Largest part of the direct light the occlusion can take, 1 is all.
+    pub ao_direct_max: f32,
+    /// How much the occlusion darkens the emission.
+    pub ao_emissive_scale: f32,
+    /// Largest part of the emission the occlusion can take, 1 is all.
+    pub ao_emissive_max: f32,
+    /// Colour the occluded parts take.
+    pub ao_tint: [f32; 3],
+    // ---- Shading node, Flames tab ----
+    /// Set draws the flames.
+    pub render_flames: u32,
+    /// Low end of the temperature the flame colours read.
+    pub flames_remap_min: f32,
+    /// High end of the temperature the flame colours read.
+    pub flames_remap_max: f32,
+    /// How hard the flame colours lean towards the hot end.
+    pub flames_remap_ramp: f32,
+    /// Set clamps the remapped temperature to its range.
+    pub flames_remap_clamp: u32,
+    /// How much the flames shape the flames, 1 keeps it whole.
+    pub shaping_flames: f32,
+    /// How much the density shapes the flames, 1 keeps it whole.
+    pub shaping_density: f32,
+    /// 0 reads the blackbody ramp, 1 reads [`LookSettings::flames_colour`].
+    pub flames_coloring: u32,
+    /// The colour a colour ramp flames tab draws.
+    pub flames_colour: [f32; 3],
+    /// Set lets the hottest part of the flames show through.
+    pub flames_translucent: u32,
+    /// Temperature above which the flames turn translucent.
+    pub flames_translucent_level: f32,
+    /// Width of the translucent band.
+    pub flames_translucent_width: f32,
+    /// Densest the flames read, 0 keeps every value.
+    pub flames_min_limit: f32,
+    /// How dense the flames read.
+    pub flames_density_scale: f32,
+    /// How opaque the flames are.
+    pub flames_opacity: f32,
+    // ---- Shading node, Smoke tab ----
+    /// Set draws the smoke.
+    pub render_smoke: u32,
+    /// Set reads the smoke colours from temperature instead of density.
+    pub smoke_remap_temperature: u32,
+    /// Low end of the range the smoke colours read.
+    pub smoke_remap_min: f32,
+    /// High end of the range the smoke colours read.
+    pub smoke_remap_max: f32,
+    /// How hard the smoke colours lean towards the dense end.
+    pub smoke_remap_ramp: f32,
+    /// 0 is one colour, 1 reads [`LookSettings::smoke_colour`] at both ends.
+    pub smoke_coloring: u32,
+    /// The colour the smoke scatters.
+    pub smoke_colour: [f32; 3],
+    /// Densest the smoke reads, 0 keeps every value.
+    pub smoke_min_limit: f32,
+    /// Densest the smoke reads before it is clamped, 0 keeps every value.
+    pub smoke_density_clamp: f32,
+    /// How opaque the smoke is.
+    pub smoke_density_scale: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -327,6 +487,82 @@ impl LookSettings {
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            vibrance: 0.0,
+            brightness: 1.0,
+            saturation: 1.0,
+            swizzle: 0,
+            vignette_width: 0.4,
+            vignette_offset: 0.0,
+            vignette_roundness: 1.0,
+            vignette_intensity: 0.0,
+            dithering: 0.0,
+            style: 0,
+            pixel_size: 8.0,
+            quantize_levels: 8.0,
+            bloom_radius: 1.0,
+            alpha_blend: 0,
+            emissive_alpha: 0,
+            invert_alpha: 0,
+            shapes_rendering: 1,
+            shapes_masking: 1.0,
+            invert_shapes_alpha: 0,
+            volume_occlude_particles: 0,
+            particles_occlude_volume: 0,
+            render_volume: 1,
+            render_particles: 1,
+            smoke_range_min: 0.0,
+            smoke_range_max: 1.0,
+            flames_range_min: 0.0,
+            flames_range_max: 1.0,
+            temperature_range_min: 0.0,
+            temperature_range_max: 1.0,
+            depth_min: 0.0,
+            depth_max: 100.0,
+            mv_outer_blur: 0.0,
+            mv_inner_blur: 0.0,
+            volumetric_shadow_intensity: 1.0,
+            shapes_shadow_intensity: 1.0,
+            shadow_density_clamp: 0.0,
+            smoke_shadow_density: 1.0,
+            smoke_shadow_intensity: 1.0,
+            flames_contribution: 0.0,
+            scattering_radius: 0.0,
+            scattering_occlusion: 0.0,
+            shadow_softness: 0.0,
+            cloud_powder: 0.0,
+            ao_active: 0,
+            ao_intensity: 0.0,
+            ao_radius: 1.5,
+            ao_direct_scale: 1.0,
+            ao_direct_max: 0.0,
+            ao_emissive_scale: 1.0,
+            ao_emissive_max: 0.0,
+            ao_tint: [0.0; 3],
+            render_flames: 1,
+            flames_remap_min: 0.0,
+            flames_remap_max: 1.0,
+            flames_remap_ramp: 1.0,
+            flames_remap_clamp: 0,
+            shaping_flames: 1.0,
+            shaping_density: 1.0,
+            flames_coloring: 0,
+            flames_colour: [1.0, 0.5, 0.1],
+            flames_translucent: 0,
+            flames_translucent_level: 1.0,
+            flames_translucent_width: 0.5,
+            flames_min_limit: 0.0,
+            flames_density_scale: 1.0,
+            flames_opacity: 1.0,
+            render_smoke: 1,
+            smoke_remap_temperature: 0,
+            smoke_remap_min: 0.0,
+            smoke_remap_max: 1.0,
+            smoke_remap_ramp: 1.0,
+            smoke_coloring: 0,
+            smoke_colour: [0.66, 0.68, 0.72],
+            smoke_min_limit: 0.0,
+            smoke_density_clamp: 0.0,
+            smoke_density_scale: 1.0,
         }
     }
 
@@ -409,6 +645,82 @@ impl LookSettings {
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            vibrance: 0.0,
+            brightness: 1.0,
+            saturation: 1.0,
+            swizzle: 0,
+            vignette_width: 0.4,
+            vignette_offset: 0.0,
+            vignette_roundness: 1.0,
+            vignette_intensity: 0.0,
+            dithering: 0.0,
+            style: 0,
+            pixel_size: 8.0,
+            quantize_levels: 8.0,
+            bloom_radius: 1.0,
+            alpha_blend: 0,
+            emissive_alpha: 0,
+            invert_alpha: 0,
+            shapes_rendering: 1,
+            shapes_masking: 1.0,
+            invert_shapes_alpha: 0,
+            volume_occlude_particles: 0,
+            particles_occlude_volume: 0,
+            render_volume: 1,
+            render_particles: 1,
+            smoke_range_min: 0.0,
+            smoke_range_max: 1.0,
+            flames_range_min: 0.0,
+            flames_range_max: 1.0,
+            temperature_range_min: 0.0,
+            temperature_range_max: 1.0,
+            depth_min: 0.0,
+            depth_max: 100.0,
+            mv_outer_blur: 0.0,
+            mv_inner_blur: 0.0,
+            volumetric_shadow_intensity: 1.0,
+            shapes_shadow_intensity: 1.0,
+            shadow_density_clamp: 0.0,
+            smoke_shadow_density: 1.0,
+            smoke_shadow_intensity: 1.0,
+            flames_contribution: 0.0,
+            scattering_radius: 0.0,
+            scattering_occlusion: 0.0,
+            shadow_softness: 0.0,
+            cloud_powder: 0.0,
+            ao_active: 0,
+            ao_intensity: 0.0,
+            ao_radius: 1.5,
+            ao_direct_scale: 1.0,
+            ao_direct_max: 0.0,
+            ao_emissive_scale: 1.0,
+            ao_emissive_max: 0.0,
+            ao_tint: [0.0; 3],
+            render_flames: 1,
+            flames_remap_min: 0.0,
+            flames_remap_max: 1.0,
+            flames_remap_ramp: 1.0,
+            flames_remap_clamp: 0,
+            shaping_flames: 1.0,
+            shaping_density: 1.0,
+            flames_coloring: 0,
+            flames_colour: [1.0, 0.5, 0.1],
+            flames_translucent: 0,
+            flames_translucent_level: 1.0,
+            flames_translucent_width: 0.5,
+            flames_min_limit: 0.0,
+            flames_density_scale: 1.0,
+            flames_opacity: 1.0,
+            render_smoke: 1,
+            smoke_remap_temperature: 0,
+            smoke_remap_min: 0.0,
+            smoke_remap_max: 1.0,
+            smoke_remap_ramp: 1.0,
+            smoke_coloring: 0,
+            smoke_colour: [0.66, 0.68, 0.72],
+            smoke_min_limit: 0.0,
+            smoke_density_clamp: 0.0,
+            smoke_density_scale: 1.0,
         }
     }
 
@@ -568,6 +880,85 @@ impl LookSettings {
             let base = 172 + index * 4;
             out[base..base + 4].copy_from_slice(stop);
         }
+        // The scene grade and the output rows follow the ramp.
+        out[188] = self.vibrance;
+        out[189] = self.brightness.max(0.0);
+        out[190] = self.saturation.max(0.0);
+        out[191] = self.swizzle as f32;
+        out[192] = self.vignette_width.clamp(0.0, 1.0);
+        out[193] = self.vignette_offset;
+        out[194] = self.vignette_roundness.max(0.0);
+        out[195] = self.vignette_intensity.clamp(0.0, 1.0);
+        out[196] = self.dithering.max(0.0);
+        out[197] = self.style as f32;
+        out[198] = self.pixel_size.max(1.0);
+        out[199] = self.quantize_levels.max(2.0);
+        out[200] = self.bloom_radius.max(0.0);
+        out[201] = self.alpha_blend as f32;
+        out[202] = self.emissive_alpha as f32;
+        out[203] = f32::from(u8::from(self.invert_alpha > 0));
+        out[204] = self.shapes_rendering as f32;
+        out[205] = self.shapes_masking.clamp(0.0, 1.0);
+        out[206] = f32::from(u8::from(self.invert_shapes_alpha > 0));
+        out[207] = f32::from(u8::from(self.volume_occlude_particles > 0));
+        out[208] = f32::from(u8::from(self.particles_occlude_volume > 0));
+        out[209] = f32::from(u8::from(self.render_volume > 0));
+        out[210] = f32::from(u8::from(self.render_particles > 0));
+        out[211] = self.smoke_range_min;
+        out[212] = self.smoke_range_max.max(1.0e-4);
+        out[213] = self.flames_range_min;
+        out[214] = self.flames_range_max.max(1.0e-4);
+        out[215] = self.temperature_range_min;
+        out[216] = self.temperature_range_max.max(1.0e-4);
+        out[217] = self.depth_min;
+        out[218] = self.depth_max.max(1.0e-4);
+        out[219] = self.mv_outer_blur.max(0.0);
+        out[220] = self.mv_inner_blur.max(0.0);
+        // The shading rows follow the output rows.
+        out[224] = self.volumetric_shadow_intensity.clamp(0.0, 1.0);
+        out[225] = self.shapes_shadow_intensity.clamp(0.0, 1.0);
+        out[226] = self.shadow_density_clamp.max(0.0);
+        out[227] = self.smoke_shadow_density.max(0.0);
+        out[228] = self.smoke_shadow_intensity.clamp(0.0, 1.0);
+        out[232] = self.flames_contribution.max(0.0);
+        out[233] = self.scattering_radius.max(0.0);
+        out[234] = self.scattering_occlusion.clamp(0.0, 1.0);
+        out[235] = self.shadow_softness.max(0.0);
+        out[236] = self.cloud_powder.max(0.0);
+        out[240] = f32::from(u8::from(self.ao_active > 0));
+        out[241] = self.ao_intensity.max(0.0);
+        out[242] = self.ao_radius.max(0.0);
+        out[243] = self.ao_direct_scale.max(0.0);
+        out[244] = self.ao_direct_max.clamp(0.0, 1.0);
+        out[245] = self.ao_emissive_scale.max(0.0);
+        out[246] = self.ao_emissive_max.clamp(0.0, 1.0);
+        out[247] = 0.0;
+        out[248..251].copy_from_slice(&self.ao_tint);
+        out[252] = f32::from(u8::from(self.render_flames > 0));
+        out[253] = self.flames_remap_min;
+        out[254] = self.flames_remap_max.max(1.0e-4);
+        out[255] = self.flames_remap_ramp.max(0.05);
+        out[256] = f32::from(u8::from(self.flames_remap_clamp > 0));
+        out[257] = self.shaping_flames.max(0.0);
+        out[258] = self.shaping_density.max(0.0);
+        out[259] = self.flames_coloring as f32;
+        out[260..263].copy_from_slice(&self.flames_colour);
+        out[263] = f32::from(u8::from(self.flames_translucent > 0));
+        out[264] = self.flames_translucent_level.max(0.0);
+        out[265] = self.flames_translucent_width.max(0.0);
+        out[266] = self.flames_min_limit.max(0.0);
+        out[267] = self.flames_density_scale.max(0.0);
+        out[268] = self.flames_opacity.clamp(0.0, 1.0);
+        out[272] = f32::from(u8::from(self.render_smoke > 0));
+        out[273] = f32::from(u8::from(self.smoke_remap_temperature > 0));
+        out[274] = self.smoke_remap_min;
+        out[275] = self.smoke_remap_max.max(1.0e-4);
+        out[276] = self.smoke_remap_ramp.max(0.05);
+        out[277] = self.smoke_coloring as f32;
+        out[278..281].copy_from_slice(&self.smoke_colour);
+        out[284] = self.smoke_min_limit.max(0.0);
+        out[285] = self.smoke_density_clamp.max(0.0);
+        out[286] = self.smoke_density_scale.max(0.0);
         out
     }
 }

@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.12.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.13.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, nine render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -139,6 +139,21 @@ cargo test --workspace
   a tone map choice and gamma row beside the exposure. Every row starts at the
   look 0.11.0 drew, and every row is saved on the Render node, so an older
   project opens unchanged.
+- **Render pages, 0.13.0.** The Scene node takes colour vibrance, brightness,
+  saturation, channel swizzling, the vignette rows, dithering, a style choice
+  (Realistic, Pixelized, Edge Detect, Quantized) with pixel size and quantize
+  levels, and a bloom radius. The Render node takes the alpha blending mode, the
+  emissive alpha mode, invert render alpha, shapes rendering (Ignore, Lit,
+  Unlit, Black, Holdout) and masking, invert shapes alpha, render volume and
+  render particles, and the per-pass ranges for the smoke, temperature and
+  depth passes. The Shading node gains the Advanced rows, the AO (adv) group,
+  and the Flames and Smoke groups. Every row starts at the look 0.12.0 drew and
+  is saved on the Render node; `crates/openember-render/tests/render_settings_13_gpu.rs`
+  renders the same smoke twice for each row and fails if the frame does not
+  change. Still missing from EmberGen's render pages: the Fuel tab (no fuel
+  field in the volume yet), `Particles Occlude Volume`, `Volume Occlude
+  Particles`, `Flames Range Min/Max`, `MV Outer Blur`, `MV Inner Blur` and the
+  Six Point pass.
 - **Grids larger than one buffer.** Every field of the solver is cut into
   slabs along z, and every pass of the step runs once a slab: advection, curl,
   forces, the pressure solve, the gradient, the emitters, the texture copy and
@@ -250,6 +265,10 @@ cargo test --workspace
 ![The Render settings rows: shadows, self shadow, scattering, the emission ramp and the tone map](assets/screenshots/ui_render_settings.png)
 
 ![A still with the emission ramp on: the fire reads the ramp, not the blackbody](assets/screenshots/render_emission_ramp.png)
+
+![The Shading node groups of 0.13.0: Advanced, AO, Flames and Smoke](assets/screenshots/ui_shading_tabs.png)
+
+![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
 

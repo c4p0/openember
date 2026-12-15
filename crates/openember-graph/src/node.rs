@@ -33,6 +33,7 @@ impl fmt::Display for NodeId {
 /// `kind` field of their own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::large_enum_variant)]
 pub enum NodeKind {
     /// The solver settings. One per graph.
     Simulation(SimulationParams),

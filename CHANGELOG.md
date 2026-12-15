@@ -2,6 +2,59 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.13.0] — 2026-12-15
+
+EmberGen's render pages, continued: the Scene grade rows, the Render alpha,
+shapes and per-pass rows, and the Shading node's Advanced, AO, Flames and
+Smoke groups. Every row starts at the look 0.12.0 drew, so a project opens and
+renders the same image.
+
+### Added
+
+- **Scene.** Vibrance, brightness, saturation, channel swizzle (six orders),
+  vignette width, offset, roundness and intensity, dithering, a rendering
+  style (Realistic, Pixelized, Edge Detect, Quantized) with pixel size and
+  quantize levels, and the bloom radius.
+- **Render.** Alpha blending mode (Opaque, Alpha, Straight alpha), emissive
+  alpha mode (max channel or luminance), invert render alpha, shapes rendering
+  (Ignore, Lit, Unlit, Black, Holdout), shapes masking, invert shapes alpha,
+  render volume, render particles, and the per-pass ranges of the smoke,
+  temperature and depth passes.
+- **Shading.** An Advanced group (volumetric shadow intensity, shapes shadow
+  intensity, shadow density clamp, smoke shadow density, smoke shadow
+  intensity), the advanced scattering rows (flames contribution, scattering
+  radius, scattering occlusion, shadow softness, cloud powder), the AO (adv)
+  group (enabled, intensity, radius, direct scale, direct max, emissive scale,
+  emissive max, tint), the Flames group (render flames, remap min/max/ramp and
+  clamp, shaping by flames and by density, colouring and colour, translucent
+  and its level and width, min limit, density scale, opacity) and the Smoke
+  group (render smoke, remap by temperature and its min/max/ramp, colouring and
+  colour, min limit, density clamp, density scale).
+- **Project file.** All 76 new rows are saved on the Render node as part of the
+  `.ember` file; a file from 0.12.0 or earlier loads with the new rows at their
+  0.12.0 values.
+
+### Tests
+
+- `crates/openember-render/tests/render_settings.rs`: the new rows start at the
+  0.12.0 values and pack the same floats for a default look and the fire look.
+- `crates/openember-render/tests/render_settings_13_gpu.rs`: one pixel test per
+  row (75 rows). Each renders the same smoke twice, with the row at its 0.12.0
+  value and turned, and fails if the frames are equal. A default look renders
+  the same frame twice and writes full alpha.
+- `crates/openember-graph/tests/look_render_parity.rs`, `look_map` and
+  `render_sync`: defaults match the renderer, an old project loads, changed
+  rows survive a save.
+
+### Not in this release
+
+- The **Fuel** tab: the volume has density, temperature and velocity, no fuel
+  field yet.
+- `Particles Occlude Volume` (needs a depth buffer), `Volume Occlude Particles`,
+  `Flames Range Min/Max`, `MV Outer Blur`, `MV Inner Blur` and the Six Point
+  pass. Their fields are already saved in the `.ember` file, but no panel row
+  is shown for them until they draw.
+
 ## [0.12.0] — 2026-12-14
 
 Render parity, the second box of group D: shadows, self shadow, scattering, an

@@ -55,6 +55,56 @@ struct Look {
     emit: vec4<f32>,
     // r, g, b, position
     emit_colour: array<vec4<f32>, 4>,
+    // vibrance, brightness, saturation, swizzle
+    scene_grade: vec4<f32>,
+    // vignette width, offset, roundness, intensity
+    vignette: vec4<f32>,
+    // dither strength, style, pixel size, quantize levels
+    frame_style: vec4<f32>,
+    // bloom radius, alpha blend, emissive alpha, invert alpha
+    output_a: vec4<f32>,
+    // shapes rendering, shapes masking, invert shapes alpha, volume hides particles
+    output_b: vec4<f32>,
+    // particles hide volume, draw volume, draw particles, smoke range min
+    output_c: vec4<f32>,
+    // smoke range max, flames range min, flames range max, temperature range min
+    output_d: vec4<f32>,
+    // temperature range max, depth min, depth max, motion vector outer blur
+    output_e: vec4<f32>,
+    // motion vector inner blur, unused, unused, unused
+    output_f: vec4<f32>,
+    // volumetric shadow intensity, shapes shadow intensity, shadow density clamp, smoke shadow density
+    shade_a: vec4<f32>,
+    // smoke shadow intensity, unused, unused, unused
+    shade_b: vec4<f32>,
+    // flames contribution, scattering radius, scattering occlusion, shadow softness
+    scatter_a: vec4<f32>,
+    // cloud powder, unused, unused, unused
+    scatter_b: vec4<f32>,
+    // ao active, ao intensity, ao radius, ao direct scale
+    ao_a: vec4<f32>,
+    // ao direct max, ao emissive scale, ao emissive max, unused
+    ao_b: vec4<f32>,
+    // ao tint, unused
+    ao_tint: vec4<f32>,
+    // draw flames, remap min, remap max, remap ramp
+    flames_a: vec4<f32>,
+    // remap clamp, shaping by flames, shaping by density, flames coloring
+    flames_b: vec4<f32>,
+    // flames colour, translucent on
+    flames_colour: vec4<f32>,
+    // translucent level, translucent width, flames min limit, flames density scale
+    flames_c: vec4<f32>,
+    // flames opacity, unused, unused, unused
+    flames_d: vec4<f32>,
+    // draw smoke, remap by temperature, remap min, remap max
+    smoke_a: vec4<f32>,
+    // remap ramp, smoke coloring, smoke colour r, smoke colour g
+    smoke_b: vec4<f32>,
+    // smoke colour b, unused, unused, unused
+    smoke_colour: vec4<f32>,
+    // smoke min limit, smoke density clamp, smoke density scale, unused
+    smoke_c: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -160,6 +210,145 @@ fn look_emission_position(temperature: f32, density: f32) -> f32 {
         return clamp(density, 0.0, 1.0);
     }
     return clamp(temperature / 4.0, 0.0, 1.0);
+}
+
+// ---- The Shading node tabs and the Render node rows ----
+
+// Set draws the volume. Off leaves the shapes, the floor and the sky.
+fn look_render_volume() -> bool {
+    return look.output_c.y > 0.5;
+}
+
+// Set draws the smoke.
+fn look_render_smoke() -> bool {
+    return look.smoke_a.x > 0.5;
+}
+
+// Set draws the flames.
+fn look_render_flames() -> bool {
+    return look.flames_a.x > 0.5;
+}
+
+// The smoke density after the Smoke tab rows. A default project gets the value
+// back unchanged.
+fn look_smoke_density(density: f32) -> f32 {
+    var out = density;
+    if (look.smoke_c.z != 1.0) {
+        out = out * look.smoke_c.z;
+    }
+    if (look.smoke_c.x > 0.0 && out < look.smoke_c.x) {
+        out = 0.0;
+    }
+    if (look.smoke_c.y > 0.0) {
+        out = min(out, look.smoke_c.y);
+    }
+    return out;
+}
+
+// The density the light march counts, after the Lighting advanced rows.
+fn look_march_density(density: f32) -> f32 {
+    var out = density * look.shade_a.w;
+    if (look.shade_a.z > 0.0) {
+        out = min(out, look.shade_a.z);
+    }
+    return out;
+}
+
+// How dark the volume shadow goes, from the Lighting advanced rows.
+fn look_volume_shadow(term: f32) -> f32 {
+    if (look.shade_a.x >= 1.0 && look.shade_b.x >= 1.0) {
+        return term;
+    }
+    let strength = look.shade_a.x * look.shade_b.x;
+    return 1.0 + (term - 1.0) * clamp(strength, 0.0, 1.0);
+}
+
+// How dark the shadow on the shapes goes.
+fn look_shapes_shadow(term: f32) -> f32 {
+    if (look.shade_a.y >= 1.0) {
+        return term;
+    }
+    return 1.0 + (term - 1.0) * clamp(look.shade_a.y, 0.0, 1.0);
+}
+
+// The flame colour after the Flames tab rows: the remap, the shapes and the
+// colour ramp. A default project gets the blackbody colour back.
+fn look_flame_colour(temperature: f32, density: f32, blackbody: vec3<f32>) -> vec3<f32> {
+    if (!look_render_flames()) {
+        return vec3<f32>(0.0);
+    }
+    var colour = blackbody;
+    if (look.flames_a.z != 1.0 || look.flames_a.y != 0.0) {
+        var place = (temperature - look.flames_a.y) / max(look.flames_a.z - look.flames_a.y, 1.0e-4);
+        if (look.flames_b.x > 0.5) {
+            place = clamp(place, 0.0, 1.0);
+        }
+        // The remap clamp holds the place to the ramp; without it the hot
+        // part of the ramp gains brightness above one.
+        var gain = 1.0;
+        if (look.flames_b.x > 0.5) {
+            place = clamp(place, 0.0, 1.0);
+            gain = pow(max(place, 0.0), max(look.flames_a.w, 0.05));
+        } else {
+            gain = pow(max(place, 0.0), max(look.flames_a.w, 0.05));
+        }
+        colour = flame_at(place) * gain;
+    }
+    if (look.flames_b.w > 0.5) {
+        colour = look.flames_colour.rgb;
+    }
+    let shaped = (0.5 + 0.5 * clamp(temperature, 0.0, 2.0)) * look.flames_b.y
+        + clamp(density, 0.0, 1.0) * look.flames_b.z;
+    if (look.flames_b.y != 1.0 || look.flames_b.z != 1.0) {
+        colour = colour * clamp(shaped, 0.0, 4.0);
+    }
+    if (look.flames_d.x != 1.0) {
+        colour = colour * look.flames_d.x;
+    }
+    return colour;
+}
+
+// The emission of one sample after the Flames tab rows.
+fn look_flame_emission(temperature: f32, density: f32, emission: vec3<f32>) -> vec3<f32> {
+    if (!look_render_flames()) {
+        return emission;
+    }
+    var out = emission;
+    // The minimum density the flames need to show.
+    if (look.flames_c.z > 0.0 && density * look.flames_c.w < look.flames_c.z) {
+        out = vec3<f32>(0.0);
+    }
+    // The hottest part of the flames shows through.
+    if (look.flames_colour.a > 0.5 && temperature > look.flames_c.x) {
+        let band = clamp(1.0 - look.flames_c.y, 0.0, 1.0);
+        out = out * (1.0 - clamp(band * 0.5, 0.0, 0.95));
+    }
+    // The opacity of the flames.
+    if (look.flames_d.x != 1.0) {
+        out = out * look.flames_d.x;
+    }
+    return out;
+}
+
+// The powder term: the lit side of the smoke loses a little light.
+fn look_powder(density: f32, shadow: f32) -> f32 {
+    if (look.scatter_b.x <= 0.0) {
+        return 1.0;
+    }
+    return clamp(1.0 - look.scatter_b.x * density * (1.0 - shadow), 0.0, 1.0);
+}
+
+// The flame colour of a normalised place on the blackbody ramp, for the flames
+// tab's own colour ramp.
+fn flame_at(place: f32) -> vec3<f32> {
+    let hot = clamp(place, 0.0, 1.0);
+    let dark = vec3<f32>(0.14, 0.008, 0.001);
+    let orange = vec3<f32>(0.90, 0.16, 0.010);
+    let yellow = vec3<f32>(1.00, 0.55, 0.080);
+    let white = vec3<f32>(1.00, 0.92, 0.750);
+    var colour = mix(dark, orange, smoothstep(0.0, 0.34, hot));
+    colour = mix(colour, yellow, smoothstep(0.34, 0.64, hot));
+    return mix(colour, white, smoothstep(0.64, 0.94, hot));
 }
 
 // True when a Blur node is wired.

@@ -16,6 +16,16 @@ struct Params {
     curve_a: vec4<f32>,
     // last two curve points, (x2, y2, x3, y3)
     curve_b: vec4<f32>,
+    // vibrance, brightness, saturation, swizzle
+    grade: vec4<f32>,
+    // vignette width, offset, roundness, intensity
+    vignette: vec4<f32>,
+    // dither strength, style, pixel size, quantize levels
+    style: vec4<f32>,
+    // alpha blend, emissive alpha, invert alpha, unused
+    output: vec4<f32>,
+    // the size of the frame in pixels, unused
+    size: vec4<f32>,
 };
 
 @group(0) @binding(4) var<uniform> params: Params;
@@ -130,6 +140,53 @@ fn depth_of_field(uv: vec2<f32>, depth: f32) -> vec3<f32> {
     return sum / weight;
 }
 
+
+// The channels in the order the swizzle row picks.
+fn swizzled(color: vec3<f32>, order: u32) -> vec3<f32> {
+    if (order == 1u) {
+        return color.rbg;
+    } else if (order == 2u) {
+        return color.grb;
+    } else if (order == 3u) {
+        return color.gbr;
+    } else if (order == 4u) {
+        return color.brg;
+    } else if (order == 5u) {
+        return color.bgr;
+    }
+    return color;
+}
+
+// Saturation and vibrance: vibrance pushes the dull colours more than the
+// bright ones, which keeps a fire from clipping.
+fn saturated(color: vec3<f32>, saturation: f32, vibrance: f32) -> vec3<f32> {
+    var out = color;
+    if (saturation != 1.0) {
+        let luma = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
+        out = mix(vec3<f32>(luma), out, saturation);
+    }
+    if (vibrance != 0.0) {
+        let peak = max(out.r, max(out.g, out.b));
+        let low = min(out.r, min(out.g, out.b));
+        let plain = peak - low;
+        let luma = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
+        out = mix(vec3<f32>(luma), out, 1.0 + vibrance * (1.0 - clamp(plain, 0.0, 1.0)));
+    }
+    return out;
+}
+
+// A dark border whose reach follows the width, the offset and the roundness.
+fn vignette_at(uv: vec2<f32>) -> f32 {
+    if (params.vignette.w <= 0.0) {
+        return 1.0;
+    }
+    let centred = (uv - vec2<f32>(0.5)) * 2.0;
+    let shaped = vec2<f32>(centred.x, centred.y * max(params.vignette.z, 0.05));
+    let reach = clamp(length(shaped) - params.vignette.y, 0.0, 1.0);
+    let width = max(params.vignette.x, 0.01);
+    return 1.0 - params.vignette.w * smoothstep(0.0, width, reach);
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let sample = textureSampleLevel(hdr, hdr_sampler, input.uv, 0.0);
@@ -141,9 +198,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let keep_alpha = select(1.0, clamp(sample.a, 0.0, 1.0), params.stage.x > 4.5);
         return vec4<f32>(clamp(sample.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), keep_alpha);
     }
+    // Pixelized style reads the middle of a block, so the image breaks into
+    // flat squares before the grade.
+    var uv = input.uv;
+    if (params.style.y == 1.0) {
+        let size = max(params.style.z, 1.0);
+        let block = (floor(input.position.xy / size) + vec2<f32>(0.5)) * size;
+        uv = block / params.size.xy;
+    }
     var hdr_color = sample.rgb;
+    if (params.style.y == 1.0) {
+        hdr_color = textureSampleLevel(hdr, hdr_sampler, uv, 0.0).rgb;
+    }
     if (params.extra.z > 0.0) {
-        hdr_color = depth_of_field(input.uv, sample.a);
+        hdr_color = depth_of_field(uv, sample.a);
     }
     let half = textureSampleLevel(bloom_half, hdr_sampler, input.uv, 0.0).rgb;
     let quarter = textureSampleLevel(bloom_quarter, hdr_sampler, input.uv, 0.0).rgb;
@@ -166,7 +234,54 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // The target is sRGB, so gamma 2.2 is the identity here.
     let exponent = max(params.extra.x, 0.1) / 2.2;
     mapped = pow(clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(exponent));
-    let dither = (bayer(input.position.xy) - 0.5) * (1.0 / 255.0);
+    // The scene grade: saturation, vibrance, brightness, then the channels the
+    // swizzle row picks.
+    if (params.grade.x != 0.0 || params.grade.z != 1.0) {
+        mapped = saturated(mapped, params.grade.z, params.grade.x);
+    }
+    if (params.grade.y != 1.0) {
+        mapped = clamp(mapped * params.grade.y, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if (params.grade.w > 0.5) {
+        mapped = swizzled(mapped, u32(params.grade.w));
+    }
+    // A quantized style keeps a few levels per channel, and an edge style keeps
+    // the outline of the image.
+    if (params.style.y == 3.0) {
+        let levels = max(params.style.w, 2.0);
+        mapped = floor(mapped * levels + vec3<f32>(0.5)) / levels;
+    } else if (params.style.y == 2.0) {
+        let step = 1.0 / max(params.size.x, 1.0);
+        let left = textureSampleLevel(hdr, hdr_sampler, uv - vec2<f32>(step, 0.0), 0.0).rgb;
+        let right = textureSampleLevel(hdr, hdr_sampler, uv + vec2<f32>(step, 0.0), 0.0).rgb;
+        let up = textureSampleLevel(hdr, hdr_sampler, uv - vec2<f32>(0.0, step), 0.0).rgb;
+        let down = textureSampleLevel(hdr, hdr_sampler, uv + vec2<f32>(0.0, step), 0.0).rgb;
+        let edge = length(right - left) + length(down - up);
+        mapped = mapped * mix(1.0, 0.35, clamp(edge * 1.6, 0.0, 1.0));
+    }
+    mapped = mapped * vignette_at(uv);
+    let dither = (bayer(input.position.xy) - 0.5) * (1.0 / 255.0) * (1.0 + params.style.x);
     mapped = clamp(mapped + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
-    return vec4<f32>(mapped, 1.0);
+    // Alpha: the emissive modes put the fire into the alpha, the invert row
+    // flips it, and a straight alpha target divides the colour out.
+    // Alpha blending mode: 0 opaque, 1 alpha, 2 straight alpha. The emissive
+    // alpha mode picks the channel (0 max channel, 1 luminance).
+    var alpha = 1.0;
+    var out = mapped;
+    if (params.output.x > 0.5) {
+        if (params.output.y > 0.5) {
+            alpha = dot(mapped, vec3<f32>(0.2126, 0.7152, 0.0722));
+        } else {
+            alpha = max(mapped.r, max(mapped.g, mapped.b));
+        }
+        if (params.output.z > 0.5) {
+            alpha = 1.0 - alpha;
+        }
+        if (params.output.x > 1.5 && alpha > 0.0001) {
+            out = out / max(alpha, 0.0001);
+        }
+    } else if (params.output.z > 0.5) {
+        alpha = 0.0;
+    }
+    return vec4<f32>(out, alpha);
 }

@@ -566,7 +566,7 @@ impl VolumeRenderer {
         });
         let tonemap_params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tonemap params"),
-            size: 80,
+            size: 160,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1264,6 +1264,34 @@ impl VolumeRenderer {
             look.curve[2][1],
             look.curve[3][0],
             look.curve[3][1],
+            if look.enabled { look.vibrance } else { 0.0 },
+            if look.enabled { look.brightness } else { 1.0 },
+            if look.enabled { look.saturation } else { 1.0 },
+            if look.enabled {
+                look.swizzle as f32
+            } else {
+                0.0
+            },
+            look.vignette_width,
+            look.vignette_offset,
+            look.vignette_roundness,
+            if look.enabled {
+                look.vignette_intensity
+            } else {
+                0.0
+            },
+            look.dithering,
+            look.style as f32,
+            look.pixel_size,
+            look.quantize_levels,
+            look.alpha_blend as f32,
+            look.emissive_alpha as f32,
+            f32::from(u8::from(look.invert_alpha > 0)),
+            0.0,
+            size[0] as f32,
+            size[1] as f32,
+            0.0,
+            0.0,
         ];
         queue.write_buffer(&self.tonemap_params, 0, bytemuck::bytes_of(&tonemap));
         let threshold = if look.enabled {
@@ -1762,11 +1790,13 @@ impl VolumeRenderer {
         let axis_y = [0.0, 1.0 / size[1] as f32, 0.0, 0.0];
         queue.write_buffer(&self.blur_x, 0, bytemuck::bytes_of(&axis_x));
         queue.write_buffer(&self.blur_y, 0, bytemuck::bytes_of(&axis_y));
+        // The bloom radius row widens or tightens the blur step.
+        let reach = self.look.bloom_radius.clamp(0.05, 4.0);
         let bloom_axes = [
-            [1.0 / half_size[0] as f32, 0.0, 0.0, 0.0],
-            [0.0, 1.0 / half_size[1] as f32, 0.0, 0.0],
-            [1.0 / quarter_size[0] as f32, 0.0, 0.0, 0.0],
-            [0.0, 1.0 / quarter_size[1] as f32, 0.0, 0.0],
+            [reach / half_size[0] as f32, 0.0, 0.0, 0.0],
+            [0.0, reach / half_size[1] as f32, 0.0, 0.0],
+            [reach / quarter_size[0] as f32, 0.0, 0.0, 0.0],
+            [0.0, reach / quarter_size[1] as f32, 0.0, 0.0],
         ];
         for (buffer, axis) in self.bloom_axis.iter().zip(bloom_axes) {
             queue.write_buffer(buffer, 0, bytemuck::bytes_of(&axis));

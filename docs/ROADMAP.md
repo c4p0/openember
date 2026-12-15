@@ -28,7 +28,10 @@ screenshot proves it, and every tick names its proof.
   MacCormack advection option and sub-grid turbulence. (shipped)
 - **0.12.0 — render parity, second box.** Shadows, self shadow, scattering,
   the emission ramp and the tone map rows of the render settings. (shipped)
-- **0.13.0 — the last window boxes.** Panel tabs and the panel swap controls,
+- **0.13.0 — render pages, continued.** The Scene grade rows, the Render alpha,
+  shapes and per-pass rows, and the Shading node's Advanced, AO, Flames and
+  Smoke groups, with a pixel test for every row. (shipped)
+- **0.14.0 — the last window boxes.** Panel tabs and the panel swap controls,
   then the remaining hotkeys in group B.
 
 ## How this file is kept
@@ -107,6 +110,7 @@ screenshot Cudic sent.
 
 - [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
 - [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
+- [ ] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Still missing: the Fuel tab (the volume has no fuel field yet), `Particles Occlude Volume`, `Volume Occlude Particles`, `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` (no motion blur pass), and the Six Point pass. The fields are saved in the `.ember` file already; they wait for the renderer work.
 - [ ] Node set parity: every EmberGen node, with the same tabs and parameter names.
 - [ ] Particle system parity: emission, forces on particles, sprite render.
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.

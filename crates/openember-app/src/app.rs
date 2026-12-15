@@ -304,6 +304,12 @@ pub(crate) enum ShotView {
     Shadows,
     /// The details tab scrolled to the emission ramp, with the ramp on.
     Ramp,
+    /// The details tab scrolled to the Shading node tabs of 0.13.0: Advanced,
+    /// AO, Flames and Smoke.
+    Shading,
+    /// A still with the Scene grade turned: vibrance, saturation, brightness
+    /// and a vignette.
+    Grade,
     /// The Export window on VDB, with the extra grids of the node listed.
     Export,
     /// The Simulation details projection rows: the three presets, the

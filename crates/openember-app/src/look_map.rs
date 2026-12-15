@@ -55,6 +55,96 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
             openember_render::direction_from_angles(params.light_azimuth, params.light_elevation);
     }
     look.quality = 1;
+    // Scene grade, style and output. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.vibrance = params.vibrance;
+    look.brightness = params.brightness;
+    look.saturation = params.saturation;
+    look.swizzle = params.swizzle;
+    look.vignette_width = params.vignette_width;
+    look.vignette_offset = params.vignette_offset;
+    look.vignette_roundness = params.vignette_roundness;
+    look.vignette_intensity = params.vignette_intensity;
+    look.dithering = params.dithering;
+    look.style = params.style;
+    look.pixel_size = params.pixel_size;
+    look.quantize_levels = params.quantize_levels;
+    look.bloom_radius = params.bloom_radius;
+    // Render node output rows. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.alpha_blend = params.alpha_blend;
+    look.emissive_alpha = params.emissive_alpha;
+    look.invert_alpha = params.invert_alpha;
+    look.shapes_rendering = params.shapes_rendering;
+    look.shapes_masking = params.shapes_masking;
+    look.invert_shapes_alpha = params.invert_shapes_alpha;
+    look.volume_occlude_particles = params.volume_occlude_particles;
+    look.particles_occlude_volume = params.particles_occlude_volume;
+    look.render_volume = params.render_volume;
+    look.render_particles = params.render_particles;
+    look.smoke_range_min = params.smoke_range_min;
+    look.smoke_range_max = params.smoke_range_max;
+    look.flames_range_min = params.flames_range_min;
+    look.flames_range_max = params.flames_range_max;
+    look.temperature_range_min = params.temperature_range_min;
+    look.temperature_range_max = params.temperature_range_max;
+    look.depth_min = params.depth_min;
+    look.depth_max = params.depth_max;
+    look.mv_outer_blur = params.mv_outer_blur;
+    look.mv_inner_blur = params.mv_inner_blur;
+    // Shading node, Lighting advanced. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
+    look.shapes_shadow_intensity = params.shapes_shadow_intensity;
+    look.shadow_density_clamp = params.shadow_density_clamp;
+    look.smoke_shadow_density = params.smoke_shadow_density;
+    look.smoke_shadow_intensity = params.smoke_shadow_intensity;
+    // Shading node, Scattering advanced. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.flames_contribution = params.flames_contribution;
+    look.scattering_radius = params.scattering_radius;
+    look.scattering_occlusion = params.scattering_occlusion;
+    look.shadow_softness = params.shadow_softness;
+    look.cloud_powder = params.cloud_powder;
+    // Shading node, AO (adv) tab. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.ao_active = params.ao_active;
+    look.ao_intensity = params.ao_intensity;
+    look.ao_radius = params.ao_radius;
+    look.ao_direct_scale = params.ao_direct_scale;
+    look.ao_direct_max = params.ao_direct_max;
+    look.ao_emissive_scale = params.ao_emissive_scale;
+    look.ao_emissive_max = params.ao_emissive_max;
+    look.ao_tint = params.ao_tint;
+    // Shading node, Flames tab. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.render_flames = params.render_flames;
+    look.flames_remap_min = params.flames_remap_min;
+    look.flames_remap_max = params.flames_remap_max;
+    look.flames_remap_ramp = params.flames_remap_ramp;
+    look.flames_remap_clamp = params.flames_remap_clamp;
+    look.shaping_flames = params.shaping_flames;
+    look.shaping_density = params.shaping_density;
+    look.flames_coloring = params.flames_coloring;
+    look.flames_colour = params.flames_colour;
+    look.flames_translucent = params.flames_translucent;
+    look.flames_translucent_level = params.flames_translucent_level;
+    look.flames_translucent_width = params.flames_translucent_width;
+    look.flames_min_limit = params.flames_min_limit;
+    look.flames_density_scale = params.flames_density_scale;
+    look.flames_opacity = params.flames_opacity;
+    // Shading node, Smoke tab. The defaults are the values the look already had, so a
+    // default Render node draws the same frame.
+    look.render_smoke = params.render_smoke;
+    look.smoke_remap_temperature = params.smoke_remap_temperature;
+    look.smoke_remap_min = params.smoke_remap_min;
+    look.smoke_remap_max = params.smoke_remap_max;
+    look.smoke_remap_ramp = params.smoke_remap_ramp;
+    look.smoke_coloring = params.smoke_coloring;
+    look.smoke_colour = params.smoke_colour;
+    look.smoke_min_limit = params.smoke_min_limit;
+    look.smoke_density_clamp = params.smoke_density_clamp;
+    look.smoke_density_scale = params.smoke_density_scale;
     look.pass = Pass::from_name(params.pass_name()).unwrap_or_default().id();
     look
 }
@@ -108,6 +198,153 @@ mod tests {
         assert_eq!(a[163], 1.0, "scattering is on");
         assert_eq!(a[168], 0.0, "the emission ramp is off");
         assert_eq!(a[103], 0.0, "the light steps come from the quality");
+    }
+
+    #[test]
+    fn the_new_rows_of_a_default_node_pack_the_default_look() {
+        // The rows 0.13.0 added live at 188 to 286 of the look block. A default
+        // Render node must pack the same numbers as `LookSettings::fire()`, so
+        // a project saved before 0.13.0 draws the same frame.
+        let look = look_from(&RenderParams::default());
+        let fire = LookSettings::fire();
+        let (a, b) = (look.pack(), fire.pack());
+        for range in [
+            188..=220,
+            224..=228,
+            232..=236,
+            240..=250,
+            252..=268,
+            272..=286,
+        ] {
+            for index in range {
+                assert_eq!(a[index], b[index], "index {index}");
+            }
+        }
+        assert_eq!(a.len(), 292);
+    }
+
+    #[test]
+    fn every_new_row_reaches_the_look() {
+        let params = RenderParams {
+            vibrance: 0.5,
+            brightness: 1.3,
+            saturation: 0.7,
+            swizzle: 2,
+            vignette_width: 0.6,
+            vignette_offset: 0.1,
+            vignette_roundness: 0.4,
+            vignette_intensity: 0.8,
+            dithering: 0.3,
+            style: 2,
+            pixel_size: 6.0,
+            quantize_levels: 5.0,
+            bloom_radius: 2.0,
+            alpha_blend: 1,
+            emissive_alpha: 2,
+            invert_alpha: 1,
+            shapes_rendering: 3,
+            shapes_masking: 0.4,
+            invert_shapes_alpha: 1,
+            volume_occlude_particles: 1,
+            particles_occlude_volume: 1,
+            render_volume: 0,
+            render_particles: 0,
+            smoke_range_min: 0.2,
+            smoke_range_max: 0.9,
+            flames_range_min: 0.1,
+            flames_range_max: 0.8,
+            temperature_range_min: 0.3,
+            temperature_range_max: 0.7,
+            depth_min: 4.0,
+            depth_max: 30.0,
+            mv_outer_blur: 0.5,
+            mv_inner_blur: 0.25,
+            volumetric_shadow_intensity: 0.6,
+            shapes_shadow_intensity: 0.7,
+            shadow_density_clamp: 1.5,
+            smoke_shadow_density: 2.0,
+            smoke_shadow_intensity: 0.4,
+            flames_contribution: 0.3,
+            scattering_radius: 1.1,
+            scattering_occlusion: 0.5,
+            shadow_softness: 0.9,
+            cloud_powder: 0.35,
+            ao_active: 1,
+            ao_intensity: 0.75,
+            ao_radius: 2.5,
+            ao_direct_scale: 0.6,
+            ao_direct_max: 0.8,
+            ao_emissive_scale: 0.4,
+            ao_emissive_max: 0.9,
+            ao_tint: [0.2, 0.3, 0.4],
+            render_flames: 0,
+            flames_remap_min: 0.15,
+            flames_remap_max: 0.65,
+            flames_remap_ramp: 0.85,
+            flames_remap_clamp: 1,
+            shaping_flames: 0.7,
+            shaping_density: 1.3,
+            flames_coloring: 1,
+            flames_colour: [0.1, 0.2, 0.8],
+            flames_translucent: 1,
+            flames_translucent_level: 0.7,
+            flames_translucent_width: 0.25,
+            flames_min_limit: 0.05,
+            flames_density_scale: 1.2,
+            flames_opacity: 0.65,
+            render_smoke: 0,
+            smoke_remap_temperature: 1,
+            smoke_remap_min: 0.2,
+            smoke_remap_max: 0.9,
+            smoke_remap_ramp: 0.75,
+            smoke_coloring: 1,
+            smoke_colour: [0.3, 0.5, 0.7],
+            smoke_min_limit: 0.02,
+            smoke_density_clamp: 1.8,
+            smoke_density_scale: 0.6,
+            ..RenderParams::default()
+        };
+        let look = look_from(&params);
+        assert!(look.vibrance == 0.5 && look.brightness == 1.3 && look.saturation == 0.7);
+        assert_eq!(look.swizzle, 2);
+        assert!(look.vignette_width == 0.6 && look.vignette_offset == 0.1);
+        assert!(look.vignette_roundness == 0.4 && look.vignette_intensity == 0.8);
+        assert!(look.dithering == 0.3 && look.pixel_size == 6.0 && look.quantize_levels == 5.0);
+        assert!(look.style == 2 && look.bloom_radius == 2.0);
+        assert!(look.alpha_blend == 1 && look.emissive_alpha == 2 && look.invert_alpha == 1);
+        assert!(look.shapes_rendering == 3 && look.shapes_masking == 0.4);
+        assert!(look.invert_shapes_alpha == 1 && look.volume_occlude_particles == 1);
+        assert!(look.particles_occlude_volume == 1 && look.render_volume == 0);
+        assert!(look.render_particles == 0);
+        assert!(look.smoke_range_min == 0.2 && look.smoke_range_max == 0.9);
+        assert!(look.flames_range_min == 0.1 && look.flames_range_max == 0.8);
+        assert!(look.temperature_range_min == 0.3 && look.temperature_range_max == 0.7);
+        assert!(look.depth_min == 4.0 && look.depth_max == 30.0);
+        assert!(look.mv_outer_blur == 0.5 && look.mv_inner_blur == 0.25);
+        assert!(look.volumetric_shadow_intensity == 0.6 && look.shapes_shadow_intensity == 0.7);
+        assert!(look.shadow_density_clamp == 1.5 && look.smoke_shadow_density == 2.0);
+        assert!(look.smoke_shadow_intensity == 0.4);
+        assert!(look.flames_contribution == 0.3 && look.scattering_radius == 1.1);
+        assert!(look.scattering_occlusion == 0.5 && look.shadow_softness == 0.9);
+        assert!(look.cloud_powder == 0.35);
+        assert!(look.ao_active == 1 && look.ao_intensity == 0.75 && look.ao_radius == 2.5);
+        assert!(look.ao_direct_scale == 0.6 && look.ao_direct_max == 0.8);
+        assert!(look.ao_emissive_scale == 0.4 && look.ao_emissive_max == 0.9);
+        assert_eq!(look.ao_tint, [0.2, 0.3, 0.4]);
+        assert_eq!(look.render_flames, 0);
+        assert!(look.flames_remap_min == 0.15 && look.flames_remap_max == 0.65);
+        assert!(look.flames_remap_ramp == 0.85 && look.flames_remap_clamp == 1);
+        assert!(look.shaping_flames == 0.7 && look.shaping_density == 1.3);
+        assert!(look.flames_coloring == 1 && look.flames_colour == [0.1, 0.2, 0.8]);
+        assert!(look.flames_translucent == 1 && look.flames_translucent_level == 0.7);
+        assert!(look.flames_translucent_width == 0.25 && look.flames_min_limit == 0.05);
+        assert!(look.flames_density_scale == 1.2 && look.flames_opacity == 0.65);
+        assert_eq!(look.render_smoke, 0);
+        assert!(look.smoke_remap_temperature == 1 && look.smoke_remap_min == 0.2);
+        assert!(look.smoke_remap_max == 0.9 && look.smoke_remap_ramp == 0.75);
+        assert!(look.smoke_coloring == 1 && look.smoke_colour == [0.3, 0.5, 0.7]);
+        assert!(look.smoke_min_limit == 0.02 && look.smoke_density_clamp == 1.8);
+        assert!(look.smoke_density_scale == 0.6);
     }
 
     #[test]

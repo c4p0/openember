@@ -185,3 +185,94 @@ fn the_ramp_names_and_colours_are_untouched() {
     // A sanity check on the old table, so a change of the defaults shows up.
     assert_eq!(ramp_by_name("fire"), fire_ramp());
 }
+
+/// A default look is the look 0.12.0 drew: every 0.13.0 row starts at the
+/// value the shading of 0.12.0 already assumed.
+#[test]
+fn the_new_rows_start_at_the_values_of_0_12_0() {
+    let look = LookSettings::default();
+    let fire = LookSettings::fire();
+    // Scene: the grade and the styles leave the image alone.
+    assert_eq!(look.vibrance, 0.0);
+    assert_eq!(look.brightness, 1.0);
+    assert_eq!(look.saturation, 1.0);
+    assert_eq!(look.swizzle, 0);
+    assert_eq!(look.vignette_intensity, 0.0);
+    assert_eq!(look.vignette_width, 0.4);
+    assert_eq!(look.dithering, 0.0);
+    assert_eq!(look.style, 0);
+    assert_eq!(look.bloom_radius, 1.0);
+    // Render: every pass draws, opaque, lit shapes at full masking.
+    assert_eq!(look.alpha_blend, 0);
+    assert_eq!(look.emissive_alpha, 0);
+    assert_eq!(look.invert_alpha, 0);
+    assert_eq!(look.shapes_rendering, 1);
+    assert_eq!(look.shapes_masking, 1.0);
+    assert_eq!(look.invert_shapes_alpha, 0);
+    assert_eq!(look.render_volume, 1);
+    assert_eq!(look.render_particles, 1);
+    assert_eq!(look.smoke_range_min, 0.0);
+    assert_eq!(look.smoke_range_max, 1.0);
+    assert_eq!(look.temperature_range_min, 0.0);
+    assert_eq!(look.temperature_range_max, 1.0);
+    assert_eq!(look.depth_min, 0.0);
+    assert_eq!(look.depth_max, 100.0);
+    // Shading Advance: full shadows, no clamps.
+    assert_eq!(look.volumetric_shadow_intensity, 1.0);
+    assert_eq!(look.shapes_shadow_intensity, 1.0);
+    assert_eq!(look.shadow_density_clamp, 0.0);
+    assert_eq!(look.smoke_shadow_density, 1.0);
+    assert_eq!(look.smoke_shadow_intensity, 1.0);
+    assert_eq!(look.flames_contribution, 0.0);
+    assert_eq!(look.scattering_radius, 0.0);
+    assert_eq!(look.scattering_occlusion, 0.0);
+    assert_eq!(look.shadow_softness, 0.0);
+    assert_eq!(look.cloud_powder, 0.0);
+    // AO off.
+    assert_eq!(look.ao_active, 0);
+    assert_eq!(look.ao_intensity, 0.0);
+    // Flames and smoke on, with their 0.12.0 ramps.
+    assert_eq!(look.render_flames, 1);
+    assert_eq!(look.flames_remap_min, 0.0);
+    assert_eq!(look.flames_remap_max, 1.0);
+    assert_eq!(look.flames_remap_ramp, 1.0);
+    assert_eq!(look.flames_remap_clamp, 0);
+    assert_eq!(look.shaping_flames, 1.0);
+    assert_eq!(look.shaping_density, 1.0);
+    assert_eq!(look.flames_coloring, 0);
+    assert_eq!(look.flames_translucent, 0);
+    assert_eq!(look.flames_min_limit, 0.0);
+    assert_eq!(look.flames_density_scale, 1.0);
+    assert_eq!(look.flames_opacity, 1.0);
+    assert_eq!(look.render_smoke, 1);
+    assert_eq!(look.smoke_remap_temperature, 0);
+    assert_eq!(look.smoke_remap_min, 0.0);
+    assert_eq!(look.smoke_remap_max, 1.0);
+    assert_eq!(look.smoke_remap_ramp, 1.0);
+    assert_eq!(look.smoke_coloring, 0);
+    assert_eq!(look.smoke_min_limit, 0.0);
+    assert_eq!(look.smoke_density_clamp, 0.0);
+    assert_eq!(look.smoke_density_scale, 1.0);
+    // The two shipped looks agree on every new row, so a default Render node
+    // and the fire look pack the same new floats.
+    let packed_default = look.pack();
+    let packed_fire = fire.pack();
+    assert_eq!(
+        &packed_default[188..292],
+        &packed_fire[188..292],
+        "the new rows of a default look must match the fire look"
+    );
+}
+
+/// The new block is guarded so the defaults of 0.13.0 give back exactly the
+/// floats 0.12.0 wrote for the old block (indices 0 to 188).
+#[test]
+fn the_new_rows_do_not_touch_the_old_block() {
+    let look = LookSettings::default();
+    let mut changed = look;
+    changed.vibrance = 0.7;
+    changed.ao_active = 1;
+    changed.render_flames = 0;
+    changed.render_smoke = 0;
+    assert_eq!(&look.pack()[..188], &changed.pack()[..188]);
+}

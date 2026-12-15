@@ -93,11 +93,20 @@ fn vs_main(
     }
     let ramp = look_ramp(ramp_at);
     let front = smoke_in_front(at.xyz);
-    let colour = vec3<f32>(ramp) * max(extra.y, 0.0) * front;
+    // The Render node rows: particles on or off, and the volume hiding them.
+    var show = 1.0;
+    if (look.output_c.z < 0.5) {
+        show = 0.0;
+    }
+    if (look.output_b.w > 0.5) {
+        // The particles fade out where the smoke in front is thick.
+        show = show * smoothstep(0.5, 0.95, front);
+    }
+    let colour = vec3<f32>(ramp) * max(extra.y, 0.0) * front * show;
     var output: VertexOut;
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;
-    output.colour = vec4<f32>(colour, front);
+    output.colour = vec4<f32>(colour, front * show);
     // The falloff shape belongs to the emitter that made this sprite.
     output.style = vec2<f32>(clamp(extra.z, 0.0, 1.0), clamp(extra.w, 0.0, 1.0));
     return output;

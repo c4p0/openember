@@ -156,6 +156,8 @@ impl State {
             ShotView::Quality => app.shot_quality(),
             ShotView::Shadows => app.shot_shadows(),
             ShotView::Ramp => app.shot_ramp(),
+            ShotView::Shading => app.shot_shading(),
+            ShotView::Grade => app.shot_grade(),
             ShotView::Variations => {
                 app.variations.open = true;
                 // Four rows with the varied values the seed gives them.
@@ -368,6 +370,45 @@ impl State {
         self.ui.details_scroll = 2245.0;
         self.library.settings.splits.timeline = 150.0;
         self.library.settings.splits.graph = 0.36;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Simulation node and scrolls the details tab to the Shading
+    /// node groups of 0.13.0: Advanced, AO, Flames and Smoke.
+    fn shot_shading(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.06;
+        // The four groups sit at the end of the panel; a scroll past the end
+        // stays at the last rows.
+        self.ui.details_scroll = 99999.0;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Turns the Scene grade rows on: vibrance, saturation, brightness and a
+    /// vignette, for a still that shows a changed look.
+    fn shot_grade(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.ui.extras.vibrance = 0.6;
+        self.ui.extras.saturation = 1.35;
+        self.ui.extras.brightness = 1.1;
+        self.ui.extras.vignette_intensity = 0.9;
+        self.ui.extras.vignette_width = 0.5;
+        self.ui.extras.dithering = 0.5;
+        self.ui.extras.apply(&mut self.ui.look);
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.06;
+        self.ui.details_scroll = 99999.0;
+        self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();

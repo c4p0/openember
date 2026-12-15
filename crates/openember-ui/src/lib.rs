@@ -476,10 +476,87 @@ pub struct RenderExtras {
     pub tonemap: u32,
     /// Display gamma after the tone curve.
     pub gamma: f32,
+    pub vibrance: f32,
+    pub brightness: f32,
+    pub saturation: f32,
+    pub swizzle: u32,
+    pub vignette_width: f32,
+    pub vignette_offset: f32,
+    pub vignette_roundness: f32,
+    pub vignette_intensity: f32,
+    pub dithering: f32,
+    pub style: u32,
+    pub pixel_size: f32,
+    pub quantize_levels: f32,
+    pub bloom_radius: f32,
+    pub alpha_blend: u32,
+    pub emissive_alpha: u32,
+    pub invert_alpha: bool,
+    pub shapes_rendering: u32,
+    pub shapes_masking: f32,
+    pub invert_shapes_alpha: bool,
+    pub volume_occlude_particles: bool,
+    pub particles_occlude_volume: bool,
+    pub render_volume: bool,
+    pub render_particles: bool,
+    pub smoke_range_min: f32,
+    pub smoke_range_max: f32,
+    pub flames_range_min: f32,
+    pub flames_range_max: f32,
+    pub temperature_range_min: f32,
+    pub temperature_range_max: f32,
+    pub depth_min: f32,
+    pub depth_max: f32,
+    pub mv_outer_blur: f32,
+    pub mv_inner_blur: f32,
+    pub volumetric_shadow_intensity: f32,
+    pub shapes_shadow_intensity: f32,
+    pub shadow_density_clamp: f32,
+    pub smoke_shadow_density: f32,
+    pub smoke_shadow_intensity: f32,
+    pub flames_contribution: f32,
+    pub scattering_radius: f32,
+    pub scattering_occlusion: f32,
+    pub shadow_softness: f32,
+    pub cloud_powder: f32,
+    pub ao_active: bool,
+    pub ao_intensity: f32,
+    pub ao_radius: f32,
+    pub ao_direct_scale: f32,
+    pub ao_direct_max: f32,
+    pub ao_emissive_scale: f32,
+    pub ao_emissive_max: f32,
+    pub ao_tint: [f32; 3],
+    pub render_flames: bool,
+    pub flames_remap_min: f32,
+    pub flames_remap_max: f32,
+    pub flames_remap_ramp: f32,
+    pub flames_remap_clamp: bool,
+    pub shaping_flames: f32,
+    pub shaping_density: f32,
+    pub flames_coloring: bool,
+    pub flames_colour: [f32; 3],
+    pub flames_translucent: bool,
+    pub flames_translucent_level: f32,
+    pub flames_translucent_width: f32,
+    pub flames_min_limit: f32,
+    pub flames_density_scale: f32,
+    pub flames_opacity: f32,
+    pub render_smoke: bool,
+    pub smoke_remap_temperature: bool,
+    pub smoke_remap_min: f32,
+    pub smoke_remap_max: f32,
+    pub smoke_remap_ramp: f32,
+    pub smoke_coloring: bool,
+    pub smoke_colour: [f32; 3],
+    pub smoke_min_limit: f32,
+    pub smoke_density_clamp: f32,
+    pub smoke_density_scale: f32,
 }
 
 impl Default for RenderExtras {
     fn default() -> Self {
+        let d = openember_render::LookSettings::default();
         Self {
             shadows: true,
             shadow_strength: 1.0,
@@ -496,6 +573,82 @@ impl Default for RenderExtras {
             emission_ramp: openember_render::emission_stops(),
             tonemap: 0,
             gamma: 2.2,
+            vibrance: d.vibrance,
+            brightness: d.brightness,
+            saturation: d.saturation,
+            swizzle: d.swizzle,
+            vignette_width: d.vignette_width,
+            vignette_offset: d.vignette_offset,
+            vignette_roundness: d.vignette_roundness,
+            vignette_intensity: d.vignette_intensity,
+            dithering: d.dithering,
+            style: d.style,
+            pixel_size: d.pixel_size,
+            quantize_levels: d.quantize_levels,
+            bloom_radius: d.bloom_radius,
+            alpha_blend: d.alpha_blend,
+            emissive_alpha: d.emissive_alpha,
+            invert_alpha: d.invert_alpha > 0,
+            shapes_rendering: d.shapes_rendering,
+            shapes_masking: d.shapes_masking,
+            invert_shapes_alpha: d.invert_shapes_alpha > 0,
+            volume_occlude_particles: d.volume_occlude_particles > 0,
+            particles_occlude_volume: d.particles_occlude_volume > 0,
+            render_volume: d.render_volume > 0,
+            render_particles: d.render_particles > 0,
+            smoke_range_min: d.smoke_range_min,
+            smoke_range_max: d.smoke_range_max,
+            flames_range_min: d.flames_range_min,
+            flames_range_max: d.flames_range_max,
+            temperature_range_min: d.temperature_range_min,
+            temperature_range_max: d.temperature_range_max,
+            depth_min: d.depth_min,
+            depth_max: d.depth_max,
+            mv_outer_blur: d.mv_outer_blur,
+            mv_inner_blur: d.mv_inner_blur,
+            volumetric_shadow_intensity: d.volumetric_shadow_intensity,
+            shapes_shadow_intensity: d.shapes_shadow_intensity,
+            shadow_density_clamp: d.shadow_density_clamp,
+            smoke_shadow_density: d.smoke_shadow_density,
+            smoke_shadow_intensity: d.smoke_shadow_intensity,
+            flames_contribution: d.flames_contribution,
+            scattering_radius: d.scattering_radius,
+            scattering_occlusion: d.scattering_occlusion,
+            shadow_softness: d.shadow_softness,
+            cloud_powder: d.cloud_powder,
+            ao_active: d.ao_active > 0,
+            ao_intensity: d.ao_intensity,
+            ao_radius: d.ao_radius,
+            ao_direct_scale: d.ao_direct_scale,
+            ao_direct_max: d.ao_direct_max,
+            ao_emissive_scale: d.ao_emissive_scale,
+            ao_emissive_max: d.ao_emissive_max,
+            ao_tint: d.ao_tint,
+            render_flames: d.render_flames > 0,
+            flames_remap_min: d.flames_remap_min,
+            flames_remap_max: d.flames_remap_max,
+            flames_remap_ramp: d.flames_remap_ramp,
+            flames_remap_clamp: d.flames_remap_clamp > 0,
+            shaping_flames: d.shaping_flames,
+            shaping_density: d.shaping_density,
+            flames_coloring: d.flames_coloring > 0,
+            flames_colour: d.flames_colour,
+            flames_translucent: d.flames_translucent > 0,
+            flames_translucent_level: d.flames_translucent_level,
+            flames_translucent_width: d.flames_translucent_width,
+            flames_min_limit: d.flames_min_limit,
+            flames_density_scale: d.flames_density_scale,
+            flames_opacity: d.flames_opacity,
+            render_smoke: d.render_smoke > 0,
+            smoke_remap_temperature: d.smoke_remap_temperature > 0,
+            smoke_remap_min: d.smoke_remap_min,
+            smoke_remap_max: d.smoke_remap_max,
+            smoke_remap_ramp: d.smoke_remap_ramp,
+            smoke_coloring: d.smoke_coloring > 0,
+            smoke_colour: d.smoke_colour,
+            smoke_min_limit: d.smoke_min_limit,
+            smoke_density_clamp: d.smoke_density_clamp,
+            smoke_density_scale: d.smoke_density_scale,
         }
     }
 }
@@ -525,6 +678,82 @@ impl RenderExtras {
             gamma: look.gamma,
             light_azimuth: Self::DEFAULT_AZIMUTH,
             light_elevation: Self::DEFAULT_ELEVATION,
+            vibrance: look.vibrance,
+            brightness: look.brightness,
+            saturation: look.saturation,
+            swizzle: look.swizzle,
+            vignette_width: look.vignette_width,
+            vignette_offset: look.vignette_offset,
+            vignette_roundness: look.vignette_roundness,
+            vignette_intensity: look.vignette_intensity,
+            dithering: look.dithering,
+            style: look.style,
+            pixel_size: look.pixel_size,
+            quantize_levels: look.quantize_levels,
+            bloom_radius: look.bloom_radius,
+            alpha_blend: look.alpha_blend,
+            emissive_alpha: look.emissive_alpha,
+            invert_alpha: look.invert_alpha > 0,
+            shapes_rendering: look.shapes_rendering,
+            shapes_masking: look.shapes_masking,
+            invert_shapes_alpha: look.invert_shapes_alpha > 0,
+            volume_occlude_particles: look.volume_occlude_particles > 0,
+            particles_occlude_volume: look.particles_occlude_volume > 0,
+            render_volume: look.render_volume > 0,
+            render_particles: look.render_particles > 0,
+            smoke_range_min: look.smoke_range_min,
+            smoke_range_max: look.smoke_range_max,
+            flames_range_min: look.flames_range_min,
+            flames_range_max: look.flames_range_max,
+            temperature_range_min: look.temperature_range_min,
+            temperature_range_max: look.temperature_range_max,
+            depth_min: look.depth_min,
+            depth_max: look.depth_max,
+            mv_outer_blur: look.mv_outer_blur,
+            mv_inner_blur: look.mv_inner_blur,
+            volumetric_shadow_intensity: look.volumetric_shadow_intensity,
+            shapes_shadow_intensity: look.shapes_shadow_intensity,
+            shadow_density_clamp: look.shadow_density_clamp,
+            smoke_shadow_density: look.smoke_shadow_density,
+            smoke_shadow_intensity: look.smoke_shadow_intensity,
+            flames_contribution: look.flames_contribution,
+            scattering_radius: look.scattering_radius,
+            scattering_occlusion: look.scattering_occlusion,
+            shadow_softness: look.shadow_softness,
+            cloud_powder: look.cloud_powder,
+            ao_active: look.ao_active > 0,
+            ao_intensity: look.ao_intensity,
+            ao_radius: look.ao_radius,
+            ao_direct_scale: look.ao_direct_scale,
+            ao_direct_max: look.ao_direct_max,
+            ao_emissive_scale: look.ao_emissive_scale,
+            ao_emissive_max: look.ao_emissive_max,
+            ao_tint: look.ao_tint,
+            render_flames: look.render_flames > 0,
+            flames_remap_min: look.flames_remap_min,
+            flames_remap_max: look.flames_remap_max,
+            flames_remap_ramp: look.flames_remap_ramp,
+            flames_remap_clamp: look.flames_remap_clamp > 0,
+            shaping_flames: look.shaping_flames,
+            shaping_density: look.shaping_density,
+            flames_coloring: look.flames_coloring > 0,
+            flames_colour: look.flames_colour,
+            flames_translucent: look.flames_translucent > 0,
+            flames_translucent_level: look.flames_translucent_level,
+            flames_translucent_width: look.flames_translucent_width,
+            flames_min_limit: look.flames_min_limit,
+            flames_density_scale: look.flames_density_scale,
+            flames_opacity: look.flames_opacity,
+            render_smoke: look.render_smoke > 0,
+            smoke_remap_temperature: look.smoke_remap_temperature > 0,
+            smoke_remap_min: look.smoke_remap_min,
+            smoke_remap_max: look.smoke_remap_max,
+            smoke_remap_ramp: look.smoke_remap_ramp,
+            smoke_coloring: look.smoke_coloring > 0,
+            smoke_colour: look.smoke_colour,
+            smoke_min_limit: look.smoke_min_limit,
+            smoke_density_clamp: look.smoke_density_clamp,
+            smoke_density_scale: look.smoke_density_scale,
         }
     }
 
@@ -543,6 +772,82 @@ impl RenderExtras {
         look.emission_ramp = self.emission_ramp;
         look.tonemap = self.tonemap;
         look.gamma = self.gamma;
+        look.vibrance = self.vibrance;
+        look.brightness = self.brightness;
+        look.saturation = self.saturation;
+        look.swizzle = self.swizzle;
+        look.vignette_width = self.vignette_width;
+        look.vignette_offset = self.vignette_offset;
+        look.vignette_roundness = self.vignette_roundness;
+        look.vignette_intensity = self.vignette_intensity;
+        look.dithering = self.dithering;
+        look.style = self.style;
+        look.pixel_size = self.pixel_size;
+        look.quantize_levels = self.quantize_levels;
+        look.bloom_radius = self.bloom_radius;
+        look.alpha_blend = self.alpha_blend;
+        look.emissive_alpha = self.emissive_alpha;
+        look.invert_alpha = u32::from(u8::from(self.invert_alpha));
+        look.shapes_rendering = self.shapes_rendering;
+        look.shapes_masking = self.shapes_masking;
+        look.invert_shapes_alpha = u32::from(u8::from(self.invert_shapes_alpha));
+        look.volume_occlude_particles = u32::from(u8::from(self.volume_occlude_particles));
+        look.particles_occlude_volume = u32::from(u8::from(self.particles_occlude_volume));
+        look.render_volume = u32::from(u8::from(self.render_volume));
+        look.render_particles = u32::from(u8::from(self.render_particles));
+        look.smoke_range_min = self.smoke_range_min;
+        look.smoke_range_max = self.smoke_range_max;
+        look.flames_range_min = self.flames_range_min;
+        look.flames_range_max = self.flames_range_max;
+        look.temperature_range_min = self.temperature_range_min;
+        look.temperature_range_max = self.temperature_range_max;
+        look.depth_min = self.depth_min;
+        look.depth_max = self.depth_max;
+        look.mv_outer_blur = self.mv_outer_blur;
+        look.mv_inner_blur = self.mv_inner_blur;
+        look.volumetric_shadow_intensity = self.volumetric_shadow_intensity;
+        look.shapes_shadow_intensity = self.shapes_shadow_intensity;
+        look.shadow_density_clamp = self.shadow_density_clamp;
+        look.smoke_shadow_density = self.smoke_shadow_density;
+        look.smoke_shadow_intensity = self.smoke_shadow_intensity;
+        look.flames_contribution = self.flames_contribution;
+        look.scattering_radius = self.scattering_radius;
+        look.scattering_occlusion = self.scattering_occlusion;
+        look.shadow_softness = self.shadow_softness;
+        look.cloud_powder = self.cloud_powder;
+        look.ao_active = u32::from(u8::from(self.ao_active));
+        look.ao_intensity = self.ao_intensity;
+        look.ao_radius = self.ao_radius;
+        look.ao_direct_scale = self.ao_direct_scale;
+        look.ao_direct_max = self.ao_direct_max;
+        look.ao_emissive_scale = self.ao_emissive_scale;
+        look.ao_emissive_max = self.ao_emissive_max;
+        look.ao_tint = self.ao_tint;
+        look.render_flames = u32::from(u8::from(self.render_flames));
+        look.flames_remap_min = self.flames_remap_min;
+        look.flames_remap_max = self.flames_remap_max;
+        look.flames_remap_ramp = self.flames_remap_ramp;
+        look.flames_remap_clamp = u32::from(u8::from(self.flames_remap_clamp));
+        look.shaping_flames = self.shaping_flames;
+        look.shaping_density = self.shaping_density;
+        look.flames_coloring = u32::from(u8::from(self.flames_coloring));
+        look.flames_colour = self.flames_colour;
+        look.flames_translucent = u32::from(u8::from(self.flames_translucent));
+        look.flames_translucent_level = self.flames_translucent_level;
+        look.flames_translucent_width = self.flames_translucent_width;
+        look.flames_min_limit = self.flames_min_limit;
+        look.flames_density_scale = self.flames_density_scale;
+        look.flames_opacity = self.flames_opacity;
+        look.render_smoke = u32::from(u8::from(self.render_smoke));
+        look.smoke_remap_temperature = u32::from(u8::from(self.smoke_remap_temperature));
+        look.smoke_remap_min = self.smoke_remap_min;
+        look.smoke_remap_max = self.smoke_remap_max;
+        look.smoke_remap_ramp = self.smoke_remap_ramp;
+        look.smoke_coloring = u32::from(u8::from(self.smoke_coloring));
+        look.smoke_colour = self.smoke_colour;
+        look.smoke_min_limit = self.smoke_min_limit;
+        look.smoke_density_clamp = self.smoke_density_clamp;
+        look.smoke_density_scale = self.smoke_density_scale;
         // The default angles are the key light the look already ships with, so
         // they are left alone and the direction stays bit for bit the same.
         if self.light_azimuth != Self::DEFAULT_AZIMUTH
@@ -769,6 +1074,10 @@ pub fn inspector(ui: &mut Ui, state: &mut UiState) {
     shadows_group(ui, state);
     scattering_group(ui, state);
     emission_group(ui, state);
+    advanced_group(ui, state);
+    ao_group(ui, state);
+    flames_group(ui, state);
+    smoke_group(ui, state);
 }
 
 /// The scrollable body of the node info panel.
@@ -1345,9 +1654,239 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         state.look.quality = u32::from(low);
     }
     state.touch("look_quality");
+    let extras_defaults = RenderExtras::default();
+    ui.label("Scene");
+    slider(
+        ui,
+        "Vibrance",
+        &mut state.extras.vibrance,
+        -1.0..=1.0,
+        extras_defaults.vibrance,
+    );
+    state.touch("vibrance");
+    slider(
+        ui,
+        "Brightness",
+        &mut state.extras.brightness,
+        0.0..=4.0,
+        extras_defaults.brightness,
+    );
+    state.touch("brightness");
+    slider(
+        ui,
+        "Saturation",
+        &mut state.extras.saturation,
+        0.0..=4.0,
+        extras_defaults.saturation,
+    );
+    state.touch("saturation");
+    choice_row(
+        ui,
+        "Swizzle",
+        &mut state.extras.swizzle,
+        &["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"],
+    );
+    state.touch("swizzle");
+    slider(
+        ui,
+        "Vignette Width",
+        &mut state.extras.vignette_width,
+        0.0..=1.0,
+        extras_defaults.vignette_width,
+    );
+    state.touch("vignette_width");
+    slider(
+        ui,
+        "Vignette Offset",
+        &mut state.extras.vignette_offset,
+        0.0..=1.0,
+        extras_defaults.vignette_offset,
+    );
+    state.touch("vignette_offset");
+    slider(
+        ui,
+        "Vignette Roundness",
+        &mut state.extras.vignette_roundness,
+        0.0..=4.0,
+        extras_defaults.vignette_roundness,
+    );
+    state.touch("vignette_roundness");
+    slider(
+        ui,
+        "Vignette Intensity",
+        &mut state.extras.vignette_intensity,
+        0.0..=1.0,
+        extras_defaults.vignette_intensity,
+    );
+    state.touch("vignette_intensity");
+    slider(
+        ui,
+        "Dithering",
+        &mut state.extras.dithering,
+        0.0..=1.0,
+        extras_defaults.dithering,
+    );
+    state.touch("dithering");
+    choice_row(
+        ui,
+        "Style",
+        &mut state.extras.style,
+        &["Realistic", "Pixelized", "Edge Detect", "Quantized"],
+    );
+    state.touch("style");
+    slider(
+        ui,
+        "Pixel Size",
+        &mut state.extras.pixel_size,
+        1.0..=64.0,
+        extras_defaults.pixel_size,
+    );
+    state.touch("pixel_size");
+    slider(
+        ui,
+        "Quantize Levels",
+        &mut state.extras.quantize_levels,
+        2.0..=64.0,
+        extras_defaults.quantize_levels,
+    );
+    state.touch("quantize_levels");
+    slider(
+        ui,
+        "Bloom Radius",
+        &mut state.extras.bloom_radius,
+        0.1..=4.0,
+        extras_defaults.bloom_radius,
+    );
+    state.touch("bloom_radius");
+    ui.label("Render");
+    choice_row(
+        ui,
+        "Alpha Blending Mode",
+        &mut state.extras.alpha_blend,
+        &["Premultiplied Alpha", "Straight Alpha"],
+    );
+    state.touch("alpha_blend");
+    choice_row(
+        ui,
+        "Emissive Alpha Mode",
+        &mut state.extras.emissive_alpha,
+        &["None", "Black to Alpha", "Luminance"],
+    );
+    state.touch("emissive_alpha");
+    toggle_row(ui, "Invert Render Alpha", &mut state.extras.invert_alpha);
+    state.touch("invert_alpha");
+    choice_row(
+        ui,
+        "Shapes Rendering",
+        &mut state.extras.shapes_rendering,
+        &["Ignore", "Lit", "Unlit", "Black", "Holdout"],
+    );
+    state.touch("shapes_rendering");
+    slider(
+        ui,
+        "Shapes Masking",
+        &mut state.extras.shapes_masking,
+        0.0..=1.0,
+        extras_defaults.shapes_masking,
+    );
+    state.touch("shapes_masking");
+    toggle_row(
+        ui,
+        "Invert Shapes Alpha",
+        &mut state.extras.invert_shapes_alpha,
+    );
+    state.touch("invert_shapes_alpha");
+    toggle_row(ui, "Render Volume", &mut state.extras.render_volume);
+    state.touch("render_volume");
+    toggle_row(ui, "Render Particles", &mut state.extras.render_particles);
+    state.touch("render_particles");
+    ui.label("Per Pass");
+    slider(
+        ui,
+        "Smoke Range Min",
+        &mut state.extras.smoke_range_min,
+        0.0..=1.0,
+        extras_defaults.smoke_range_min,
+    );
+    state.touch("smoke_range_min");
+    slider(
+        ui,
+        "Smoke Range Max",
+        &mut state.extras.smoke_range_max,
+        0.0..=1.0,
+        extras_defaults.smoke_range_max,
+    );
+    state.touch("smoke_range_max");
+    slider(
+        ui,
+        "Temperature Range Min",
+        &mut state.extras.temperature_range_min,
+        0.0..=1.0,
+        extras_defaults.temperature_range_min,
+    );
+    state.touch("temperature_range_min");
+    slider(
+        ui,
+        "Temperature Range Max",
+        &mut state.extras.temperature_range_max,
+        0.0..=1.0,
+        extras_defaults.temperature_range_max,
+    );
+    state.touch("temperature_range_max");
+    slider(
+        ui,
+        "Depth Min",
+        &mut state.extras.depth_min,
+        0.0..=100.0,
+        extras_defaults.depth_min,
+    );
+    state.touch("depth_min");
+    slider(
+        ui,
+        "Depth Max",
+        &mut state.extras.depth_max,
+        0.0..=100.0,
+        extras_defaults.depth_max,
+    );
+    state.touch("depth_max");
+    state.extras.apply(&mut state.look);
     if reset {
         state.render = state.preset.render();
         state.look = openember_render::LookSettings::legacy();
+        let defaults = RenderExtras::default();
+        state.extras.vibrance = defaults.vibrance;
+        state.extras.brightness = defaults.brightness;
+        state.extras.saturation = defaults.saturation;
+        state.extras.swizzle = defaults.swizzle;
+        state.extras.vignette_width = defaults.vignette_width;
+        state.extras.vignette_offset = defaults.vignette_offset;
+        state.extras.vignette_roundness = defaults.vignette_roundness;
+        state.extras.vignette_intensity = defaults.vignette_intensity;
+        state.extras.dithering = defaults.dithering;
+        state.extras.style = defaults.style;
+        state.extras.pixel_size = defaults.pixel_size;
+        state.extras.quantize_levels = defaults.quantize_levels;
+        state.extras.bloom_radius = defaults.bloom_radius;
+        state.extras.alpha_blend = defaults.alpha_blend;
+        state.extras.emissive_alpha = defaults.emissive_alpha;
+        state.extras.invert_alpha = defaults.invert_alpha;
+        state.extras.shapes_rendering = defaults.shapes_rendering;
+        state.extras.shapes_masking = defaults.shapes_masking;
+        state.extras.invert_shapes_alpha = defaults.invert_shapes_alpha;
+        state.extras.volume_occlude_particles = defaults.volume_occlude_particles;
+        state.extras.particles_occlude_volume = defaults.particles_occlude_volume;
+        state.extras.render_volume = defaults.render_volume;
+        state.extras.render_particles = defaults.render_particles;
+        state.extras.smoke_range_min = defaults.smoke_range_min;
+        state.extras.smoke_range_max = defaults.smoke_range_max;
+        state.extras.flames_range_min = defaults.flames_range_min;
+        state.extras.flames_range_max = defaults.flames_range_max;
+        state.extras.temperature_range_min = defaults.temperature_range_min;
+        state.extras.temperature_range_max = defaults.temperature_range_max;
+        state.extras.depth_min = defaults.depth_min;
+        state.extras.depth_max = defaults.depth_max;
+        state.extras.mv_outer_blur = defaults.mv_outer_blur;
+        state.extras.mv_inner_blur = defaults.mv_inner_blur;
     }
     ui.add_space(4.0);
 }
@@ -1455,12 +1994,59 @@ fn scattering_group(ui: &mut Ui, state: &mut UiState) {
         }
     });
     state.touch("shadow_steps");
+    ui.label("Advanced");
+    slider(
+        ui,
+        "Flames Contribution",
+        &mut state.extras.flames_contribution,
+        0.0..=2.0,
+        defaults.flames_contribution,
+    );
+    state.touch("flames_contribution");
+    slider(
+        ui,
+        "Scattering Radius",
+        &mut state.extras.scattering_radius,
+        0.0..=10.0,
+        defaults.scattering_radius,
+    );
+    state.touch("scattering_radius");
+    slider(
+        ui,
+        "Scattering Occlusion",
+        &mut state.extras.scattering_occlusion,
+        0.0..=1.0,
+        defaults.scattering_occlusion,
+    );
+    state.touch("scattering_occlusion");
+    slider(
+        ui,
+        "Shadow Softness",
+        &mut state.extras.shadow_softness,
+        0.0..=1.0,
+        defaults.shadow_softness,
+    );
+    state.touch("shadow_softness");
+    slider(
+        ui,
+        "Cloud Powder",
+        &mut state.extras.cloud_powder,
+        0.0..=1.0,
+        defaults.cloud_powder,
+    );
+    state.touch("cloud_powder");
     state.extras.apply(&mut state.look);
     if reset {
         let defaults = RenderExtras::default();
         state.extras.scattering = defaults.scattering;
         state.extras.scatter_amount = defaults.scatter_amount;
         state.extras.shadow_steps = defaults.shadow_steps;
+        let defaults = RenderExtras::default();
+        state.extras.flames_contribution = defaults.flames_contribution;
+        state.extras.scattering_radius = defaults.scattering_radius;
+        state.extras.scattering_occlusion = defaults.scattering_occlusion;
+        state.extras.shadow_softness = defaults.shadow_softness;
+        state.extras.cloud_powder = defaults.cloud_powder;
         state.extras.apply(&mut state.look);
     }
     ui.add_space(4.0);
@@ -1548,6 +2134,330 @@ fn emission_group(ui: &mut Ui, state: &mut UiState) {
 
 /// The touch ids of the four emission stops, in order.
 const EMISSION_STOP_IDS: [&str; 4] = ["stop_1", "stop_2", "stop_3", "stop_4"];
+
+fn advanced_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Advanced");
+    let defaults = RenderExtras::default();
+    slider(
+        ui,
+        "Volumetric Shadow Intensity",
+        &mut state.extras.volumetric_shadow_intensity,
+        0.0..=1.0,
+        defaults.volumetric_shadow_intensity,
+    );
+    state.touch("volumetric_shadow_intensity");
+    slider(
+        ui,
+        "Shapes Shadow Intensity",
+        &mut state.extras.shapes_shadow_intensity,
+        0.0..=1.0,
+        defaults.shapes_shadow_intensity,
+    );
+    state.touch("shapes_shadow_intensity");
+    slider(
+        ui,
+        "Shadow Density Clamp",
+        &mut state.extras.shadow_density_clamp,
+        0.0..=10.0,
+        defaults.shadow_density_clamp,
+    );
+    state.touch("shadow_density_clamp");
+    slider(
+        ui,
+        "Smoke Shadow Density",
+        &mut state.extras.smoke_shadow_density,
+        0.0..=4.0,
+        defaults.smoke_shadow_density,
+    );
+    state.touch("smoke_shadow_density");
+    slider(
+        ui,
+        "Smoke Shadow Intensity",
+        &mut state.extras.smoke_shadow_intensity,
+        0.0..=1.0,
+        defaults.smoke_shadow_intensity,
+    );
+    state.touch("smoke_shadow_intensity");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.volumetric_shadow_intensity = defaults.volumetric_shadow_intensity;
+        state.extras.shapes_shadow_intensity = defaults.shapes_shadow_intensity;
+        state.extras.shadow_density_clamp = defaults.shadow_density_clamp;
+        state.extras.smoke_shadow_density = defaults.smoke_shadow_density;
+        state.extras.smoke_shadow_intensity = defaults.smoke_shadow_intensity;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+fn ao_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "AO (adv)");
+    let defaults = RenderExtras::default();
+    toggle_row(ui, "Enabled", &mut state.extras.ao_active);
+    state.touch("ao_active");
+    slider(
+        ui,
+        "Intensity",
+        &mut state.extras.ao_intensity,
+        0.0..=1.0,
+        defaults.ao_intensity,
+    );
+    state.touch("ao_intensity");
+    slider(
+        ui,
+        "Radius",
+        &mut state.extras.ao_radius,
+        0.0..=8.0,
+        defaults.ao_radius,
+    );
+    state.touch("ao_radius");
+    slider(
+        ui,
+        "Direct Scale",
+        &mut state.extras.ao_direct_scale,
+        0.0..=1.0,
+        defaults.ao_direct_scale,
+    );
+    state.touch("ao_direct_scale");
+    slider(
+        ui,
+        "Direct Max",
+        &mut state.extras.ao_direct_max,
+        0.0..=1.0,
+        defaults.ao_direct_max,
+    );
+    state.touch("ao_direct_max");
+    slider(
+        ui,
+        "Emissive Scale",
+        &mut state.extras.ao_emissive_scale,
+        0.0..=1.0,
+        defaults.ao_emissive_scale,
+    );
+    state.touch("ao_emissive_scale");
+    slider(
+        ui,
+        "Emissive Max",
+        &mut state.extras.ao_emissive_max,
+        0.0..=1.0,
+        defaults.ao_emissive_max,
+    );
+    state.touch("ao_emissive_max");
+    colour_row(ui, "Tint", &mut state.extras.ao_tint);
+    state.touch("ao_tint");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.ao_active = defaults.ao_active;
+        state.extras.ao_intensity = defaults.ao_intensity;
+        state.extras.ao_radius = defaults.ao_radius;
+        state.extras.ao_direct_scale = defaults.ao_direct_scale;
+        state.extras.ao_direct_max = defaults.ao_direct_max;
+        state.extras.ao_emissive_scale = defaults.ao_emissive_scale;
+        state.extras.ao_emissive_max = defaults.ao_emissive_max;
+        state.extras.ao_tint = defaults.ao_tint;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+fn flames_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Flames");
+    let defaults = RenderExtras::default();
+    toggle_row(ui, "Render Flames", &mut state.extras.render_flames);
+    state.touch("render_flames");
+    slider(
+        ui,
+        "Remap Min",
+        &mut state.extras.flames_remap_min,
+        0.0..=4.0,
+        defaults.flames_remap_min,
+    );
+    state.touch("flames_remap_min");
+    slider(
+        ui,
+        "Remap Max",
+        &mut state.extras.flames_remap_max,
+        0.0..=4.0,
+        defaults.flames_remap_max,
+    );
+    state.touch("flames_remap_max");
+    slider(
+        ui,
+        "Remap Ramp",
+        &mut state.extras.flames_remap_ramp,
+        0.05..=4.0,
+        defaults.flames_remap_ramp,
+    );
+    state.touch("flames_remap_ramp");
+    toggle_row(ui, "Clamp", &mut state.extras.flames_remap_clamp);
+    state.touch("flames_remap_clamp");
+    slider(
+        ui,
+        "Shaping Flames",
+        &mut state.extras.shaping_flames,
+        0.0..=2.0,
+        defaults.shaping_flames,
+    );
+    state.touch("shaping_flames");
+    slider(
+        ui,
+        "Shaping Density",
+        &mut state.extras.shaping_density,
+        0.0..=2.0,
+        defaults.shaping_density,
+    );
+    state.touch("shaping_density");
+    toggle_row(ui, "Coloring", &mut state.extras.flames_coloring);
+    state.touch("flames_coloring");
+    colour_row(ui, "Color", &mut state.extras.flames_colour);
+    state.touch("flames_colour");
+    toggle_row(ui, "Translucent", &mut state.extras.flames_translucent);
+    state.touch("flames_translucent");
+    slider(
+        ui,
+        "Translucent Level",
+        &mut state.extras.flames_translucent_level,
+        0.0..=4.0,
+        defaults.flames_translucent_level,
+    );
+    state.touch("flames_translucent_level");
+    slider(
+        ui,
+        "Translucent Width",
+        &mut state.extras.flames_translucent_width,
+        0.0..=1.0,
+        defaults.flames_translucent_width,
+    );
+    state.touch("flames_translucent_width");
+    slider(
+        ui,
+        "Min Limit",
+        &mut state.extras.flames_min_limit,
+        0.0..=1.0,
+        defaults.flames_min_limit,
+    );
+    state.touch("flames_min_limit");
+    slider(
+        ui,
+        "Density Scale",
+        &mut state.extras.flames_density_scale,
+        0.0..=4.0,
+        defaults.flames_density_scale,
+    );
+    state.touch("flames_density_scale");
+    slider(
+        ui,
+        "Opacity",
+        &mut state.extras.flames_opacity,
+        0.0..=1.0,
+        defaults.flames_opacity,
+    );
+    state.touch("flames_opacity");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.render_flames = defaults.render_flames;
+        state.extras.flames_remap_min = defaults.flames_remap_min;
+        state.extras.flames_remap_max = defaults.flames_remap_max;
+        state.extras.flames_remap_ramp = defaults.flames_remap_ramp;
+        state.extras.flames_remap_clamp = defaults.flames_remap_clamp;
+        state.extras.shaping_flames = defaults.shaping_flames;
+        state.extras.shaping_density = defaults.shaping_density;
+        state.extras.flames_coloring = defaults.flames_coloring;
+        state.extras.flames_colour = defaults.flames_colour;
+        state.extras.flames_translucent = defaults.flames_translucent;
+        state.extras.flames_translucent_level = defaults.flames_translucent_level;
+        state.extras.flames_translucent_width = defaults.flames_translucent_width;
+        state.extras.flames_min_limit = defaults.flames_min_limit;
+        state.extras.flames_density_scale = defaults.flames_density_scale;
+        state.extras.flames_opacity = defaults.flames_opacity;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
+
+fn smoke_group(ui: &mut Ui, state: &mut UiState) {
+    let reset = group_header(ui, "Smoke");
+    let defaults = RenderExtras::default();
+    toggle_row(ui, "Render Smoke", &mut state.extras.render_smoke);
+    state.touch("render_smoke");
+    toggle_row(
+        ui,
+        "Remap Temperature",
+        &mut state.extras.smoke_remap_temperature,
+    );
+    state.touch("smoke_remap_temperature");
+    slider(
+        ui,
+        "Remap Min",
+        &mut state.extras.smoke_remap_min,
+        0.0..=4.0,
+        defaults.smoke_remap_min,
+    );
+    state.touch("smoke_remap_min");
+    slider(
+        ui,
+        "Remap Max",
+        &mut state.extras.smoke_remap_max,
+        0.0..=4.0,
+        defaults.smoke_remap_max,
+    );
+    state.touch("smoke_remap_max");
+    slider(
+        ui,
+        "Remap Ramp",
+        &mut state.extras.smoke_remap_ramp,
+        0.05..=4.0,
+        defaults.smoke_remap_ramp,
+    );
+    state.touch("smoke_remap_ramp");
+    toggle_row(ui, "Coloring", &mut state.extras.smoke_coloring);
+    state.touch("smoke_coloring");
+    colour_row(ui, "Color", &mut state.extras.smoke_colour);
+    state.touch("smoke_colour");
+    slider(
+        ui,
+        "Min Limit",
+        &mut state.extras.smoke_min_limit,
+        0.0..=1.0,
+        defaults.smoke_min_limit,
+    );
+    state.touch("smoke_min_limit");
+    slider(
+        ui,
+        "Density Clamp",
+        &mut state.extras.smoke_density_clamp,
+        0.0..=10.0,
+        defaults.smoke_density_clamp,
+    );
+    state.touch("smoke_density_clamp");
+    slider(
+        ui,
+        "Density Scale",
+        &mut state.extras.smoke_density_scale,
+        0.0..=4.0,
+        defaults.smoke_density_scale,
+    );
+    state.touch("smoke_density_scale");
+    state.extras.apply(&mut state.look);
+    if reset {
+        let defaults = RenderExtras::default();
+        state.extras.render_smoke = defaults.render_smoke;
+        state.extras.smoke_remap_temperature = defaults.smoke_remap_temperature;
+        state.extras.smoke_remap_min = defaults.smoke_remap_min;
+        state.extras.smoke_remap_max = defaults.smoke_remap_max;
+        state.extras.smoke_remap_ramp = defaults.smoke_remap_ramp;
+        state.extras.smoke_coloring = defaults.smoke_coloring;
+        state.extras.smoke_colour = defaults.smoke_colour;
+        state.extras.smoke_min_limit = defaults.smoke_min_limit;
+        state.extras.smoke_density_clamp = defaults.smoke_density_clamp;
+        state.extras.smoke_density_scale = defaults.smoke_density_scale;
+        state.extras.apply(&mut state.look);
+    }
+    ui.add_space(4.0);
+}
 
 fn camera(ui: &mut Ui, state: &mut UiState, viewport: Rect) {
     if viewport.width() < 1.0 || viewport.height() < 1.0 {
@@ -1722,6 +2632,33 @@ fn drag_u32(
 
 fn slider(ui: &mut Ui, label: &str, value: &mut f32, range: RangeInclusive<f32>, default: f32) {
     value_row(ui, label, value, 0.01, range, default);
+}
+
+/// A dropdown row: the label on the left, the options in a combo box.
+fn choice_row(ui: &mut Ui, label: &str, value: &mut u32, options: &[&str]) {
+    theme::row(ui, label, |ui| {
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(options.get(*value as usize).copied().unwrap_or(""))
+            .show_ui(ui, |ui| {
+                for (index, text) in options.iter().enumerate() {
+                    ui.selectable_value(value, index as u32, *text);
+                }
+            });
+    });
+}
+
+/// A checkbox row: the label on the left, the box on the right.
+fn toggle_row(ui: &mut Ui, label: &str, value: &mut bool) {
+    theme::row(ui, label, |ui| {
+        ui.checkbox(value, "");
+    });
+}
+
+/// A colour row: the label on the left, a colour button on the right.
+fn colour_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) {
+    theme::row(ui, label, |ui| {
+        egui::color_picker::color_edit_button_rgb(ui, value);
+    });
 }
 
 /// A number between 0 and 1, the same for one frame and one label.

@@ -209,7 +209,8 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
     let short_steps = i32(look_light_steps(camera.quality.y));
     let short_length = extent / f32(short_steps);
-    var short_point = position + light * short_length * (0.2 + 0.6 * jitter);
+    var short_point = position
+        + light * short_length * (0.2 + 0.6 * jitter + 0.5 * look.scatter_a.w);
     var short_optical = 0.0;
     for (var i = 0; i < short_steps; i = i + 1) {
         if (any(short_point < camera.bounds_min.xyz)
@@ -217,7 +218,7 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
         {
             break;
         }
-        short_optical = short_optical + sample_density(short_point) * (1.0 + look_absorption());
+        short_optical = short_optical + look_march_density(sample_density(short_point)) * (1.0 + look_absorption());
         short_point = short_point + light * short_length;
     }
 
@@ -233,7 +234,7 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
         {
             break;
         }
-        long_optical = long_optical + sample_density(long_point) * (1.0 + look_absorption());
+        long_optical = long_optical + look_march_density(sample_density(long_point)) * (1.0 + look_absorption());
         long_point = long_point + light * long_length;
     }
 
@@ -682,7 +683,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var data_speed = 0.0;
     var data_pressure = 0.0;
 
-    if (march_end > start) {
+    let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
+    if (march_end > start && look_render_volume()) {
         let primary_steps = i32(camera.quality.x);
         let step_length = (march_end - start) / f32(primary_steps);
         var t = start + jitter * step_length;
@@ -691,7 +693,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 break;
             }
             let point = origin + direction * t;
-            let density = sample_density(point);
+            let density = look_smoke_density(sample_density(point));
             if (density > 0.002) {
                 let temperature = sample_temperature(point);
                 let segment = exp(-density * camera.settings.y * step_length);
@@ -700,7 +702,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // expensive part of the march.
                 var shadow = 1.0;
                 if (camera.sky.w < 0.5) {
-                    shadow = look_shade_shadow(clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0));
+                    shadow = look_volume_shadow(look_shade_shadow(clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0)));
                 }
                 let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
                 if (mode != 0u) {
@@ -751,11 +753,61 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         vec3<f32>(1.0),
                         camera.sky.w > 0.5,
                     );
-                    let smoke = look_albedo() * lit * phase * look_scatter() * look_scatter_gain();
+                    var albedo = look_albedo();
+                    if (look.smoke_b.y > 0.5) {
+                        // Smoke colour overrides the grey albedo.
+                        albedo = vec3<f32>(look.smoke_b.z, look.smoke_b.w, look.smoke_colour.x);
+                    }
+                    var smoke = albedo
+                        * lit
+                        * phase
+                        * look_scatter()
+                        * look_scatter_gain()
+                        * look_scatter_power(1.0, density, point, extent)
+                        * look_powder(density, shadow)
+                        * select(0.0, 1.0, look_render_smoke());
+                    // The AO rows: strength, then the tint it leaves behind.
+                    if (look.ao_a.x > 0.5) {
+                        let occ = look_occlusion(point, density, extent);
+                        var mask = clamp((1.0 - occ) * look.ao_a.w * look.ao_a.y, 0.0, 1.0);
+                        if (look.ao_b.x > 0.0) {
+                            mask = min(mask, look.ao_b.x);
+                        }
+                        let tint = mix(vec3<f32>(1.0), look.ao_tint.rgb, mask);
+                        smoke = smoke * occ * tint;
+                    }
+                    // The smoke remap: brightness from the temperature band.
+                    if (look.smoke_a.y > 0.5) {
+                        var place = (temperature - look.smoke_a.z)
+                            / max(look.smoke_a.w - look.smoke_a.z, 1.0e-4);
+                        place = clamp(place, 0.0, 1.0);
+                        smoke = smoke * pow(max(place, 0.0), max(look.smoke_b.x, 0.05));
+                    }
                     var emission = ramp * (FIRE_GAIN * camera.settings.z * look_emission_scale());
                     if (look_emission_ramp_on()) {
-                        emission = look_emission_ramp(look_emission_position(temperature, density))
+                        emission = look_flame_colour(
+                            temperature,
+                            density,
+                            look_emission_ramp(look_emission_position(temperature, density)),
+                        ) * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                    } else {
+                        emission = look_flame_colour(temperature, density, ramp)
                             * (FIRE_GAIN * camera.settings.z * look_emission_scale());
+                    }
+                    if (look.ao_a.x > 0.5) {
+                        let occ = look_occlusion(point, density, extent);
+                        let cap = look.ao_b.z;
+                        let scaled = 1.0 - clamp((1.0 - occ) * look.ao_b.y, 0.0, 1.0);
+                        var factor = scaled;
+                        if (cap > 0.0) {
+                            factor = max(scaled, 1.0 - cap);
+                        }
+                        emission = emission * factor;
+                    }
+                    emission = look_flame_emission(temperature, density, emission);
+                    // Flames contribution: the fire also feeds the smoke term.
+                    if (look.scatter_a.x > 0.0) {
+                        smoke = smoke + emission * look.scatter_a.x;
                     }
                     scattered = scattered + transmittance * alpha * (smoke + emission);
                     hit_depth = min(hit_depth, t);
@@ -793,10 +845,34 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
+    var holdout_hit = false;
+    let shapes_mode = i32(look.output_b.x + 0.5);
     if ((mode == 0u || mode == 8u) && solid_t > start && solid_t < end) {
         let point = origin + direction * solid_t;
-        scattered = scattered + transmittance * solid_color(point, solid_normal(point));
-        transmittance = 0.0;
+        var mask = look.output_b.y;
+        if (look.output_b.z > 0.5) {
+            mask = 1.0 - mask;
+        }
+        if (shapes_mode == 1) {
+            // Lit: the shapes keep their shade, scaled by the masking row.
+            var shape_colour = solid_color(point, solid_normal(point));
+            if (look.shade_a.y != 1.0) {
+                shape_colour = shape_colour * look_shapes_shadow(solid_shadow(point));
+            }
+            scattered = scattered + transmittance * shape_colour * mask;
+            transmittance = 0.0;
+        } else if (shapes_mode == 2) {
+            // Unlit: one flat colour.
+            scattered = scattered + transmittance * vec3<f32>(0.5) * mask;
+            transmittance = 0.0;
+        } else if (shapes_mode == 3) {
+            // Black: the shapes block the view.
+            transmittance = 0.0;
+        } else if (shapes_mode == 4) {
+            // Holdout: the shapes leave a transparent hole.
+            transmittance = 0.0;
+            holdout_hit = true;
+        }
     }
 
     let coverage = clamp(optical, 0.0, 1.0);
@@ -804,10 +880,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     color = color * camera.settings.x;
     if (mode == 1u) {
         // Smoke density as plain grey, no ramp and no lighting.
-        color = vec3<f32>(clamp(data_density, 0.0, 1.0));
+        var value = clamp(data_density, 0.0, 1.0);
+        let lo = look.output_c.w;
+        let hi = look.output_d.x;
+        if (lo != 0.0 || hi != 1.0) {
+            value = clamp((value - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
+        }
+        color = vec3<f32>(value);
     } else if (mode == 2u) {
         // Temperature straight through the fire ramp, no lighting.
-        color = look_ramp(300.0 + clamp(data_temperature / 4.0, 0.0, 1.0) * 620.0);
+        var heat = clamp(data_temperature / 4.0, 0.0, 1.0);
+        let lo = look.output_d.w;
+        let hi = look.output_e.x;
+        if (lo != 0.0 || hi != 1.0) {
+            heat = clamp((heat - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
+        }
+        color = look_ramp(300.0 + heat * 620.0);
     } else if (mode == 3u) {
         let weight = max(optical, 1.0e-4);
         let speed = data_speed / weight;
@@ -835,7 +923,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         color = vec3<f32>(1.0);
     } else if (mode == 6u) {
         let span = max(march_end - start, 1.0e-4);
-        let depth = clamp((first_depth - start) / span, 0.0, 1.0);
+        var depth = clamp((first_depth - start) / span, 0.0, 1.0);
+        let lo = look.output_e.y;
+        let hi = look.output_e.z;
+        if (lo != 0.0 || hi != 100.0) {
+            depth = clamp((depth - lo) / max(hi - lo, 1.0e-4), 0.0, 1.0);
+        }
         color = vec3<f32>(1.0 - depth) * select(0.0, 1.0, first_depth < 1.0e8);
     }
     if (mode >= 1u && mode <= 4u) {
@@ -849,5 +942,42 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     } else if (mode <= 4u) {
         alpha = 1.0;
     }
+    if (holdout_hit) {
+        alpha = 0.0;
+        color = vec3<f32>(0.0);
+    }
     return vec4<f32>(color, alpha);
 }
+
+// The ambient occlusion of one sample: how much dense gas sits around it.
+// One means no occlusion at all.
+fn look_occlusion(point: vec3<f32>, density: f32, extent: f32) -> f32 {
+    if (look.ao_a.x < 0.5 || density < 0.0) {
+        return 1.0;
+    }
+    let reach = max(look.ao_a.z, 0.01) * extent * 0.05;
+    let around = density_at(point + vec3<f32>(reach, 0.0, 0.0)) * 0.25
+        + density_at(point - vec3<f32>(reach, 0.0, 0.0)) * 0.25
+        + density_at(point + vec3<f32>(0.0, reach, 0.0)) * 0.25
+        + density_at(point - vec3<f32>(0.0, reach, 0.0)) * 0.25;
+    return 1.0 - clamp(look.ao_a.y, 0.0, 1.0) * clamp(around * 0.6, 0.0, 1.0);
+}
+
+// The scattering of one sample after the Scattering tab advanced rows.
+fn look_scatter_power(base: f32, density: f32, point: vec3<f32>, extent: f32) -> f32 {
+    var out = base;
+    if (look.scatter_a.y > 0.0) {
+        let reach = look.scatter_a.y * extent * 0.02;
+        let around = density_at(point + vec3<f32>(reach, 0.0, 0.0)) * 0.25
+            + density_at(point - vec3<f32>(reach, 0.0, 0.0)) * 0.25
+            + density_at(point + vec3<f32>(0.0, reach, 0.0)) * 0.25
+            + density_at(point - vec3<f32>(0.0, reach, 0.0)) * 0.25;
+        out = out + around;
+    }
+    if (look.scatter_a.z > 0.0) {
+        out = out * (1.0 - clamp(look.scatter_a.z * density, 0.0, 1.0));
+    }
+    return out;
+}
+
+
