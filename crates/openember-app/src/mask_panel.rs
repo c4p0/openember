@@ -32,25 +32,42 @@ pub fn mask_panel(
     );
     ui.label(
         RichText::new(format!(
-            "cuts {} · Keep 0 removes it inside, Keep 1 cuts nothing · ◇ keys the cut",
+            "cuts {} · Mask intensity 0 removes it inside, 1 cuts nothing · ◇ keys the cut",
             mask.channel.label()
         ))
         .size(theme::FONT_SMALL)
         .color(theme::muted()),
     );
     let mut changed = false;
-    if tab == 1 {
+    if tab == 0 {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Mask shape")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+            for shape in MaskShape::ALL {
+                if ui
+                    .selectable_label(mask.mask_shape() == shape, shape.label())
+                    .clicked()
+                {
+                    mask.set_mask_shape(shape);
+                    changed = true;
+                }
+            }
+        });
+        changed |= cuts_row(ui, timeline, frame, &mut mask.channel);
         for (path, label) in openember_graph::mask_keys::MASK {
-            if label == "Keep" {
+            if label == "Mask intensity" {
                 continue;
             }
             if let Some(field) = openember_graph::mask_keys::field(mask, path) {
                 changed |= crate::keyed_params::row(ui, timeline, frame, path, label, field);
             }
         }
-    } else if tab == 2 {
+    } else {
         for (path, label) in openember_graph::mask_keys::MASK {
-            if label != "Keep" {
+            if label != "Mask intensity" {
                 continue;
             }
             if let Some(field) = openember_graph::mask_keys::field(mask, path) {
@@ -72,24 +89,6 @@ pub fn mask_panel(
             mask.invert = !now_inside;
             changed = true;
         }
-    } else {
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Shape")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::muted()),
-            );
-            for shape in MaskShape::ALL {
-                if ui
-                    .selectable_label(mask.mask_shape() == shape, shape.label())
-                    .clicked()
-                {
-                    mask.set_mask_shape(shape);
-                    changed = true;
-                }
-            }
-        });
-        changed |= cuts_row(ui, timeline, frame, &mut mask.channel);
     }
     // A softness typed into the row above needs the radial falloff switched on.
     mask.set_softness(mask.softness());

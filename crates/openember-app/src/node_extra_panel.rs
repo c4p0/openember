@@ -27,111 +27,155 @@ pub fn panel(
     match &mut node.kind {
         NodeKind::Simulation(params) => {
             let mut changed = false;
-            if tab == 2 {
-                section(ui, "Output", "◇ solver steps and timing");
-                changed |= int_row(
-                    ui,
-                    "Pressure iterations",
-                    &mut params.pressure_iterations,
-                    1..=128,
-                );
-                changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
-                changed |= int_row(ui, "Grid resolution", &mut params.grid_resolution, 16..=512);
-                changed |= num_row(ui, "Frame rate", &mut params.frame_rate, 0.1, 1.0..=240.0);
-                changed |= int_row(ui, "Burner holes", &mut params.burner_holes, 0..=64);
-                changed |= num_row(
-                    ui,
-                    "Burner spacing",
-                    &mut params.burner_spacing,
-                    0.01,
-                    0.0..=2.0,
-                );
-                changed |= int_row(
-                    ui,
-                    "Turbulence seed",
-                    &mut params.turbulence_seed,
-                    0..=100_000,
-                );
-                changed |= num_row(
-                    ui,
-                    "Projection relax",
-                    &mut params.projection_relax,
-                    0.01,
-                    0.0..=2.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Subgrid strength",
-                    &mut params.subgrid_strength,
-                    0.01,
-                    0.0..=2.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Subgrid scale",
-                    &mut params.subgrid_scale,
-                    0.01,
-                    0.1..=4.0,
-                );
-            } else if tab == 0 {
-                section(ui, "Simulation", "◇ gravity, buoyancy and turbulence");
-                changed |= xyz_row(ui, "Gravity", &mut params.gravity);
-                changed |= num_row(ui, "Buoyancy", &mut params.buoyancy, 0.01, -10.0..=10.0);
-                changed |= num_row(
-                    ui,
-                    "Vorticity confinement",
-                    &mut params.vorticity_confinement,
-                    0.01,
-                    0.0..=10.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Smoke dissipation",
-                    &mut params.smoke_dissipation,
-                    0.005,
-                    0.0..=4.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Temperature dissipation",
-                    &mut params.temperature_dissipation,
-                    0.005,
-                    0.0..=4.0,
-                );
-                changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=10.0);
-                changed |= num_row(ui, "Confinement", &mut params.confinement, 0.01, 0.0..=10.0);
-                changed |= xyz_row(ui, "Wind", &mut params.wind);
-                changed |= num_row(
-                    ui,
-                    "Velocity damping",
-                    &mut params.velocity_damping,
-                    0.005,
-                    0.0..=4.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Ambient temperature",
-                    &mut params.ambient_temperature,
-                    0.01,
-                    -4.0..=10.0,
-                );
-                changed |= num_row(
-                    ui,
-                    "Ignition temperature",
-                    &mut params.ignition_temperature,
-                    0.01,
-                    0.0..=10.0,
-                );
-                changed |= bool_row(ui, "MacCormack", &mut params.mac_cormack);
-                changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
+            match tab {
+                0 => {
+                    section(ui, "Domain", "◇ grid, voxel count and burners");
+                    changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
+                }
+                1 => {
+                    section(ui, "Simulation", "◇ advection and substeps");
+                    changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
+                    changed |= bool_row(ui, "Voxel Advection method", &mut params.mac_cormack);
+                    changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
+                }
+                2 => {
+                    section(ui, "Time Control", "◇ timestep");
+                    let mut timestep = 1.0 / params.frame_rate.max(1.0e-4);
+                    if num_row(ui, "Timestep", &mut timestep, 0.0005, 0.001..=1.0) {
+                        params.frame_rate = 1.0 / timestep.max(1.0e-4);
+                        changed = true;
+                    }
+                }
+                3 => {
+                    section(ui, "Projection", "◇ pressure solve");
+                    changed |= int_row(
+                        ui,
+                        "Projection Iterations",
+                        &mut params.pressure_iterations,
+                        1..=128,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Smooth weight",
+                        &mut params.projection_relax,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Hourglass Filter Strength",
+                        &mut params.subgrid_strength,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Subgrid scale",
+                        &mut params.subgrid_scale,
+                        0.01,
+                        0.1..=4.0,
+                    );
+                }
+                4 => {
+                    section(ui, "Combustion", "◇ ignition and ambient temperature");
+                    changed |= num_row(
+                        ui,
+                        "Combustion ignition temp",
+                        &mut params.ignition_temperature,
+                        0.01,
+                        0.0..=10.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Ambient temperature",
+                        &mut params.ambient_temperature,
+                        0.01,
+                        -4.0..=10.0,
+                    );
+                }
+                5 => {
+                    section(ui, "Dissipation", "◇ smoke and temperature loss");
+                    changed |= num_row(
+                        ui,
+                        "Smoke dissipation",
+                        &mut params.smoke_dissipation,
+                        0.005,
+                        0.0..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Temperature dissipation",
+                        &mut params.temperature_dissipation,
+                        0.005,
+                        0.0..=4.0,
+                    );
+                }
+                6 => {
+                    section(ui, "Diffusion", "◇ velocity damping");
+                    changed |= num_row(
+                        ui,
+                        "Velocity Diffusion Speed",
+                        &mut params.velocity_damping,
+                        0.005,
+                        0.0..=4.0,
+                    );
+                }
+                7 => {
+                    section(ui, "Vorticity", "◇ small and large vortices");
+                    changed |= num_row(
+                        ui,
+                        "Vorticity intensity",
+                        &mut params.vorticity_confinement,
+                        0.01,
+                        0.0..=10.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Large vorticity intensity",
+                        &mut params.confinement,
+                        0.01,
+                        0.0..=10.0,
+                    );
+                }
+                8 => {
+                    section(ui, "Force", "◇ gravity and buoyancy");
+                    changed |= xyz_row(ui, "Gravity", &mut params.gravity);
+                    changed |= num_row(ui, "Buoyancy", &mut params.buoyancy, 0.01, -10.0..=10.0);
+                }
+                9 => {
+                    section(ui, "Wind", "◇ constant wind");
+                    changed |= xyz_row(ui, "Wind direction", &mut params.wind);
+                }
+                10 => {
+                    section(ui, "Shredding", "◇ turbulence strength and seed");
+                    changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=10.0);
+                    changed |= int_row(
+                        ui,
+                        "Turbulence seed",
+                        &mut params.turbulence_seed,
+                        0..=100_000,
+                    );
+                }
+                11 => {
+                    section(ui, "Mask", "◇ burner holes and spacing");
+                    changed |= int_row(ui, "Burner holes", &mut params.burner_holes, 0..=64);
+                    changed |= num_row(
+                        ui,
+                        "Burner spacing",
+                        &mut params.burner_spacing,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                }
+                _ => {}
             }
             changed
         }
         NodeKind::Render(params) => {
             let mut changed = false;
             match tab {
-                2 => {
-                    section(ui, "Passes", "◇ the output pass and its layers");
+                0 => {
+                    section(ui, "Render Passes", "◇ the output pass and its layers");
                     changed |= pass_row(ui, &mut params.pass);
                     changed |= num_row(
                         ui,
@@ -144,7 +188,7 @@ pub fn panel(
                     changed |= bool_row(ui, "Shadows", &mut params.shadows);
                     changed |= num_row(
                         ui,
-                        "Shadow strength",
+                        "Shadowing intensity",
                         &mut params.shadow_strength,
                         0.01,
                         0.0..=2.0,
@@ -212,12 +256,12 @@ pub fn panel(
                     changed |= bool_u32_row(ui, "Render particles", &mut params.render_particles);
                     changed |= bool_u32_row(
                         ui,
-                        "Particles occlude volume",
+                        "Particles Occlude Volume",
                         &mut params.particles_occlude_volume,
                     );
                     changed |= bool_u32_row(
                         ui,
-                        "Volume occlude particles",
+                        "Volume Occlude Particles",
                         &mut params.volume_occlude_particles,
                     );
                     changed |= num_row(ui, "Motion blur", &mut params.motion_blur, 0.01, 0.0..=4.0);
@@ -266,8 +310,14 @@ pub fn panel(
                     );
                 }
                 1 => {
-                    section(ui, "Output", "◇ exposure, glow, grade and layers");
-                    changed |= num_row(ui, "Sun exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+                    section(ui, "Export", "◇ exposure, glow, grade and layers");
+                    changed |= num_row(
+                        ui,
+                        "Exposure adjustment",
+                        &mut params.exposure,
+                        0.01,
+                        -8.0..=8.0,
+                    );
                     changed |= num_row(
                         ui,
                         "Bloom strength",
@@ -304,8 +354,14 @@ pub fn panel(
                     changed |= toggle_row(ui, "Render particles", &mut params.render_particles);
                 }
                 _ => {
-                    section(ui, "Render", "◇ the volume look");
-                    changed |= num_row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
+                    section(ui, "Render Settings", "◇ the volume look");
+                    changed |= num_row(
+                        ui,
+                        "Exposure adjustment",
+                        &mut params.exposure,
+                        0.01,
+                        -8.0..=8.0,
+                    );
                     changed |= num_row(
                         ui,
                         "Ambient light",
@@ -327,7 +383,7 @@ pub fn panel(
                         0.01,
                         0.0..=4.0,
                     );
-                    changed |= num_row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+                    changed |= num_row(ui, "Gamma adjustment", &mut params.gamma, 0.01, 0.6..=4.0);
                     changed |= choice_row(
                         ui,
                         "Colour ramp",

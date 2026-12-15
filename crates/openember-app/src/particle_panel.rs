@@ -17,66 +17,157 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         return false;
     };
     let mut changed = false;
-    if tab == 1 {
-        section(ui, "Shading", "◇ how a puff looks in the viewport");
-        ui.horizontal(|ui| {
-            changed |= ui.checkbox(&mut params.lit, "Lit").changed();
-            changed |= ui.checkbox(&mut params.shadows, "Cast shadows").changed();
-        });
-        changed |= row(ui, "Size scale", &mut params.size_scale, 0.01, 0.0..=4.0);
-        changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=8.0);
-        changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
-        changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
-        changed |= render_row(ui, id, &mut params.render);
-    } else if tab == 2 {
-        section(ui, "Output", "◇ size and colour over a life");
-        ui.label(
-            RichText::new("Size over life")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        changed |= curve(ui, &mut params.size_over_life);
-        ui.separator();
-        ui.label(
-            RichText::new("Colour over life")
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        changed |= ramp(ui, params);
-    } else {
-        section(ui, "Particles", "◇ puffs of fuel and heat");
-        ui.horizontal(|ui| {
+    match tab {
+        0 => {
+            section(ui, "Emission", "◇ puffs of fuel and heat");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Burst size")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui
+                    .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
+                    .changed();
+            });
+            changed |= row(ui, "Emission Rate", &mut params.rate, 1.0, 0.0..=10_000.0);
+            changed |= row(ui, "Jitter Distance", &mut params.spread, 0.005, 0.0..=2.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Seed")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui
+                    .add(egui::DragValue::new(&mut params.seed).speed(1.0))
+                    .changed();
+            });
+        }
+        1 => {
+            section(
+                ui,
+                "Transform",
+                "◇ where the particle shape sits in the box",
+            );
+            for axis in 0..3 {
+                changed |= row(
+                    ui,
+                    &format!("Position {}", ["X", "Y", "Z"][axis]),
+                    &mut params.shape.position[axis],
+                    0.02,
+                    -10.0..=10.0,
+                );
+            }
+            for axis in 0..3 {
+                changed |= row(
+                    ui,
+                    &format!("Rotation {}", ["X", "Y", "Z"][axis]),
+                    &mut params.shape.rotation[axis],
+                    0.5,
+                    -360.0..=360.0,
+                );
+            }
+            changed |= row(ui, "Scale", &mut params.shape.scale, 0.01, 0.01..=10.0);
+        }
+        2 => {
+            section(ui, "Freeze", "◇ frozen particles");
             ui.label(
-                RichText::new("Count")
+                RichText::new("This particle emitter has no freeze controls in this build.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        3 => {
+            section(ui, "Life", "◇ how long a puff lives");
+            changed |= row(ui, "Lifetime limits", &mut params.life, 0.01, 0.05..=20.0);
+        }
+        4 => {
+            section(ui, "Initial forces", "◇ speed at birth");
+            changed |= row(
+                ui,
+                "Speed scale",
+                &mut params.velocity_rate,
+                0.02,
+                0.0..=20.0,
+            );
+            for axis in 0..3 {
+                changed |= row(
+                    ui,
+                    &format!("Velocity {}", ["X", "Y", "Z"][axis]),
+                    &mut params.velocity[axis],
+                    0.02,
+                    -20.0..=20.0,
+                );
+            }
+        }
+        5 => {
+            section(ui, "Active forces", "◇ drag and gravity over a life");
+            changed |= row(ui, "Velocity damping", &mut params.drag, 0.01, 0.0..=10.0);
+            changed |= row(
+                ui,
+                "Gravity multiplier",
+                &mut params.gravity,
+                0.01,
+                -20.0..=20.0,
+            );
+        }
+        6 => {
+            section(ui, "Collisions", "◇ particle hits");
+            ui.label(
+                RichText::new("This particle emitter has no collision controls in this build.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        7 => {
+            section(ui, "Shape", "◇ the size and edge of a puff");
+            changed |= row(ui, "Size limits", &mut params.size, 0.002, 0.001..=1.0);
+            changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
+            changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
+            changed |= render_row(ui, id, &mut params.render);
+            ui.separator();
+            ui.label(
+                RichText::new("Size scale by life")
                     .size(theme::FONT_LABEL)
                     .color(theme::muted()),
             );
-            ui.add_space(theme::SPACE_8);
-            changed |= ui
-                .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
-                .changed();
-        });
-        changed |= row(ui, "Rate (puffs/s)", &mut params.rate, 1.0, 0.0..=10_000.0);
-        changed |= row(ui, "Life (s)", &mut params.life, 0.01, 0.05..=20.0);
-        changed |= row(ui, "Size (m)", &mut params.size, 0.002, 0.001..=1.0);
-        changed |= row(ui, "Drag", &mut params.drag, 0.01, 0.0..=10.0);
-        changed |= row(
-            ui,
-            "Gravity (m/s²)",
-            &mut params.gravity,
-            0.01,
-            -20.0..=20.0,
-        );
-        changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
-        changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
-        changed |= row(
-            ui,
-            "Rate (m/s)",
-            &mut params.velocity_rate,
-            0.02,
-            0.0..=20.0,
-        );
-        changed |= row(ui, "Spread (m)", &mut params.spread, 0.005, 0.0..=2.0);
+            changed |= curve(ui, &mut params.size_over_life);
+        }
+        8 => {
+            section(ui, "Rendering", "◇ how a puff looks");
+            ui.horizontal(|ui| {
+                changed |= ui.checkbox(&mut params.lit, "Lighting").changed();
+                changed |= ui.checkbox(&mut params.shadows, "Cast Shadows").changed();
+            });
+            changed |= row(
+                ui,
+                "Display scale multiplier",
+                &mut params.size_scale,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Emissive boost",
+                &mut params.brightness,
+                0.01,
+                0.0..=8.0,
+            );
+            ui.separator();
+            ui.label(
+                RichText::new("Color over life")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            changed |= ramp(ui, params);
+        }
+        _ => {
+            section(ui, "Injection", "◇ what each puff adds to the fields");
+            changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
+            changed |= row(ui, "Temperature", &mut params.heat, 0.01, 0.0..=10.0);
+        }
     }
     changed
 }
@@ -86,7 +177,7 @@ fn render_row(ui: &mut Ui, id: NodeId, render: &mut openember_graph::ParticleRen
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Render")
+            RichText::new("Particles render type")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );

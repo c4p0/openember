@@ -2,6 +2,72 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.19.0] — 2026-12-15
+
+Node tab parity is closed: all 45 node kinds now use the EmberGen tab sets and
+tab order. 28 rows match the reference tab strip exactly and 17 rows are listed
+as known differences with real reasons in `docs/ROADMAP.md`; the node parity
+box in Feature Group C is ticked. Shared controls use the EmberGen names and
+units, the side Shading panel has all eight EmberGen tabs, and the old look
+hash `0x2307701e2c7e1cc0` and 32³ sums are unchanged.
+
+### Changed
+
+- **All 45 node tab strips now match EmberGen.** `graph_panel::node_tabs` uses
+the reference tab arrays: Simulation (12 tabs), Emitter (6), Particle Emitter
+(10), Shapes: Burst (4), Export: Particles (2), Import and Mesh Import (8),
+Shape (2), Force (per kind: Line 4, Vector Field 2, Vorticles 7, other kinds 2),
+Collider (4), Cylinder Collider (3), Mask (2), Camera (5), Volume Shade (8),
+Blur/Remap/Transform/Blend (1), VDB Import (1), Camera Import (3), MIDI Import
+(2) and Render (Render Passes, Export, Render Settings). All other nodes have
+no tabs, like EmberGen.
+- **EmberGen parameter names and units.** Renamed shared controls across the
+panels: Timestep, Projection Iterations, Smooth weight, Hourglass Filter
+Strength, Vorticity intensity, Large vorticity intensity, Exposure adjustment,
+Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude
+Particles, amounts and limits on Burst and Particle Emitter, collider Mode /
+Repulsion / Friction / Ignore collisions, mask Mask distance / Mask intensity,
+oscillator and modulator Waveform / Frequency / Amount / Phase / Temporal
+Offset, colour sections, lights and sky/ground colour rows, and camera Sensor
+width (mm) with Field Of View kept as the wired focal-length control.
+- **Shading panel has eight tabs in EmberGen order:** Lighting, Scattering,
+AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering. The old emission
+ramp group moved into Emissive Masking; Rendering shows an honest note.
+- **Panel routing renumbered** to the new tab order: grid panel on Simulation
+tab 0, Render tabs in EmberGen order, collider and mask panels on their new
+tabs, force rows split by kind, import panels on the eight tabs.
+- **No defaults changed.** The reference gives no numeric defaults; the old
+look hash, 32³ sums and old `.ember` loading stay the same.
+
+### Added
+
+- Full 45-row assertion test `every_node_kind_has_the_embergen_tabs` in
+  `crates/openember-app/src/graph_panel.rs` checks every node kind's tab array
+  against the EmberGen reference table.
+- Screenshot: `assets/screenshots/ui_node_tabs_019.png` shows a Particle Emitter
+  with the ten EmberGen tabs in order and the Transform tab open.
+
+### Tests
+
+- `graph_panel::tests::every_node_kind_has_the_embergen_tabs` (45 rows),
+  updated `crates/openember-ui/tests/panel.rs` for the eight Shading tabs, and
+  the default look pixel test still matches the old hash and sums.
+- Plain tests, clippy, fmt and the four GPU suites run one at a time.
+
+### Not in this release
+
+- Full EmberGen parameter lists on every node: many rows are subsets and some
+  keep OpenEmber-only rows (see the notes column in `docs/ROADMAP.md`).
+- The 17 known-difference node rows: generic Modulator and the undocumented
+  main tab names of Constant / Cycle / Combine / ADSR / Oscillator and MIDI
+  Import, Gradient Map, Colour Adjust, Tone Curve, the split Blur / Remap /
+  Transform / Blend volume nodes, VDB Import, Camera Import, and the extra
+  Wind / Vortex / Drag Force kinds.
+- Six Point world-space, black-background and normal-map options.
+- Multi-emitter blending weights, the undo stack in the project file,
+  turbulence presets, the Blender bridge, 512³ / 768³ runs and new timing
+  claims.
+
 ## [0.18.0] — 2026-12-15
 
 The AOV and render parity box is closed: the Fuel render tab now drives a real

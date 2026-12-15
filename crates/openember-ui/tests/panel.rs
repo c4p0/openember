@@ -64,7 +64,7 @@ fn panel_builds_a_widget_for_every_sim_param() {
     });
     result.textures_delta.clear();
 
-    // The Shading rows live on five tabs, so walk every tab and collect the
+    // The Shading rows live on eight tabs, so walk every tab and collect the
     // controls each one builds.
     let mut touched: Vec<&'static str> = state.touched().to_vec();
     for tab in openember_ui::ShadingTab::ALL {
@@ -101,9 +101,11 @@ fn panel_builds_a_widget_for_every_sim_param() {
             "Lighting",
             "Scattering",
             "AO (adv)",
+            "Emissive Masking",
             "Flames",
             "Smoke",
-            "Fuel"
+            "Fuel",
+            "Rendering"
         ],
         "the Shading tabs are in EmberGen's order"
     );

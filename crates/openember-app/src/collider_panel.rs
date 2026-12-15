@@ -20,32 +20,17 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         _ => return false,
     };
     let mut changed = false;
-    if tab == 1 {
-        section(ui, "Shapes", "◇ placement and preview outline");
-        for axis in 0..3 {
-            changed |= row(
-                ui,
-                &format!("Position {}", ["x", "y", "z"][axis]),
-                &mut params.position[axis],
-                0.01,
-                -5.0..=5.0,
-            );
-        }
-        for axis in 0..3 {
-            changed |= row(
-                ui,
-                &format!("Rotation {}", ["x", "y", "z"][axis]),
-                &mut params.rotation[axis],
-                0.5,
-                -360.0..=360.0,
-            );
-        }
-        if ui.checkbox(&mut params.preview, "Show preview").changed() {
+    let physics_tab = if cylinder_node { 1 } else { 2 };
+    let visuals_tab = physics_tab + 1;
+    let transform_tab = (!cylinder_node).then_some(1);
+    if tab == visuals_tab {
+        section(ui, "Visuals", "◇ preview outline");
+        if ui.checkbox(&mut params.preview, "Show collider").changed() {
             changed = true;
         }
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Colour")
+                RichText::new("Collider color")
                     .size(theme::FONT_LABEL)
                     .color(theme::muted()),
             );
@@ -65,10 +50,10 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         return changed;
     }
-    if tab == 2 {
-        section(ui, "Output", "◇ how smoke reacts on contact");
-        changed |= row(ui, "Restitution", &mut params.bounce, 0.01, 0.0..=1.0);
-        changed |= row(ui, "Bounce friction", &mut params.friction, 0.01, 0.0..=1.0);
+    if tab == physics_tab {
+        section(ui, "Physics", "◇ how smoke reacts on contact");
+        changed |= row(ui, "Repulsion", &mut params.bounce, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Friction", &mut params.friction, 0.01, 0.0..=1.0);
         changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
         if ui
             .checkbox(&mut params.kill_on_contact, "Kill smoke on contact")
@@ -76,18 +61,61 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         {
             changed = true;
         }
-        if ui.checkbox(&mut params.one_way, "One way").changed() {
+        if ui
+            .checkbox(&mut params.one_way, "Ignore collisions")
+            .changed()
+        {
             changed = true;
         }
         return changed;
     }
-    section(ui, "Collider", "◇ a solid the smoke cannot enter");
+    if transform_tab == Some(tab) {
+        section(ui, "Transform", "◇ placement of the collider");
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Position {}", ["X", "Y", "Z"][axis]),
+                &mut params.position[axis],
+                0.01,
+                -5.0..=5.0,
+            );
+        }
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Rotation {}", ["X", "Y", "Z"][axis]),
+                &mut params.rotation[axis],
+                0.5,
+                -360.0..=360.0,
+            );
+        }
+        return changed;
+    }
+    section(ui, "General", "◇ a solid the smoke cannot enter");
     if cylinder_node {
         changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
         changed |= row(ui, "Height", &mut params.size[1], 0.01, 0.01..=10.0);
         changed |= row(ui, "Axis x", &mut params.axis[0], 0.05, -1.0..=1.0);
         changed |= row(ui, "Axis y", &mut params.axis[1], 0.05, -1.0..=1.0);
         changed |= row(ui, "Axis z", &mut params.axis[2], 0.05, -1.0..=1.0);
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Position {}", ["X", "Y", "Z"][axis]),
+                &mut params.position[axis],
+                0.01,
+                -5.0..=5.0,
+            );
+        }
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Rotation {}", ["X", "Y", "Z"][axis]),
+                &mut params.rotation[axis],
+                0.5,
+                -360.0..=360.0,
+            );
+        }
     } else {
         changed |= kind_row(ui, id, &mut params.kind);
         match params.kind {
@@ -95,7 +123,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 for axis in 0..3 {
                     changed |= row(
                         ui,
-                        &format!("Size {}", ["x", "y", "z"][axis]),
+                        &format!("Size {}", ["X", "Y", "Z"][axis]),
                         &mut params.size[axis],
                         0.01,
                         0.01..=10.0,
@@ -126,7 +154,7 @@ fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ColliderKind) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Kind")
+            RichText::new("Mode")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );

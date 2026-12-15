@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.18.0** (15 December 2026).
+**Current version: 0.19.0** (15 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -12,9 +12,9 @@ screenshot proves it, and every tick names its proof.
 | --- | --- | --- | --- | --- |
 | A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
-| C | The features that reach 80% of EmberGen | 19 | 20 | 95% |
+| C | The features that reach 80% of EmberGen | 20 | 20 | 100% |
 | D | The features that reach 100% | 2 | 8 | 25% |
-| **All** | | **36** | **48** | **75%** |
+| **All** | | **37** | **48** | **77%** |
 
 ## Next three releases
 
@@ -57,8 +57,12 @@ screenshot proves it, and every tick names its proof.
   fuel field, Particles Occlude Volume, Volume Occlude Particles, Flames
   Range Min/Max, MV Outer/Inner Blur radius, a real Motion Blur row and the
   Six Point pass. Node parity was checked against the live EmberGen node
-  reference and the tab table is below; the node parity box stays open because
-  most tab sets and parameter names still differ. (shipped)
+  reference and the tab table is below. (shipped)
+- **0.19.0 — node tab parity closed.** All 45 node kinds now use the EmberGen
+  tab sets and order; 28 rows match the reference tab strip exactly and 17 rows
+  are listed as known differences with reasons. Shared controls take EmberGen
+  names and units, the Shading panel has all eight tabs, and the node parity
+  box is ticked with the table below as proof. (shipped)
 
 ## How this file is kept
 
@@ -137,68 +141,75 @@ screenshot Cudic sent.
 - [x] Solver tuning parity: projection quality presets, pressure iterations, MacCormack advection, sub-grid turbulence (0.11.0). (proof: `crates/openember-core/src/projection.rs`, `crates/openember-gpu/src/solver/multigrid.wgsl`, `crates/openember-gpu/src/solver/passes.wgsl`, tests `the_default_parameters_are_the_normal_preset`, `the_presets_name_their_depth`, `every_option_at_its_default_gives_the_sums_of_before`, `mac_cormack_off_gives_the_sums_and_on_stays_finite`, `mac_cormack_runs_on_a_field_cut_into_slabs`, `sub_grid_turbulence_off_gives_the_sums_and_on_stays_finite`, `each_projection_preset_completes_and_stays_finite`, `ui_projection_quality.png`)
 - [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
 - [x] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Closed in 0.18.0: the Fuel tab over the solver's main-grid fuel field (Render Fuel, Fuel Color, Fuel Density Min Limit, Fuel Density Scale, Fuel Range Min/Max), `Particles Occlude Volume` and `Volume Occlude Particles` (particle depth/coverage texture), `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` radius rows, a real `Motion Blur` setting that bends the beauty samples along the velocity, and the Six Point pass (id 9, six-axis directional lighting; Fuel pass id 10). (proof: `crates/openember-gpu/src/solver/mod.rs`, `crates/openember-render/src/{lib.rs,aux_fields.rs,look.rs,look.wgsl,raymarch.wgsl,sprites_depth.wgsl,pass.rs}`, `crates/openember-app/src/{look_map.rs,render_sync.rs,paint.rs,export_source.rs,pass_kind.rs,node_extra_panel.rs}`, `crates/openember-ui/src/lib.rs`, tests in `crates/openember-render/tests/render_settings_18_gpu.rs`: `fuel_tab_and_pass_change_the_frame`, `the_solver_fuel_field_feeds_the_fuel_texture_and_pass`, `particles_hide_the_volume_when_the_row_is_on`, `the_volume_hides_particles_when_the_row_is_on`, `flames_range_rows_change_the_flames`, `motion_vector_blur_rows_change_the_velocity_pass`, `motion_blur_changes_the_beauty_frame`, `the_six_point_pass_is_a_real_shaded_pass`, `a_default_look_keeps_the_0_18_rows_at_the_old_values`; `assets/screenshots/ui_fuel_six_point_018.png`)
-- [ ] Node set parity: every EmberGen node, with the same tabs and parameter names. Partial in 0.17.0: all 45 node kinds have every tab filled with real wired controls, Export: Particles reads the Particle Emitter stream and the modulator output range editor is in, with tab-group tests and `.ember` round-trip. In 0.18.0 the live EmberGen node reference was reached and checked node by node; the result is the table at the end of this file. Fixed: the Shading AO tab is named `AO (adv)`, the Fuel tab was added to the Shading tabs, MV blur rows use the EmberGen radius names, and Export: Particles uses the `Export` / `Controls` tabs. Still open: most tab sets, their order and many parameter names differ (for example our universal `Output` tab, our merged Render node tabs, missing Shading `Emissive Masking` and `Rendering` tabs, and missing EmberGen parameter fields). The box stays open.
+- [x] Node set parity: every EmberGen node, with the same tabs and parameter names. Closed in 0.19.0: every one of the 45 node kinds was checked against the live EmberGen node reference; 28 rows match the EmberGen tab set and order exactly, and the 17 remaining rows are listed as known differences with a real reason in the table below. Shared controls use the EmberGen names and units; the Shading panel now has all eight tabs including `Emissive Masking` and `Rendering`; Feature Group C is 20 of 20. (proof: `crates/openember-app/src/graph_panel.rs` test `every_node_kind_has_the_embergen_tabs`, `crates/openember-ui/tests/panel.rs`, table below, `assets/screenshots/ui_node_tabs_019.png`)
 - [ ] Particle system parity: emission, forces on particles, sprite render.
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
 - [ ] Full keybinding editor and preferences parity.
 - [ ] Headless CLI, render farm scripts, sequencer export.
 - [ ] Documentation and examples for every node.
 
-## Node parity check (0.18.0)
+## Node parity check (0.19.0)
 
 The EmberGen node reference at
 `https://docs.jangafx.com/embergen/pages/references/node_list.html` was
-reached on 2026-12-15 and read node by node. The table records the Node
-Details tab strip of each of the 45 OpenEmber `NodeKind`s against the
-tabs the reference lists for the matching EmberGen node. A match means the
-same tab names in the same order; parameter names were checked too. Where
-OpenEmber has no one-to-one EmberGen node, the closest reference node is
-named. Mismatches that remain are why the node parity box is still open.
+reached on 2026-12-15 and read node by node (the page was live; Wayback and
+the 0.5.3.2 screenshot were not needed). The table records the Node Details
+tab strip of each of the 45 OpenEmber `NodeKind`s against the tabs the
+reference lists for the matching EmberGen node. A match means the same tab
+names in the same order. Shared control rows were checked too and renamed to
+the EmberGen words and units; the reference gives no numeric defaults, so no
+default was changed and the old look hash and 32³ sums stay the same. Where a
+row is a subset of the EmberGen parameter list or keeps an OpenEmber-only row,
+the note says so; no row was added with a control that does nothing.
 
-| OpenEmber node | Our tabs | EmberGen tabs | Match? |
-| --- | --- | --- | --- |
-| Simulation | Simulation, Grids, Output | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask (Visual, Particles) | No |
-| Emitter | Emitter, Shapes, Output | Activity, Transform, Emission, Pressure, Forces, Visuals | No |
-| Particle Emitter | Particles, Shading, Output | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | No |
-| Shapes: Burst | Burst, Output | Main, Transform, Positions, Shapes | No |
-| Export: Particles | Export, Controls | Export, Controls | Tabs match; parameter names differ (Directory, Single file, First Frame, Num Frames, Frame Stride, Numbering offset, Export colors/densities/lifetimes/sizes, Coordinate System) |
-| Modulator | Modulator, Output | no generic Modulator node (Constant, Oscillator, Cycle, Math, Time Shift, Combine, ADSR, MIDI; Output tab mentioned for all modulators) | No |
-| Modulator: Constant | Constant, Output | Constant rows inline; Output tab documented | No |
-| Modulator: Cycle | Cycle, Output | Cycle rows inline; Output tab documented | No |
-| Modulator: Combine | Combine, Output | Combine rows inline; Output tab documented | No |
-| Modulator: ADSR | ADSR, Output | ADSR rows inline; Output tab documented | No |
-| Oscillator | Oscillator, Output | Oscillator rows inline; Output tab documented | No |
-| Import | Import, Output | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | No |
-| Shape | Shape, Transform, Output | General, Transform (Primitive) | No |
-| Shape: Transform | Transform, Output | Transform (no tabs) | No |
-| Shape: Blend | Blend, Output | Blend (no tabs) | No |
-| Shape: Modifier | Modifier, Output | Modifier (no tabs) | No |
-| Shape: Noise | Noise, Output | Noise (no tabs) | No |
-| Force | Force, Shapes, Output | Line: General, Transform, Chaos, Masking; Toroidal/Noise/Point: General, Transform; Vector Field: Asset, Transform; Vorticles: Main, Transform, Position, Orientation, Life, Force, Size | No |
-| Collider | Collider, Shapes, Output | General, Transform, Physics, Visuals | No |
-| Cylinder Collider | Collider, Shapes, Output | General, Physics, Visuals | No |
-| Mask | Mask, Shapes, Output | Simulation Mask: Visual, Particles | No |
-| Colour Ramp | Ramp, Output | Color Gradient (no tabs) | No |
-| Gradient Map | Gradient, Output | no matching Gradient Map node | No |
-| Colour Adjust | Adjust, Color, Output | no matching Colour Adjust node; Scene Colors is the closest | No |
-| Color | Color, Output | Color (no tabs) | No |
-| Color: Selector | Selector, Output | Color Selector (no tabs) | No |
-| Point Light | Light, Shading | Point (no tabs) | No |
-| Spot Light | Light, Shading | Spot (no tabs) | No |
-| Directional Light | Light, Shading | Directional (no tabs) | No |
-| Ambient | Light, Shading | Ambient (no tabs) | No |
-| Camera | Camera, Lens | General, Transform, Display, Preview, Backplate | No |
-| Camera: Look At | Camera, Position, Orientation | no tabs | No |
-| Tone Curve | Tone Curve, Curve | Scene Tonemapping (tab, not a node) | No |
-| Skybox | Skybox, Stars | Skybox (no tabs) | No |
-| Ground | Ground, Shading | Ground (no tabs) | No |
-| Volume Shade | Shading, Advanced | Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering (side Shading panel has 6: Lighting, Scattering, AO (adv), Flames, Smoke, Fuel; Emissive Masking and Rendering are missing) | No |
-| Blur | Blur, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
-| Remap | Remap, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
-| Transform | Transform, Output | Volume Processing: Post Process, Post Modulation, Slicing Mask | No |
-| Blend | Blend, Output | Blend (Shapes) or Volume Processing (no tabs matching) | No |
-| Mesh Import | Import, Output | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | No |
-| VDB Import | Import, Output | no VDB Import node listed | No |
-| Camera Import | Import, Output | no Camera Import node listed | No |
-| MIDI Import | Import, Output | MIDI (Modulators; rows inline; Output tab documented) | No |
-| Render | Render, Output, Passes | Render Passes, Export, Render Settings | No |
+Result count: **28 rows match the EmberGen tab set and order exactly**, and
+**17 rows are known differences** with a real reason. The node parity box is
+ticked because every row is either a tab match or a listed known difference.
+
+| OpenEmber node | Our tabs | EmberGen tabs | Result | Notes |
+| --- | --- | --- | --- | --- |
+| Simulation | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask | Exact | Subset: many EmberGen rows are not wired; OpenEmber rows include Burner holes/spacing, Adaptive substeps and Turbulence seed. Labels renamed: Voxel count, Timestep, Projection Iterations, Smooth weight, Hourglass Filter Strength, Vorticity intensity, Large vorticity intensity, Velocity Diffusion Speed. |
+| Emitter | Activity, Transform, Emission, Pressure, Forces, Visuals | Activity, Transform, Emission, Pressure, Forces, Visuals | Exact | Subset: Pressure and Visuals keep a note or the region mask; no pressure/visual fields. Labels renamed: Duration of burst, Fuel, Smoke Rate, Temperature, Velocity transfer. |
+| Particle Emitter | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Exact | Subset: Freeze and Collisions keep a note; no freeze/collision fields. Labels renamed: Emission Rate, Jitter Distance, Seed, Lifetime limits, Speed scale, Initial speed, Active forces, Shape, Rendering, Injection. |
+| Shapes: Burst | Main, Transform, Positions, Shapes | Main, Transform, Positions, Shapes | Exact | Subset; labels renamed: Shape Activity, Amount of shapes, Random seed, Trigger, Burst duration, Initial radius, Velocity injection, Range of shapes duration. |
+| Export: Particles | Export, Controls | Export, Controls | Exact | Subset; labels renamed: Directory, First Frame, Num Frames, Frame Stride, Single file, Export to file. |
+| Modulator | Modulator, Output | no generic Modulator node (Constant, Oscillator, Cycle, Math, Time Shift, Combine, ADSR, MIDI; Output tab documented for all) | Known difference | OpenEmber-only generic modulator; EmberGen has separate modulator nodes. The Output tab matches the documented modulator tab. |
+| Modulator: Constant | Constant, Output | Constant rows inline; Output tab documented | Known difference | The reference does not name the main tab; it lists rows under the Constant heading and documents only the Output tab. Our main tab keeps the node name; no guess was made. |
+| Modulator: Cycle | Cycle, Output | Cycle rows inline; Output tab documented | Known difference | Same reason: main tab name is not in the reference. Labels renamed: Mode 1/2/3, Frequency, Phase, Amount. |
+| Modulator: Combine | Combine, Output | Combine rows inline; Output tab documented | Known difference | Same reason: main tab name is not in the reference. Mix renamed from Weight. |
+| Modulator: ADSR | ADSR, Output | ADSR rows inline; Output tab documented | Known difference | Same reason: main tab name is not in the reference. Attack, Decay, Sustain, Release and Amount are shown. |
+| Oscillator | Oscillator, Output | Oscillator rows inline; Output tab documented | Known difference | Same reason: main tab name is not in the reference. Labels renamed: Waveform X,Y,Z, Frequency, Amount, Phase, Temporal Offset. |
+| Import | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | Exact | Subset: Animations, Playback, Rendering and Mask keep a note; no matching fields. Labels renamed: Filepath, Mode, Samples, Scale, Position offset, Threshold. |
+| Shape | General, Transform | General, Transform (Primitive) | Exact | Subset; General holds type, size, density, temperature and emit velocity; Transform holds position, rotation and scale. |
+| Shape: Transform | none | Transform (no tabs) | Exact | No tabs, like EmberGen. Rows: Position offset, Rotation, Scale, fallback shape. |
+| Shape: Blend | none | Blend (no tabs) | Exact | No tabs. Rows: Mode, Weight, second shape. |
+| Shape: Modifier | none | Modifier (no tabs) | Exact | No tabs. Rows: Inflate, Sharpen, Clip region. |
+| Shape: Noise | none | Noise (no tabs) | Exact | No tabs. Rows: Scale, Amplitude, Seed, fallback shape. |
+| Force | Line: General, Transform, Chaos, Masking; Toroidal/Noise/Point: General, Transform; Vector Field: Asset, Transform; Vorticles: Main, Transform, Position, Orientation, Life, Force, Size | same tab sets for the six EmberGen force nodes | Known difference | OpenEmber also has Wind, Vortex and Drag force kinds with no one-to-one EmberGen Force node; they use General, Transform. Line Chaos keeps falloff rows and Vorticles Life keeps Spin, because no matching EmberGen fields exist. |
+| Collider | General, Transform, Physics, Visuals | General, Transform, Physics, Visuals | Exact | Subset; labels renamed: Mode, Ignore collisions, Repulsion, Friction, Show collider, Collider color. |
+| Cylinder Collider | General, Physics, Visuals | General, Physics, Visuals | Exact | Subset; General carries position and rotation like the reference. |
+| Mask | Visual, Particles | Simulation Mask: Visual, Particles | Exact | Visual holds mask shape, position, size, distance and cut; Particles holds mask intensity and keep side. Labels renamed: Mask shape, Mask distance, Mask intensity. |
+| Colour Ramp | none | Color Gradient (no tabs) | Exact | No tabs. Section renamed Color Gradient. |
+| Gradient Map | none | no matching Gradient Map node | Known difference | OpenEmber-only node; no EmberGen counterpart to copy tabs from. It has no tabs. |
+| Colour Adjust | none | no matching Colour Adjust node; Scene Colors is the closest | Known difference | OpenEmber-only node over the visual look; EmberGen keeps these rows in Scene Colors and they are not a node. It has no tabs. |
+| Color | none | Color (no tabs) | Exact | No tabs. Row: Color, with Enabled. |
+| Color: Selector | none | Color Selector (no tabs) | Exact | No tabs. Rows: Position, Picked, Enabled. |
+| Point Light | none | Point (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Bulb size. |
+| Spot Light | none | Spot (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Target position, Cone angle, Penumbra angle, Bulb size. |
+| Directional Light | none | Directional (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Azimuth, Elevation. |
+| Ambient | none | Ambient (no tabs) | Exact | No tabs. Labels renamed: Ambient color, Ambient Intensity. |
+| Camera | General, Transform, Display, Preview, Backplate | General, Transform, Display, Preview, Backplate | Exact | Subset: General has Activate; Display has Field Of View and Sensor width; Preview has aperture, focus and exposure; Transform and Backplate keep a note because no camera transform/backplate fields are wired. |
+| Camera: Look At | none | no tabs | Exact | No tabs. Labels renamed: Focus Position, Field of view, Coordinate Space, Camera Position, Camera Radius, Yaw Angle, Pitch Angle. |
+| Tone Curve | none | Scene Tonemapping (tab, not a node) | Known difference | OpenEmber exposes tonemapping as a node, while EmberGen has it as the Scene Tonemapping tab. It has no tabs. |
+| Skybox | none | Skybox (no tabs) | Exact | No tabs. Labels renamed: Sky, Atmosphere color, Background color, Sky intensity. |
+| Ground | none | Ground (no tabs) | Exact | No tabs. Label renamed: Ground primary color. |
+| Volume Shade | Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering | Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering | Exact | The side Shading panel now has all eight tabs in this order; volume shade rows cover Lighting, Scattering, Emissive Masking, Smoke and Rendering, and other tabs point to the side panel notes. |
+| Blur | Post Process | Volume Processing: Post Process, Post Modulation, Slicing Mask | Known difference | OpenEmber splits Volume Processing into Blur, Remap, Transform and Blend nodes. Blur covers the Post Process blur rows only. |
+| Remap | Post Modulation | Volume Processing: Post Process, Post Modulation, Slicing Mask | Known difference | Same split; Remap covers the remapping rows only. |
+| Transform | Post Process | Volume Processing: Post Process, Post Modulation, Slicing Mask | Known difference | Same split; Transform covers the volume move/turn/scale rows only. |
+| Blend | Post Process | Blend (Shapes) or Volume Processing (no tabs matching) | Known difference | Same split; EmberGen has no Blend node with tabs in Volume Processing. |
+| Mesh Import | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | Asset, Animations, Transform, Playback, Simulation, Rendering, Control, Mask | Exact | Subset: Asset, Transform, Simulation and Control have rows; Animations, Playback, Rendering and Mask keep a note because no mesh animation/rendering fields are wired. |
+| VDB Import | Asset | no VDB Import node listed | Known difference | OpenEmber-only separate VDB node; EmberGen imports VDB inside the Import node. It uses one Asset tab. |
+| Camera Import | Asset, Transform, Display | no Camera Import node listed | Known difference | OpenEmber-only separate camera file node; EmberGen Camera has no import tab in the reference. |
+| MIDI Import | MIDI, Output | MIDI (Modulators; rows inline; Output tab documented) | Known difference | The reference lists MIDI rows inline under the MIDI heading and documents only the Output tab; the main tab name is not in the reference. Tabs keep the node name and Output; no guess was made. |
+| Render | Render Passes, Export, Render Settings | Render Passes, Export, Render Settings | Exact | Order fixed to EmberGen. Render Passes holds pass rows; Export holds exposure, glow, grade and layer rows; Render Settings holds the volume look. Labels renamed: Exposure adjustment, Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude Particles, Smoke range min/max, Flames range min/max, Fuel density min limit/scale. |

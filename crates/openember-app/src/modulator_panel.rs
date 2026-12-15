@@ -101,12 +101,12 @@ pub fn panel(
         }
         ModulatorKind::Oscillator => {
             changed |= wave_row(ui, id, &mut params.shape);
-            changed |= row(ui, "Rate (Hz)", &mut params.rate, 0.01, 0.0..=20.0);
+            changed |= row(ui, "Frequency", &mut params.rate, 0.01, 0.0..=20.0);
             changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
-            changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
+            changed |= row(ui, "Amount", &mut params.value, 0.01, -100.0..=100.0);
         }
         ModulatorKind::Cycle => {
-            for (axis, label) in [(0usize, "Mode X"), (1, "Mode Y"), (2, "Mode Z")] {
+            for (axis, label) in [(0usize, "Mode 1"), (1, "Mode 2"), (2, "Mode 3")] {
                 changed |= ui
                     .horizontal(|ui| {
                         ui.label(
@@ -133,14 +133,9 @@ pub fn panel(
                     })
                     .inner;
             }
-            changed |= row(
-                ui,
-                "Frequency (Hz)",
-                &mut params.frequency,
-                0.01,
-                0.0..=20.0,
-            );
-            changed |= row(ui, "Depth", &mut params.value, 0.01, -100.0..=100.0);
+            changed |= row(ui, "Frequency", &mut params.frequency, 0.01, 0.0..=20.0);
+            changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
+            changed |= row(ui, "Amount", &mut params.value, 0.01, -100.0..=100.0);
         }
         ModulatorKind::Math => {
             changed |= op_row(ui, id, &mut params.operation);
@@ -148,7 +143,7 @@ pub fn panel(
         ModulatorKind::TimeShift => {
             changed |= row(
                 ui,
-                "Offset (frames)",
+                "Temporal Offset",
                 &mut params.offset,
                 0.5,
                 -600.0..=600.0,
@@ -156,9 +151,10 @@ pub fn panel(
         }
         ModulatorKind::Combine => {
             changed |= blend_row(ui, id, &mut params.blend);
-            changed |= row(ui, "Weight", &mut params.weight, 0.01, 0.0..=1.0);
+            changed |= row(ui, "Mix", &mut params.weight, 0.01, 0.0..=1.0);
         }
         ModulatorKind::Adsr => {
+            changed |= row(ui, "Amount", &mut params.value, 0.01, -100.0..=100.0);
             changed |= row(ui, "Attack (frames)", &mut params.attack, 1.0, 0.0..=600.0);
             changed |= row(ui, "Decay (frames)", &mut params.decay, 1.0, 0.0..=600.0);
             changed |= row(ui, "Sustain", &mut params.sustain, 0.01, 0.0..=1.0);
@@ -411,7 +407,7 @@ fn kind_row(ui: &mut Ui, id: NodeId, kind: &mut ModulatorKind) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Kind")
+            RichText::new("Mode")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );
@@ -435,7 +431,7 @@ fn wave_row(ui: &mut Ui, id: NodeId, shape: &mut WaveShape) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Shape")
+            RichText::new("Waveform X,Y,Z")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );

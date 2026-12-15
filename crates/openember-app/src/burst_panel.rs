@@ -14,62 +14,96 @@ pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bo
         return false;
     };
     let mut changed = false;
-    if tab == 1 {
-        section(ui, "Output", "◇ what each burst particle adds");
-        changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=10.0);
-        changed |= row(ui, "Heat", &mut params.heat, 0.01, 0.0..=10.0);
-        return changed;
+    match tab {
+        0 => {
+            section(ui, "Main", "✦ one packet of particles into the volume");
+            changed |= active(ui, &mut params.active);
+            changed |= int_row(ui, "Amount of shapes", &mut params.count, 1, 1..=20_000);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Random seed")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui
+                    .add(egui::DragValue::new(&mut params.seed).speed(1.0))
+                    .changed();
+            });
+            changed |= row(ui, "Trigger", &mut params.burst_time, 0.01, 0.0..=30.0);
+            changed |= row(ui, "Burst duration", &mut params.duration, 0.01, 0.0..=10.0);
+        }
+        1 => {
+            section(ui, "Transform", "◇ where the burst sits in the box");
+            changed |= xyz(ui, "Position", &mut params.position);
+            changed |= xyz(ui, "Direction", &mut params.direction);
+        }
+        2 => {
+            section(ui, "Positions", "◇ where the particles start");
+            changed |= row(ui, "Initial radius", &mut params.radius, 0.01, 0.01..=4.0);
+            changed |= row(
+                ui,
+                "Radius randomness",
+                &mut params.radius_randomness,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Direction spread",
+                &mut params.direction_spread,
+                0.01,
+                0.0..=1.0,
+            );
+        }
+        _ => {
+            section(ui, "Shapes", "◇ what each burst particle adds");
+            changed |= row(
+                ui,
+                "Velocity injection",
+                &mut params.velocity,
+                0.01,
+                0.0..=20.0,
+            );
+            changed |= row(
+                ui,
+                "Velocity randomness",
+                &mut params.velocity_randomness,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Size distribution",
+                &mut params.size,
+                0.005,
+                0.001..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Size randomness",
+                &mut params.size_randomness,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Range of shapes duration",
+                &mut params.lifespan,
+                0.01,
+                0.05..=30.0,
+            );
+            changed |= row(
+                ui,
+                "Lifespan randomness",
+                &mut params.lifespan_randomness,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=10.0);
+            changed |= row(ui, "Temperature", &mut params.heat, 0.01, 0.0..=10.0);
+        }
     }
-    section(
-        ui,
-        "Shapes: Burst",
-        "✦ one packet of particles into the volume",
-    );
-    changed |= active(ui, &mut params.active);
-    changed |= int_row(ui, "Count", &mut params.count, 1, 1..=20_000);
-    changed |= row(ui, "Burst time", &mut params.burst_time, 0.01, 0.0..=30.0);
-    changed |= row(ui, "Duration", &mut params.duration, 0.01, 0.0..=10.0);
-    changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=4.0);
-    changed |= row(
-        ui,
-        "Radius randomness",
-        &mut params.radius_randomness,
-        0.01,
-        0.0..=1.0,
-    );
-    changed |= xyz(ui, "Position", &mut params.position);
-    changed |= xyz(ui, "Direction", &mut params.direction);
-    changed |= row(
-        ui,
-        "Direction spread",
-        &mut params.direction_spread,
-        0.01,
-        0.0..=1.0,
-    );
-    changed |= row(ui, "Velocity", &mut params.velocity, 0.01, 0.0..=20.0);
-    changed |= row(
-        ui,
-        "Velocity randomness",
-        &mut params.velocity_randomness,
-        0.01,
-        0.0..=1.0,
-    );
-    changed |= row(ui, "Size", &mut params.size, 0.005, 0.001..=1.0);
-    changed |= row(
-        ui,
-        "Size randomness",
-        &mut params.size_randomness,
-        0.01,
-        0.0..=1.0,
-    );
-    changed |= row(ui, "Lifespan", &mut params.lifespan, 0.01, 0.05..=30.0);
-    changed |= row(
-        ui,
-        "Lifespan randomness",
-        &mut params.lifespan_randomness,
-        0.01,
-        0.0..=1.0,
-    );
     changed
 }
 
@@ -85,36 +119,44 @@ pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> b
             return false;
         };
         let mut changed = false;
-        section(
-            ui,
-            "Export: Particles",
-            "▤ writes the particle stream to disk",
-        );
-        changed |= active(ui, &mut params.active);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Filename")
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
+        if tab == 0 {
+            section(
+                ui,
+                "Export: Particles",
+                "▤ writes the particle stream to disk",
             );
-            changed |= ui.text_edit_singleline(&mut params.filename).changed();
-        });
-        changed |= format_row(ui, &mut params.format);
-        changed |= range_row(ui, "Spawn frame range", &mut params.spawn_range);
-        changed |= int_row(ui, "Frame step", &mut params.frame_step, 1, 1..=120);
-        changed |= range_row(ui, "Frame range", &mut params.frame_range);
-        if tab == 1 {
+            changed |= active(ui, &mut params.active);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Directory")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                changed |= ui.text_edit_singleline(&mut params.filename).changed();
+            });
+            changed |= format_row(ui, &mut params.format);
+            changed |= range_row(ui, "Spawn frame range", &mut params.spawn_range);
+            changed |= int_row(
+                ui,
+                "First Frame",
+                &mut params.frame_range[0],
+                1,
+                0..=100_000,
+            );
+            changed |= int_row(ui, "Num Frames", &mut params.frame_range[1], 1, 0..=100_000);
+            changed |= int_row(ui, "Frame Stride", &mut params.frame_step, 1, 1..=120);
+        } else {
             section(ui, "Controls", "◇ files, stream type and the export action");
             ui.horizontal(|ui| {
                 changed |= ui
-                    .checkbox(&mut params.one_file_per_frame, "One file per frame")
+                    .checkbox(&mut params.one_file_per_frame, "Single file")
                     .changed();
                 changed |= ui
                     .checkbox(&mut params.spawn_per_frame, "Spawn per frame")
                     .changed();
             });
             changed |= stream_row(ui, &mut params.stream_type);
-            if ui.button("Export particles now").clicked() {
+            if ui.button("Export to file").clicked() {
                 run = Some(params.clone());
             }
         }

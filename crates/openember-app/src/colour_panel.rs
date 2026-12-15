@@ -6,7 +6,7 @@ use openember_graph::{Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the rows for a colour node. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
+pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, _tab: usize) -> bool {
     let pinned = target_name(graph, id);
     let Some(node) = graph.node_mut(id) else {
         return false;
@@ -14,132 +14,110 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let mut changed = false;
     match &mut node.kind {
         NodeKind::ColourRamp(params) => {
-            if tab == 1 {
-                section(ui, "Output", "▣ channel and strength of the ramp");
-                changed |= channel_row(ui, id, &mut params.channel);
-                if params.channel == RampChannel::Age {
-                    changed |= ui
-                        .checkbox(&mut params.age_field, "Read the smoke age field")
-                        .on_hover_text(
-                            "Off, the Age channel reads the height in the box. On, it reads \
-                             how long the smoke has burned.",
-                        )
-                        .changed();
-                }
-                changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
-                ui.label(
-                    RichText::new(format!(
-                        "in {} positions, reads {}",
-                        params.stops.len(),
-                        if params.channel == RampChannel::Age && params.age_field {
-                            "the smoke age field"
-                        } else {
-                            params.channel.name()
-                        }
-                    ))
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
-                );
-            } else {
-                section(ui, "Colour Ramp", "▣ stops that colour the render");
-                changed |= ramp_bar(ui, id, params);
-                changed |= stop_rows(ui, id, params);
+            section(ui, "Color Gradient", "▣ stops that colour the render");
+            changed |= ramp_bar(ui, id, params);
+            changed |= stop_rows(ui, id, params);
+            ui.separator();
+            changed |= channel_row(ui, id, &mut params.channel);
+            if params.channel == RampChannel::Age {
+                changed |= ui
+                    .checkbox(&mut params.age_field, "Read the smoke age field")
+                    .on_hover_text(
+                        "Off, the Age channel reads the height in the box. On, it reads \
+                         how long the smoke has burned.",
+                    )
+                    .changed();
             }
+            changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
+            ui.label(
+                RichText::new(format!(
+                    "in {} positions, reads {}",
+                    params.stops.len(),
+                    if params.channel == RampChannel::Age && params.age_field {
+                        "the smoke age field"
+                    } else {
+                        params.channel.name()
+                    }
+                ))
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+            );
         }
         NodeKind::GradientMap(params) => {
             section(ui, "Gradient Map", "▣ turns a ramp onto the volume");
-            if tab == 1 {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Invert")
-                            .size(theme::FONT_LABEL)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(theme::SPACE_8);
-                    changed |= ui.checkbox(&mut params.invert, "").changed();
-                });
-            } else {
-                changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
+            changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=4.0);
+            ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Wire a Colour Ramp in, then this node into the Render.")
+                    RichText::new("Invert")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui.checkbox(&mut params.invert, "").changed();
+            });
+            ui.label(
+                RichText::new("Wire a Colour Ramp in, then this node into the Render.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        NodeKind::ColourAdjust(params) => {
+            section(
+                ui,
+                "Color Adjust",
+                "▣ hue, saturation, brightness, contrast",
+            );
+            changed |= row(ui, "Hue", &mut params.hue, 0.5, -180.0..=180.0);
+            changed |= row(ui, "Saturation", &mut params.saturation, 0.01, 0.0..=2.0);
+            changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=2.0);
+            changed |= row(ui, "Contrast", &mut params.contrast, 0.01, 0.0..=2.0);
+            changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=1.0);
+            if params.is_identity() {
+                ui.label(
+                    RichText::new("No change on this setting.")
                         .size(theme::FONT_SMALL)
                         .color(theme::faint()),
                 );
             }
         }
-        NodeKind::ColourAdjust(params) => {
-            section(
-                ui,
-                "Colour Adjust",
-                "▣ hue, saturation, brightness, contrast",
-            );
-            match tab {
-                2 => {
-                    changed |= row(ui, "Strength", &mut params.strength, 0.01, 0.0..=1.0);
-                    if params.is_identity() {
-                        ui.label(
-                            RichText::new("No change on this setting.")
-                                .size(theme::FONT_SMALL)
-                                .color(theme::faint()),
-                        );
-                    }
-                }
-                1 => {
-                    changed |= row(ui, "Brightness", &mut params.brightness, 0.01, 0.0..=2.0);
-                    changed |= row(ui, "Contrast", &mut params.contrast, 0.01, 0.0..=2.0);
-                }
-                _ => {
-                    changed |= row(ui, "Hue", &mut params.hue, 0.5, -180.0..=180.0);
-                    changed |= row(ui, "Saturation", &mut params.saturation, 0.01, 0.0..=2.0);
-                }
-            }
-        }
         NodeKind::Colour(params) => {
-            if tab == 1 {
-                section(ui, "Output", "▣ turn the colour on or off");
-                if ui.checkbox(&mut params.enabled, "Enabled").changed() {
-                    changed = true;
-                }
-            } else {
-                section(ui, "Color", "▣ one flat colour for the shading");
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Color")
-                            .size(theme::FONT_LABEL)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(theme::SPACE_8);
-                    changed |= ui.color_edit_button_rgb(&mut params.color).changed();
-                });
+            section(ui, "Color", "▣ one flat colour for the shading");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Color")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui.color_edit_button_rgb(&mut params.color).changed();
+            });
+            if ui.checkbox(&mut params.enabled, "Enabled").changed() {
+                changed = true;
             }
         }
         NodeKind::ColourSelector(params) => {
-            if tab == 1 {
-                section(ui, "Output", "▣ turn the selector on or off");
-                if ui.checkbox(&mut params.enabled, "Enabled").changed() {
-                    changed = true;
-                }
-            } else {
-                section(ui, "Color: Selector", "▣ one colour picked from a ramp");
+            section(ui, "Color Selector", "▣ one colour picked from a ramp");
+            ui.label(
+                RichText::new(
+                    "Wire a Color Ramp into the Gradient input to replace the fixed ramp.",
+                )
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+            );
+            changed |= row(ui, "Position", &mut params.position, 0.01, 0.0..=1.0);
+            let picked = params.sample();
+            let mut shown = picked;
+            ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new(
-                        "Wire a Color Ramp into the Gradient input to replace the fixed ramp.",
-                    )
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
+                    RichText::new("Picked")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
                 );
-                changed |= row(ui, "Position", &mut params.position, 0.01, 0.0..=1.0);
-                let picked = params.sample();
-                let mut shown = picked;
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Picked")
-                            .size(theme::FONT_LABEL)
-                            .color(theme::muted()),
-                    );
-                    ui.add_space(theme::SPACE_8);
-                    let _ = ui.color_edit_button_rgb(&mut shown);
-                });
+                ui.add_space(theme::SPACE_8);
+                let _ = ui.color_edit_button_rgb(&mut shown);
+            });
+            if ui.checkbox(&mut params.enabled, "Enabled").changed() {
+                changed = true;
             }
         }
         _ => return false,

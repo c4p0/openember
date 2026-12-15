@@ -109,24 +109,7 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
         drag(ui, "Scale", &mut shape.scale, 0.01, 0.01..=10.0);
         return true;
     }
-    if tab == 2 {
-        header(ui, "Output", "◇ what one cell of the shape adds");
-        drag(ui, "Density", &mut shape.density, 0.01, 0.0..=10.0);
-        drag(ui, "Temperature", &mut shape.temperature, 0.01, 0.0..=10.0);
-        drag(
-            ui,
-            "Emit velocity",
-            &mut shape.emit_velocity,
-            0.01,
-            0.0..=20.0,
-        );
-        return true;
-    }
-    header(
-        ui,
-        "Primitive",
-        "◇ position, rotation, scale and gain are keyed below",
-    );
+    header(ui, "General", "◇ type, size and what one cell adds");
     ui.horizontal(|ui| {
         label(ui, "Type");
         ui.add_space(theme::SPACE_8);
@@ -191,6 +174,16 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
             drag(ui, "Thickness", &mut shape.shell, 0.002, 0.01..=1.0);
         }
     }
+    ui.separator();
+    drag(ui, "Density", &mut shape.density, 0.01, 0.0..=10.0);
+    drag(ui, "Temperature", &mut shape.temperature, 0.01, 0.0..=10.0);
+    drag(
+        ui,
+        "Emit velocity",
+        &mut shape.emit_velocity,
+        0.01,
+        0.0..=20.0,
+    );
     ui.label(
         RichText::new("Size is in metres. Position, rotation and scale are on Transform.")
             .size(theme::FONT_SMALL)
@@ -200,22 +193,16 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
     changed
 }
 
-fn transform_rows(ui: &mut Ui, params: &mut ShapeTransformParams, tab: usize) -> bool {
+fn transform_rows(ui: &mut Ui, params: &mut ShapeTransformParams, _tab: usize) -> bool {
     header(
         ui,
         "Shape: Transform",
         "moves, turns and scales the shape on its input",
     );
-    if tab == 1 {
-        drag(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
-        label(ui, "Fallback shape");
-        source_rows(ui, &mut params.shape);
-        return true;
-    }
     for axis in 0..3 {
         drag(
             ui,
-            &format!("Offset {}", ["x", "y", "z"][axis]),
+            &format!("Position offset {}", ["x", "y", "z"][axis]),
             &mut params.offset[axis],
             0.005,
             -10.0..=10.0,
@@ -230,20 +217,18 @@ fn transform_rows(ui: &mut Ui, params: &mut ShapeTransformParams, tab: usize) ->
             -360.0..=360.0,
         );
     }
+    drag(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
+    label(ui, "Fallback shape");
+    source_rows(ui, &mut params.shape);
     true
 }
 
-fn blend_rows(ui: &mut Ui, params: &mut ShapeBlendParams, tab: usize) -> bool {
+fn blend_rows(ui: &mut Ui, params: &mut ShapeBlendParams, _tab: usize) -> bool {
     header(
         ui,
         "Shape: Blend",
         "two shapes in one: link two Shape outputs, or set the second here",
     );
-    if tab == 1 {
-        label(ui, "Second shape");
-        source_rows(ui, &mut params.second);
-        return true;
-    }
     ui.horizontal(|ui| {
         label(ui, "Mode");
         ui.add_space(theme::SPACE_8);
@@ -252,22 +237,17 @@ fn blend_rows(ui: &mut Ui, params: &mut ShapeBlendParams, tab: usize) -> bool {
         }
     });
     drag(ui, "Weight", &mut params.weight, 0.01, 0.0..=1.0);
+    label(ui, "Second shape");
+    source_rows(ui, &mut params.second);
     true
 }
 
-fn modifier_rows(ui: &mut Ui, params: &mut ShapeModifierParams, tab: usize) -> bool {
+fn modifier_rows(ui: &mut Ui, params: &mut ShapeModifierParams, _tab: usize) -> bool {
     header(
         ui,
         "Shape: Modifier",
         "inflate or clip the surface, and sharpen its edge",
     );
-    if tab == 1 {
-        ui.checkbox(&mut params.clip_on, "Clip a region");
-        if params.clip_on {
-            source_rows(ui, &mut params.clip);
-        }
-        return true;
-    }
     drag(ui, "Inflate (m)", &mut params.inflate, 0.002, -1.0..=1.0);
     drag(ui, "Sharpen", &mut params.sharpen, 0.05, 0.05..=8.0);
     ui.label(
@@ -275,26 +255,27 @@ fn modifier_rows(ui: &mut Ui, params: &mut ShapeModifierParams, tab: usize) -> b
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );
+    ui.checkbox(&mut params.clip_on, "Clip a region");
+    if params.clip_on {
+        source_rows(ui, &mut params.clip);
+    }
     true
 }
 
-fn noise_rows(ui: &mut Ui, params: &mut ShapeNoiseParams, tab: usize) -> bool {
+fn noise_rows(ui: &mut Ui, params: &mut ShapeNoiseParams, _tab: usize) -> bool {
     header(
         ui,
         "Shape: Noise",
         "moves the surface in and out, so the shape is not smooth",
     );
-    if tab == 1 {
-        ui.horizontal(|ui| {
-            label(ui, "Seed");
-            ui.add_space(theme::SPACE_8);
-            ui.add(egui::DragValue::new(&mut params.seed).speed(1.0));
-        });
-        source_rows(ui, &mut params.shape);
-        return true;
-    }
-    drag(ui, "Amplitude (m)", &mut params.amplitude, 0.002, 0.0..=1.0);
-    drag(ui, "Frequency (/m)", &mut params.frequency, 0.2, 0.1..=64.0);
+    drag(ui, "Scale", &mut params.frequency, 0.2, 0.1..=64.0);
+    drag(ui, "Amplitude", &mut params.amplitude, 0.002, 0.0..=1.0);
+    ui.horizontal(|ui| {
+        label(ui, "Seed");
+        ui.add_space(theme::SPACE_8);
+        ui.add(egui::DragValue::new(&mut params.seed).speed(1.0));
+    });
+    source_rows(ui, &mut params.shape);
     true
 }
 

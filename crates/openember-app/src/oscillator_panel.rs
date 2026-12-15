@@ -17,10 +17,10 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
     let mut changed = false;
     if tab == 1 {
         section(ui, "Output", "◇ phase, offset and the value it gives");
-        changed |= row(ui, "Oscillator phase", &mut params.phase, 0.01, 0.0..=1.0);
+        changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
         changed |= row(
             ui,
-            "Oscillator offset",
+            "Temporal Offset",
             &mut params.offset,
             0.01,
             -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
@@ -30,14 +30,14 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
         changed |= wave_row(ui, id, &mut params.shape);
         changed |= row(
             ui,
-            "Oscillator rate",
+            "Frequency",
             &mut params.rate,
             0.01,
             0.0..=OSCILLATOR_RATE_MAX,
         );
         changed |= row(
             ui,
-            "Oscillator amplitude",
+            "Amount",
             &mut params.amplitude,
             0.01,
             -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
@@ -94,7 +94,7 @@ fn wave_row(ui: &mut Ui, id: NodeId, shape: &mut WaveShape) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Shape")
+            RichText::new("Waveform X,Y,Z")
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );

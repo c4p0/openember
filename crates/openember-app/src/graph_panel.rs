@@ -280,13 +280,47 @@ pub(crate) fn keyed_labels(document: &Document) -> Vec<String> {
 }
 
 /// The EmberGen parameter tabs of a node kind, in EmberGen 0.5 order.
-fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
-    use openember_graph::NodeKind;
+///
+/// A node whose EmberGen page lists no tabs returns an empty slice and draws
+/// all of its rows in one panel with no tab strip.
+pub(crate) fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
+    use openember_graph::{ForceKind, NodeKind};
     match kind {
-        NodeKind::Simulation(_) => &["Simulation", "Grids", "Output"],
-        NodeKind::Emitter(_) => &["Emitter", "Shapes", "Output"],
-        NodeKind::ParticleEmitter(_) => &["Particles", "Shading", "Output"],
-        NodeKind::Burst(_) => &["Burst", "Output"],
+        NodeKind::Simulation(_) => &[
+            "Domain",
+            "Simulation",
+            "Time Control",
+            "Projection",
+            "Combustion",
+            "Dissipation",
+            "Diffusion",
+            "Vorticity",
+            "Force",
+            "Wind",
+            "Shredding",
+            "Mask",
+        ],
+        NodeKind::Emitter(_) => &[
+            "Activity",
+            "Transform",
+            "Emission",
+            "Pressure",
+            "Forces",
+            "Visuals",
+        ],
+        NodeKind::ParticleEmitter(_) => &[
+            "Emission",
+            "Transform",
+            "Freeze",
+            "Life",
+            "Initial forces",
+            "Active forces",
+            "Collisions",
+            "Shape",
+            "Rendering",
+            "Injection",
+        ],
+        NodeKind::Burst(_) => &["Main", "Transform", "Positions", "Shapes"],
         NodeKind::ExportParticles(_) => &["Export", "Controls"],
         NodeKind::Modulator(_) => &["Modulator", "Output"],
         NodeKind::ModConstant(_) => &["Constant", "Output"],
@@ -294,39 +328,85 @@ fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static str] {
         NodeKind::ModCombine(_) => &["Combine", "Output"],
         NodeKind::ModAdsr(_) => &["ADSR", "Output"],
         NodeKind::Oscillator(_) => &["Oscillator", "Output"],
-        NodeKind::Import(_) => &["Import", "Output"],
-        NodeKind::Shape(_) => &["Shape", "Transform", "Output"],
-        NodeKind::ShapeTransform(_) => &["Transform", "Output"],
-        NodeKind::ShapeBlend(_) => &["Blend", "Output"],
-        NodeKind::ShapeModifier(_) => &["Modifier", "Output"],
-        NodeKind::ShapeNoise(_) => &["Noise", "Output"],
-        NodeKind::Force(_) => &["Force", "Shapes", "Output"],
-        NodeKind::Collider(_) | NodeKind::CylinderCollider(_) => &["Collider", "Shapes", "Output"],
-        NodeKind::VolumeMask(_) => &["Mask", "Shapes", "Output"],
-        NodeKind::ColourRamp(_) => &["Ramp", "Output"],
-        NodeKind::GradientMap(_) => &["Gradient", "Output"],
-        NodeKind::ColourAdjust(_) => &["Adjust", "Color", "Output"],
-        NodeKind::Colour(_) => &["Color", "Output"],
-        NodeKind::ColourSelector(_) => &["Selector", "Output"],
-        NodeKind::PointLight(_) => &["Light", "Shading"],
-        NodeKind::SpotLight(_) => &["Light", "Shading"],
-        NodeKind::DirectionalLight(_) => &["Light", "Shading"],
-        NodeKind::Ambient(_) => &["Light", "Shading"],
-        NodeKind::Camera(_) => &["Camera", "Lens"],
-        NodeKind::CameraLookAt(_) => &["Camera", "Position", "Orientation"],
-        NodeKind::ToneCurve(_) => &["Tone Curve", "Curve"],
-        NodeKind::Skybox(_) => &["Skybox", "Stars"],
-        NodeKind::Ground(_) => &["Ground", "Shading"],
-        NodeKind::VolumeShade(_) => &["Shading", "Advanced"],
-        NodeKind::Blur(_) => &["Blur", "Output"],
-        NodeKind::Remap(_) => &["Remap", "Output"],
-        NodeKind::Transform(_) => &["Transform", "Output"],
-        NodeKind::Blend(_) => &["Blend", "Output"],
-        NodeKind::MeshImport(_) => &["Import", "Output"],
-        NodeKind::VdbImport(_) => &["Import", "Output"],
-        NodeKind::CameraImport(_) => &["Import", "Output"],
-        NodeKind::MidiImport(_) => &["Import", "Output"],
-        NodeKind::Render(_) => &["Render", "Output", "Passes"],
+        NodeKind::Import(_) => &[
+            "Asset",
+            "Animations",
+            "Transform",
+            "Playback",
+            "Simulation",
+            "Rendering",
+            "Control",
+            "Mask",
+        ],
+        NodeKind::Shape(_) => &["General", "Transform"],
+        NodeKind::ShapeTransform(_)
+        | NodeKind::ShapeBlend(_)
+        | NodeKind::ShapeModifier(_)
+        | NodeKind::ShapeNoise(_) => &[],
+        NodeKind::Force(params) => match params.kind {
+            ForceKind::Line => &["General", "Transform", "Chaos", "Masking"],
+            ForceKind::VectorField => &["Asset", "Transform"],
+            ForceKind::Vorticles => &[
+                "Main",
+                "Transform",
+                "Position",
+                "Orientation",
+                "Life",
+                "Force",
+                "Size",
+            ],
+            ForceKind::Wind
+            | ForceKind::Vortex
+            | ForceKind::Drag
+            | ForceKind::Turbulence
+            | ForceKind::Toroidal
+            | ForceKind::Point => &["General", "Transform"],
+        },
+        NodeKind::Collider(_) => &["General", "Transform", "Physics", "Visuals"],
+        NodeKind::CylinderCollider(_) => &["General", "Physics", "Visuals"],
+        NodeKind::VolumeMask(_) => &["Visual", "Particles"],
+        NodeKind::ColourRamp(_) => &[],
+        NodeKind::GradientMap(_) => &[],
+        NodeKind::ColourAdjust(_) => &[],
+        NodeKind::Colour(_) => &[],
+        NodeKind::ColourSelector(_) => &[],
+        NodeKind::PointLight(_)
+        | NodeKind::SpotLight(_)
+        | NodeKind::DirectionalLight(_)
+        | NodeKind::Ambient(_) => &[],
+        NodeKind::Camera(_) => &["General", "Transform", "Display", "Preview", "Backplate"],
+        NodeKind::CameraLookAt(_) => &[],
+        NodeKind::ToneCurve(_) => &[],
+        NodeKind::Skybox(_) => &[],
+        NodeKind::Ground(_) => &[],
+        NodeKind::VolumeShade(_) => &[
+            "Lighting",
+            "Scattering",
+            "AO (adv)",
+            "Emissive Masking",
+            "Flames",
+            "Smoke",
+            "Fuel",
+            "Rendering",
+        ],
+        NodeKind::Blur(_) => &["Post Process"],
+        NodeKind::Remap(_) => &["Post Modulation"],
+        NodeKind::Transform(_) => &["Post Process"],
+        NodeKind::Blend(_) => &["Post Process"],
+        NodeKind::MeshImport(_) => &[
+            "Asset",
+            "Animations",
+            "Transform",
+            "Playback",
+            "Simulation",
+            "Rendering",
+            "Control",
+            "Mask",
+        ],
+        NodeKind::VdbImport(_) => &["Asset"],
+        NodeKind::CameraImport(_) => &["Asset", "Transform", "Display"],
+        NodeKind::MidiImport(_) => &["MIDI", "Output"],
+        NodeKind::Render(_) => &["Render Passes", "Export", "Render Settings"],
     }
 }
 
@@ -421,29 +501,165 @@ mod tests {
     }
 
     #[test]
-    fn every_node_kind_has_a_real_tab_strip() {
+    fn every_node_kind_has_the_embergen_tabs() {
         assert!(
             !include_str!("graph_panel.rs").contains(concat!("No controls on this tab", " yet.")),
             "the flat-tab placeholder is gone"
         );
-        for kind in NodeKind::catalogue() {
+        let expected: Vec<(&str, &[&str])> = vec![
+            (
+                "Simulation",
+                &[
+                    "Domain",
+                    "Simulation",
+                    "Time Control",
+                    "Projection",
+                    "Combustion",
+                    "Dissipation",
+                    "Diffusion",
+                    "Vorticity",
+                    "Force",
+                    "Wind",
+                    "Shredding",
+                    "Mask",
+                ],
+            ),
+            (
+                "Emitter",
+                &[
+                    "Activity",
+                    "Transform",
+                    "Emission",
+                    "Pressure",
+                    "Forces",
+                    "Visuals",
+                ],
+            ),
+            (
+                "Particle Emitter",
+                &[
+                    "Emission",
+                    "Transform",
+                    "Freeze",
+                    "Life",
+                    "Initial forces",
+                    "Active forces",
+                    "Collisions",
+                    "Shape",
+                    "Rendering",
+                    "Injection",
+                ],
+            ),
+            (
+                "Shapes: Burst",
+                &["Main", "Transform", "Positions", "Shapes"],
+            ),
+            ("Export: Particles", &["Export", "Controls"]),
+            ("Modulator", &["Modulator", "Output"]),
+            ("Modulator: Constant", &["Constant", "Output"]),
+            ("Modulator: Cycle", &["Cycle", "Output"]),
+            ("Modulator: Combine", &["Combine", "Output"]),
+            ("Modulator: ADSR", &["ADSR", "Output"]),
+            ("Oscillator", &["Oscillator", "Output"]),
+            (
+                "Import",
+                &[
+                    "Asset",
+                    "Animations",
+                    "Transform",
+                    "Playback",
+                    "Simulation",
+                    "Rendering",
+                    "Control",
+                    "Mask",
+                ],
+            ),
+            ("Shape", &["General", "Transform"]),
+            ("Shape: Transform", &[]),
+            ("Shape: Blend", &[]),
+            ("Shape: Modifier", &[]),
+            ("Shape: Noise", &[]),
+            ("Force", &["General", "Transform"]),
+            ("Collider", &["General", "Transform", "Physics", "Visuals"]),
+            ("Cylinder Collider", &["General", "Physics", "Visuals"]),
+            ("Mask", &["Visual", "Particles"]),
+            ("Colour Ramp", &[]),
+            ("Gradient Map", &[]),
+            ("Colour Adjust", &[]),
+            ("Color", &[]),
+            ("Color: Selector", &[]),
+            ("Point Light", &[]),
+            ("Spot Light", &[]),
+            ("Directional Light", &[]),
+            ("Ambient", &[]),
+            (
+                "Camera",
+                &["General", "Transform", "Display", "Preview", "Backplate"],
+            ),
+            ("Camera: Look At", &[]),
+            ("Tone Curve", &[]),
+            ("Skybox", &[]),
+            ("Ground", &[]),
+            (
+                "Volume Shade",
+                &[
+                    "Lighting",
+                    "Scattering",
+                    "AO (adv)",
+                    "Emissive Masking",
+                    "Flames",
+                    "Smoke",
+                    "Fuel",
+                    "Rendering",
+                ],
+            ),
+            ("Blur", &["Post Process"]),
+            ("Remap", &["Post Modulation"]),
+            ("Transform", &["Post Process"]),
+            ("Blend", &["Post Process"]),
+            (
+                "Mesh Import",
+                &[
+                    "Asset",
+                    "Animations",
+                    "Transform",
+                    "Playback",
+                    "Simulation",
+                    "Rendering",
+                    "Control",
+                    "Mask",
+                ],
+            ),
+            ("VDB Import", &["Asset"]),
+            ("Camera Import", &["Asset", "Transform", "Display"]),
+            ("MIDI Import", &["MIDI", "Output"]),
+            ("Render", &["Render Passes", "Export", "Render Settings"]),
+        ];
+        let catalogue = NodeKind::catalogue();
+        assert_eq!(expected.len(), 45);
+        assert_eq!(catalogue.len(), 45);
+        for kind in catalogue {
             let tabs = node_tabs(&kind);
-            assert!(tabs.len() >= 2, "{} has only {tabs:?}", kind.label());
+            let (_, want) = expected
+                .iter()
+                .find(|(label, _)| *label == kind.label())
+                .unwrap_or_else(|| panic!("no reference row for {}", kind.label()));
+            assert_eq!(tabs, *want, "{} tabs", kind.label());
             for tab in tabs {
                 assert!(!tab.is_empty(), "{} has an empty tab label", kind.label());
             }
         }
         assert_eq!(
             node_tabs(&NodeKind::SpotLight(Default::default())),
-            &["Light", "Shading"]
+            &[] as &[&str]
         );
         assert_eq!(
-            node_tabs(&NodeKind::ColourSelector(Default::default())),
-            &["Selector", "Output"]
+            node_tabs(&NodeKind::Camera(Default::default())),
+            &["General", "Transform", "Display", "Preview", "Backplate"]
         );
         assert_eq!(
-            node_tabs(&NodeKind::CameraLookAt(Default::default())),
-            &["Camera", "Position", "Orientation"]
+            node_tabs(&NodeKind::Render(Default::default())),
+            &["Render Passes", "Export", "Render Settings"]
         );
     }
 }

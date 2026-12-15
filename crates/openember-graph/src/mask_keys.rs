@@ -10,12 +10,12 @@ use crate::{Graph, NodeKind, Timeline};
 
 /// Mask fields the timeline can drive, with their path and panel label.
 pub const MASK: [(&str, &str); 6] = [
-    ("mask.centre.0", "Mask x"),
-    ("mask.centre.1", "Mask y"),
-    ("mask.centre.2", "Mask z"),
+    ("mask.centre.0", "Position X"),
+    ("mask.centre.1", "Position Y"),
+    ("mask.centre.2", "Position Z"),
     ("mask.size", "Mask size"),
-    ("mask.softness", "Mask softness"),
-    ("mask.strength", "Keep"),
+    ("mask.softness", "Mask distance"),
+    ("mask.strength", "Mask intensity"),
 ];
 
 /// Path of the `Cuts` row. The timeline holds numbers, so the channel is

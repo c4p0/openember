@@ -453,8 +453,8 @@ impl State {
         self.rebuild_grids();
     }
 
-    /// Picks the Particle Emitter and opens its Shading tab, so the picture
-    /// proves the tab strip carries real controls on a secondary tab.
+    /// Picks the Particle Emitter and opens its Transform tab, so the picture
+    /// proves the ten EmberGen tabs and the rows behind a secondary tab.
     fn shot_node_tabs(&mut self) {
         self.shot_node("particle_veil", "", |kind| {
             matches!(kind, openember_graph::NodeKind::ParticleEmitter(_))

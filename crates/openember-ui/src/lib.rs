@@ -897,23 +897,29 @@ pub enum ShadingTab {
     Scattering,
     /// AO (adv): the ambient occlusion rows.
     Ao,
+    /// Emissive Masking: the emission ramp rows.
+    EmissiveMasking,
     /// Flames: the flame rows and the temperature pass range.
     Flames,
     /// Smoke: the smoke rows and the smoke pass range.
     Smoke,
     /// Fuel: the fuel rows and the fuel pass range.
     Fuel,
+    /// Rendering: the raymarch quality rows.
+    Rendering,
 }
 
 impl ShadingTab {
     /// Every tab, in the order of the row.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Lighting,
         Self::Scattering,
         Self::Ao,
+        Self::EmissiveMasking,
         Self::Flames,
         Self::Smoke,
         Self::Fuel,
+        Self::Rendering,
     ];
 
     /// The name on the tab.
@@ -922,9 +928,11 @@ impl ShadingTab {
             Self::Lighting => "Lighting",
             Self::Scattering => "Scattering",
             Self::Ao => "AO (adv)",
+            Self::EmissiveMasking => "Emissive Masking",
             Self::Flames => "Flames",
             Self::Smoke => "Smoke",
             Self::Fuel => "Fuel",
+            Self::Rendering => "Rendering",
         }
     }
 }
@@ -1150,7 +1158,6 @@ pub fn inspector(ui: &mut Ui, state: &mut UiState) {
     advection_group(ui, state);
     projection_group(ui, state);
     render_group(ui, state);
-    emission_group(ui, state);
     shading_tabs(ui, state);
 }
 
@@ -1188,6 +1195,7 @@ fn shading_tabs(ui: &mut Ui, state: &mut UiState) {
         }
         ShadingTab::Scattering => scattering_group(ui, state),
         ShadingTab::Ao => ao_group(ui, state),
+        ShadingTab::EmissiveMasking => emission_group(ui, state),
         ShadingTab::Flames => {
             flames_group(ui, state);
             flames_range_rows(ui, state);
@@ -1198,6 +1206,13 @@ fn shading_tabs(ui: &mut Ui, state: &mut UiState) {
             smoke_range_rows(ui, state);
         }
         ShadingTab::Fuel => fuel_group(ui, state),
+        ShadingTab::Rendering => {
+            ui.label(
+                egui::RichText::new("Raymarch sharpening rows are not wired in this build.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
     }
 }
 

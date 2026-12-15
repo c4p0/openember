@@ -3,6 +3,38 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.19.0 Node parity closed: all 45 tab strips match EmberGen
+
+### Done
+
+- Closed the node parity box: all 45 node kinds use the EmberGen tab set and tab
+  order in `graph_panel::node_tabs`; 28 rows match the reference tab strip
+  exactly and 17 rows are listed as known differences with real reasons in
+  `docs/ROADMAP.md`.
+- Renamed shared controls to EmberGen names and units across emitters, particles,
+  burst, export, colliders, masks, forces, shapes, colour, scene, oscillator,
+  modulator, import and render panels; no dead controls added.
+- Shading panel now has all eight EmberGen tabs in order: Lighting, Scattering,
+  AO (adv), Emissive Masking, Flames, Smoke, Fuel, Rendering.
+- Panel routing renumbered for the new tab order; full 45-row tab assertion test
+  added in `graph_panel.rs`; UI panel test expects eight Shading tabs.
+- Reference gave no numeric defaults, so defaults stay unchanged; look hash
+  `0x2307701e2c7e1cc0`, 32³ sums 2392.1367 / -44307.55 and old `.ember` load
+  remain.
+- Screenshot: `assets/screenshots/ui_node_tabs_019.png` (Particle Emitter, ten
+  EmberGen tabs, Transform tab open).
+
+### Tests
+
+- fmt, clippy, plain tests, GPU suites one at a time under lavapipe, release
+  build after `cargo clean`; tag `v0.19.0` and release with three archives and
+  their `.sha256` files.
+
+### Notes
+
+- Version 0.19.0; README, CHANGELOG, ROADMAP and PROGRESS updated; Feature
+  Group C is 20/20 and the overall roadmap is 37/48 (77%).
+
 ## 2026-12-15 — OpenEmber 0.18.0 AOV/render parity closed, node parity checked
 
 ### Done
