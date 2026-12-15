@@ -108,6 +108,7 @@ fn puff() -> SpriteInstance {
         brightness: 3.0,
         roundness: 1.0,
         sharpness: 0.5,
+        ..SpriteInstance::default()
     }
 }
 

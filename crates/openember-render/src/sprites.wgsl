@@ -29,6 +29,10 @@ struct VertexOut {
     @location(1) colour: vec4<f32>,
     // Roundness and sharpness of this sprite's emitter.
     @location(2) style: vec2<f32>,
+    // Colour over life and opacity over life.
+    @location(3) tint: vec4<f32>,
+    // Blend mode code.
+    @location(4) blend: vec4<f32>,
 };
 
 // Transmittance through the smoke between the eye and a point. Ten steps, so a
@@ -73,6 +77,8 @@ fn vs_main(
     @location(0) corner: vec2<f32>,
     @location(1) at: vec4<f32>,
     @location(2) extra: vec4<f32>,
+    @location(3) tint: vec4<f32>,
+    @location(4) mode: vec4<f32>,
 ) -> VertexOut {
     let radius = at.w;
     // Face the camera: build the quad across the view direction.
@@ -102,13 +108,22 @@ fn vs_main(
         // The particles fade out where the smoke in front is thick.
         show = show * smoothstep(0.5, 0.95, front);
     }
-    let colour = vec3<f32>(ramp) * max(extra.y, 0.0) * front * show;
+    // The particle colour over life multiplies the sprite brightness. The
+    // ramp still gives an uncoloured sprite its hue when the tint is white.
+    var tint_rgb = clamp(tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    if (tint_rgb.x > 0.999 && tint_rgb.y > 0.999 && tint_rgb.z > 0.999) {
+        tint_rgb = ramp;
+    }
+    let colour = tint_rgb * max(extra.y, 0.0) * front * show;
+    let alpha = clamp(tint.a, 0.0, 1.0) * front * show;
     var output: VertexOut;
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;
-    output.colour = vec4<f32>(colour, front * show);
+    output.colour = vec4<f32>(colour, alpha);
     // The falloff shape belongs to the emitter that made this sprite.
     output.style = vec2<f32>(clamp(extra.z, 0.0, 1.0), clamp(extra.w, 0.0, 1.0));
+    output.tint = vec4<f32>(tint_rgb, alpha);
+    output.blend = mode;
     return output;
 }
 
@@ -125,5 +140,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     if (soft <= 0.0) {
         discard;
     }
-    return vec4<f32>(input.colour.rgb * soft, soft);
+    // Translucent blends use the alpha; additive blends add the colour.
+    let mode = input.blend.x;
+    if (mode < 0.5) {
+        return vec4<f32>(input.colour.rgb * soft, input.colour.a * soft);
+    }
+    return vec4<f32>(input.colour.rgb * soft * input.colour.a, input.colour.a * soft);
 }

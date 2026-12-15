@@ -115,9 +115,7 @@ impl State {
                 });
             }
             ShotView::Particles => {
-                app.shot_node("particle_veil", "r", |kind| {
-                    matches!(kind, openember_graph::NodeKind::ParticleEmitter(_))
-                });
+                app.shot_particles();
             }
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
@@ -453,17 +451,64 @@ impl State {
         self.rebuild_grids();
     }
 
-    /// Picks the Particle Emitter and opens its Transform tab, so the picture
-    /// proves the ten EmberGen tabs and the rows behind a secondary tab.
+    /// Opens the 0.20.0 particle example, picks the Particle Emitter and shows
+    /// the ten EmberGen tabs with the Emission rows open.
     fn shot_node_tabs(&mut self) {
-        self.shot_node("particle_veil", "", |kind| {
-            matches!(kind, openember_graph::NodeKind::ParticleEmitter(_))
-        });
-        self.ui.node_tab = 1;
+        if let Err(error) =
+            self.open_scene_path(std::path::Path::new("assets/examples/particles.ember"))
+        {
+            self.menu.message = Some(error);
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::ParticleEmitter(_)))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.details_search = String::new();
+        self.ui.node_tab = 0;
         self.ui.details_scroll = 0.0;
-        self.library.settings.splits.graph = 0.26;
-        self.library.settings.splits.top = 0.28;
+        self.library.settings.splits.graph = 0.28;
+        self.library.settings.splits.top = 0.24;
+        self.library.settings.splits.timeline = 130.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Opens the 0.20.0 particle example and leaves the viewport large, so the
+    /// picture shows the soft round sprites with their colour and size over life.
+    fn shot_particles(&mut self) {
+        if let Err(error) =
+            self.open_scene_path(std::path::Path::new("assets/examples/particles.ember"))
+        {
+            self.menu.message = Some(error);
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::ParticleEmitter(_)))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.details_search = String::new();
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.22;
+        self.library.settings.splits.top = 0.68;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
     }
 
     /// Opens the saved 0.15.0 node set example and picks the Spot light, so

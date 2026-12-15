@@ -113,6 +113,12 @@ impl State {
             &timeline,
             self.ui.frame as f32,
         );
+        // Particle keys write the node before the compiled copies are updated.
+        crate::keyed_params::apply_particle_keys(
+            &timeline,
+            self.ui.frame as u32,
+            &mut self.document.graph,
+        );
         // Fuel, rate and temperature keys write the compiled emitters, so the
         // source changes without rebuilding the scene.
         crate::keyed_params::apply_emitter_keys(

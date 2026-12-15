@@ -48,7 +48,8 @@ pub use modulator::{
 };
 pub use oscillator::{OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, OscillatorParams};
 pub use particles::{
-    ColourStop, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX, ParticleParams, ParticleRender,
+    ColourStop, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX, ParticleBlend, ParticleBounds,
+    ParticleEmissionStyle, ParticleParams, ParticleRender, ParticleSpawnShape, ParticleSpeedType,
     step as particle_step,
 };
 pub use quality::Quality;

@@ -5,7 +5,7 @@
 //! life, and how bright the emitter asks it to glow.
 
 /// One sprite to draw.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpriteInstance {
     /// Centre in metres from the box centre.
     pub position: [f32; 3],
@@ -19,6 +19,30 @@ pub struct SpriteInstance {
     pub roundness: f32,
     /// 0 is a soft puff, 1 a crisp edge.
     pub sharpness: f32,
+    /// Colour over life, linear red, green and blue.
+    pub colour: [f32; 3],
+    /// Opacity over life, 0 to 1.
+    pub opacity: f32,
+    /// Blend mode code: 0 translucent, 1 additive, 2 translucent additive.
+    pub blend: f32,
+}
+
+impl Default for SpriteInstance {
+    /// A plain additive sprite: white colour, full opacity and the ramp hue.
+    /// These are the values a sprite had before 0.20.0 added the extra fields.
+    fn default() -> Self {
+        Self {
+            position: [0.0; 3],
+            radius: 0.0,
+            life: 0.0,
+            brightness: 0.0,
+            roundness: 0.0,
+            sharpness: 0.0,
+            colour: [1.0; 3],
+            opacity: 1.0,
+            blend: 1.0,
+        }
+    }
 }
 
 impl SpriteInstance {
@@ -39,11 +63,27 @@ impl SpriteInstance {
             brightness: brightness.max(0.0),
             roundness: roundness.clamp(0.0, 1.0),
             sharpness: sharpness.clamp(0.0, 1.0),
+            colour: [1.0; 3],
+            opacity: 1.0,
+            blend: 1.0,
         }
     }
 
-    /// The two `vec4`s the shader reads.
-    pub fn pack(&self) -> [f32; 8] {
+    /// Sets the colour over life and opacity over life of the sprite.
+    pub fn with_colour(mut self, colour: [f32; 3], opacity: f32) -> Self {
+        self.colour = colour;
+        self.opacity = opacity.clamp(0.0, 1.0);
+        self
+    }
+
+    /// Sets the blend mode code of the sprite.
+    pub fn with_blend(mut self, blend: f32) -> Self {
+        self.blend = blend.clamp(0.0, 2.0);
+        self
+    }
+
+    /// The four `vec4`s the shader reads.
+    pub fn pack(&self) -> [f32; 16] {
         [
             self.position[0],
             self.position[1],
@@ -53,6 +93,14 @@ impl SpriteInstance {
             self.brightness,
             self.roundness,
             self.sharpness,
+            self.colour[0],
+            self.colour[1],
+            self.colour[2],
+            self.opacity,
+            self.blend,
+            0.0,
+            0.0,
+            0.0,
         ]
     }
 }

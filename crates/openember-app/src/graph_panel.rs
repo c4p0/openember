@@ -137,8 +137,14 @@ pub(crate) fn inspector(
                     Some(openember_graph::NodeKind::ParticleEmitter(_))
                 )
             {
-                shape_changed |=
-                    crate::particle_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                shape_changed |= crate::particle_panel::panel(
+                    ui,
+                    &mut document.graph,
+                    id,
+                    state.node_tab,
+                    &mut document.timeline,
+                    state.frame as u32,
+                );
             }
             if let Some(id) = id
                 && matches!(
@@ -274,6 +280,14 @@ pub(crate) fn keyed_labels(document: &Document) -> Vec<String> {
     ));
     labels.extend(crate::node_details::keyed_labels(
         &crate::keyed_params::RENDER,
+        &keyed,
+    ));
+    labels.extend(crate::node_details::keyed_labels(
+        &crate::keyed_params::PARTICLE,
+        &keyed,
+    ));
+    labels.extend(crate::node_details::keyed_labels(
+        &crate::keyed_params::PARTICLE_INT,
         &keyed,
     ));
     labels

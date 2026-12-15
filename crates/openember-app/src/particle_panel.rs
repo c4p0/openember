@@ -1,15 +1,26 @@
-//! The Particle Emitter inspector: look, size over life and colour over life.
+//! The Particle Emitter inspector: the ten EmberGen tabs and their controls.
 //!
-//! The two over-life rows are widgets, not sliders: a curve with draggable
-//! points for the size, and a ramp with draggable stops for the colour.
+//! The numeric rows are keyed through the same row widget as every other
+//! parameter, so each has a diamond, a curve and a reset/randomize menu. The
+//! size over life curve and the colour over life ramp are draggable widgets.
 
 use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
-use openember_graph::params::ParticleParams;
-use openember_graph::{Graph, NodeId, NodeKind};
+use openember_graph::params::{
+    ParticleBlend, ParticleBounds, ParticleEmissionStyle, ParticleParams, ParticleRender,
+    ParticleSpawnShape, ParticleSpeedType,
+};
+use openember_graph::{Graph, NodeId, NodeKind, Timeline};
 use openember_ui::theme;
 
 /// Draws the particle rows. True when something changed.
-pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
+pub fn panel(
+    ui: &mut Ui,
+    graph: &mut Graph,
+    id: NodeId,
+    tab: usize,
+    timeline: &mut Timeline,
+    frame: u32,
+) -> bool {
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -19,20 +30,103 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Emission", "◇ puffs of fuel and heat");
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Burst size")
-                        .size(theme::FONT_LABEL)
-                        .color(theme::muted()),
-                );
-                ui.add_space(theme::SPACE_8);
-                changed |= ui
-                    .add(egui::DragValue::new(&mut params.count).range(1..=20_000))
-                    .changed();
-            });
-            changed |= row(ui, "Emission Rate", &mut params.rate, 1.0, 0.0..=10_000.0);
-            changed |= row(ui, "Jitter Distance", &mut params.spread, 0.005, 0.0..=2.0);
+            section(ui, "Emission", "◇ how many puffs are born and where");
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.continuous_emission",
+                "Continuous emission",
+                &mut params.continuous_emission,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.burst_emission",
+                "Burst emission",
+                &mut params.burst_emission,
+            );
+            changed |= int_row(
+                ui,
+                timeline,
+                frame,
+                "particle.burst_size",
+                "Burst size",
+                &mut params.burst_size,
+                1..=20_000,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.rate",
+                "Emission Rate",
+                &mut params.rate,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.spread",
+                "Jitter Distance",
+                &mut params.spread,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.spawn_on_surface",
+                "Spawn on surface",
+                &mut params.spawn_on_surface,
+            );
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.emission_style",
+                "Emission style",
+                &mut params.emission_style,
+                |p| p.emission_style,
+                |p, v| p.emission_style = v,
+                ParticleEmissionStyle::ALL,
+                |v| v.label(),
+                |v| v as u8 as f32,
+            );
+            changed |= int_row(
+                ui,
+                timeline,
+                frame,
+                "particle.entanglement_count",
+                "Entanglement count",
+                &mut params.entanglement_count,
+                1..=10_000,
+            );
+            changed |= int_row(
+                ui,
+                timeline,
+                frame,
+                "particle.clumped_count",
+                "Clumped count",
+                &mut params.clumped_count,
+                1..=10_000,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.clump_size",
+                "Clump size",
+                &mut params.clump_size,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.subframe_emission",
+                "Sub-frame emission",
+                &mut params.subframe_emission,
+            );
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Seed")
@@ -51,82 +145,327 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 "Transform",
                 "◇ where the particle shape sits in the box",
             );
-            for axis in 0..3 {
-                changed |= row(
+            for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                changed |= key_row(
                     ui,
-                    &format!("Position {}", ["X", "Y", "Z"][axis]),
+                    timeline,
+                    frame,
+                    &format!("particle.position.{axis}"),
+                    &format!("Position {axis_name}"),
                     &mut params.shape.position[axis],
-                    0.02,
-                    -10.0..=10.0,
                 );
             }
-            for axis in 0..3 {
-                changed |= row(
+            for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                changed |= key_row(
                     ui,
-                    &format!("Rotation {}", ["X", "Y", "Z"][axis]),
+                    timeline,
+                    frame,
+                    &format!("particle.rotation.{axis}"),
+                    &format!("Rotation {axis_name}"),
                     &mut params.shape.rotation[axis],
-                    0.5,
-                    -360.0..=360.0,
                 );
             }
-            changed |= row(ui, "Scale", &mut params.shape.scale, 0.01, 0.01..=10.0);
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.scale",
+                "Scale",
+                &mut params.shape.scale,
+            );
         }
         2 => {
             section(ui, "Freeze", "◇ frozen particles");
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.emit_frozen",
+                "Emit frozen particles",
+                &mut params.emit_frozen,
+            );
             ui.label(
-                RichText::new("This particle emitter has no freeze controls in this build.")
+                RichText::new("Unfreeze thresholds are listed as an open row in docs/ROADMAP.md.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
         }
         3 => {
             section(ui, "Life", "◇ how long a puff lives");
-            changed |= row(ui, "Lifetime limits", &mut params.life, 0.01, 0.05..=20.0);
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.life",
+                "Lifetime max limits",
+                &mut params.life,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.life_min",
+                "Lifetime min limits",
+                &mut params.life_min,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.timing_randomness",
+                "Timing randomness",
+                &mut params.timing_randomness,
+            );
+            ui.label(
+                RichText::new("A zero minimum uses the maximum lifetime.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
         }
         4 => {
             section(ui, "Initial forces", "◇ speed at birth");
-            changed |= row(
+            changed |= choice(
                 ui,
+                timeline,
+                frame,
+                "particle.speed_type",
+                "Initial speed Type",
+                &mut params.speed_type,
+                |p| p.speed_type,
+                |p, v| p.speed_type = v,
+                ParticleSpeedType::ALL,
+                |v| v.label(),
+                |v| v as u8 as f32,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.min_speed",
+                "Min speed",
+                &mut params.min_speed,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.max_speed",
+                "Max speed",
+                &mut params.max_speed,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.cone_spreading",
+                "Cone spreading",
+                &mut params.cone_spreading,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.cone_filling",
+                "Cone filling",
+                &mut params.cone_filling,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.velocity_rate",
                 "Speed scale",
                 &mut params.velocity_rate,
-                0.02,
-                0.0..=20.0,
             );
-            for axis in 0..3 {
-                changed |= row(
+            for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                changed |= key_row(
                     ui,
-                    &format!("Velocity {}", ["X", "Y", "Z"][axis]),
+                    timeline,
+                    frame,
+                    &format!("particle.velocity.{axis}"),
+                    &format!("Velocity {axis_name}"),
                     &mut params.velocity[axis],
-                    0.02,
-                    -20.0..=20.0,
                 );
             }
+            ui.label(
+                RichText::new("Zero min and max speeds use the Speed scale.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
         }
         5 => {
             section(ui, "Active forces", "◇ drag and gravity over a life");
-            changed |= row(ui, "Velocity damping", &mut params.drag, 0.01, 0.0..=10.0);
-            changed |= row(
+            changed |= key_row(
                 ui,
+                timeline,
+                frame,
+                "particle.drag",
+                "Velocity damping",
+                &mut params.drag,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.gravity",
                 "Gravity multiplier",
                 &mut params.gravity,
-                0.01,
-                -20.0..=20.0,
+            );
+            ui.label(
+                RichText::new("Wind, Vortex, Turbulence and Attractor come from Force nodes linked to the Simulation.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
             );
         }
         6 => {
             section(ui, "Collisions", "◇ particle hits");
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.bounce",
+                "Particles bounciness",
+                &mut params.bounce,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.friction",
+                "Particles friction",
+                &mut params.friction,
+            );
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.bounds_mode",
+                "Non ground bounds",
+                &mut params.bounds_mode,
+                |p| p.bounds_mode,
+                |p, v| p.bounds_mode = v,
+                ParticleBounds::ALL,
+                |v| v.label(),
+                |v| v as u8 as f32,
+            );
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.ground_bound",
+                "Ground bound",
+                &mut params.ground_bound,
+                |p| p.ground_bound,
+                |p, v| p.ground_bound = v,
+                ParticleBounds::ALL,
+                |v| v.label(),
+                |v| v as u8 as f32,
+            );
             ui.label(
-                RichText::new("This particle emitter has no collision controls in this build.")
+                RichText::new("Box, Sphere, Plane and Cylinder Collider nodes bounce particles with their own bounciness and friction.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
         }
         7 => {
-            section(ui, "Shape", "◇ the size and edge of a puff");
-            changed |= row(ui, "Size limits", &mut params.size, 0.002, 0.001..=1.0);
-            changed |= row(ui, "Roundness", &mut params.roundness, 0.01, 0.0..=1.0);
-            changed |= row(ui, "Sharpness", &mut params.sharpness, 0.01, 0.0..=1.0);
-            changed |= render_row(ui, id, &mut params.render);
+            section(ui, "Shape", "◇ the spawn shape, size and edge of a puff");
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.spawn_shape",
+                "Spawn shape",
+                &mut params.spawn_shape,
+                |p| p.spawn_shape,
+                |p, v| p.spawn_shape = v,
+                ParticleSpawnShape::ALL,
+                |v| v.label(),
+                |v| v as u8 as f32,
+            );
+            if params.spawn_shape == ParticleSpawnShape::MeshSurface {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Mesh path")
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(theme::SPACE_8);
+                    changed |= ui
+                        .text_edit_singleline(&mut params.shape.mesh.path)
+                        .changed();
+                });
+            }
+            for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                changed |= key_row(
+                    ui,
+                    timeline,
+                    frame,
+                    &format!("particle.shape_size.{axis}"),
+                    &format!("Size {axis_name}"),
+                    &mut params.shape.size[axis],
+                );
+            }
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.shape_radius",
+                "Radius",
+                &mut params.shape.radius,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.size",
+                "Size limits",
+                &mut params.size,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.size_min",
+                "Size min limit",
+                &mut params.size_min,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.size_max",
+                "Size max limit",
+                &mut params.size_max,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.roundness",
+                "Roundness",
+                &mut params.roundness,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.sharpness",
+                "Sharpness",
+                &mut params.sharpness,
+            );
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.render",
+                "Particles render type",
+                &mut params.render,
+                |p| p.render,
+                |p, v| p.render = v,
+                ParticleRender::ALL,
+                |v| v.label(),
+                |v| if v == ParticleRender::Point { 1.0 } else { 0.0 },
+            );
             ui.separator();
             ui.label(
                 RichText::new("Size scale by life")
@@ -137,23 +476,70 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         8 => {
             section(ui, "Rendering", "◇ how a puff looks");
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.render_particles",
+                "Render particles",
+                &mut params.render_particles,
+            );
             ui.horizontal(|ui| {
                 changed |= ui.checkbox(&mut params.lit, "Lighting").changed();
                 changed |= ui.checkbox(&mut params.shadows, "Cast Shadows").changed();
             });
-            changed |= row(
+            changed |= key_row(
                 ui,
-                "Display scale multiplier",
-                &mut params.size_scale,
-                0.01,
-                0.0..=4.0,
-            );
-            changed |= row(
-                ui,
+                timeline,
+                frame,
+                "particle.brightness",
                 "Emissive boost",
                 &mut params.brightness,
-                0.01,
-                0.0..=8.0,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.size_scale",
+                "Display scale multiplier",
+                &mut params.size_scale,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.opacity",
+                "Opacity",
+                &mut params.opacity,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.alpha_attenuation",
+                "Alpha attenuation over life",
+                &mut params.alpha_attenuation,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.color_attenuation",
+                "Color attenuation over life",
+                &mut params.color_attenuation,
+            );
+            changed |= choice(
+                ui,
+                timeline,
+                frame,
+                "particle.blend",
+                "Particles blend type",
+                &mut params.blend,
+                |p| p.blend,
+                |p, v| p.blend = v,
+                ParticleBlend::ALL,
+                |v| v.label(),
+                |v| v.code(),
             );
             ui.separator();
             ui.label(
@@ -162,41 +548,186 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                     .color(theme::muted()),
             );
             changed |= ramp(ui, params);
+            ui.horizontal(|ui| {
+                if ui.button("Add colour stop").clicked() {
+                    let next_at = params
+                        .colour_over_life
+                        .iter()
+                        .map(|stop| stop.at)
+                        .fold(0.0f32, f32::max)
+                        .mul_add(0.5, 0.5)
+                        .min(1.0);
+                    let rgb = params.colour_at(1.0);
+                    params
+                        .colour_over_life
+                        .push(openember_graph::params::ColourStop::new(next_at, rgb));
+                    changed = true;
+                }
+                if params.colour_over_life.len() > 2 && ui.button("Remove colour stop").clicked() {
+                    params.colour_over_life.pop();
+                    changed = true;
+                }
+            });
         }
         _ => {
             section(ui, "Injection", "◇ what each puff adds to the fields");
-            changed |= row(ui, "Fuel", &mut params.fuel, 0.01, 0.0..=4.0);
-            changed |= row(ui, "Temperature", &mut params.heat, 0.01, 0.0..=10.0);
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.fuel",
+                "Fuel",
+                &mut params.fuel,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.heat",
+                "Temperature",
+                &mut params.heat,
+            );
         }
     }
     changed
 }
 
-/// The sprite or point render mode of the puffs.
-fn render_row(ui: &mut Ui, id: NodeId, render: &mut openember_graph::ParticleRender) -> bool {
+fn key_row(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    path: &str,
+    label: &str,
+    value: &mut f32,
+) -> bool {
+    crate::keyed_params::row(ui, timeline, frame, path, label, value)
+}
+
+fn int_row(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    path: &str,
+    label: &str,
+    value: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+) -> bool {
+    let mut shown = *value as f32;
+    let changed = crate::keyed_params::row(ui, timeline, frame, path, label, &mut shown);
+    let next = timeline
+        .value(path, frame as f32)
+        .unwrap_or(shown)
+        .round()
+        .clamp(*range.start() as f32, *range.end() as f32) as u32;
+    if next != *value {
+        *value = next;
+        true
+    } else {
+        changed
+    }
+}
+
+fn diamond(ui: &mut Ui, timeline: &mut Timeline, frame: u32, path: &str, value: f32) -> bool {
+    let here = timeline.has_key_at(path, frame);
+    let glyph = if here { "◆" } else { "◇" };
+    let button = ui
+        .add(egui::Button::new(RichText::new(glyph).size(12.0)).frame(false))
+        .on_hover_text(if here {
+            "remove the key on this frame"
+        } else {
+            "key this value on this frame"
+        });
+    if button.clicked() {
+        if here {
+            timeline.remove_key(path, frame);
+        } else {
+            timeline.set_key(path, frame, value);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+fn checkbox(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    path: &str,
+    label: &str,
+    value: &mut bool,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let keyed = !timeline.keys_of(path).is_empty();
+    if let Some(key_value) = timeline.value(path, frame as f32) {
+        let key_on = key_value >= 0.5;
+        if key_on != *value {
+            *value = key_on;
+        }
+    }
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        changed |= ui
+            .add_enabled(!keyed, egui::Checkbox::new(value, label))
+            .changed();
+        changed |= diamond(ui, timeline, frame, path, f32::from(u8::from(*value)));
+        openember_ui::details::chip(ui, label);
+    });
+    changed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn choice<T: Copy + PartialEq, const N: usize>(
+    ui: &mut Ui,
+    timeline: &mut Timeline,
+    frame: u32,
+    path: &str,
+    label: &str,
+    value: &mut T,
+    get: impl Fn(&ParticleParams) -> T,
+    set: impl Fn(&mut ParticleParams, T),
+    all: [T; N],
+    name: impl Fn(T) -> &'static str,
+    code: impl Fn(T) -> f32,
+) -> bool {
+    let _ = (get, set);
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let keyed = !timeline.keys_of(path).is_empty();
+    if let Some(key_value) = timeline.value(path, frame as f32) {
+        let wanted = key_value.round() as usize;
+        if let Some(next) = all.get(wanted) {
+            *value = *next;
+        }
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Particles render type")
+            RichText::new(label)
                 .size(theme::FONT_LABEL)
                 .color(theme::muted()),
         );
-        ui.add_space(theme::SPACE_8);
-        for mode in openember_graph::ParticleRender::ALL {
-            if ui
-                .selectable_label(*render == mode, mode.label())
-                .on_hover_text(match mode {
-                    openember_graph::ParticleRender::Sprite => "a soft camera-facing card",
-                    openember_graph::ParticleRender::Point => "a hard little dot",
-                })
-                .clicked()
-            {
-                *render = mode;
-                changed = true;
-            }
-        }
+        egui::ComboBox::from_id_salt((label, path))
+            .selected_text(name(*value))
+            .show_ui(ui, |ui| {
+                if !keyed {
+                    for option in all {
+                        if ui
+                            .selectable_label(*value == option, name(option))
+                            .clicked()
+                        {
+                            *value = option;
+                            changed = true;
+                        }
+                    }
+                }
+            });
+        changed |= diamond(ui, timeline, frame, path, code(*value));
+        openember_ui::details::chip(ui, label);
     });
-    let _ = id;
     changed
 }
 
@@ -220,15 +751,13 @@ fn curve(ui: &mut Ui, points: &mut [f32; 4]) -> bool {
     if let Some(at) = response.interact_pointer_pos()
         && (response.dragged() || response.clicked())
     {
-        {
-            let index = ((at.x - rect.min.x - 8.0) / (rect.width() - 16.0) * 3.0)
-                .round()
-                .clamp(0.0, 3.0) as usize;
-            let value = ((rect.max.y - 6.0 - at.y) / (rect.height() - 12.0) * top).clamp(0.0, top);
-            if (points[index] - value).abs() > 1.0e-4 {
-                points[index] = value;
-                changed = true;
-            }
+        let index = ((at.x - rect.min.x - 8.0) / (rect.width() - 16.0) * 3.0)
+            .round()
+            .clamp(0.0, 3.0) as usize;
+        let value = ((rect.max.y - 6.0 - at.y) / (rect.height() - 12.0) * top).clamp(0.0, top);
+        if (points[index] - value).abs() > 1.0e-4 {
+            points[index] = value;
+            changed = true;
         }
     }
     let line: Vec<_> = (0..4).map(|i| pos2(x_of(i), y_of(points[i]))).collect();
@@ -346,30 +875,4 @@ fn section(ui: &mut Ui, title: &str, hint: &str) {
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );
-}
-
-fn row(
-    ui: &mut Ui,
-    label: &str,
-    value: &mut f32,
-    speed: f32,
-    range: std::ops::RangeInclusive<f32>,
-) -> bool {
-    if !openember_ui::details::row_visible(ui, label) {
-        return false;
-    }
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(label)
-                .size(theme::FONT_LABEL)
-                .color(theme::muted()),
-        );
-        ui.add_space(theme::SPACE_8);
-        let changed = ui
-            .add(egui::DragValue::new(value).speed(speed).range(range))
-            .changed();
-        openember_ui::details::chip(ui, label);
-        changed
-    })
-    .inner
 }

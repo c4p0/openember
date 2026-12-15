@@ -3,6 +3,33 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-15 — OpenEmber 0.20.0 Particle parity closed
+
+### Done
+
+- Particle simulation: deterministic flight in `sample/flight.rs` with
+  continuous/burst emission, lifetime/size/speed ranges, cone, emission styles,
+  spawn shapes (point/box/sphere/mesh surface), timing/sub-frame/frozen, seed,
+  gravity/drag/wind/vortex/turbulence/point attractor, analytic colliders and
+  bounds bounce/friction/kill.
+- Sprite render: three render pipelines (translucent, additive, translucent
+  additive), packed colour/opacity/blend (64-byte stride), back-to-front sort
+  and contiguous blend draws in viewport and beauty pass; soft round WGSL
+  sprite.
+- UI: ten-tab Particle Emitter inspector with keyframe diamonds, curves,
+  reset/randomize chips, size curve and colour ramp stops; keyed rows wired
+  before stepping; node details reset/randomize specs updated.
+- Example `assets/examples/particles.ember`; screenshots
+  `ui_particle_tabs_020.png`, `ui_particle_sprites_020.png`; docs
+  `docs/PARTICLES.md`; ROADMAP box ticked with open rows and reasons.
+- Project format stays version 4; new fields serde-defaulted; golden hash
+  `0x2307701e2c7e1cc0` and 32³ sums unchanged.
+
+### Tests
+
+- `particle_controls.rs` (33), `sprites_20_gpu.rs` (2, run alone on lavapipe),
+  `particle_row_tests`, `particle_key_tests`; full plain workspace tests pass.
+
 ## 2026-12-15 — OpenEmber 0.19.0 Node parity closed: all 45 tab strips match EmberGen
 
 ### Done

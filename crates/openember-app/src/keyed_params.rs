@@ -201,6 +201,15 @@ pub fn apply_emitter_keys(
         let Some(node) = graph.node(source.node) else {
             continue;
         };
+        if let NodeKind::ParticleEmitter(params) = &node.kind {
+            source.particles = Some(params.clone());
+            source.shape = params.shape.clone();
+            source.velocity = params.velocity;
+            source.velocity_rate = params.velocity_rate;
+            source.fuel = params.fuel;
+            source.temperature = params.heat;
+            continue;
+        }
         let NodeKind::Emitter(params) = &node.kind else {
             continue;
         };
@@ -328,6 +337,7 @@ pub fn node_key_rows(
 pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
     match kind {
         NodeKind::Emitter(_) => &["emitter.fuel", "emitter.rate", "emitter.temperature"],
+        NodeKind::ParticleEmitter(_) => PARTICLE_PATHS,
         NodeKind::Blur(_) => &["blur.radius"],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => &["light.intensity"],
         NodeKind::Force(_) => &[
@@ -503,6 +513,9 @@ pub(crate) fn row(
 ) -> bool {
     // A pinned row keeps its own value, so it stays editable and the timeline
     // leaves it alone while it plays.
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
     let pinned =
         openember_ui::details::state(ui.ctx(), label) == openember_ui::details::Override::Pinned;
     let keyed = !timeline.keys_of(path).is_empty() && !pinned;
@@ -564,8 +577,312 @@ pub(crate) fn row(
             }
             changed = true;
         }
+        openember_ui::details::chip(ui, label);
     });
     changed
+}
+
+/// Particle paths the inspector can key.
+pub const PARTICLE: [(&str, &str); 40] = [
+    ("particle.rate", "Emission Rate"),
+    ("particle.spread", "Jitter Distance"),
+    ("particle.clump_size", "Clump size"),
+    ("particle.timing_randomness", "Timing randomness"),
+    ("particle.life", "Lifetime max limits"),
+    ("particle.life_min", "Lifetime min limits"),
+    ("particle.min_speed", "Min speed"),
+    ("particle.max_speed", "Max speed"),
+    ("particle.cone_spreading", "Cone spreading"),
+    ("particle.cone_filling", "Cone filling"),
+    ("particle.velocity_rate", "Speed scale"),
+    ("particle.velocity.0", "Velocity X"),
+    ("particle.velocity.1", "Velocity Y"),
+    ("particle.velocity.2", "Velocity Z"),
+    ("particle.drag", "Velocity damping"),
+    ("particle.gravity", "Gravity multiplier"),
+    ("particle.bounce", "Particles bounciness"),
+    ("particle.friction", "Particles friction"),
+    ("particle.size", "Size limits"),
+    ("particle.size_min", "Size min limit"),
+    ("particle.size_max", "Size max limit"),
+    ("particle.roundness", "Roundness"),
+    ("particle.sharpness", "Sharpness"),
+    ("particle.size_scale", "Display scale multiplier"),
+    ("particle.brightness", "Emissive boost"),
+    ("particle.opacity", "Opacity"),
+    ("particle.alpha_attenuation", "Alpha attenuation over life"),
+    ("particle.color_attenuation", "Color attenuation over life"),
+    ("particle.fuel", "Fuel"),
+    ("particle.heat", "Heat"),
+    ("particle.position.0", "Position X"),
+    ("particle.position.1", "Position Y"),
+    ("particle.position.2", "Position Z"),
+    ("particle.rotation.0", "Rotation X"),
+    ("particle.rotation.1", "Rotation Y"),
+    ("particle.rotation.2", "Rotation Z"),
+    ("particle.scale", "Scale"),
+    ("particle.shape_size.0", "Size X"),
+    ("particle.shape_size.1", "Size Y"),
+    ("particle.shape_size.2", "Size Z"),
+];
+
+/// All particle key paths, for the timeline key row.
+pub const PARTICLE_PATHS: &[&str] = &[
+    "particle.rate",
+    "particle.spread",
+    "particle.clump_size",
+    "particle.timing_randomness",
+    "particle.life",
+    "particle.life_min",
+    "particle.min_speed",
+    "particle.max_speed",
+    "particle.cone_spreading",
+    "particle.cone_filling",
+    "particle.velocity_rate",
+    "particle.velocity.0",
+    "particle.velocity.1",
+    "particle.velocity.2",
+    "particle.drag",
+    "particle.gravity",
+    "particle.bounce",
+    "particle.friction",
+    "particle.size",
+    "particle.size_min",
+    "particle.size_max",
+    "particle.roundness",
+    "particle.sharpness",
+    "particle.size_scale",
+    "particle.brightness",
+    "particle.opacity",
+    "particle.alpha_attenuation",
+    "particle.color_attenuation",
+    "particle.fuel",
+    "particle.heat",
+    "particle.position.0",
+    "particle.position.1",
+    "particle.position.2",
+    "particle.rotation.0",
+    "particle.rotation.1",
+    "particle.rotation.2",
+    "particle.scale",
+    "particle.shape_size.0",
+    "particle.shape_size.1",
+    "particle.shape_size.2",
+    "particle.shape_radius",
+    "particle.count",
+    "particle.burst_size",
+    "particle.entanglement_count",
+    "particle.clumped_count",
+    "particle.continuous_emission",
+    "particle.burst_emission",
+    "particle.spawn_on_surface",
+    "particle.subframe_emission",
+    "particle.emit_frozen",
+    "particle.render_particles",
+    "particle.blend",
+    "particle.spawn_shape",
+    "particle.emission_style",
+    "particle.speed_type",
+    "particle.bounds_mode",
+    "particle.ground_bound",
+];
+
+/// Integer particle paths the inspector can key.
+pub const PARTICLE_INT: [(&str, &str); 4] = [
+    ("particle.count", "Count"),
+    ("particle.burst_size", "Burst size"),
+    ("particle.entanglement_count", "Entanglement count"),
+    ("particle.clumped_count", "Clumped count"),
+];
+
+/// The particle field behind a path.
+pub fn particle_field<'a>(
+    params: &'a mut openember_graph::params::ParticleParams,
+    path: &str,
+) -> Option<&'a mut f32> {
+    Some(match path {
+        "particle.rate" => &mut params.rate,
+        "particle.spread" => &mut params.spread,
+        "particle.clump_size" => &mut params.clump_size,
+        "particle.timing_randomness" => &mut params.timing_randomness,
+        "particle.life" => &mut params.life,
+        "particle.life_min" => &mut params.life_min,
+        "particle.min_speed" => &mut params.min_speed,
+        "particle.max_speed" => &mut params.max_speed,
+        "particle.cone_spreading" => &mut params.cone_spreading,
+        "particle.cone_filling" => &mut params.cone_filling,
+        "particle.velocity_rate" => &mut params.velocity_rate,
+        "particle.velocity.0" => &mut params.velocity[0],
+        "particle.velocity.1" => &mut params.velocity[1],
+        "particle.velocity.2" => &mut params.velocity[2],
+        "particle.drag" => &mut params.drag,
+        "particle.gravity" => &mut params.gravity,
+        "particle.bounce" => &mut params.bounce,
+        "particle.friction" => &mut params.friction,
+        "particle.size" => &mut params.size,
+        "particle.size_min" => &mut params.size_min,
+        "particle.size_max" => &mut params.size_max,
+        "particle.roundness" => &mut params.roundness,
+        "particle.sharpness" => &mut params.sharpness,
+        "particle.size_scale" => &mut params.size_scale,
+        "particle.brightness" => &mut params.brightness,
+        "particle.opacity" => &mut params.opacity,
+        "particle.alpha_attenuation" => &mut params.alpha_attenuation,
+        "particle.color_attenuation" => &mut params.color_attenuation,
+        "particle.fuel" => &mut params.fuel,
+        "particle.heat" => &mut params.heat,
+        "particle.position.0" => &mut params.shape.position[0],
+        "particle.position.1" => &mut params.shape.position[1],
+        "particle.position.2" => &mut params.shape.position[2],
+        "particle.rotation.0" => &mut params.shape.rotation[0],
+        "particle.rotation.1" => &mut params.shape.rotation[1],
+        "particle.rotation.2" => &mut params.shape.rotation[2],
+        "particle.scale" => &mut params.shape.scale,
+        "particle.shape_size.0" => &mut params.shape.size[0],
+        "particle.shape_size.1" => &mut params.shape.size[1],
+        "particle.shape_size.2" => &mut params.shape.size[2],
+        "particle.shape_radius" => &mut params.shape.radius,
+        _ => return None,
+    })
+}
+
+/// Writes every keyed particle value into the document for one frame.
+///
+/// Numeric curves write the f32 rows, and the integer, toggle and choice
+/// curves write their rounded or clamped value into the same particle row.
+/// True when any live value changed.
+pub fn apply_particle_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -> bool {
+    let at = frame as f32;
+    let ids: Vec<NodeId> = graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::ParticleEmitter(_)))
+        .map(|node| node.id)
+        .collect();
+    let mut touched = false;
+    for id in ids {
+        let Some(node) = graph.node_mut(id) else {
+            continue;
+        };
+        let NodeKind::ParticleEmitter(params) = &mut node.kind else {
+            continue;
+        };
+        for (path, _) in PARTICLE {
+            if let Some(value) = timeline.value(path, at)
+                && let Some(field) = particle_field(params, path)
+                && *field != value
+            {
+                *field = value;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.shape_radius", at)
+            && params.shape.radius != value
+        {
+            params.shape.radius = value.max(0.0);
+            touched = true;
+        }
+        for (path, _) in PARTICLE_INT {
+            if let Some(value) = timeline.value(path, at) {
+                let count = value.round().max(0.0) as u32;
+                let target = match path {
+                    "particle.count" => &mut params.count,
+                    "particle.burst_size" => &mut params.burst_size,
+                    "particle.entanglement_count" => &mut params.entanglement_count,
+                    _ => &mut params.clumped_count,
+                };
+                if *target != count {
+                    *target = count;
+                    touched = true;
+                }
+            }
+        }
+        let mut flags = [
+            params.continuous_emission,
+            params.burst_emission,
+            params.spawn_on_surface,
+            params.subframe_emission,
+            params.emit_frozen,
+            params.render_particles,
+        ];
+        for (index, path) in [
+            "particle.continuous_emission",
+            "particle.burst_emission",
+            "particle.spawn_on_surface",
+            "particle.subframe_emission",
+            "particle.emit_frozen",
+            "particle.render_particles",
+        ]
+        .iter()
+        .enumerate()
+        {
+            if let Some(value) = timeline.value(path, at) {
+                let on = value >= 0.5;
+                if flags[index] != on {
+                    flags[index] = on;
+                    touched = true;
+                }
+            }
+        }
+        params.continuous_emission = flags[0];
+        params.burst_emission = flags[1];
+        params.spawn_on_surface = flags[2];
+        params.subframe_emission = flags[3];
+        params.emit_frozen = flags[4];
+        params.render_particles = flags[5];
+        if let Some(value) = timeline.value("particle.blend", at) {
+            let next = match value.round() as i32 {
+                0 => openember_graph::params::ParticleBlend::Translucent,
+                2 => openember_graph::params::ParticleBlend::TranslucentAdditive,
+                _ => openember_graph::params::ParticleBlend::Additive,
+            };
+            if params.blend != next {
+                params.blend = next;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.spawn_shape", at) {
+            let next =
+                openember_graph::params::ParticleSpawnShape::ALL[(value.round() as usize).min(3)];
+            if params.spawn_shape != next {
+                params.spawn_shape = next;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.emission_style", at) {
+            let next = openember_graph::params::ParticleEmissionStyle::ALL
+                [(value.round() as usize).min(2)];
+            if params.emission_style != next {
+                params.emission_style = next;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.speed_type", at) {
+            let next =
+                openember_graph::params::ParticleSpeedType::ALL[(value.round() as usize).min(2)];
+            if params.speed_type != next {
+                params.speed_type = next;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.bounds_mode", at) {
+            let next =
+                openember_graph::params::ParticleBounds::ALL[(value.round() as usize).min(3)];
+            if params.bounds_mode != next {
+                params.bounds_mode = next;
+                touched = true;
+            }
+        }
+        if let Some(value) = timeline.value("particle.ground_bound", at) {
+            let next =
+                openember_graph::params::ParticleBounds::ALL[(value.round() as usize).min(3)];
+            if params.ground_bound != next {
+                params.ground_bound = next;
+                touched = true;
+            }
+        }
+    }
+    touched
 }
 
 /// The Force fields a curve can drive, by path.
@@ -825,5 +1142,104 @@ mod force_key_tests {
             5,
             &mut document.graph
         ));
+    }
+}
+
+#[cfg(test)]
+mod particle_key_tests {
+    use super::*;
+    use openember_graph::params::{
+        ParticleBlend, ParticleBounds, ParticleEmissionStyle, ParticleSpawnShape, ParticleSpeedType,
+    };
+    use openember_graph::presets;
+
+    fn particle_id(document: &openember_graph::Document) -> NodeId {
+        document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match node.kind {
+                NodeKind::ParticleEmitter(_) => Some(node.id),
+                _ => None,
+            })
+            .expect("a particle emitter")
+    }
+
+    #[test]
+    fn a_keyed_particle_row_reaches_the_node_and_the_compiled_emitter() {
+        let mut document = presets::sparks_document();
+        let id = particle_id(&document);
+        document.timeline.set_key("particle.rate", 0, 10.0);
+        document.timeline.set_key("particle.rate", 20, 400.0);
+        document.timeline.set_key("particle.opacity", 20, 0.25);
+        document
+            .timeline
+            .set_key("particle.cone_spreading", 20, 42.0);
+        document.timeline.set_key("particle.burst_size", 20, 55.0);
+        document.timeline.set_key("particle.blend", 20, 0.0);
+        document.timeline.set_key("particle.spawn_shape", 20, 1.0);
+        document
+            .timeline
+            .set_key("particle.emission_style", 20, 2.0);
+        document.timeline.set_key("particle.speed_type", 20, 2.0);
+        document.timeline.set_key("particle.bounds_mode", 20, 3.0);
+        document.timeline.set_key("particle.ground_bound", 20, 2.0);
+        document
+            .timeline
+            .set_key("particle.burst_emission", 20, 1.0);
+        assert!(apply_particle_keys(
+            &document.timeline,
+            0,
+            &mut document.graph
+        ));
+        assert!(apply_particle_keys(
+            &document.timeline,
+            20,
+            &mut document.graph
+        ));
+        let NodeKind::ParticleEmitter(params) = &document.graph.node(id).unwrap().kind else {
+            panic!("not a particle emitter");
+        };
+        assert!((params.rate - 400.0).abs() < 1e-5);
+        assert!((params.opacity - 0.25).abs() < 1e-5);
+        assert!((params.cone_spreading - 42.0).abs() < 1e-5);
+        assert_eq!(params.burst_size, 55);
+        assert_eq!(params.blend, ParticleBlend::Translucent);
+        assert_eq!(params.spawn_shape, ParticleSpawnShape::Box);
+        assert_eq!(params.emission_style, ParticleEmissionStyle::Clumped);
+        assert_eq!(params.speed_type, ParticleSpeedType::Cone);
+        assert_eq!(params.bounds_mode, ParticleBounds::Bounce);
+        assert_eq!(params.ground_bound, ParticleBounds::Stop);
+        assert!(params.burst_emission);
+        let compiled = document.compile().expect("compile");
+        let mut emitters = compiled.emitters;
+        apply_emitter_keys(&document.timeline, 20, &document.graph, &mut emitters);
+        let particles = emitters[0].particles.as_ref().expect("particles");
+        assert!((particles.rate - 400.0).abs() < 1e-5);
+        assert!((particles.opacity - 0.25).abs() < 1e-5);
+        assert_eq!(particles.burst_size, 55);
+    }
+
+    #[test]
+    fn a_particle_key_change_rebuilds_the_sprite_look() {
+        let mut document = presets::sparks_document();
+        let id = particle_id(&document);
+        let before = document
+            .graph
+            .node(id)
+            .map(|node| format!("{:?}", node.kind))
+            .unwrap_or_default();
+        document.timeline.set_key("particle.roundness", 5, 0.2);
+        document.timeline.set_key("particle.sharpness", 5, 0.9);
+        apply_particle_keys(&document.timeline, 5, &mut document.graph);
+        let NodeKind::ParticleEmitter(params) = &document.graph.node(id).unwrap().kind else {
+            panic!("not a particle emitter");
+        };
+        assert!((params.roundness - 0.2).abs() < 1e-5);
+        assert!((params.sharpness - 0.9).abs() < 1e-5);
+        assert_ne!(
+            before,
+            format!("{:?}", document.graph.node(id).unwrap().kind)
+        );
     }
 }

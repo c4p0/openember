@@ -156,10 +156,17 @@ impl State {
                 // The particle emitters draw as camera-facing sprites over the
                 // volume, coloured by the same ramp the volume reads.
                 let show_particles = self.library.settings.view.particles;
-                let sprites = crate::sprite_map::sprites(
+                let cell = self.grid.cell_size;
+                let bounds = [
+                    cell * self.grid.size[0] as f32 * 0.5,
+                    cell * self.grid.size[1] as f32 * 0.5,
+                    cell * self.grid.size[2] as f32 * 0.5,
+                ];
+                let sprites = crate::sprite_map::sprites_with_bounds(
                     &self.document.graph,
                     self.ui.frame as f32 * self.ui.sim.dt,
                     show_particles,
+                    Some(bounds),
                 );
                 self.particle_count = sprites.as_ref().map(|list| list.len()).unwrap_or(0);
                 if let Some(list) = sprites {

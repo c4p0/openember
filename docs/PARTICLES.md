@@ -1,0 +1,111 @@
+# Particles
+
+The Particle Emitter has the ten EmberGen tabs: **Emission, Transform, Freeze,
+Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection**.
+Every numeric row has a keyframe diamond, a curve and a reset/randomize menu.
+The example project is `assets/examples/particles.ember`.
+
+![Particle Emitter tabs and Emission rows](../assets/screenshots/ui_particle_tabs_020.png)
+
+![Soft round particle sprites in the viewport](../assets/screenshots/ui_particle_sprites_020.png)
+
+## Emission
+
+| Row | Unit | What it does |
+| --- | --- | --- |
+| Continuous emission | on/off | Steady stream of puffs. |
+| Burst emission | on/off | One-shot puff release at Burst time. |
+| Burst size | puffs | Number of puffs in the burst. |
+| Emission Rate | puffs/s | Puffs born each second; the live count is rate × life. |
+| Jitter Distance | metres | Random scatter around the birth point. |
+| Spawn on surface | on/off | Birth only on the edge of the box or sphere. |
+| Emission style | Regular / Entangled / Clumped | Layout of the emitted puffs. |
+| Entanglement count | pairs | Puffs grouped in Entangled mode. |
+| Clumped count | puffs | Puffs grouped per clump. |
+| Clump size | metres | Radius of one clump. |
+| Sub-frame emission | on/off | Samples the stream between frames for fast motion. |
+| Seed | integer | Changes every random choice; the same seed repeats the cloud. |
+
+## Transform
+
+Position X/Y/Z in metres from the box centre, Rotation X/Y/Z in degrees and
+Scale as a multiplier of the spawn shape.
+
+## Freeze and Life
+
+- **Emit frozen particles**: puffs hold at their birth position.
+- **Lifetime limits / min limit**: seconds. A non-zero min limit gives a random
+  life between min and max.
+- **Timing randomness**: 0 to 1 of a birth spacing.
+
+## Initial forces
+
+| Row | Unit | What it does |
+| --- | --- | --- |
+| Initial speed Type | None / Axis / Cone / Range | How birth speed is chosen. |
+| Speed scale | m/s | Multiplier of the speed along Velocity X/Y/Z. |
+| Velocity X/Y/Z | direction | Birth axis; its length sets the axis speed. |
+| Min speed / Max speed | m/s | Speed range for Range and Cone types. |
+| Cone spreading | degrees | Half-angle of the birth cone. |
+| Cone filling | 0 to 1 | Fraction filled near the cone centre. |
+
+## Active forces and collisions
+
+- **Velocity damping**: s⁻¹. Drag that slows puffs over time.
+- **Gravity multiplier**: multiplier of the simulation gravity.
+- **Particles bounciness**: 0 to 1. Restitution at a boundary.
+- **Particles friction**: 0 to 1. Tangential speed kept on bounce.
+- **Non ground bounds**: Ignore / Stop / Bounce / Kill at the box edge.
+- **Ground bound**: the same choices for the box floor.
+- Colliders from the graph (box, sphere, plane, cylinder) and their Bounce,
+  Friction and Kill on contact rows act on puffs. Mesh collider surfaces are
+  an open row in `docs/ROADMAP.md`.
+
+Force nodes linked to the Simulation also move puffs, with EmberGen names:
+
+| Force | Strength unit | Extra rows |
+| --- | --- | --- |
+| Wind | m/s² | Direction, box, falloff. |
+| Vortex | m/s² | Axis, Radius (m), Pull (−1 to +1), box, falloff. |
+| Drag | s⁻¹ | Box, falloff. |
+| Turbulence | m/s² | Scale (m), Speed (cycles/s), Octaves, Seed. |
+| Point | m/s² | Position, box, falloff. Falloff modes: linear, smooth, inverse square. |
+
+## Shape
+
+- **Spawn shape**: Point, Box, Sphere or Mesh surface.
+- **Size X/Y/Z**, **Radius**: metres. **Position** and **Rotation** move and
+  turn the spawn shape. For Mesh surface, a linked mesh's samples are used.
+- **Size limits**: metres. **Size min limit / max limit** give a random birth
+  radius between the two when non-zero.
+- **Roundness** (0 to 1) and **Sharpness** (0 to 1): sprite silhouette and edge.
+- **Particles render type**: camera aligned (soft card) or point (small dot).
+- **Size scale by life**: four-point curve from birth to death; drag the points.
+
+## Rendering
+
+| Row | Unit | What it does |
+| --- | --- | --- |
+| Render particles | on/off | Draws the sprite pass in viewport and render. |
+| Emissive boost | multiplier | Brightness of each sprite. |
+| Display scale multiplier | multiplier | Overall sprite size. |
+| Opacity | 0 to 1 | Base sprite opacity. |
+| Alpha attenuation over life | 0 to 1 | Fades opacity to the end of life. |
+| Color attenuation over life | 0 to 1 | Darkens colour to the end of life. |
+| Particles blend type | Additive / Translucent / Translucent additive | Sprite blend mode. |
+| Color over life | sRGB stops | Add or remove stops; drag stops and pick colours. |
+
+Sprites are soft round cards, sorted back to front, and drawn in the viewport
+and the beauty render pass. Additive uses One/One, Translucent uses
+SrcAlpha/OneMinusSrcAlpha and Translucent additive uses SrcAlpha/One.
+
+## Injection
+
+**Fuel** and **Temperature** set how much each puff adds to the solver fields.
+
+## Saving and version
+
+All particle rows are plain fields on the Particle Emitter node, with serde
+defaults. The project format stays at version 4 because the `.ember` envelope
+did not change; old files load with the old defaults and new fields save in the
+same file. There is no separate bump for particle fields.

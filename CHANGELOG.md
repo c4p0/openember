@@ -2,6 +2,60 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.20.0] — 2026-12-15
+
+Particle parity is closed for emission, forces on particles and sprite render.
+The Particle Emitter drives a deterministic puff simulation with EmberGen-named
+controls, the viewport and beauty pass draw soft round sorted sprites with
+colour/opacity/size over life and additive/translucent blending, every new row
+is keyed, reset/randomized and saved, and the particle parity box is ticked.
+The old look hash `0x2307701e2c7e1cc0`, 32³ sums `2392.1367 / -44307.55`, slab
+and in-place gates are unchanged; old `.ember` files still load.
+
+### Added
+
+- **Emission:** continuous and burst emission, burst size/time, lifetime random
+  range, initial speed type (axis/cone/range), min/max speed, cone spreading and
+  filling, size random range, four-point size-over-life curve, colour ramp over
+  life, point/box/sphere/mesh-surface spawn shapes with size/rotation, spawn on
+  surface, emission style (regular/entangled/clumped), timing randomness,
+  sub-frame emission, seed, jitter distance and frozen emission.
+- **Forces on particles:** gravity multiplier, velocity damping, wind, vortex,
+  drag, turbulence with strength/scale/speed/seed, point attractor with
+  falloff, analytic box/sphere/plane/cylinder colliders with bounce, friction
+  and kill, and non-ground/ground bounds with Ignore/Stop/Bounce/Kill.
+- **Sprite render:** soft round camera-aligned sprites in the viewport and
+  colour, colour over life, opacity/alpha attenuation, colour attenuation,
+  emissive boost, display scale, size over life, back-to-front sorting and
+  additive, translucent and translucent-additive blend modes. Particle depth
+  occlusion still reads the same sprites.
+- **Keyframes and save:** every new particle row has the same diamond, curve
+  and reset/randomize menu as other rows; keys reach the node and compiled
+  emitter before stepping. New fields are serde-defaulted on the existing
+  Particle Emitter node, so `.ember` project format stays at version 4 (the
+  envelope did not change) and old files load with old defaults.
+- **Tests:** 33 headless control/force/collider/bounds tests, cut-grid same-seed
+  determinism and `.ember` round-trip in
+  `crates/openember-graph/tests/particle_controls.rs`; soft round sprite pixel
+  and translucent sort tests in
+  `crates/openember-render/tests/sprites_20_gpu.rs`; keyed row and
+  reset/randomize app tests.
+- **Docs and examples:** `docs/PARTICLES.md`, example
+  `assets/examples/particles.ember`, screenshots
+  `assets/screenshots/ui_particle_tabs_020.png` (Particle Emitter tabs and
+  Emission rows) and `assets/screenshots/ui_particle_sprites_020.png` (sprites
+  in the viewport).
+
+### Not in this release
+
+- Freeze unfreeze threshold rows: the reference gives no names or units, so no
+  name was guessed; listed open in `docs/ROADMAP.md`.
+- Static mesh collider triangle collision for puffs; analytic colliders and
+  box/ground bounds are wired.
+- Sprite lighting and sprite cast shadows; the pre-existing Lighting and Cast
+  Shadows toggles remain an open row with a reason in `docs/ROADMAP.md`.
+- No new speed, 512³ or 60 fps claim.
+
 ## [0.19.0] — 2026-12-15
 
 Node tab parity is closed: all 45 node kinds now use the EmberGen tab sets and

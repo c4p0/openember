@@ -256,6 +256,12 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
             };
             let mut shape = linked_shape(graph, id).unwrap_or_else(|| params.shape.clone());
             let samples = resolve_samples(&mut shape, root);
+            // A Shape node wired into the Particle Emitter also sets where the
+            // puffs are born, the same way it sets a smoke emitter's shape.
+            let mut particles = particles;
+            if let Some(puffs) = particles.as_mut() {
+                puffs.shape = shape.clone();
+            }
             // The rate fades the source without moving its fuel value; 1.0
             // multiplies by exactly one, so an older scene is unchanged.
             let rate = if params.rate.is_finite() && params.rate > 0.0 {

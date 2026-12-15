@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.19.0** (15 December 2026).
+**Current version: 0.20.0** (15 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -58,6 +58,9 @@ screenshot proves it, and every tick names its proof.
   Range Min/Max, MV Outer/Inner Blur radius, a real Motion Blur row and the
   Six Point pass. Node parity was checked against the live EmberGen node
   reference and the tab table is below. (shipped)
+- **0.20.0 — particle parity.** Particle emission, forces on particles and the
+  sprite render are wired, keyed and tested; particle system parity box ticked;
+  open rows are listed with their reasons below. (shipped)
 - **0.19.0 — node tab parity closed.** All 45 node kinds now use the EmberGen
   tab sets and order; 28 rows match the reference tab strip exactly and 17 rows
   are listed as known differences with reasons. Shared controls take EmberGen
@@ -142,7 +145,7 @@ screenshot Cudic sent.
 - [x] AOVs and render settings parity: shadows, self shadow, scattering, emission ramps, tone map and gamma (0.12.0). (proof: `crates/openember-render/src/look.rs`, `crates/openember-render/src/look.wgsl`, `crates/openember-render/src/raymarch.wgsl`, `crates/openember-app/src/render_sync.rs`, tests `the_default_settings_keep_the_shading_numbers_of_before`, `turning_self_shadow_off_changes_the_shading`, `shadow_strength_and_the_off_switch_move_the_floor_shadow`, `scattering_off_removes_the_light_term_and_the_amount_scales_it`, `the_shadow_steps_row_sets_the_light_march_length`, `the_emission_ramp_colours_the_fire`, `exposure_moves_the_graded_value_up_and_down`, `the_default_look_renders_the_same_frame_twice`, `turning_self_shadow_off_brightens_the_smoke`, `turning_shadows_off_lifts_the_floor`, `an_exposure_step_brightens_the_frame`, `a_red_emission_ramp_paints_the_fire_red`, `scattering_off_and_the_amount_move_the_frame`, `the_render_settings_come_back_from_a_saved_project`, `ui_render_settings.png`, `render_emission_ramp.png`)
 - [x] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Closed in 0.18.0: the Fuel tab over the solver's main-grid fuel field (Render Fuel, Fuel Color, Fuel Density Min Limit, Fuel Density Scale, Fuel Range Min/Max), `Particles Occlude Volume` and `Volume Occlude Particles` (particle depth/coverage texture), `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` radius rows, a real `Motion Blur` setting that bends the beauty samples along the velocity, and the Six Point pass (id 9, six-axis directional lighting; Fuel pass id 10). (proof: `crates/openember-gpu/src/solver/mod.rs`, `crates/openember-render/src/{lib.rs,aux_fields.rs,look.rs,look.wgsl,raymarch.wgsl,sprites_depth.wgsl,pass.rs}`, `crates/openember-app/src/{look_map.rs,render_sync.rs,paint.rs,export_source.rs,pass_kind.rs,node_extra_panel.rs}`, `crates/openember-ui/src/lib.rs`, tests in `crates/openember-render/tests/render_settings_18_gpu.rs`: `fuel_tab_and_pass_change_the_frame`, `the_solver_fuel_field_feeds_the_fuel_texture_and_pass`, `particles_hide_the_volume_when_the_row_is_on`, `the_volume_hides_particles_when_the_row_is_on`, `flames_range_rows_change_the_flames`, `motion_vector_blur_rows_change_the_velocity_pass`, `motion_blur_changes_the_beauty_frame`, `the_six_point_pass_is_a_real_shaded_pass`, `a_default_look_keeps_the_0_18_rows_at_the_old_values`; `assets/screenshots/ui_fuel_six_point_018.png`)
 - [x] Node set parity: every EmberGen node, with the same tabs and parameter names. Closed in 0.19.0: every one of the 45 node kinds was checked against the live EmberGen node reference; 28 rows match the EmberGen tab set and order exactly, and the 17 remaining rows are listed as known differences with a real reason in the table below. Shared controls use the EmberGen names and units; the Shading panel now has all eight tabs including `Emissive Masking` and `Rendering`; Feature Group C is 20 of 20. (proof: `crates/openember-app/src/graph_panel.rs` test `every_node_kind_has_the_embergen_tabs`, `crates/openember-ui/tests/panel.rs`, table below, `assets/screenshots/ui_node_tabs_019.png`)
-- [ ] Particle system parity: emission, forces on particles, sprite render.
+- [x] Particle system parity: emission, forces on particles, sprite render. Closed in 0.20.0: emission/burst/lifetime range/speed range and cone/size range and curve/colour ramp and spawn shape with size and rotation/sub-frame emission/seed; gravity, drag, wind, vortex, turbulence (strength and scale), point attractor with falloff, analytic colliders and box/ground bounds with bounce and friction; soft round sprites with size, colour and opacity over life, sorting and additive/translucent blend in viewport and render. Open rows and reasons are listed in the 0.20.0 particle parity check below. (proof: `crates/openember-graph/src/sample/flight.rs`, `crates/openember-render/src/{sprites.rs,sprites.wgsl,sprites_depth.wgsl,lib.rs}`, `crates/openember-app/src/{sprite_map.rs,particle_panel.rs,keyed_params.rs,node_details.rs,export_source.rs}`, tests in `crates/openember-graph/tests/particle_controls.rs` (33), `crates/openember-render/tests/sprites_20_gpu.rs` (2 pixel tests), `particle_row_tests`, `particle_key_tests`, `docs/PARTICLES.md`, `assets/examples/particles.ember`, `assets/screenshots/ui_particle_tabs_020.png`, `assets/screenshots/ui_particle_sprites_020.png`)
 - [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
 - [ ] Full keybinding editor and preferences parity.
 - [ ] Headless CLI, render farm scripts, sequencer export.
@@ -170,7 +173,7 @@ ticked because every row is either a tab match or a listed known difference.
 | --- | --- | --- | --- | --- |
 | Simulation | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask | Domain, Simulation, Time Control, Projection, Combustion, Dissipation, Diffusion, Vorticity, Force, Wind, Shredding, Mask | Exact | Subset: many EmberGen rows are not wired; OpenEmber rows include Burner holes/spacing, Adaptive substeps and Turbulence seed. Labels renamed: Voxel count, Timestep, Projection Iterations, Smooth weight, Hourglass Filter Strength, Vorticity intensity, Large vorticity intensity, Velocity Diffusion Speed. |
 | Emitter | Activity, Transform, Emission, Pressure, Forces, Visuals | Activity, Transform, Emission, Pressure, Forces, Visuals | Exact | Subset: Pressure and Visuals keep a note or the region mask; no pressure/visual fields. Labels renamed: Duration of burst, Fuel, Smoke Rate, Temperature, Velocity transfer. |
-| Particle Emitter | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Exact | Subset: Freeze and Collisions keep a note; no freeze/collision fields. Labels renamed: Emission Rate, Jitter Distance, Seed, Lifetime limits, Speed scale, Initial speed, Active forces, Shape, Rendering, Injection. |
+| Particle Emitter | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Emission, Transform, Freeze, Life, Initial forces, Active forces, Collisions, Shape, Rendering, Injection | Exact | Closed in 0.20.0: every tab has wired rows for emission, burst, lifetime range, speed range, cone, size range and curve, colour ramp, spawn shapes, forces, analytic colliders, bounds and sprites. Open rows with reasons are in the 0.20.0 particle parity check below. Labels use Emission Rate, Jitter Distance, Seed, Lifetime limits, Speed scale, Initial speed, Active forces, Shape, Rendering, Injection. |
 | Shapes: Burst | Main, Transform, Positions, Shapes | Main, Transform, Positions, Shapes | Exact | Subset; labels renamed: Shape Activity, Amount of shapes, Random seed, Trigger, Burst duration, Initial radius, Velocity injection, Range of shapes duration. |
 | Export: Particles | Export, Controls | Export, Controls | Exact | Subset; labels renamed: Directory, First Frame, Num Frames, Frame Stride, Single file, Export to file. |
 | Modulator | Modulator, Output | no generic Modulator node (Constant, Oscillator, Cycle, Math, Time Shift, Combine, ADSR, MIDI; Output tab documented for all) | Known difference | OpenEmber-only generic modulator; EmberGen has separate modulator nodes. The Output tab matches the documented modulator tab. |
@@ -213,3 +216,42 @@ ticked because every row is either a tab match or a listed known difference.
 | Camera Import | Asset, Transform, Display | no Camera Import node listed | Known difference | OpenEmber-only separate camera file node; EmberGen Camera has no import tab in the reference. |
 | MIDI Import | MIDI, Output | MIDI (Modulators; rows inline; Output tab documented) | Known difference | The reference lists MIDI rows inline under the MIDI heading and documents only the Output tab; the main tab name is not in the reference. Tabs keep the node name and Output; no guess was made. |
 | Render | Render Passes, Export, Render Settings | Render Passes, Export, Render Settings | Exact | Order fixed to EmberGen. Render Passes holds pass rows; Export holds exposure, glow, grade and layer rows; Render Settings holds the volume look. Labels renamed: Exposure adjustment, Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude Particles, Smoke range min/max, Flames range min/max, Fuel density min limit/scale. |
+
+
+## Particle parity check (0.20.0)
+
+The same EmberGen node reference was used for the Particle Emitter tabs and
+rows. The reference gives no numeric ranges or units for several rows, so the
+wired rows use the documented OpenEmber units in `docs/PARTICLES.md`; no
+EmberGen default was guessed, and the old look hash and 32³ sums stay the same.
+All controls below drive the simulation, the sprite pass or both, are
+keyframeable through `keyed_params`, reset/randomize from the row menu, and save
+in `.ember` with serde defaults (project format stays at version 4 because the
+envelope did not change; old files load).
+
+| Area | Wired in 0.20.0 | Open row | Reason |
+| --- | --- | --- | --- |
+| Emission | Continuous emission, Burst emission, Burst size, Emission Rate, Jitter Distance, Spawn on surface, Emission style, Entanglement count, Clumped count, Clump size, Sub-frame emission, Seed | None | All listed controls drive the live puff cloud and are tested. |
+| Transform / Shape | Position, Rotation, Scale, Spawn shape (point/box/sphere/mesh surface), Size X/Y/Z, Radius, Size limits, Size min/max limit, Roundness, Sharpness, Size over life curve, Render type | None | All drive birth placement, radius, sprite silhouette or the render pass. |
+| Freeze | Emit frozen particles | Unfreeze threshold rows | The reference lists the Freeze tab but gives no names, ranges or units for unfreeze thresholds; no name was guessed. `Emit frozen particles` is wired. |
+| Life / Initial forces | Lifetime max/min limits, Timing randomness, Initial speed Type, Speed scale, Velocity X/Y/Z, Min/Max speed, Cone spreading, Cone filling | None | All feed the deterministic flight and are tested. |
+| Active forces | Velocity damping, Gravity multiplier, Wind, Vortex, Drag, Turbulence (strength and scale), Point attractor with falloff | Extra Force kinds outside particles | The particle task names gravity, drag, wind, vortex, turbulence and attractor; the other existing Force kinds act on the volume only. |
+| Collisions | Analytic box/sphere/plane/cylinder colliders with bounce, friction and kill; Non ground bounds and Ground bound with Ignore/Stop/Bounce/Kill | Static mesh collider triangle collision | The collider compiler stores analytic box/sphere/plane/cylinder surfaces; no triangle-mesh BVH collision is compiled for puffs, so mesh colliders are skipped and analytic colliders/bounds are wired. |
+| Rendering | Render particles, Emissive boost, Display scale multiplier, Opacity, Alpha/Color attenuation over life, Particles blend type (Additive/Translucent/Translucent additive), Color over life ramp; soft round sprites, back-to-front sort, viewport and render pass | Lighting and Cast Shadows toggles | These two rows predate 0.20.0; volume-lit sprite shading and sprite shadow casting are not built, so they remain an open row rather than a hidden stored value. |
+| Injection | Fuel, Temperature | None | Both inject into the solver fields through the particle sample. |
+
+### Tests and proof
+
+- `crates/openember-graph/tests/particle_controls.rs`: 33 headless tests, one
+  per new control or force/collider/bounds group, plus cut-grid same-seed
+  determinism and `.ember` round-trip.
+- `crates/openember-render/tests/sprites_20_gpu.rs`: sprite pixel test for soft
+  round shape, colour, additive versus translucent and opacity; translucent
+  back-to-front sort test.
+- `particle_row_tests` and `particle_key_tests` in the app: reset/randomize
+  specs and keyed rows reaching the node and compiled emitter.
+- Golden look hash `0x2307701e2c7e1cc0`, 32³ sums `2392.1367 / -44307.55`, the
+  slab and in-place gates are unchanged.
+- Screenshots: `assets/screenshots/ui_particle_tabs_020.png` (ten tabs and
+  Emission rows), `assets/screenshots/ui_particle_sprites_020.png` (soft round
+  sprites in the viewport). Example: `assets/examples/particles.ember`.

@@ -229,7 +229,7 @@ pub struct VolumeRenderer {
     blend_settings: BlendSettings,
     /// The blended volume the beauty and shadow passes read when a blend is on.
     blended: Option<blend::Fields>,
-    sprite_pipeline: wgpu::RenderPipeline,
+    sprite_pipelines: [wgpu::RenderPipeline; 3],
     sprite_layout: wgpu::BindGroupLayout,
     sprite_params: wgpu::Buffer,
     sprite_bind_group: wgpu::BindGroup,
@@ -237,6 +237,7 @@ pub struct VolumeRenderer {
     sprite_buffer: wgpu::Buffer,
     sprite_capacity: u32,
     sprite_count: u32,
+    sprite_ranges: [(u32, u32); 3],
     grid: Grid,
     camera_position: Vec3,
     camera_target: Vec3,
@@ -739,7 +740,11 @@ impl VolumeRenderer {
                 .into(),
             ),
         });
-        let sprite_pipeline = make_sprite_pipeline(device, &sprite_shader, &sprite_layout);
+        let sprite_pipelines = [
+            make_sprite_pipeline(device, &sprite_shader, &sprite_layout, 0),
+            make_sprite_pipeline(device, &sprite_shader, &sprite_layout, 1),
+            make_sprite_pipeline(device, &sprite_shader, &sprite_layout, 2),
+        ];
         let particle_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("particle depth shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("sprites_depth.wgsl").into()),
@@ -829,7 +834,7 @@ impl VolumeRenderer {
             orbit_yaw: 0.0,
             orbit_pitch: 0.0,
             fov_degrees: FIELD_OF_VIEW_DEGREES,
-            sprite_pipeline,
+            sprite_pipelines,
             sprite_layout,
             sprite_params,
             sprite_bind_group,
@@ -837,6 +842,7 @@ impl VolumeRenderer {
             sprite_buffer,
             sprite_capacity,
             sprite_count: 0,
+            sprite_ranges: [(0, 0); 3],
             hdr: None,
             samples: 0,
             look: LookSettings::legacy(),
@@ -862,21 +868,46 @@ impl VolumeRenderer {
             self.sprite_capacity = (count as u32).next_power_of_two();
             self.sprite_buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sprite instances"),
-                size: (self.sprite_capacity as u64) * 32,
+                size: (self.sprite_capacity as u64) * 64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
         }
-        let mut packed = Vec::with_capacity(count * 8);
-        for sprite in sprites.iter().take(count) {
-            packed.extend_from_slice(&sprite.pack());
+        // Sort back to front for the camera, then group by blend mode. The
+        // three pipelines draw their own contiguous runs in one buffer.
+        let eye = self.camera_position;
+        let mut ordered: Vec<SpriteInstance> = sprites.iter().take(count).copied().collect();
+        ordered.sort_by(|a, b| {
+            let da = (a.position[0] - eye.x).powi(2)
+                + (a.position[1] - eye.y).powi(2)
+                + (a.position[2] - eye.z).powi(2);
+            let db = (b.position[0] - eye.x).powi(2)
+                + (b.position[1] - eye.y).powi(2)
+                + (b.position[2] - eye.z).powi(2);
+            db.total_cmp(&da)
+        });
+        let mut packed = Vec::with_capacity(count * 16);
+        let mut ranges = [(0u32, 0u32); 3];
+        let mut cursor = 0usize;
+        for (mode, range) in ranges.iter_mut().enumerate() {
+            let start = cursor;
+            for sprite in ordered
+                .iter()
+                .filter(|sprite| (sprite.blend.round() as i32).clamp(0, 2) as usize == mode)
+            {
+                packed.extend_from_slice(&sprite.pack());
+                cursor += 1;
+            }
+            *range = (start as u32, (cursor - start) as u32);
         }
+        self.sprite_ranges = ranges;
         queue.write_buffer(&self.sprite_buffer, 0, bytemuck::cast_slice(&packed));
     }
 
     /// Drops every sprite; the next frame draws the volume alone.
     pub fn clear_sprites(&mut self) {
         self.sprite_count = 0;
+        self.sprite_ranges = [(0, 0); 3];
     }
 
     /// Sets the graded look of the next frames. `LookSettings::legacy()` draws
@@ -1554,11 +1585,18 @@ impl VolumeRenderer {
             if let Some(viewport) = viewport {
                 pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
             }
-            pass.set_pipeline(&self.sprite_pipeline);
-            pass.set_bind_group(0, &self.sprite_bind_group, &[]);
-            pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
-            pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
-            pass.draw(0..4, 0..self.sprite_count);
+            if self.sprite_count > 0 {
+                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
+                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
+                for (mode, (start, length)) in self.sprite_ranges.iter().enumerate() {
+                    if *length == 0 {
+                        continue;
+                    }
+                    pass.set_pipeline(&self.sprite_pipelines[mode]);
+                    pass.draw(0..4, *start..start + *length);
+                }
+            }
         }
 
         {
@@ -2753,8 +2791,9 @@ fn make_volume_bind_group(
 /// brightness.
 fn sprite_vertex_layout() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
     const QUAD: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![0 => Float32x2];
-    const INSTANCE: [wgpu::VertexAttribute; 2] =
-        wgpu::vertex_attr_array![1 => Float32x4, 2 => Float32x4];
+    const INSTANCE: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+        1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
+    ];
     [
         Some(wgpu::VertexBufferLayout {
             array_stride: 8,
@@ -2762,7 +2801,7 @@ fn sprite_vertex_layout() -> [Option<wgpu::VertexBufferLayout<'static>>; 2] {
             attributes: &QUAD,
         }),
         Some(wgpu::VertexBufferLayout {
-            array_stride: 32,
+            array_stride: 64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &INSTANCE,
         }),
@@ -2775,6 +2814,7 @@ fn make_sprite_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     layout: &wgpu::BindGroupLayout,
+    mode: usize,
 ) -> wgpu::RenderPipeline {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("sprite pipeline layout"),
@@ -2793,6 +2833,35 @@ fn make_sprite_pipeline(
             operation: wgpu::BlendOperation::Add,
         },
     };
+    let translucent = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    let translucent_additive = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::SrcAlpha,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
+    let blend = match mode {
+        0 => translucent,
+        2 => translucent_additive,
+        _ => additive,
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprite pipeline"),
         layout: Some(&pipeline_layout),
@@ -2807,7 +2876,7 @@ fn make_sprite_pipeline(
             entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
                 format: HDR_FORMAT,
-                blend: Some(additive),
+                blend: Some(blend),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),

@@ -9,6 +9,7 @@ use openember_core::Grid;
 
 use crate::EmitterSource;
 use crate::params::ParticleParams;
+use crate::sample::flight::{Puff, puffs_with_env};
 use crate::sample::{mesh, shape};
 
 /// Per-cell sources over one box of cells, row-major with x fastest.
@@ -46,7 +47,9 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         .iter()
         .map(|emitter| match (&emitter.burst, &emitter.particles) {
             (Some(burst), _) => burst_puffs(burst, time),
-            (None, Some(params)) => puffs(params, time),
+            (None, Some(params)) => {
+                puffs_with_env(params, time, &emitter.samples, &emitter.forces, &[], None)
+            }
             _ => Vec::new(),
         })
         .collect();
@@ -152,40 +155,6 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
     out
 }
 
-/// One puff of a particle emitter, placed for one moment.
-struct Puff {
-    /// Centre in metres from the box centre.
-    at: [f32; 3],
-    /// Radius in metres.
-    radius: f32,
-    /// Where it is in its life, 0 at birth and 1 at death.
-    life: f32,
-}
-
-/// One sprite of a particle emitter: where it is, how big, and where it sits
-/// in its life.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SpritePuff {
-    /// Centre in metres from the box centre.
-    pub at: [f32; 3],
-    /// Radius in metres, already scaled by the size over life.
-    pub radius: f32,
-    /// Where it is in its life, 0 at birth and 1 at death.
-    pub life: f32,
-}
-
-/// Every puff of a particle emitter at `time`, for the sprite pass.
-pub fn sprite_puffs(params: &ParticleParams, time: f32) -> Vec<SpritePuff> {
-    puffs(params, time)
-        .into_iter()
-        .map(|puff| SpritePuff {
-            at: puff.at,
-            radius: puff.radius,
-            life: puff.life,
-        })
-        .collect()
-}
-
 /// Every particle of a burst at `time`, as puffs for the splat.
 fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
     crate::params::burst_particles(params, time)
@@ -194,72 +163,9 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
             at: particle.at,
             radius: particle.radius,
             life: particle.life,
+            velocity: particle.velocity,
         })
         .collect()
-}
-
-/// Every puff of a particle emitter at `time`, in seconds.
-///
-/// Each puff flies from its birth point with the emitter's own speed, and the
-/// drag and the gravity of the node act on it over its age. The age is walked
-/// in fixed steps, so the same frame always gives the same cloud.
-fn puffs(params: &ParticleParams, time: f32) -> Vec<Puff> {
-    let count = params.live_count();
-    let life = params.life.max(0.05);
-    let axis = unit(params.velocity);
-    let origin = params.shape.position;
-    let mut out = Vec::with_capacity(count as usize);
-    for index in 0..count {
-        let phase = index as f32 / count as f32;
-        let age = (time / life + phase).rem_euclid(1.0) * life;
-        let life_fraction = age / life;
-        let jitter = scatter(params.seed, index);
-        let mut at = [
-            origin[0] + jitter[0] * params.spread,
-            origin[1] + jitter[1] * params.spread,
-            origin[2] + jitter[2] * params.spread,
-        ];
-        let mut velocity = [
-            axis[0] * params.velocity_rate,
-            axis[1] * params.velocity_rate,
-            axis[2] * params.velocity_rate,
-        ];
-        let steps = ((age * STEP_HZ).ceil() as u32).min(MAX_STEPS);
-        let dt = if steps == 0 { 0.0 } else { age / steps as f32 };
-        for _ in 0..steps {
-            crate::params::particle_step(&mut at, &mut velocity, params.drag, params.gravity, dt);
-        }
-        out.push(Puff {
-            at,
-            radius: (params.size * params.size_at(life_fraction)).max(1.0e-4),
-            life: life_fraction,
-        });
-    }
-    out
-}
-
-/// Steps per second the puff flight is walked in.
-const STEP_HZ: f32 = 60.0;
-/// Most steps one puff may take, so a long life stays cheap.
-const MAX_STEPS: u32 = 1_200;
-
-/// A point in a unit ball, the same for the same seed and index every time.
-fn scatter(seed: u64, index: u32) -> [f32; 3] {
-    let mut h = seed
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        .wrapping_add(index as u64);
-    let mut next = || {
-        h ^= h >> 30;
-        h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        h ^= h >> 27;
-        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
-        h ^= h >> 31;
-        (h >> 11) as f32 / (1u64 << 53) as f32
-    };
-    let a = next() * 2.0 - 1.0;
-    let b = next() * 2.0 - 1.0;
-    let c = next() * 2.0 - 1.0;
-    [a, b, c]
 }
 
 /// Adds one cloud of puffs into the field block.

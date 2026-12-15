@@ -40,6 +40,7 @@ pub fn sparks_document() -> Document {
         size_scale: 1.2,
         brightness: 1.5,
         shape: ShapeParams::sphere(0.06, [0.0, -0.7, 0.0]),
+        ..ParticleParams::default()
     };
     let sim = SimulationParams {
         buoyancy: 1.6,
@@ -82,6 +83,7 @@ pub fn embers_document() -> Document {
         size_scale: 1.0,
         brightness: 1.1,
         shape: ShapeParams::sphere(0.10, [0.0, -0.8, 0.0]),
+        ..ParticleParams::default()
     };
     let sim = SimulationParams {
         buoyancy: 1.2,

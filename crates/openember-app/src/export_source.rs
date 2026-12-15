@@ -55,6 +55,7 @@ pub struct SceneSource {
     mask_grids: Vec<MaskGrid>,
     force_scale: f32,
     colliders: Vec<SolidField>,
+    particle_colliders: Vec<openember_graph::ColliderParams>,
     look: LookSettings,
     /// Field of view of the eye across the frame, from the Camera node.
     fov: f32,
@@ -179,6 +180,7 @@ impl SceneSource {
             mask_grids: mask_fields(grid, &compiled.masks),
             force_scale: force_scale(&compiled.masks),
             colliders,
+            particle_colliders: compiled.colliders.clone(),
             look,
             fov,
             render,
@@ -366,6 +368,30 @@ impl SceneSource {
             self.renderer.set_camera_target(target);
         }
         self.render.zoom = zoom;
+        // Particle sprites go into the render pass with the same emission,
+        // forces, colliders and look as the viewport.
+        if self.pass == Pass::Beauty {
+            let half = [
+                self.grid.cell_size * self.grid.size[0] as f32 * 0.5,
+                self.grid.cell_size * self.grid.size[1] as f32 * 0.5,
+                self.grid.cell_size * self.grid.size[2] as f32 * 0.5,
+            ];
+            let time = self.frame.saturating_sub(1) as f32 * self.sim.dt;
+            if let Some(list) = crate::sprite_map::sprites_of(
+                &self.emitters,
+                &self.forces,
+                &self.particle_colliders,
+                Some(half),
+                time,
+                true,
+            ) {
+                self.renderer.set_sprites(device, queue, &list);
+            } else {
+                self.renderer.clear_sprites();
+            }
+        } else {
+            self.renderer.clear_sprites();
+        }
         let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
@@ -487,6 +513,11 @@ impl FrameSource for SceneSource {
             &mut self.look,
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        let particle_moved = crate::keyed_params::apply_particle_keys(
+            &self.timeline,
+            index,
+            &mut self.document.graph,
+        );
         let force_moved =
             crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph);
         let shape_moved = openember_graph::shape_keys::apply(
@@ -494,11 +525,12 @@ impl FrameSource for SceneSource {
             &self.timeline,
             index as f32,
         );
-        if (force_moved || shape_moved)
+        if (force_moved || shape_moved || particle_moved)
             && let Ok(compiled) = crate::mesh_root::compile(&mut self.document, None)
         {
             self.forces = compiled.forces;
             self.emitters = compiled.emitters;
+            self.particle_colliders = compiled.colliders;
         }
         self.advance(index)?;
         self.render()

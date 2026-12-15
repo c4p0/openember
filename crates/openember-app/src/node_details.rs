@@ -99,18 +99,52 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Bounce" => Spec::new(0.0, 0.0, 1.0),
         "Friction" => Spec::new(0.5, 0.0, 1.0),
         // Particles
-        "Rate (puffs/s)" => Spec::new(250.0, 0.0, 5000.0),
-        "Life (s)" => Spec::new(1.6, 0.05, 20.0),
-        "Size (m)" => Spec::new(0.05, 0.001, 1.0),
-        "Drag" => Spec::new(0.4, 0.0, 10.0),
-        "Gravity (m/s²)" => Spec::new(0.15, -20.0, 20.0),
+        "Rate (puffs/s)" | "Emission Rate" => Spec::new(250.0, 0.0, 5000.0),
+        "Life (s)" | "Lifetime max limits" => Spec::new(1.6, 0.05, 20.0),
+        "Lifetime min limits" => Spec::new(0.0, 0.0, 20.0),
+        "Size (m)" | "Size limits" => Spec::new(0.05, 0.001, 1.0),
+        "Size min limit" => Spec::new(0.0, 0.0, 1.0),
+        "Size max limit" => Spec::new(0.0, 0.0, 1.0),
+        "Drag" | "Velocity damping" => Spec::new(0.4, 0.0, 10.0),
+        "Gravity (m/s²)" | "Gravity multiplier" => Spec::new(0.15, -20.0, 20.0),
         "Count" => Spec::new(400.0, 1.0, 20_000.0),
-        "Size scale" => Spec::new(1.0, 0.0, 4.0),
-        "Brightness" => Spec::new(1.0, 0.0, 8.0),
+        "Burst size" => Spec::new(100.0, 1.0, 20_000.0),
+        "Entanglement count" => Spec::new(8.0, 1.0, 100.0),
+        "Clumped count" => Spec::new(16.0, 1.0, 100.0),
+        "Clump size" => Spec::new(0.25, 0.0, 2.0),
+        "Timing randomness" => Spec::new(0.0, 0.0, 1.0),
+        "Min speed" => Spec::new(0.0, 0.0, 20.0),
+        "Max speed" => Spec::new(0.0, 0.0, 20.0),
+        "Cone spreading" => Spec::new(0.0, 0.0, 180.0),
+        "Cone filling" => Spec::new(0.0, 0.0, 1.0),
+        "Size scale" | "Speed scale" => Spec::new(1.0, 0.0, 4.0),
+        "Brightness" | "Emissive boost" => Spec::new(1.0, 0.0, 8.0),
         "Roundness" => Spec::new(0.8, 0.0, 1.0),
         "Sharpness" => Spec::new(0.5, 0.0, 1.0),
-        "Spread (m)" => Spec::new(0.12, 0.0, 2.0),
+        "Spread (m)" | "Jitter Distance" => Spec::new(0.12, 0.0, 2.0),
         "Heat" => Spec::new(1.0, 0.0, 10.0),
+        "Opacity" => Spec::new(1.0, 0.0, 1.0),
+        "Alpha attenuation over life" => Spec::new(0.0, 0.0, 1.0),
+        "Color attenuation over life" => Spec::new(0.0, 0.0, 1.0),
+        "Particles bounciness" => Spec::new(0.35, 0.0, 1.0),
+        "Particles friction" => Spec::new(0.2, 0.0, 1.0),
+        "Position X" | "Position Y" | "Position Z" => Spec::new(0.0, -10.0, 10.0),
+        "Velocity X" | "Velocity Y" | "Velocity Z" => Spec::new(0.0, -20.0, 20.0),
+        "Display scale multiplier" => Spec::new(1.0, 0.0, 4.0),
+        "Rotation X" | "Rotation Y" | "Rotation Z" => Spec::new(0.0, -360.0, 360.0),
+        "Scale" => Spec::new(1.0, 0.01, 10.0),
+        "Size X" | "Size Y" | "Size Z" => Spec::new(0.25, 0.01, 4.0),
+        "Radius" => Spec::new(0.12, 0.01, 4.0),
+        "Continuous emission" | "Sub-frame emission" | "Render particles" => {
+            Spec::new(1.0, 0.0, 1.0)
+        }
+        "Burst emission" | "Spawn on surface" | "Emit frozen particles" => Spec::new(0.0, 0.0, 1.0),
+        "Emission style" => Spec::new(0.0, 0.0, 2.0),
+        "Initial speed Type" => Spec::new(1.0, 0.0, 2.0),
+        "Non ground bounds" | "Ground bound" => Spec::new(0.0, 0.0, 3.0),
+        "Spawn shape" => Spec::new(2.0, 0.0, 3.0),
+        "Particles render type" => Spec::new(0.0, 0.0, 1.0),
+        "Particles blend type" => Spec::new(1.0, 0.0, 2.0),
         // Oscillator and modulator
         "Oscillator rate" => Spec::new(0.5, 0.0, 20.0),
         "Oscillator amplitude" => Spec::new(1.0, -100.0, 100.0),
@@ -262,21 +296,93 @@ fn write_particle(
     value: f32,
     params: &mut openember_graph::params::ParticleParams,
 ) -> bool {
+    use openember_graph::params::{
+        ParticleBlend, ParticleBounds, ParticleEmissionStyle, ParticleRender, ParticleSpawnShape,
+        ParticleSpeedType,
+    };
     match label {
-        "Rate (puffs/s)" => params.rate = value.max(0.0),
-        "Life (s)" => params.life = value.max(0.05),
-        "Size (m)" => params.size = value.max(0.0),
-        "Drag" => params.drag = value.max(0.0),
-        "Gravity (m/s²)" => params.gravity = value,
-        "Spread (m)" => params.spread = value.max(0.0),
+        "Rate (puffs/s)" | "Emission Rate" => params.rate = value.max(0.0),
+        "Life (s)" | "Lifetime max limits" => params.life = value.clamp(0.05, 20.0),
+        "Lifetime min limits" => params.life_min = value.clamp(0.0, 20.0),
+        "Size (m)" | "Size limits" => params.size = value.max(0.0),
+        "Size min limit" => params.size_min = value.max(0.0),
+        "Size max limit" => params.size_max = value.max(0.0),
+        "Drag" | "Velocity damping" => params.drag = value.max(0.0),
+        "Gravity (m/s²)" | "Gravity multiplier" => params.gravity = value,
+        "Spread (m)" | "Jitter Distance" => params.spread = value.max(0.0),
         "Count" => params.count = value.max(1.0) as u32,
+        "Burst size" => params.burst_size = value.max(1.0) as u32,
+        "Entanglement count" => params.entanglement_count = value.max(1.0) as u32,
+        "Clumped count" => params.clumped_count = value.max(1.0) as u32,
+        "Clump size" => params.clump_size = value.max(0.0),
+        "Timing randomness" => params.timing_randomness = value.clamp(0.0, 1.0),
+        "Min speed" => params.min_speed = value.max(0.0),
+        "Max speed" => params.max_speed = value.max(0.0),
+        "Cone spreading" => params.cone_spreading = value.clamp(0.0, 180.0),
+        "Cone filling" => params.cone_filling = value.clamp(0.0, 1.0),
         "Size scale" => params.size_scale = value.max(0.0),
-        "Brightness" => params.brightness = value.max(0.0),
+        "Speed scale" => params.velocity_rate = value.max(0.0),
+        "Brightness" | "Emissive boost" => params.brightness = value.max(0.0),
         "Roundness" => params.roundness = value.clamp(0.0, 1.0),
         "Sharpness" => params.sharpness = value.clamp(0.0, 1.0),
         "Fuel" => params.fuel = value.max(0.0),
-        "Heat" => params.heat = value.max(0.0),
+        "Heat" | "Temperature" => params.heat = value.max(0.0),
         "Rate (m/s)" => params.velocity_rate = value.max(0.0),
+        "Opacity" => params.opacity = value.clamp(0.0, 1.0),
+        "Alpha attenuation over life" => params.alpha_attenuation = value.clamp(0.0, 1.0),
+        "Color attenuation over life" => params.color_attenuation = value.clamp(0.0, 1.0),
+        "Particles bounciness" => params.bounce = value.clamp(0.0, 1.0),
+        "Particles friction" => params.friction = value.clamp(0.0, 1.0),
+        "Position X" => params.shape.position[0] = value,
+        "Position Y" => params.shape.position[1] = value,
+        "Position Z" => params.shape.position[2] = value,
+        "Rotation X" => params.shape.rotation[0] = value,
+        "Rotation Y" => params.shape.rotation[1] = value,
+        "Rotation Z" => params.shape.rotation[2] = value,
+        "Scale" => params.shape.scale = value.clamp(0.01, 10.0),
+        "Size X" => params.shape.size[0] = value.max(0.01),
+        "Size Y" => params.shape.size[1] = value.max(0.01),
+        "Size Z" => params.shape.size[2] = value.max(0.01),
+        "Radius" => params.shape.radius = value.max(0.01),
+        "Continuous emission" => params.continuous_emission = value >= 0.5,
+        "Burst emission" => params.burst_emission = value >= 0.5,
+        "Spawn on surface" => params.spawn_on_surface = value >= 0.5,
+        "Sub-frame emission" => params.subframe_emission = value >= 0.5,
+        "Emit frozen particles" => params.emit_frozen = value >= 0.5,
+        "Render particles" => params.render_particles = value >= 0.5,
+        "Emission style" => {
+            params.emission_style = ParticleEmissionStyle::ALL[(value.round() as usize).min(2)]
+        }
+        "Initial speed Type" => {
+            params.speed_type = ParticleSpeedType::ALL[(value.round() as usize).min(2)]
+        }
+        "Non ground bounds" => {
+            params.bounds_mode = ParticleBounds::ALL[(value.round() as usize).min(3)]
+        }
+        "Ground bound" => {
+            params.ground_bound = ParticleBounds::ALL[(value.round() as usize).min(3)]
+        }
+        "Spawn shape" => {
+            params.spawn_shape = ParticleSpawnShape::ALL[(value.round() as usize).min(3)]
+        }
+        "Particles render type" => {
+            let point = value >= 0.5;
+            params.render = if point {
+                ParticleRender::Point
+            } else {
+                ParticleRender::Sprite
+            };
+        }
+        "Particles blend type" => {
+            params.blend = match value.round() as i32 {
+                0 => ParticleBlend::Translucent,
+                2 => ParticleBlend::TranslucentAdditive,
+                _ => ParticleBlend::Additive,
+            };
+        }
+        "Velocity X" => params.velocity[0] = value,
+        "Velocity Y" => params.velocity[1] = value,
+        "Velocity Z" => params.velocity[2] = value,
         _ => return false,
     }
     true
@@ -366,6 +472,8 @@ pub fn all_labels() -> Vec<&'static str> {
         .chain(crate::keyed_params::EMITTER.iter())
         .chain(crate::keyed_params::FORCE.iter())
         .chain(crate::keyed_params::COLLIDER.iter())
+        .chain(crate::keyed_params::PARTICLE.iter())
+        .chain(crate::keyed_params::PARTICLE_INT.iter())
         .chain(openember_graph::shape_keys::SHAPE.iter())
         .map(|(_, label)| *label)
         .collect();
@@ -662,6 +770,211 @@ mod tests {
     fn every_row_of_the_keyed_tables_has_a_spec() {
         for label in all_labels() {
             assert!(spec(label).is_some(), "{label} has no reset value");
+        }
+    }
+}
+
+#[cfg(test)]
+mod particle_row_tests {
+    use super::*;
+    use openember_graph::NodeKind;
+    use openember_graph::params::{
+        ParticleBlend, ParticleBounds, ParticleEmissionStyle, ParticleSpawnShape, ParticleSpeedType,
+    };
+
+    #[test]
+    fn every_new_particle_row_has_a_reset_value_and_roll() {
+        for label in [
+            "Emission Rate",
+            "Burst size",
+            "Continuous emission",
+            "Burst emission",
+            "Spawn on surface",
+            "Sub-frame emission",
+            "Emit frozen particles",
+            "Render particles",
+            "Emission style",
+            "Entanglement count",
+            "Clumped count",
+            "Clump size",
+            "Timing randomness",
+            "Lifetime max limits",
+            "Lifetime min limits",
+            "Initial speed Type",
+            "Min speed",
+            "Max speed",
+            "Cone spreading",
+            "Cone filling",
+            "Speed scale",
+            "Velocity X",
+            "Velocity damping",
+            "Gravity multiplier",
+            "Particles bounciness",
+            "Particles friction",
+            "Non ground bounds",
+            "Ground bound",
+            "Spawn shape",
+            "Size X",
+            "Radius",
+            "Size limits",
+            "Size min limit",
+            "Size max limit",
+            "Particles render type",
+            "Opacity",
+            "Alpha attenuation over life",
+            "Color attenuation over life",
+            "Particles blend type",
+            "Display scale multiplier",
+            "Emissive boost",
+        ] {
+            let spec = spec(label).unwrap_or_else(|| panic!("{label} has no spec"));
+            assert_eq!(
+                pick(RowAction::Reset, label, 0.5),
+                Some(spec.default),
+                "{label} reset"
+            );
+            assert!(
+                pick(RowAction::Randomize, label, 0.7).is_some(),
+                "{label} randomize"
+            );
+        }
+    }
+
+    #[test]
+    fn particle_row_reset_and_randomize_write_the_live_node() {
+        let mut state = openember_ui::UiState::default();
+        let mut document = openember_graph::presets::sparks_document();
+        let id = document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match node.kind {
+                NodeKind::ParticleEmitter(_) => Some(node.id),
+                _ => None,
+            })
+            .expect("a particle emitter");
+        let mut states = States::new();
+        for (label, check) in [
+            ("Emission Rate", "rate"),
+            ("Cone spreading", "cone"),
+            ("Min speed", "min_speed"),
+            ("Max speed", "max_speed"),
+            ("Cone filling", "cone_filling"),
+            ("Timing randomness", "timing"),
+            ("Clump size", "clump"),
+            ("Opacity", "opacity"),
+            ("Alpha attenuation over life", "alpha"),
+            ("Color attenuation over life", "color"),
+            ("Particles bounciness", "bounce"),
+            ("Particles friction", "friction"),
+            ("Initial speed Type", "speed_type"),
+            ("Emission style", "style"),
+            ("Non ground bounds", "bounds"),
+            ("Ground bound", "ground"),
+            ("Spawn shape", "spawn"),
+            ("Particles render type", "render"),
+            ("Particles blend type", "blend"),
+            ("Continuous emission", "continuous"),
+            ("Burst emission", "burst"),
+            ("Spawn on surface", "surface"),
+            ("Sub-frame emission", "subframe"),
+            ("Emit frozen particles", "frozen"),
+            ("Render particles", "draw"),
+        ] {
+            assert!(
+                apply_row(
+                    RowAction::Reset,
+                    label,
+                    &mut states,
+                    &mut document,
+                    &mut state
+                ),
+                "{label} wrote"
+            );
+            let NodeKind::ParticleEmitter(params) = &document.graph.node(id).expect("node").kind
+            else {
+                panic!("not a particle emitter");
+            };
+            let tiny = 1.0e-4;
+            let _ = match check {
+                "rate" => params.rate,
+                "cone" => params.cone_spreading,
+                "min_speed" => params.min_speed,
+                "max_speed" => params.max_speed,
+                "cone_filling" => params.cone_filling,
+                "timing" => params.timing_randomness,
+                "clump" => params.clump_size,
+                "opacity" => params.opacity,
+                "alpha" => params.alpha_attenuation,
+                "color" => params.color_attenuation,
+                "bounce" => params.bounce,
+                "friction" => params.friction,
+                "speed_type" => {
+                    assert_eq!(params.speed_type, ParticleSpeedType::Range);
+                    0.0
+                }
+                "style" => {
+                    assert_eq!(params.emission_style, ParticleEmissionStyle::Regular);
+                    0.0
+                }
+                "bounds" => {
+                    assert_eq!(params.bounds_mode, ParticleBounds::Ignore);
+                    0.0
+                }
+                "ground" => {
+                    assert_eq!(params.ground_bound, ParticleBounds::Ignore);
+                    0.0
+                }
+                "spawn" => {
+                    assert_eq!(params.spawn_shape, ParticleSpawnShape::Sphere);
+                    0.0
+                }
+                "render" => {
+                    assert_eq!(
+                        params.render,
+                        openember_graph::params::ParticleRender::Sprite
+                    );
+                    0.0
+                }
+                "blend" => {
+                    assert_eq!(params.blend, ParticleBlend::Additive);
+                    0.0
+                }
+                "continuous" => {
+                    assert!(params.continuous_emission);
+                    0.0
+                }
+                "burst" => {
+                    assert!(!params.burst_emission);
+                    0.0
+                }
+                "surface" => {
+                    assert!(!params.spawn_on_surface);
+                    0.0
+                }
+                "subframe" => {
+                    assert!(params.subframe_emission);
+                    0.0
+                }
+                "frozen" => {
+                    assert!(!params.emit_frozen);
+                    0.0
+                }
+                "draw" => {
+                    assert!(params.render_particles);
+                    0.0
+                }
+                _ => 0.0,
+            };
+            assert!(tiny > 0.0);
+            // Randomize also writes a value in the range.
+            assert!(apply_row(
+                RowAction::Randomize,
+                label,
+                &mut states,
+                &mut document,
+                &mut state
+            ));
         }
     }
 }

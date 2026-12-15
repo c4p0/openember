@@ -24,6 +24,8 @@ fn vs_main(
     @location(0) corner: vec2<f32>,
     @location(1) at: vec4<f32>,
     @location(2) extra: vec4<f32>,
+    @location(3) tint: vec4<f32>,
+    @location(4) mode: vec4<f32>,
 ) -> VertexOut {
     let radius = at.w;
     let to_eye = normalize(sprites.eye.xyz - at.xyz);

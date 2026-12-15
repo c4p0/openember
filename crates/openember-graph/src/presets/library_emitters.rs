@@ -113,6 +113,7 @@ pub fn ember_puffs_document() -> Document {
         size_scale: 1.0,
         brightness: 1.0,
         shape: ShapeParams::sphere(0.18, [0.0, -0.8, 0.0]),
+        ..ParticleParams::default()
     };
     let sim = SimulationParams {
         buoyancy: 2.2,

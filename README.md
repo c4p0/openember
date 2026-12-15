@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.19.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.20.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 63 presets, export variations, the
 > exports, a project file and the Project manager. Expect things to move. See
@@ -151,6 +151,21 @@ cargo test --workspace
   New screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
   Six Point pass in the viewport). The old look hash and 32³ sums are unchanged
   and old `.ember` files load with today's defaults.
+- **Particle parity, 0.20.0.** The Particle Emitter now drives a real puff
+  simulation: continuous and burst emission, lifetime range, speed range and
+  birth cone, size range with a size-over-life curve, colour and opacity over
+  life, point/box/sphere/mesh-surface spawn shapes, sub-frame emission and a
+  seed. Gravity, drag, wind, vortex, turbulence, a point attractor with
+  falloff, analytic colliders and box/ground bounds with bounce and friction
+  move the puffs. The viewport and beauty pass draw soft round sprites with
+  colour, opacity, size over life, back-to-front sorting and additive or
+  translucent blending. Every row has a keyframe diamond and reset/randomize
+  menu and saves in `.ember`. Controls, units and pictures:
+  [docs/PARTICLES.md](docs/PARTICLES.md). Example:
+  `assets/examples/particles.ember`. New screenshots:
+  `assets/screenshots/ui_particle_tabs_020.png` and
+  `assets/screenshots/ui_particle_sprites_020.png`. Open rows are listed in
+  [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Node tabs parity, 0.19.0.** All 45 node kinds now use the EmberGen tab
   sets and tab order. 28 rows match the reference tab strip exactly and 17
   rows are documented known differences with real reasons in
@@ -248,7 +263,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.19.0 |
+| EmberGen node | OpenEmber 0.20.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -261,15 +276,17 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.19.0):** full EmberGen parameter lists on every node
-(many rows are subsets and some rows are OpenEmber-only; see the notes column
-in [docs/ROADMAP.md](docs/ROADMAP.md)); the 17 known-difference node rows
-(generic Modulator and its undocumented main tab names, MIDI Import main tab
-name, Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/
-Blend volume nodes, VDB Import, Camera Import and the extra Force kinds); Six
-Point world-space, black-background and normal-map options; multi-emitter
-blending weights; the undo stack in the project file; 512³ claims or new timing
-numbers.
+**Not in this release (0.20.0):** particle unfreeze threshold rows (the
+reference gives no names or units); static mesh collider triangle collision for
+puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
+toggles remain an open row); full EmberGen parameter lists on every node (many
+rows are subsets and some rows are OpenEmber-only; see the notes column in
+[docs/ROADMAP.md](docs/ROADMAP.md)); the 17 known-difference node rows (generic
+Modulator and its undocumented main tab names, MIDI Import main tab name,
+Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
+volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
+world-space, black-background and normal-map options; multi-emitter blending
+weights; the undo stack in the project file; 512³ claims or new timing numbers.
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.
@@ -348,6 +365,10 @@ numbers.
 
 ![The 0.19.0 Particle Emitter with its ten EmberGen tabs and the Transform tab open](assets/screenshots/ui_node_tabs_019.png)
 
+![The 0.20.0 Particle Emitter with its ten EmberGen tabs and the Emission rows open](assets/screenshots/ui_particle_tabs_020.png)
+
+![The 0.20.0 soft round particle sprites in the viewport](assets/screenshots/ui_particle_sprites_020.png)
+
 ![A still with the Scene grade turned: more vibrance and saturation, brighter, with a vignette](assets/screenshots/render_grade_changed.png)
 
 ![The timeline key list beside the curves: four keys on buoyancy with their frames and values](assets/screenshots/ui_key_list.png)
@@ -371,6 +392,7 @@ The plan to EmberGen parity is one checkbox per item in
 ## Documentation
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
+- [docs/PARTICLES.md](docs/PARTICLES.md): the Particle Emitter controls, units and pictures.
 - [docs/REPO-MAP.md](docs/REPO-MAP.md): where each file and crate lives in the repository.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
