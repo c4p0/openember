@@ -77,6 +77,9 @@ fn render_into(
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
 
+    // Each call adds one blue-noise jittered camera and light sample to the
+    // linear HDR history; the tone pass reads the averaged result, so the
+    // image is tonemapped only after all samples have accumulated.
     for index in 0..samples.max(1) {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("buffer sample"),

@@ -213,6 +213,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (params.extra.z > 0.0) {
         hdr_color = depth_of_field(uv, sample.a);
     }
+    // A cheap rotating 5-tap edge-aware filter on the accumulated linear
+    // image: it cleans the last residual grain without touching edges.
+    if (params.stage.w > 0.5 && params.style.y != 1.0) {
+        let texel = 1.0 / max(params.size.xy, vec2<f32>(1.0));
+        let center_luma = max(dot(hdr_color, vec3<f32>(0.2126, 0.7152, 0.0722)), 1.0e-4);
+        var sum = hdr_color;
+        var total = 1.0;
+        var taps = array<vec2<f32>, 4>(
+            vec2<f32>(1.0, 0.0),
+            vec2<f32>(0.0, 1.0),
+            vec2<f32>(-1.0, 0.0),
+            vec2<f32>(0.0, -1.0),
+        );
+        for (var k = 0u; k < 4u; k = k + 1u) {
+            let tap = textureSampleLevel(hdr, hdr_sampler, uv + taps[k] * texel * 1.15, 0.0).rgb;
+            let luma = max(dot(tap, vec3<f32>(0.2126, 0.7152, 0.0722)), 1.0e-4);
+            let edge = exp(-abs(luma - center_luma) / (0.08 * max(center_luma, 1.0)));
+            let weight = 0.35 + 0.65 * edge;
+            sum = sum + tap * weight;
+            total = total + weight;
+        }
+        hdr_color = sum / total;
+    }
     let half = textureSampleLevel(bloom_half, hdr_sampler, input.uv, 0.0).rgb;
     let quarter = textureSampleLevel(bloom_quarter, hdr_sampler, input.uv, 0.0).rgb;
     let bloom = half * 0.65 + quarter * 0.35;

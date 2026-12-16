@@ -17,6 +17,8 @@ struct Camera {
     look: vec4<f32>,
     // horizon row (0 top, 1 bottom), frame height in pixels, unused, unused
     sky: vec4<f32>,
+    // sample seed, frame width, frame height, animation time in seconds
+    jitter: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -239,9 +241,19 @@ fn blurred_velocity(position: vec3<f32>) -> vec3<f32> {
 
 fn blue_noise_at(position: vec2<f32>) -> f32 {
     let dimensions = textureDimensions(blue_noise);
-    let offset = u32(camera.misc.w) * 37u;
-    let pixel = (vec2<u32>(position) + vec2<u32>(offset)) % dimensions;
+    let seed = u32(camera.misc.w);
+    let offset = vec2<u32>(seed * 37u, seed * 17u);
+    let pixel = (vec2<u32>(position) + offset) % dimensions;
     return textureLoad(blue_noise, vec2<i32>(pixel), 0).r;
+}
+
+// A low-discrepancy pair that moves the camera across each pixel with the
+// sample index, paired with the blue-noise offsets below.
+fn sample_offset(seed: f32) -> vec2<f32> {
+    return vec2<f32>(
+        fract(seed * 0.7548776662 + 0.37),
+        fract(seed * 0.5698402910 + 0.11),
+    ) - 0.5;
 }
 
 fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
@@ -596,14 +608,20 @@ fn stage_floor_colour(
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    var ndc = vec2<f32>(input.uv.x * 2.0 - 1.0, 1.0 - input.uv.y * 2.0);
+    let seed = camera.jitter.x;
+    let pixel = 2.0 / max(camera.jitter.yz, vec2<f32>(1.0));
+    let subpixel = (vec2<f32>(
+        blue_noise_at(input.position.xy),
+        blue_noise_at(input.position.xy + vec2<f32>(13.0, 7.0)),
+    ) - 0.5) + sample_offset(seed) * 0.35;
+    var ndc = vec2<f32>(input.uv.x * 2.0 - 1.0, 1.0 - input.uv.y * 2.0) + subpixel * pixel;
     let world = camera.inverse_view_projection * vec4<f32>(ndc, 1.0, 1.0);
     let origin = camera.camera_position.xyz;
     let direction = normalize(world.xyz / world.w - origin);
     let bounds_min = camera.bounds_min.xyz;
     let bounds_max = camera.bounds_max.xyz;
     let light = normalize(camera.light_direction.xyz);
-    var jitter = blue_noise_at(input.position.xy);
+    var jitter = fract(blue_noise_at(input.position.xy) + sample_offset(seed + 1.0).x + 0.5);
     if (!look_jitter()) {
         // A steady march: every ray starts at the same point, so the bands of
         // the step pattern stand still instead of moving as noise.

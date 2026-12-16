@@ -130,6 +130,8 @@ struct CameraUniform {
     // The row where the ground runs level with the eye, 0 at the top of the
     // frame and 1 at the bottom, then the height of the frame in pixels.
     sky: [f32; 4],
+    // Sample seed, frame width, frame height, animation time in seconds.
+    jitter: [f32; 4],
 }
 
 /// The block the sprite pass reads: the frame camera, the ramp scale and the
@@ -246,6 +248,7 @@ pub struct VolumeRenderer {
     fov_degrees: f32,
     hdr: Option<HdrTarget>,
     samples: u32,
+    time: f32,
     look: LookSettings,
 }
 
@@ -845,8 +848,14 @@ impl VolumeRenderer {
             sprite_ranges: [(0, 0); 3],
             hdr: None,
             samples: 0,
+            time: 0.0,
             look: LookSettings::legacy(),
         })
+    }
+
+    /// Sets the animation time in seconds used by time-varying detail noise.
+    pub fn set_time(&mut self, seconds: f32) {
+        self.time = if seconds.is_finite() { seconds } else { 0.0 };
     }
 
     /// Sets the sprites the particle emitters draw this frame.
@@ -1398,7 +1407,7 @@ impl VolumeRenderer {
             look.pass as f32,
             look.contrast.max(0.0),
             f32::from(u8::from(look.curve_on > 0)),
-            0.0,
+            f32::from(u8::from(self.samples > 0)),
             look.curve[0][0],
             look.curve[0][1],
             look.curve[1][0],
@@ -2220,6 +2229,12 @@ impl VolumeRenderer {
                 // The Scene view: the density scale, then the unlit switch.
                 self.view[0],
                 self.view[1],
+            ],
+            jitter: [
+                seed as f32,
+                size[0].max(1) as f32,
+                size[1].max(1) as f32,
+                self.time,
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
