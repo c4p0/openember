@@ -69,6 +69,14 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.stage_ground_roughness = params.stage_ground_roughness;
     look.stage_contact_shadow = params.stage_contact_shadow;
     look.stage_environment = params.stage_environment;
+    // The saved 3/4 low showcase camera, shared with the CLI render.
+    look.camera_look_on = u32::from(params.camera_on);
+    look.camera_look_at = params.camera_target;
+    look.camera_look_fov = params.camera_fov;
+    look.camera_look_space = 1;
+    look.camera_look_radius = params.camera_radius.max(0.05);
+    look.camera_look_yaw = params.camera_yaw;
+    look.camera_look_pitch = params.camera_pitch;
     look.quality = 1;
     // Scene grade, style and output. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
@@ -244,8 +252,18 @@ mod tests {
         }
         assert_eq!(a.len(), 372);
         for index in 292..372 {
+            if (312..=325).contains(&index) {
+                continue;
+            }
             assert_eq!(a[index], b[index], "index {index}");
         }
+        assert_eq!(a[312..315], [0.0, -0.12, 0.0], "saved camera target");
+        assert_eq!(a[315], 1.0, "saved camera on");
+        assert_eq!(a[318], 26.0, "saved camera vertical fov");
+        assert_eq!(a[319], 1.0, "saved camera orbit space");
+        assert_eq!(a[323], 4.6, "saved camera radius");
+        assert_eq!(a[324], 35.0, "saved camera yaw");
+        assert_eq!(a[325], 10.0, "saved camera pitch");
         assert_eq!(a[340], 1.0, "the default ramp is blackbody");
     }
 
