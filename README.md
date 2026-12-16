@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/github/v/release/opencodepers/openember?sort=semver&label=release)](https://github.com/opencodepers/openember/releases/latest)
+[![Release](https://img.shields.io/badge/release-v0.22.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.22.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -33,12 +33,13 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-vX.Y.Z-windows-x86_64.zip` | Windows 10 and 11, 64-bit | `openember.exe`, the README, the licence and the changelog |
-| `openember-vX.Y.Z-macos-arm64.zip` | macOS on Apple silicon | the `openember` binary, the README, the licence and the changelog |
-| `openember-vX.Y.Z-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.22.0-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.22.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.22.0` tag |
+| Windows x86_64 | Not built for v0.22.0 | build from source for now |
+| macOS arm64 | Not built for v0.22.0 | build from source for now |
 
-Each file has a `.sha256` file next to it. To check a download, run
-`sha256sum openember-vX.Y.Z-linux-x86_64.tar.gz` and compare it with the hash
+Each archive has a `.sha256` file next to it. To check a download, run
+`sha256sum openember-0.22.0-linux-x86_64.tar.gz` and compare it with the hash
 in that file.
 
 Unpack the file, then run the `openember` binary. The app needs a GPU with

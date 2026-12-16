@@ -13,6 +13,13 @@ fn main() {
         .iter()
         .any(|arg| arg == "--json" || arg.starts_with("--json="));
 
+    if argv.first().map(String::as_str) == Some("--version")
+        || argv.first().map(String::as_str) == Some("-V")
+    {
+        println!("openember-cli {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+
     if argv.is_empty() || argv[0] == "help" || argv[0] == "--help" || argv[0] == "-h" {
         print!("{}", openember_core::help_text());
         return;

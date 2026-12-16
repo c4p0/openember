@@ -56,6 +56,14 @@ frame and exits 0 on success or 1 on bad input. The sequencer and job formats
 are in [FORMATS.md](FORMATS.md); farm sharding and determinism are in
 [RENDER-FARM.md](RENDER-FARM.md).
 
+The render tiers are 128³ for the live viewport, 256³ as the default still and
+headless render tier in the Render node (`render_resolution`), and 512³/768³
+when the device memory allows. Headless stills accumulate 8 samples by default
+(`--samples` accepts 1 to 1024), with blue-noise camera and light jitter in
+linear HDR and a 5-tap edge-aware filter. The look block is 372 floats covering
+the studio stage, soot material, rim, shear and 4D detail. A voxel count above
+`MAX_VOXELS` (128³) needs `--allow-large` for the 256³/512³ render tier.
+
 ## Output contract
 
 Success, exit 0:

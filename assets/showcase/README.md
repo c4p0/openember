@@ -23,7 +23,7 @@ detail erosion), and `after` uses the tuned default look.
 The after frames use the final tuned defaults: a wider and stronger cool blue
 rim lobe weighted by the sunward gradient on thin edges, lower campfire
 exposure with a wavy thin torus wall, stronger height-scaled curl shear for
-folding, and a lower 4D detail noise scale with stronger edge erosion. Temporary
+folding, and a lower 4D detail noise scale with stronger edge erosion. Temporal
 accumulation, the 3000 K warm key and 8000 K rim, dark studio ground, gradient
 backdrop and saved camera are shared with the phase 4 pass. `explosion-after.png`
 stays the hero.

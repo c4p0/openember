@@ -3,6 +3,48 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-16 — OpenEmber 0.22.0 release
+
+### Done
+
+- Version bump: workspace crates `0.21.0` -> `0.22.0` in `Cargo.toml` and
+  `Cargo.lock`; `CHANGELOG.md` `[Unreleased]` moved to `[0.22.0] — 2026-12-16`
+  with a short summary; README release badge and download table updated to
+  v0.22.0; `openember --version` and `openember-cli --version` print the
+  package version.
+- Formal release notes written to `docs/releases/v0.22.0.md`: plain-word look
+  changes, golden hash old/new and reason, measured software timings with the
+  machine named, install and run steps, and the launch assets still missing.
+- `docs/AI.md` and `docs/ARCHITECTURE.md` describe the 128³ viewport, 256³
+  default still/headless tier, 512³/768³ options and 8-sample default stills;
+  `assets/showcase/README.md` names all eight frames and the hero.
+- Linux x86_64 release binary built and checked with `--version`; packed with
+  README, LICENSE and CHANGELOG as `openember-0.22.0-linux-x86_64.tar.gz`.
+  Source archive `openember-0.22.0-source.tar.gz` made from `git archive` of
+  the final commit. `.sha256` files written and verified by recomputing.
+- Windows x86_64 and macOS arm64 archives not built: only the Linux Rust target
+  is installed and no Windows or macOS linker exists on this machine.
+- Annotated tag `v0.22.0` on the final commit, pushed to origin; GitHub Release
+  `v0.22.0` created with the release notes and the Linux and source archives
+  plus their `.sha256` files. Repository description and topics updated.
+
+### Tests
+
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` pass on the bumped
+  tree.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test --all-targets
+  -- --test-threads=1`): 903 passed, 0 failed, 1 ignored in 145 suites.
+- Lavapipe GPU gate (`OPENEMBER_GPU_TESTS=1`, app bin and all targets of
+  `openember-gpu`, `openember-render`, `openember-library`, one test at a
+  time): 411 passed, 0 failed in 52 suites.
+
+### Notes
+
+- No hardware GPU was tested; all timings are software Vulkan through lavapipe.
+- Launch assets still missing: Windows and macOS builds, fresh v0.22.0 UI
+  screenshots, and the clip and social assets.
+
 ## 2026-12-16 — OpenEmber 0.22.0 phase 5: final look pass, saved cameras and roadmap close
 
 ### Done

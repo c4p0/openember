@@ -2,11 +2,13 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
-## [Unreleased]
+## [0.22.0] — 2026-12-16
 
-Phases 2, 3, 4 and 5 of the v0.22.0 look: shape and turbulence, smoke as a
-material and a real studio stage, then temporal accumulation, sharp rim,
-folding shear and 4D detail erosion. `.ember` version 4 files still load; old
+OpenEmber 0.22.0 is the look release. It changes the default fire and smoke
+look, adds a studio stage and saved showcase cameras, raises the still render
+tier to 256³ with 8-sample temporal accumulation, and closes the remaining
+roadmap boxes (50/50, with the hardware GPU performance boxes marked software
+Vulkan verified, hardware GPU pending). `.ember` version 4 files still load; old
 files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
 
 ### Changed

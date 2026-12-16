@@ -105,6 +105,12 @@ fn report_export_error(error: &str) {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--version")
+        || args.first().map(String::as_str) == Some("-V")
+    {
+        println!("openember {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
     if args.first().map(String::as_str) == Some("render") {
         return match openember_cli::execute(&args) {
             Ok(output) => {
