@@ -742,10 +742,10 @@ impl LookSettings {
             rim_direction: [0.0, 1.0, 0.0],
             rim_color: [1.0; 3],
             rim_intensity: 0.0,
-            detail_strength: 0.0,
-            detail_scale: 3.0,
-            detail_speed: 0.6,
-            detail_interior: 0.5,
+            detail_strength: 0.48,
+            detail_scale: 2.4,
+            detail_speed: 0.70,
+            detail_interior: 0.70,
         }
     }
 
@@ -946,10 +946,10 @@ impl LookSettings {
             rim_direction: direction_from_angles(140.0, 28.0),
             rim_color: kelvin_color(8000.0),
             rim_intensity: 1.05 * 0.34,
-            detail_strength: 0.34,
-            detail_scale: 3.2,
-            detail_speed: 0.65,
-            detail_interior: 0.55,
+            detail_strength: 0.48,
+            detail_scale: 2.4,
+            detail_speed: 0.70,
+            detail_interior: 0.70,
         }
     }
 

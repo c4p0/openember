@@ -674,10 +674,10 @@ fn turbulence(@builtin(global_invocation_id) gid: vec3<u32>) {
     let y = f32(gid.y);
     let z = f32(gid.z);
     let h = (y + 0.5) / max(f32(u.ny), 1.0);
-    let twist = 0.85 * h * sin(u.time * 0.45 + h * 3.6 + x * 0.03 + z * 0.03);
+    let twist = 1.65 * h * sin(u.time * 0.55 + h * 4.2 + x * 0.04 + z * 0.04);
     let c = cos(twist);
     let s = sin(twist);
-    let cross = 0.35 * h * sin(u.time * 0.28 + y * 0.09);
+    let cross = 0.72 * h * sin(u.time * 0.34 + y * 0.11);
     let nx0 = noise_x[slab_address(i)];
     let ny0 = noise_y[slab_address(i)];
     let nz0 = noise_z[slab_address(i)];

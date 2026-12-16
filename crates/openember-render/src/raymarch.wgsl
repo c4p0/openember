@@ -123,7 +123,7 @@ fn detail_value(p: vec2<f32>) -> f32 {
 fn detail_erosion(point: vec3<f32>, time: f32) -> f32 {
     let cell = max(camera.grid_size.w, 1.0e-4);
     let scale = clamp(look.detail.y, 2.0, 4.0);
-    let q = point / (cell * 6.5) * scale;
+    let q = point / (cell * 4.5) * scale;
     let shift = time * look.detail.z;
     let a = detail_value(vec2<f32>(
         q.x + q.y * 0.63 + shift * 0.37,
@@ -363,7 +363,7 @@ fn rim_edge_weight(position: vec3<f32>, density: f32) -> f32 {
         return 0.0;
     }
     let cell = max(camera.grid_size.w, 1.0e-4);
-    let e = cell * 1.6;
+    let e = cell * 2.0;
     let bx = sample_density(position + vec3<f32>(e, 0.0, 0.0))
         - sample_density(position - vec3<f32>(e, 0.0, 0.0));
     let by = sample_density(position + vec3<f32>(0.0, e, 0.0))
@@ -371,11 +371,11 @@ fn rim_edge_weight(position: vec3<f32>, density: f32) -> f32 {
     let bz = sample_density(position + vec3<f32>(0.0, 0.0, e))
         - sample_density(position - vec3<f32>(0.0, 0.0, e));
     let gradient = length(vec3<f32>(bx, by, bz));
-    let flank = smoothstep(0.015, 0.16, gradient);
-    let thin = smoothstep(0.002, 0.04, density) * exp(-density * 2.4);
+    let flank = smoothstep(0.001, 0.020, gradient);
+    let thin = smoothstep(0.0005, 0.008, density) * clamp(1.25 - density, 0.25, 1.0);
     let normal = vec3<f32>(bx, by, bz) / max(gradient, 1.0e-5);
     let sun_side = clamp(dot(-normal, look_rim_direction()), 0.0, 1.0);
-    return flank * thin * (0.30 + 0.70 * pow(sun_side, 1.5));
+    return flank * thin * (0.55 + 0.45 * pow(sun_side, 1.5));
 }
 
 fn cylinder_hit(
@@ -935,16 +935,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             } else {
                 density = look_smoke_density(sample_density(point));
             }
-            if (look.detail.x > 0.0 && density > 0.0) {
+            if (look_on() && look.detail.x > 0.0 && density > 0.0) {
                 let detail = detail_erosion(point, camera.jitter.w);
                 let strength = look.detail.x;
                 let thin = 1.0 - smoothstep(0.05, 0.55, density);
-                let erode = strength * (0.45 + 0.55 * thin);
-                let cut = smoothstep(0.42, 0.78, detail);
+                let erode = strength * (0.50 + 0.50 * thin);
+                let cut = smoothstep(0.34, 0.74, detail);
                 density = max(
                     0.0,
-                    density * (1.0 + 0.85 * erode * (detail - 0.5))
-                        - cut * erode * (0.35 + 0.55 * clamp(look.detail.w, 0.0, 1.0)),
+                    density * (1.0 + 1.25 * erode * (detail - 0.5))
+                        - cut * erode * (0.40 + 0.60 * clamp(look.detail.w, 0.0, 1.0)),
                 );
             }
             if (mode == 0u && look_render_fuel()) {
@@ -1010,9 +1010,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         lit = lit + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz));
                         lit = lit + look_environment(direction);
                         let rim_dir = look_rim_direction();
-                        let rim_phase = pow(max(dot(direction, rim_dir), 0.0), 5.0);
+                        let rim_phase = 0.22 + 0.78 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
                         let rim_edge = rim_edge_weight(point, density);
-                        lit = lit + look_rim() * (5.5 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
+                        lit = lit + look_rim() * (16.0 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
                     }
                     let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
@@ -1035,9 +1035,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         + look_key() * 0.9 * shadow
                         + look_environment(direction);
                     let rim_dir = look_rim_direction();
-                    let rim_phase = pow(max(dot(direction, rim_dir), 0.0), 5.0);
+                    let rim_phase = 0.22 + 0.78 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
                     let rim_edge = rim_edge_weight(point, density);
-                    lit = lit + look_rim() * (5.5 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
+                    lit = lit + look_rim() * (16.0 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
                     // Unlit mode keeps the albedo and drops every light term.
                     lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     var albedo = look_smoke_albedo(temperature, density);

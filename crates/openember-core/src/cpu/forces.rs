@@ -173,12 +173,12 @@ pub(crate) fn turbulence(
     for z in 0..dims.nz {
         for y in 0..dims.ny {
             let h = (y as f32 + 0.5) / ny;
-            let cross = 0.35 * h * (time * 0.28 + y as f32 * 0.09).sin();
+            let cross = 0.72 * h * (time * 0.34 + y as f32 * 0.11).sin();
             for x in 0..dims.nx {
                 let i = dims.index(x, y, z);
                 let n = noise[i];
                 let angle =
-                    0.85 * h * (time * 0.45 + h * 3.6 + x as f32 * 0.03 + z as f32 * 0.03).sin();
+                    1.65 * h * (time * 0.55 + h * 4.2 + x as f32 * 0.04 + z as f32 * 0.04).sin();
                 let (c, s) = (angle.cos(), angle.sin());
                 let sx = n[0] * c - n[2] * s + cross * n[1];
                 let sy = n[1] + 0.25 * h * s * n[0];

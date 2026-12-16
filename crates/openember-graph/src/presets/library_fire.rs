@@ -30,18 +30,18 @@ pub fn candle_document() -> Document {
 
 /// A ring of flame with a cool middle.
 pub fn campfire_ring_document() -> Document {
-    let shape = ShapeParams::torus(0.34, 0.05, [0.0, -0.90, 0.0])
-        .with_falloff(Falloff::radial(0.03))
-        .with_noise(0.025, 8.0, 17);
-    let source = emitter(&shape, 1.6, 2.2, [0.0, 1.0, 0.0], 1.2);
+    let shape = ShapeParams::torus(0.34, 0.038, [0.0, -0.90, 0.0])
+        .with_falloff(Falloff::radial(0.045))
+        .with_noise(0.065, 5.0, 17);
+    let source = emitter(&shape, 1.4, 2.0, [0.0, 0.85, 0.0], 1.1);
     let sim = SimulationParams {
-        buoyancy: 2.0,
-        vorticity_confinement: 2.0,
-        smoke_dissipation: 0.10,
-        temperature_dissipation: 0.5,
+        buoyancy: 1.6,
+        vorticity_confinement: 2.2,
+        smoke_dissipation: 0.12,
+        temperature_dissipation: 0.55,
         pressure_iterations: 18,
-        turbulence: 0.80,
-        confinement: 1.1,
+        turbulence: 1.05,
+        confinement: 1.0,
         ..base_sim()
     };
     build(
@@ -51,7 +51,7 @@ pub fn campfire_ring_document() -> Document {
         RenderParams {
             camera_radius: 2.8,
             camera_target: [0.0, -0.50, 0.0],
-            ..fire_look(1.3, 0.16, 1.1)
+            ..fire_look(0.82, 0.095, 1.0)
         },
         (45, 135),
     )

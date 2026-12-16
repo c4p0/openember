@@ -377,6 +377,10 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 /// moves the golden hash over the full block from `0xc7b59c44563a0490`
 /// (first 292 floats) to `0x47f39f3bb92fda42`; the old prefix hash is still checked
 /// below so the legacy 0.14.0 window stays frozen.
+///
+/// v0.22.0 phase 5 tunes the default detail rows from 0.34/3.2/0.65/0.55 to
+/// 0.48/2.4/0.70/0.70 so wisps read at full size, moving the full-block hash
+/// to `0x48a7b2e9b41e16c4`; the prefix hash stays `0xc7b59c44563a0490`.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
@@ -392,7 +396,7 @@ fn the_default_look_pack_matches_0_13_0() {
     };
     let hash = hash_pack(&pack);
     assert_eq!(
-        hash, 0x47f39f3bb92fda42,
+        hash, 0x48a7b2e9b41e16c4,
         "the default look pack moved away from the v0.22.0 phase 4 frame (hash {hash:#018x})"
     );
     assert_eq!(
@@ -488,13 +492,13 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
     assert_eq!(pack[363], 1.0, "rim on");
     assert_eq!(&pack[364..367], &look.rim_color);
     assert_eq!(pack[367], look.rim_intensity);
-    assert_eq!(&pack[368..372], &[0.34, 3.2, 0.65, 0.55]);
+    assert_eq!(&pack[368..372], &[0.48, 2.4, 0.70, 0.70]);
     // The legacy look keeps no stage, no rim and no detail erosion.
     let legacy = LookSettings::default().pack();
     assert_eq!(&legacy[352..354], &[0.0, 0.0]);
     assert_eq!(legacy[363], 0.0);
     assert_eq!(legacy[367], 0.0);
-    assert_eq!(legacy[368], 0.0);
+    assert_eq!(legacy[368], 0.48);
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,
