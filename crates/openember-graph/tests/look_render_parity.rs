@@ -2,9 +2,9 @@
 
 use openember_graph::params::RenderParams;
 
-/// The rows 0.13.0 added, with the value the renderer already draws. These
-/// match `openember_render::LookSettings::default()`, which this crate does
-/// not depend on.
+/// The rows 0.13.0 added, with the value the renderer draws. These match
+/// `openember_render::LookSettings::legacy()` except the phase 3 studio
+/// defaults: vignette 0.22, dithering 0.4 and shadow density clamp 0.8.
 fn expected_defaults() -> Vec<(&'static str, f32)> {
     vec![
         ("vibrance", 0.0),
@@ -14,8 +14,8 @@ fn expected_defaults() -> Vec<(&'static str, f32)> {
         ("vignette_width", 0.4),
         ("vignette_offset", 0.0),
         ("vignette_roundness", 1.0),
-        ("vignette_intensity", 0.0),
-        ("dithering", 0.0),
+        ("vignette_intensity", 0.22),
+        ("dithering", 0.4),
         ("style", 0.0),
         ("pixel_size", 8.0),
         ("quantize_levels", 8.0),
@@ -42,7 +42,7 @@ fn expected_defaults() -> Vec<(&'static str, f32)> {
         ("mv_inner_blur", 0.0),
         ("volumetric_shadow_intensity", 1.0),
         ("shapes_shadow_intensity", 1.0),
-        ("shadow_density_clamp", 0.0),
+        ("shadow_density_clamp", 0.8),
         ("smoke_shadow_density", 1.0),
         ("smoke_shadow_intensity", 1.0),
         ("flames_contribution", 0.0),

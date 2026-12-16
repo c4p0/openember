@@ -161,6 +161,26 @@ buffer was 335 MB and failed on lavapipe's 256 MB buffer limit. The timing is
 one headless `openember-cli render` run, simulation and image together, not a
 live viewport frame rate.
 
+## Studio stage and smoke material (0.22.0 phase 3)
+
+Device: software Vulkan through lavapipe, llvmpipe (LLVM 20.1.2, 256 bits),
+on `0zquxpm8yr`, an Intel Xeon E-2386G at 3.50 GHz with 4 vCPU. Release
+build. Each row is one headless `openember-cli render` run at 256³,
+1920×1080, 2 samples, including simulation and PNG write. Before is the
+phase 2 build; after is the phase 3 build with soot/smoke shading, 48-step
+self-shadow and multiple scattering, the stage, rim and ground march.
+
+| Scene | Frame | Before (phase 2) | After (phase 3) |
+| --- | --- | --- | --- |
+| `look_fire` | 45 | 223 s | 264 s |
+| `campfire_ring` | 40 | 198 s | 221 s |
+| `explosion_box` | 40 | 193 s | 221 s |
+| `dusk_plume` | 70 | 331 s | 356 s |
+
+These are software Vulkan timings on the named machine, not hardware GPU
+frame rates. Single runs on this shared VM vary; the 256³ tier and the extra
+shadow and rim steps make the phase 3 path slower in software.
+
 ## 256³ before and after (0.21.0)
 
 Device: llvmpipe (LLVM 17.0.6, 256 bits), software Vulkan through lavapipe, on

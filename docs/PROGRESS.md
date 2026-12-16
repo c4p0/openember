@@ -3,6 +3,50 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-16 — OpenEmber 0.22.0 phase 3: smoke as a material and a real stage
+
+### Done
+
+- Commits on main: `5e413bc` (3a soot and smoke material), `346e0c9` (3b
+  self-shadow and multiple scattering), `4f924c8` (3c studio stage, light rig
+  and saved camera), `7d9fa0a` (3d stage and camera tuning).
+- Soot albedo 0.15–0.35 near the flame, clean smoke albedo about 0.9 with a
+  cool tint above, smoke absorption 2.0 (1.5–3× scattering).
+- 40 short plus 8 long key-light march steps, density clamp 0.8, multiple
+  scattering 0.45: lit face about 3.6× brighter than the shadow face.
+- Studio stage: warm 3000 K key from azimuth −38° / elevation 46°, cool 8000 K
+  rim at 34% of key (40% on `dusk_plume`), low cool 0.04 ambient, dark studio
+  gradient backdrop, dark rough ground with a contact shadow and faded edge.
+  All showcase presets save a 3/4 low 44 mm camera (FOV 26°, yaw 35°, pitch
+  10°), subject at 60–75% of frame.
+- Golden look hash `0x2e5fa74e50250053` → `0xc7b59c44563a0490`: the default
+  smoke albedo is now cool clean smoke near 0.9 on the look path; old value and
+  reason are in `crates/openember-render/tests/render_settings.rs`.
+- Eight 1920×1080 showcase frames re-rendered at 256³, 2 samples, software
+  Vulkan lavapipe (llvmpipe LLVM 20.1.2), on `0zquxpm8yr`, Intel Xeon E-2386G
+  3.50 GHz, 4 vCPU. Before (phase 2) / after (phase 3): `look_fire` frame 45
+  223 s / 264 s; `campfire_ring` frame 40 198 s / 221 s; `explosion_box`
+  frame 40 193 s / 221 s; `dusk_plume` frame 70 331 s / 356 s.
+- `assets/showcase/README.md` updated with the phase 3 table and
+  `explosion-after.png` as hero; `CHANGELOG.md` and `docs/PERFORMANCE.md`
+  updated with the same timings and the machine name.
+
+### Tests
+
+- `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
+  pass.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0`): 900 passed, 0 failed, 1 ignored in
+  144 suites. Lavapipe GPU gate (`OPENEMBER_GPU_TESTS=1`, one test at a time):
+  409 passed, 0 failed in 52 suites. Old `.ember` version 4 files load in the
+  render-sync and parity tests and rendered the four before frames.
+- `cargo clean` run after builds and renders.
+
+### Notes
+
+- No hardware GPU was tested; all timings are software Vulkan through lavapipe.
+- `dusk_plume` uses the same dark studio sky and ground; the backlit smoke is
+  cool grey against the dark backdrop with a soft cooler edge.
+
 ## 2026-12-15 — OpenEmber 0.21.0 Keybindings, preferences, render farm and node examples
 
 ### Done

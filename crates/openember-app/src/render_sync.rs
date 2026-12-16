@@ -218,10 +218,10 @@ mod tests {
         assert_eq!(params.shadow_strength, 1.0);
         assert!(params.self_shadow);
         assert_eq!(params.self_shadow_strength, 1.0);
-        assert_eq!(params.smoke_absorption, 0.0);
+        assert_eq!(params.smoke_absorption, 2.0);
         assert!(params.scattering);
         assert_eq!(params.scatter_amount, 1.0);
-        assert_eq!(params.shadow_steps, 0);
+        assert_eq!(params.shadow_steps, 40);
         assert!(!params.emission_ramp_on);
         assert_eq!(params.emission_source, "temperature");
         assert_eq!(params.light_azimuth, DEFAULT_AZIMUTH);
@@ -350,8 +350,8 @@ mod tests {
         assert_eq!(params.vignette_width, 0.4);
         assert_eq!(params.vignette_offset, 0.0);
         assert_eq!(params.vignette_roundness, 1.0);
-        assert_eq!(params.vignette_intensity, 0.0);
-        assert_eq!(params.dithering, 0.0);
+        assert_eq!(params.vignette_intensity, 0.22);
+        assert_eq!(params.dithering, 0.4);
         assert_eq!(params.style, 0);
         assert_eq!(params.pixel_size, 8.0);
         assert_eq!(params.quantize_levels, 8.0);
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(params.mv_inner_blur, 0.0);
         assert_eq!(params.volumetric_shadow_intensity, 1.0);
         assert_eq!(params.shapes_shadow_intensity, 1.0);
-        assert_eq!(params.shadow_density_clamp, 0.0);
+        assert_eq!(params.shadow_density_clamp, 0.8);
         assert_eq!(params.smoke_shadow_density, 1.0);
         assert_eq!(params.smoke_shadow_intensity, 1.0);
         assert_eq!(params.flames_contribution, 0.0);

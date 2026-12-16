@@ -4,9 +4,9 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased]
 
-Phase 2 of the v0.22.0 look: shape and turbulence. `.ember` version 4 files
-still load; old files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their
-artist ramp.
+Phases 2 and 3 of the v0.22.0 look: shape and turbulence, then smoke as a
+material and a real studio stage. `.ember` version 4 files still load; old
+files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
 
 ### Changed
 
@@ -54,9 +54,46 @@ artist ramp.
   the artist default; the old value and the reason are recorded in the test.
 - **Look proof renders.** `assets/showcase/` holds 1920×1080 before/after
   pairs for `look_fire` (plume), `campfire_ring`, `explosion_box` and
-  `dusk_plume` (smoke lit from behind). The README names every file and uses
-  `plume-after.png` as the hero. Before frames come from v0.21.0 at 64³; after
-  frames use the 256³ render tier.
+  `dusk_plume` (smoke lit from behind). The README names every file and names
+  the strongest phase 3 frame as the hero. Before frames come from the phase 2
+  build at 256³; after frames use the phase 3 working tree at 256³.
+- **Soot and smoke material.** `LookSettings` gains `soot` and the smoke
+  shading now mixes a dark soot albedo of 0.15–0.35 near the flame with clean
+  smoke albedo near 0.9 and a cool tint above it. Absorption defaults to 2.0,
+  inside the LOOK SPEC 1.5–3× scattering range, so dense dirty smoke darkens
+  the core and the upper plume stays cooler grey.
+- **Self-shadow and multiple scattering.** The key-light march runs 40 short
+  steps plus 8 long coarse steps with a 0.8 density clamp. A 0.45
+  multiple-scattering term lifts the shadow floor so the lit face is about
+  3.6× brighter than the shadow face (LOOK SPEC 3–5×) and thick interiors go
+  dark grey instead of black.
+- **Studio stage, light rig and saved camera.** The fire look now carries a
+  3000 K warm key from above and behind one shoulder, an 8000 K cool rim at
+  34% of key (40% on `dusk_plume`), low cool 8000 K ambient, a dark studio
+  gradient backdrop and a dark rough ground with a contact shadow that fades
+  its far edge. Every showcase preset saves a 3/4 low camera (FOV 26°, about
+  44 mm, yaw 35°, pitch 10°) with the subject at 60–75% of the frame; no
+  default preset keeps the flat blue sky or beige plane.
+- **Golden look hash.** The legacy 292-float default pack moves from
+  `0x2e5fa74e50250053` to `0xc7b59c44563a0490` in step 3a because the default
+  smoke albedo is now cool clean smoke near 0.9 on the look path; the new
+  stage and rim rows are appended after the old block.
+
+### Tests
+
+- `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
+  pass.
+- Non-GPU suite: `OPENEMBER_GPU_TESTS=0 cargo test --all-targets` passed 900
+  tests in 144 suites, 0 failed, 1 ignored, including the old `.ember` version
+  4 load tests in `render_sync.rs` and `look_render_parity.rs`.
+- Lavapipe GPU gate: the app bin and all targets of `openember-gpu`,
+  `openember-render` and `openember-library` ran one test at a time with
+  `OPENEMBER_GPU_TESTS=1` on llvmpipe (LLVM 20.1.2, 256 bits), 409 passed, 0
+  failed, 52 suites.
+- The golden look hash test in `render_settings.rs` holds
+  `0xc7b59c44563a0490` for the first 292 floats; the old value
+  `0x2e5fa74e50250053` and the reason (clean cool smoke albedo default) are in
+  the test comment.
 
 ## [0.21.0] — 2026-12-15
 
