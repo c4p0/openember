@@ -361,30 +361,44 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 }
 
 /// The v0.14.0 default look packs exactly the floats v0.13.0 wrote, and the
-/// 0.15.0 rows are appended after them. The hash is FNV-1a over the bit
-/// patterns of the first 292 floats of `LookSettings::pack()`.
+/// 0.15.0 rows are appended after them. The golden hash is FNV-1a over the bit
+/// patterns of every float of `LookSettings::pack()`.
 ///
 /// v0.22.0 phase 1 moved the hash from `0x2307701e2c7e1cc0` to
 /// `0x2e5fa74e50250053`: the default ramp is now the LOOK SPEC blackbody
 /// ramp instead of the artist fire ramp, and the default hot-core bloom is
 /// 0.25 with threshold 1.2 instead of 0.10 with threshold 1.0.
 ///
-/// v0.22.0 phase 3 moved it to `0xc7b59c44563a0490`: the default smoke albedo
-/// is now the clean, cool smoke colour (0.88, 0.92, 0.96) instead of the old
-/// warm grey (0.66, 0.68, 0.72).
+/// v0.22.0 phase 3 moved the first-292-float hash to `0xc7b59c44563a0490`: the
+/// default smoke albedo is now the clean, cool smoke colour (0.88, 0.92, 0.96)
+/// instead of the old warm grey (0.66, 0.68, 0.72).
+///
+/// v0.22.0 phase 4 appends four detail erosion rows at floats 368..371 and
+/// moves the golden hash over the full block from `0xc7b59c44563a0490`
+/// (first 292 floats) to `0x47f39f3bb92fda42`; the old prefix hash is still checked
+/// below so the legacy 0.14.0 window stays frozen.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for value in &pack[..292] {
-        for byte in value.to_bits().to_le_bytes() {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    let hash_pack = |slice: &[f32]| {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        for value in slice {
+            for byte in value.to_bits().to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            }
         }
-    }
+        hash
+    };
+    let hash = hash_pack(&pack);
     assert_eq!(
-        hash, 0xc7b59c44563a0490,
-        "the default look pack moved away from the v0.22.0 phase 3 frame (hash {hash:#018x})"
+        hash, 0x47f39f3bb92fda42,
+        "the default look pack moved away from the v0.22.0 phase 4 frame (hash {hash:#018x})"
+    );
+    assert_eq!(
+        hash_pack(&pack[..292]),
+        0xc7b59c44563a0490,
+        "the v0.14.0 legacy block stays unchanged"
     );
     assert_eq!(pack[292], 0.0, "spot light starts off");
     assert_eq!(pack[299], 0.0, "spot light starts dark");
@@ -468,17 +482,19 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
     assert!(look.background_top.iter().sum::<f32>() < 0.6, "dark studio");
     // The stage and rig rows reach the end of the packed look block.
     let pack = look.pack();
-    assert_eq!(pack.len(), 368);
+    assert_eq!(pack.len(), 372);
     assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
     assert_eq!(&pack[356..360], &[0.12, 0.135, 0.16, 0.75]);
     assert_eq!(pack[363], 1.0, "rim on");
     assert_eq!(&pack[364..367], &look.rim_color);
     assert_eq!(pack[367], look.rim_intensity);
-    // The legacy look keeps no stage and no rim.
+    assert_eq!(&pack[368..372], &[0.34, 3.2, 0.65, 0.55]);
+    // The legacy look keeps no stage, no rim and no detail erosion.
     let legacy = LookSettings::default().pack();
     assert_eq!(&legacy[352..354], &[0.0, 0.0]);
     assert_eq!(legacy[363], 0.0);
     assert_eq!(legacy[367], 0.0);
+    assert_eq!(legacy[368], 0.0);
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,

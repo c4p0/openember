@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 368;
+pub const LOOK_FLOATS: usize = 372;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -437,6 +437,14 @@ pub struct LookSettings {
     pub rim_color: [f32; 3],
     /// Brightness of the cool rim light, 25 to 40 percent of the key.
     pub rim_intensity: f32,
+    /// Strength of the time-varying 4D detail erosion on smoke density.
+    pub detail_strength: f32,
+    /// Detail frequency in multiples of the base smoke frequency (2 to 4).
+    pub detail_scale: f32,
+    /// Animation speed of the detail noise in cycles per second.
+    pub detail_speed: f32,
+    /// How strongly the detail noise carves holes inside dense smoke.
+    pub detail_interior: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -734,6 +742,10 @@ impl LookSettings {
             rim_direction: [0.0, 1.0, 0.0],
             rim_color: [1.0; 3],
             rim_intensity: 0.0,
+            detail_strength: 0.0,
+            detail_scale: 3.0,
+            detail_speed: 0.6,
+            detail_interior: 0.5,
         }
     }
 
@@ -934,6 +946,10 @@ impl LookSettings {
             rim_direction: direction_from_angles(140.0, 28.0),
             rim_color: kelvin_color(8000.0),
             rim_intensity: 1.05 * 0.34,
+            detail_strength: 0.34,
+            detail_scale: 3.2,
+            detail_speed: 0.65,
+            detail_interior: 0.55,
         }
     }
 
@@ -1262,6 +1278,11 @@ impl LookSettings {
         out[363] = f32::from(u8::from(self.rim_on > 0));
         out[364..367].copy_from_slice(&self.rim_color);
         out[367] = self.rim_intensity.max(0.0);
+        // 0.22.0 phase 4c: time-varying detail erosion controls.
+        out[368] = self.detail_strength.max(0.0);
+        out[369] = self.detail_scale.clamp(2.0, 4.0);
+        out[370] = self.detail_speed.max(0.0);
+        out[371] = self.detail_interior.clamp(0.0, 1.0);
         out
     }
 }

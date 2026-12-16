@@ -1042,6 +1042,7 @@ impl GpuRunner {
 
     fn step(&mut self, frame: u32) -> Result<(), CliError> {
         let time = frame as f32 * self.sim.dt;
+        self.renderer.set_time(time);
         let fields = emitter_fields_over(
             self.grid,
             &self.emitters,

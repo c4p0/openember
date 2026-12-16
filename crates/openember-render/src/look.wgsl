@@ -145,6 +145,8 @@ struct Look {
     rim_dir: vec4<f32>,
     // rim colour rgb, rim intensity
     rim_colour: vec4<f32>,
+    // detail strength, frequency scale, animation speed, interior erosion
+    detail: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.

@@ -99,6 +99,43 @@ fn sample_density(position: vec3<f32>) -> f32 {
     return look_remap(density_at(point)) * camera.sky.z;
 }
 
+// A cheap 4D detail noise built from two scrolling 2D value slices. The
+// height term mixes the slices so the wisps stay coherent in 3D while the
+// time shift makes them move and tear at 2 to 4 times the base frequency.
+fn detail_hash(p: vec2<i32>) -> f32 {
+    var h = u32(p.x) * 374761393u ^ u32(p.y) * 668265263u;
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h = h ^ (h >> 16u);
+    return f32(h & 16777215u) / 16777215.0;
+}
+
+fn detail_value(p: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = detail_hash(i);
+    let b = detail_hash(i + vec2<i32>(1, 0));
+    let c = detail_hash(i + vec2<i32>(0, 1));
+    let d = detail_hash(i + vec2<i32>(1, 1));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn detail_erosion(point: vec3<f32>, time: f32) -> f32 {
+    let cell = max(camera.grid_size.w, 1.0e-4);
+    let scale = clamp(look.detail.y, 2.0, 4.0);
+    let q = point / (cell * 6.5) * scale;
+    let shift = time * look.detail.z;
+    let a = detail_value(vec2<f32>(
+        q.x + q.y * 0.63 + shift * 0.37,
+        q.z + q.y * 0.31 + shift * 0.19,
+    ));
+    let b = detail_value(vec2<f32>(
+        q.x - q.y * 0.41 - shift * 0.23 + 19.1,
+        q.z + q.y * 0.57 + shift * 0.29 + 7.7,
+    ));
+    return 0.5 * (a + b);
+}
+
 fn sample_temperature(position: vec3<f32>) -> f32 {
     let point = look_volume_point(position);
     return blurred_temperature(point);
@@ -897,6 +934,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 point = point + spread * 0.25;
             } else {
                 density = look_smoke_density(sample_density(point));
+            }
+            if (look.detail.x > 0.0 && density > 0.0) {
+                let detail = detail_erosion(point, camera.jitter.w);
+                let strength = look.detail.x;
+                let thin = 1.0 - smoothstep(0.05, 0.55, density);
+                let erode = strength * (0.45 + 0.55 * thin);
+                let cut = smoothstep(0.42, 0.78, detail);
+                density = max(
+                    0.0,
+                    density * (1.0 + 0.85 * erode * (detail - 0.5))
+                        - cut * erode * (0.35 + 0.55 * clamp(look.detail.w, 0.0, 1.0)),
+                );
             }
             if (mode == 0u && look_render_fuel()) {
                 let fuel = look_fuel_density(sample_fuel_field(point));
