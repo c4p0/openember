@@ -25,8 +25,8 @@ use openember_graph::{
 use openember_io::export::exr::write_exr_rgba_with_depth;
 use openember_io::{density_front, write_rgba_png, write_vdb};
 use openember_render::{
-    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, ramp_by_name, ramp_is_blackbody,
-    render_frame_to_buffer,
+    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, direction_from_angles,
+    kelvin_color, ramp_by_name, ramp_is_blackbody, render_frame_to_buffer,
 };
 use serde_json::{Value, json};
 
@@ -43,8 +43,6 @@ const DEFAULT_SAMPLES: u32 = 8;
 const DEFAULT_BIT_DEPTH: u32 = 32;
 const DEFAULT_FOV: f32 = 42.0;
 const MAX_FRAMES: usize = 100_000;
-const DEFAULT_AZIMUTH: f32 = -52.0;
-const DEFAULT_ELEVATION: f32 = 55.0;
 
 /// PNG pixels and, for EXR, linear float pixels.
 type ImagePixels = (Option<Vec<u8>>, Option<Vec<f32>>);
@@ -1006,6 +1004,11 @@ impl GpuRunner {
         let mut look = look_from(&compiled.render);
         look.pass = pass.id();
         look.quality = 1;
+        // Camera keys of a sequence or job drive the camera, so the saved
+        // showcase camera steps aside for them.
+        if !config.camera.is_empty() {
+            look.camera_look_on = 0;
+        }
         let render = RenderSettings {
             exposure: compiled.render.exposure,
             white_point: 8.0,
@@ -1276,10 +1279,28 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
-    if params.light_azimuth != DEFAULT_AZIMUTH || params.light_elevation != DEFAULT_ELEVATION {
-        look.key_direction =
-            openember_render::direction_from_angles(params.light_azimuth, params.light_elevation);
-    }
+    look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
+    look.key_color = kelvin_color(params.key_temperature);
+    look.ambient = params.ambient_light.max(0.0);
+    look.ambient_color = kelvin_color(8000.0);
+    look.rim_on = u32::from(params.rim_on);
+    look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
+    look.rim_color = kelvin_color(params.rim_temperature);
+    look.rim_intensity = look.key_intensity * params.rim_ratio.max(0.0);
+    look.stage_on = u32::from(params.stage_on);
+    look.stage_ground_on = u32::from(params.stage_ground);
+    look.stage_ground_color = params.stage_ground_color;
+    look.stage_ground_roughness = params.stage_ground_roughness;
+    look.stage_contact_shadow = params.stage_contact_shadow;
+    look.stage_environment = params.stage_environment;
+    // The saved 3/4 low showcase camera for headless renders.
+    look.camera_look_on = u32::from(params.camera_on);
+    look.camera_look_at = params.camera_target;
+    look.camera_look_fov = params.camera_fov;
+    look.camera_look_space = 1;
+    look.camera_look_radius = params.camera_radius.max(0.05);
+    look.camera_look_yaw = params.camera_yaw;
+    look.camera_look_pitch = params.camera_pitch;
     look.quality = 1;
     look.vibrance = params.vibrance;
     look.brightness = params.brightness;

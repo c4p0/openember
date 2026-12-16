@@ -22,7 +22,7 @@ pub mod sprites;
 pub use look::{
     LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, blackbody_color, blackbody_ramp,
     bloom_weight, direction_from_angles, ember_ramp, emission_at, emission_stops, fire_ramp,
-    primary_steps, ramp_by_name, ramp_is_blackbody, sky_colour, smoke_ramp,
+    kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody, sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;

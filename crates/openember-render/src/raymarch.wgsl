@@ -283,6 +283,29 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     return near * far;
 }
 
+// A short march from a sample toward the cool rim light, so the edge of the
+// smoke that faces the rim lights up while the rest stays in shadow.
+fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
+    if (!look_rim_on()) {
+        return 0.0;
+    }
+    let rim = look_rim_direction();
+    let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
+    let steps = 8;
+    let step_length = extent / f32(steps) * 0.75;
+    var point = position + rim * step_length * (0.35 + 0.55 * jitter);
+    var optical = 0.0;
+    for (var i = 0; i < steps; i = i + 1) {
+        if (any(point < camera.bounds_min.xyz) || any(point > camera.bounds_max.xyz)) {
+            break;
+        }
+        optical = optical
+            + look_march_density(sample_density(point)) * (1.0 + look_absorption() * 0.6);
+        point = point + rim * step_length;
+    }
+    return exp(-optical * step_length * camera.settings.y * 0.75);
+}
+
 fn cylinder_hit(
     origin: vec3<f32>,
     direction: vec3<f32>,
@@ -535,6 +558,42 @@ fn iso_surface(origin: vec3<f32>, direction: vec3<f32>, start: f32, end: f32) ->
     return -1.0;
 }
 
+// The dark, rough studio floor: key light, cool rim, environment gradient and
+// the soft contact shadow of the volume. It fades into the backdrop before the
+// horizon, so neither the plane edge nor the shadow edge is visible.
+fn stage_floor_colour(
+    point: vec3<f32>,
+    direction: vec3<f32>,
+    plane_t: f32,
+    sky: vec3<f32>,
+    view_uv: vec2<f32>,
+    bounds_min: vec3<f32>,
+    bounds_max: vec3<f32>,
+) -> vec3<f32> {
+    let extent = length(bounds_max - bounds_min);
+    let center = (bounds_min + bounds_max) * 0.5;
+    let half_xz = max((bounds_max.xz - bounds_min.xz) * 0.5, vec2<f32>(1.0e-4));
+    let footprint = length((point.xz - center.xz) / half_xz);
+    let inside = 1.0 - smoothstep(0.55, 1.45, footprint);
+    let sampled = textureSampleLevel(shadow_map, volume_sampler, view_uv, 0.0).r;
+    let solid = solid_shadow(point);
+    let contact = 1.0 - look_stage_contact() * (1.0 - sampled) * inside;
+    let visibility = clamp(contact * (0.72 + 0.28 * solid), 0.0, 1.0);
+    let rough = look_stage_roughness();
+    let diffuse = 1.0 - 0.55 * rough;
+    let key_lambert = max(normalize(camera.light_direction.xyz).y, 0.0);
+    let rim_lambert = max(look_rim_direction().y, 0.0);
+    let key_term = look_key() * (key_lambert * diffuse * visibility);
+    let rim_term = look_rim() * (rim_lambert * diffuse * (0.45 + 0.55 * visibility));
+    let ambient = look_ambient() + look_environment(vec3<f32>(0.0, 1.0, 0.0));
+    let fire = look_light_at(point, center, extent) * (0.5 + 0.5 * visibility);
+    let grain = 0.86 + 0.14 * sky_hash(vec3<f32>(point.xz * 11.0, 0.0));
+    let colour = look_stage_ground_colour() * grain * (ambient + key_term + rim_term + fire);
+    let grazing = 1.0 - smoothstep(0.0, 0.16, abs(direction.y));
+    let far = smoothstep(extent * 1.8, extent * 4.2, plane_t);
+    return mix(sky, colour, 1.0 - max(grazing, far));
+}
+
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var ndc = vec2<f32>(input.uv.x * 2.0 - 1.0, 1.0 - input.uv.y * 2.0);
@@ -606,6 +665,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             ground_color = floor_color;
         }
     } else if ((mode < 5u || mode == 8u)
+        && look_on()
+        && look_stage_ground_on()
+        && abs(direction.y) > 1.0e-4) {
+        let plane_t = (bounds_min.y - origin.y) / direction.y;
+        if (plane_t > NEAR_PLANE) {
+            let plane_point = origin + direction * plane_t;
+            ground_color = stage_floor_colour(
+                plane_point,
+                direction,
+                plane_t,
+                sky,
+                input.uv,
+                bounds_min,
+                bounds_max,
+            );
+        }
+    } else if ((mode < 5u || mode == 8u)
+        && !look_on()
         && look.sky_top.w <= 0.0
         && abs(direction.y) > 1.0e-4) {
         let plane_t = (bounds_min.y - origin.y) / direction.y;
@@ -841,6 +918,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     if (look_on()) {
                         lit = lit + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz));
+                        lit = lit + look_environment(direction);
+                        let rim_dir = look_rim_direction();
+                        let rim_phase = 0.55 + 0.45 * max(dot(direction, rim_dir), 0.0);
+                        lit = lit + look_rim() * (0.9 * rim_transmittance(point, jitter) * rim_phase);
                     }
                     let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
@@ -858,12 +939,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // falloff at this sample, so a light inside a cloud lights
                     // the cloud around it and not the front face.
                     let ramp = look_colour_at(temperature, density, point);
+                    var lit = look_ambient()
+                        + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz))
+                        + look_key() * 0.9 * shadow
+                        + look_environment(direction);
+                    let rim_dir = look_rim_direction();
+                    let rim_phase = 0.55 + 0.45 * max(dot(direction, rim_dir), 0.0);
+                    lit = lit + look_rim() * (0.9 * rim_transmittance(point, jitter) * rim_phase);
                     // Unlit mode keeps the albedo and drops every light term.
-                    let lit = select(
-                        look_ambient() + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz)) + look_key() * 0.9 * shadow,
-                        vec3<f32>(1.0),
-                        camera.sky.w > 0.5,
-                    );
+                    lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     var albedo = look_smoke_albedo(temperature, density);
                     if (look.smoke_b.y > 0.5) {
                         // Smoke colour overrides the grey albedo.

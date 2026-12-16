@@ -137,6 +137,14 @@ struct Look {
     soot: vec4<f32>,
     // multiple scattering, unused, unused, unused
     shade_ms: vec4<f32>,
+    // stage on, ground on, ground roughness, contact shadow
+    stage_a: vec4<f32>,
+    // ground colour rgb, environment strength
+    stage_ground: vec4<f32>,
+    // rim direction xyz, rim on
+    rim_dir: vec4<f32>,
+    // rim colour rgb, rim intensity
+    rim_colour: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -697,8 +705,78 @@ fn look_light_at(point: vec3<f32>, center: vec3<f32>, extent: f32) -> vec3<f32> 
     return sum + look_spot_at(point, center, extent);
 }
 
+// ---- Studio stage and light rig (0.22.0 phase 3c) ----
+
+fn look_stage_on() -> bool {
+    return look_on() && look.stage_a.x > 0.5;
+}
+
+fn look_stage_ground_on() -> bool {
+    return look_stage_on() && look.stage_a.y > 0.5;
+}
+
+fn look_stage_roughness() -> f32 {
+    return clamp(look.stage_a.z, 0.0, 1.0);
+}
+
+fn look_stage_contact() -> f32 {
+    return clamp(look.stage_a.w, 0.0, 1.0);
+}
+
+fn look_stage_ground_colour() -> vec3<f32> {
+    return look.stage_ground.rgb;
+}
+
+fn look_stage_environment() -> f32 {
+    return max(look.stage_ground.a, 0.0);
+}
+
+fn look_rim_on() -> bool {
+    return look_on() && look.rim_dir.w > 0.5;
+}
+
+fn look_rim_direction() -> vec3<f32> {
+    let length_sq = dot(look.rim_dir.xyz, look.rim_dir.xyz);
+    if (length_sq < 1.0e-8) {
+        return normalize(vec3<f32>(0.55, 0.45, -0.70));
+    }
+    return look.rim_dir.xyz / sqrt(length_sq);
+}
+
+fn look_rim() -> vec3<f32> {
+    if (!look_rim_on()) {
+        return vec3<f32>(0.0);
+    }
+    return look.rim_colour.rgb * max(look.rim_colour.a, 0.0);
+}
+
+// A low cool environment gradient over the stage. It uses the dark studio
+// backdrop colours so the fill agrees with the set around the smoke.
+fn look_environment(direction: vec3<f32>) -> vec3<f32> {
+    if (!look_stage_on()) {
+        return vec3<f32>(0.0);
+    }
+    let t = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+    let gradient = mix(look.bottom.rgb, look.top.rgb, smoothstep(0.15, 1.0, t));
+    let cool = look.ambient.rgb * 0.012;
+    return (gradient * 2.2 + cool) * look_stage_environment();
+}
+
+// A dark studio backdrop with a soft cool halo around the centre of the set.
+// No bright sky band, no horizon line and no plane edge.
+fn look_stage_backdrop(direction: vec3<f32>) -> vec3<f32> {
+    let t = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+    let base = mix(look.bottom.rgb, look.top.rgb, smoothstep(0.25, 1.0, t));
+    let ring = exp(-pow((t - 0.48) * 3.0, 2.0));
+    let centre = exp(-pow(length(direction.xz) * 1.15, 4.0));
+    return base + look.top.rgb * (ring * centre * 0.85);
+}
+
 fn look_background(direction: vec3<f32>) -> vec3<f32> {
     if (look.flags.z > 0.5) {
+        if (look_stage_on()) {
+            return look_stage_backdrop(direction);
+        }
         return mix(look.bottom.xyz, look.top.xyz, clamp(direction.y * 0.5 + 0.5, 0.0, 1.0));
     }
     return look.bottom.xyz;

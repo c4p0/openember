@@ -7,7 +7,7 @@
 
 use openember_render::{
     LookSettings, blackbody_color, blackbody_ramp, emission_at, emission_stops, fire_ramp,
-    primary_steps, ramp_by_name, ramp_is_blackbody,
+    kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody,
 };
 
 fn transmissions() -> Vec<f32> {
@@ -320,12 +320,22 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
     // and the fire look pack the same new floats.
     let packed_default = look.pack();
     let packed_fire = fire.pack();
-    // The new look clamps the light march density (index 226); every other
-    // row of the 0.13.0 block still matches between the legacy and fire looks.
+    // The new look adds a light vignette and dithering (195, 196) and clamps
+    // the light march density (226); every other row of the 0.13.0 block still
+    // matches between the legacy and fire looks.
     for index in 188..292 {
         if index == 226 {
             assert_eq!(packed_default[index], 0.0, "legacy keeps no density clamp");
             assert_eq!(packed_fire[index], 0.8, "the fire look clamps at 0.8");
+        } else if index == 195 {
+            assert_eq!(packed_default[index], 0.0, "legacy has no vignette");
+            assert_eq!(
+                packed_fire[index], 0.22,
+                "the fire look adds a light vignette"
+            );
+        } else if index == 196 {
+            assert_eq!(packed_default[index], 0.0, "legacy has no dithering");
+            assert_eq!(packed_fire[index], 0.4, "the fire look dithers");
         } else {
             assert_eq!(
                 packed_default[index], packed_fire[index],
@@ -422,6 +432,53 @@ fn multiple_scattering_keeps_the_lit_face_three_to_five_times_brighter() {
     let legacy = LookSettings::legacy();
     assert_eq!(legacy.ms_lift(0.0), 0.0);
     assert_eq!(legacy.ms_lift(0.5), 0.5);
+}
+
+#[test]
+fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
+    let look = LookSettings::fire();
+    assert_eq!(look.stage_on, 1);
+    assert_eq!(look.stage_ground_on, 1);
+    assert_eq!(look.rim_on, 1);
+    assert!(look.stage_environment > 0.0 && look.stage_environment <= 1.0);
+    assert!(look.stage_contact_shadow > 0.0);
+    let ratio = look.rim_intensity / look.key_intensity;
+    assert!(
+        (0.25..=0.40).contains(&ratio),
+        "rim is {ratio} of the key, expected 25 to 40 percent"
+    );
+    let warm = kelvin_color(3000.0);
+    assert!(
+        warm[0] > warm[2] * 2.0 && warm[1] > warm[2],
+        "3000 K key is warm: {warm:?}"
+    );
+    let cool = kelvin_color(7500.0);
+    assert!(
+        cool[2] > cool[0] && cool[2] >= cool[1],
+        "7500 K rim is cool: {cool:?}"
+    );
+    assert_eq!(look.key_color, kelvin_color(3000.0));
+    assert_eq!(look.rim_color, kelvin_color(7500.0));
+    assert_eq!(look.ambient_color, kelvin_color(8000.0));
+    assert!(look.ambient <= 0.08, "ambient stays low");
+    assert!(
+        look.background_top[2] > look.background_top[0],
+        "cool studio top"
+    );
+    assert!(look.background_top.iter().sum::<f32>() < 0.1, "dark studio");
+    // The stage and rig rows reach the end of the packed look block.
+    let pack = look.pack();
+    assert_eq!(pack.len(), 368);
+    assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
+    assert_eq!(&pack[356..360], &[0.055, 0.054, 0.058, 0.75]);
+    assert_eq!(pack[363], 1.0, "rim on");
+    assert_eq!(&pack[364..367], &look.rim_color);
+    assert_eq!(pack[367], look.rim_intensity);
+    // The legacy look keeps no stage and no rim.
+    let legacy = LookSettings::default().pack();
+    assert_eq!(&legacy[352..354], &[0.0, 0.0]);
+    assert_eq!(legacy[363], 0.0);
+    assert_eq!(legacy[367], 0.0);
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,

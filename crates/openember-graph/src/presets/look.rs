@@ -70,8 +70,10 @@ pub fn look_fire_document() -> Document {
         bloom_strength: 0.25,
         bloom_threshold: 1.2,
         background: "gradient".to_string(),
-        background_top: [0.05, 0.04, 0.06],
-        background_bottom: [0.02, 0.02, 0.03],
+        background_top: [0.007, 0.010, 0.016],
+        background_bottom: [0.002, 0.003, 0.005],
+        camera_radius: 4.8,
+        camera_target: [0.0, -0.04, 0.0],
         lights: vec![LightParams {
             position: [0.0, -0.4, 0.0],
             radius: 0.8,

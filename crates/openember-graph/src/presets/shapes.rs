@@ -29,7 +29,6 @@ fn render(exposure: f32, emission: f32, ramp: f32) -> RenderParams {
     RenderParams {
         blackbody_ramp_position: ramp,
         emission_strength: emission,
-        ambient_light: 0.0,
         exposure,
         ..RenderParams::default()
     }

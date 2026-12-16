@@ -38,7 +38,6 @@ pub(crate) fn fire_look(exposure: f32, emission: f32, ramp: f32) -> RenderParams
         blackbody_ramp_position: ramp,
         emission_strength: emission,
         exposure,
-        ambient_light: 0.0,
         ..RenderParams::default()
     }
 }
@@ -53,7 +52,6 @@ pub(crate) fn smoke_look(exposure: f32, top: [f32; 3], bottom: [f32; 3]) -> Rend
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
         exposure: exposure * 1.4,
-        ambient_light: 0.0,
         background: "gradient".to_string(),
         background_top: [
             0.012 + top[0] * 0.05,

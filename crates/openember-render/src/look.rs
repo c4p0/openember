@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 352;
+pub const LOOK_FLOATS: usize = 368;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -416,6 +416,27 @@ pub struct LookSettings {
     pub soot_strength: f32,
     /// Light that scattered more than once, lifting the shadowed interior.
     pub multiple_scattering: f32,
+    // ---- 0.22.0 phase 3c: studio stage and rim light ----
+    /// Set draws the dark studio backdrop and lights the stage ground.
+    pub stage_on: u32,
+    /// Set draws the dark rough stage ground with its contact shadow.
+    pub stage_ground_on: u32,
+    /// Colour of the stage ground.
+    pub stage_ground_color: [f32; 3],
+    /// 0 is a mirror, 1 is fully matte.
+    pub stage_ground_roughness: f32,
+    /// How strongly the volume darkens the stage ground, 0 to 1.
+    pub stage_contact_shadow: f32,
+    /// Strength of the cool environment gradient, 0 turns it off.
+    pub stage_environment: f32,
+    /// Set turns the cool rim light on.
+    pub rim_on: u32,
+    /// Direction toward the cool rim light, normalised when packed.
+    pub rim_direction: [f32; 3],
+    /// Colour of the cool rim light.
+    pub rim_color: [f32; 3],
+    /// Brightness of the cool rim light, 25 to 40 percent of the key.
+    pub rim_intensity: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -436,6 +457,45 @@ pub fn emission_stops() -> [[f32; 4]; RAMP_POINTS] {
         [1.0, 0.28, 0.05, 0.35],
         [1.0, 0.62, 0.18, 0.70],
         [1.0, 0.95, 0.85, 1.0],
+    ]
+}
+
+/// The linear sRGB colour of a blackbody light at `kelvin`, normalised so the
+/// brightest channel is one. Warm 2200 to 3200 K keys and cool 6500 to 8000 K
+/// rims use this.
+pub fn kelvin_color(kelvin: f32) -> [f32; 3] {
+    let t = (kelvin.clamp(1000.0, 40000.0) / 100.0) as f64;
+    let red = if t <= 66.0 {
+        255.0
+    } else {
+        (329.698_727_446 * (t - 60.0).powf(-0.133_204_759_2)).clamp(0.0, 255.0)
+    };
+    let green = if t <= 66.0 {
+        (99.470_802_586_1 * t.ln() - 161.119_568_166_1).clamp(0.0, 255.0)
+    } else {
+        (288.122_169_528_3 * (t - 60.0).powf(-0.075_514_849_2)).clamp(0.0, 255.0)
+    };
+    let blue = if t >= 66.0 {
+        255.0
+    } else if t <= 19.0 {
+        0.0
+    } else {
+        (138.517_731_223_1 * (t - 10.0).ln() - 305.044_792_730_7).clamp(0.0, 255.0)
+    };
+    let linear = |channel: f64| {
+        let value = channel / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let rgb = [linear(red), linear(green), linear(blue)];
+    let max = rgb[0].max(rgb[1]).max(rgb[2]).max(1.0e-4);
+    [
+        (rgb[0] / max) as f32,
+        (rgb[1] / max) as f32,
+        (rgb[2] / max) as f32,
     ]
 }
 
@@ -664,10 +724,20 @@ impl LookSettings {
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.0,
+            stage_on: 0,
+            stage_ground_on: 0,
+            stage_ground_color: [0.055, 0.054, 0.058],
+            stage_ground_roughness: 0.84,
+            stage_contact_shadow: 0.85,
+            stage_environment: 0.0,
+            rim_on: 0,
+            rim_direction: [0.0, 1.0, 0.0],
+            rim_color: [1.0; 3],
+            rim_intensity: 0.0,
         }
     }
 
-    /// The new look with the fire ramp and a gradient background.
+    /// The new look with the fire ramp, the studio stage and its light rig.
     pub fn fire() -> Self {
         Self {
             enabled: true,
@@ -681,8 +751,8 @@ impl LookSettings {
             dof_focus: 1.0,
             dof_strength: 0.0,
             background: 1,
-            background_top: [0.02, 0.03, 0.05],
-            background_bottom: [0.09, 0.07, 0.06],
+            background_top: [0.007, 0.010, 0.016],
+            background_bottom: [0.002, 0.003, 0.005],
             lights: [LookLight::OFF; MAX_LIGHTS],
             quality: 1,
             pass: 0,
@@ -692,9 +762,9 @@ impl LookSettings {
             shade_gain: 1.4,
             ramp_source: 0,
             ramp_scale: 1.0,
-            key_direction: DEFAULT_KEY,
+            key_direction: direction_from_angles(-38.0, 46.0),
             key_intensity: 1.05,
-            ambient: 0.14,
+            ambient: 0.04,
             curve: [
                 [0.0, 0.0],
                 [1.0 / 3.0, 1.0 / 3.0],
@@ -703,8 +773,8 @@ impl LookSettings {
             ],
             curve_on: 0,
             contrast: 1.0,
-            key_color: [1.0; 3],
-            ambient_color: [1.0; 3],
+            key_color: kelvin_color(3000.0),
+            ambient_color: kelvin_color(8000.0),
             sky_top: [0.05, 0.09, 0.20],
             sky_horizon: [0.42, 0.30, 0.32],
             sky_bottom: [0.03, 0.03, 0.05],
@@ -754,8 +824,8 @@ impl LookSettings {
             vignette_width: 0.4,
             vignette_offset: 0.0,
             vignette_roundness: 1.0,
-            vignette_intensity: 0.0,
-            dithering: 0.0,
+            vignette_intensity: 0.22,
+            dithering: 0.4,
             style: 0,
             pixel_size: 8.0,
             quantize_levels: 8.0,
@@ -854,6 +924,16 @@ impl LookSettings {
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.45,
+            stage_on: 1,
+            stage_ground_on: 1,
+            stage_ground_color: [0.055, 0.054, 0.058],
+            stage_ground_roughness: 0.84,
+            stage_contact_shadow: 0.85,
+            stage_environment: 0.75,
+            rim_on: 1,
+            rim_direction: direction_from_angles(140.0, 28.0),
+            rim_color: kelvin_color(7500.0),
+            rim_intensity: 1.05 * 0.34,
         }
     }
 
@@ -1164,6 +1244,24 @@ impl LookSettings {
         out[347] = self.soot_strength.clamp(0.0, 1.0);
         // 0.22.0 phase 3b: multiple scattering, in the first lane of its vec4.
         out[348] = self.multiple_scattering.clamp(0.0, 1.0);
+        // 0.22.0 phase 3c: stage controls, ground and rim.
+        out[352] = f32::from(u8::from(self.stage_on > 0));
+        out[353] = f32::from(u8::from(self.stage_ground_on > 0));
+        out[354] = self.stage_ground_roughness.clamp(0.0, 1.0);
+        out[355] = self.stage_contact_shadow.clamp(0.0, 1.0);
+        out[356..359].copy_from_slice(&self.stage_ground_color);
+        out[359] = self.stage_environment.max(0.0);
+        let rim_length = (self.rim_direction[0] * self.rim_direction[0]
+            + self.rim_direction[1] * self.rim_direction[1]
+            + self.rim_direction[2] * self.rim_direction[2])
+            .sqrt()
+            .max(1.0e-4);
+        out[360] = self.rim_direction[0] / rim_length;
+        out[361] = self.rim_direction[1] / rim_length;
+        out[362] = self.rim_direction[2] / rim_length;
+        out[363] = f32::from(u8::from(self.rim_on > 0));
+        out[364..367].copy_from_slice(&self.rim_color);
+        out[367] = self.rim_intensity.max(0.0);
         out
     }
 }

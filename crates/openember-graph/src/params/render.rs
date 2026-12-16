@@ -212,6 +212,44 @@ pub struct RenderParams {
     pub smoke_min_limit: f32,
     pub smoke_density_clamp: f32,
     pub smoke_density_scale: f32,
+    // ---- 0.22.0 phase 3: stage, light rig and saved showcase camera ----
+    /// Blackbody temperature of the warm key light, in kelvin.
+    pub key_temperature: f32,
+    /// True turns the cool rim light on.
+    pub rim_on: bool,
+    /// Angle around the up axis of the rim light, in degrees.
+    pub rim_azimuth: f32,
+    /// Angle of the rim light above the ground, in degrees.
+    pub rim_elevation: f32,
+    /// Blackbody temperature of the cool rim light, in kelvin.
+    pub rim_temperature: f32,
+    /// Rim brightness as a fraction of the key brightness.
+    pub rim_ratio: f32,
+    /// True draws the dark studio backdrop and stage lighting.
+    pub stage_on: bool,
+    /// True draws the dark rough stage ground with its contact shadow.
+    pub stage_ground: bool,
+    /// Colour of the stage ground.
+    pub stage_ground_color: [f32; 3],
+    /// 0 mirror, 1 fully matte.
+    pub stage_ground_roughness: f32,
+    /// How strongly the volume darkens the stage ground.
+    pub stage_contact_shadow: f32,
+    /// Strength of the cool environment gradient.
+    pub stage_environment: f32,
+    /// True uses the saved 3/4 low showcase camera in the CLI render.
+    pub camera_on: bool,
+    /// Yaw of the saved camera around the subject, in degrees.
+    pub camera_yaw: f32,
+    /// Pitch of the saved camera above the subject, in degrees.
+    pub camera_pitch: f32,
+    /// Distance from the subject to the saved camera, in metres.
+    pub camera_radius: f32,
+    /// Vertical field of view of the saved camera, in degrees. 26 degrees is
+    /// about a 44 mm lens on a 36 mm sensor at 16:9.
+    pub camera_fov: f32,
+    /// Focus point of the saved camera, in metres from the box centre.
+    pub camera_target: [f32; 3],
 }
 
 impl Default for RenderParams {
@@ -220,7 +258,7 @@ impl Default for RenderParams {
             render_resolution: 256,
             blackbody_ramp_position: 1.6,
             emission_strength: 0.0,
-            ambient_light: 0.0,
+            ambient_light: 0.04,
             exposure: 1.2,
             ramp: "blackbody".to_string(),
             tonemap: "aces".to_string(),
@@ -229,9 +267,9 @@ impl Default for RenderParams {
             bloom_threshold: 1.2,
             dof_focus: 1.0,
             dof_strength: 0.0,
-            background: "flat".to_string(),
-            background_top: [0.02, 0.03, 0.05],
-            background_bottom: [0.05, 0.05, 0.06],
+            background: "gradient".to_string(),
+            background_top: [0.007, 0.010, 0.016],
+            background_bottom: [0.002, 0.003, 0.005],
             lights: Vec::new(),
             grade: "look".to_string(),
             pass: "beauty".to_string(),
@@ -253,8 +291,8 @@ impl Default for RenderParams {
                 [1.0, 0.62, 0.18, 0.70],
                 [1.0, 0.95, 0.85, 1.0],
             ],
-            light_azimuth: -52.0,
-            light_elevation: 55.0,
+            light_azimuth: -38.0,
+            light_elevation: 46.0,
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -262,8 +300,8 @@ impl Default for RenderParams {
             vignette_width: 0.4,
             vignette_offset: 0.0,
             vignette_roundness: 1.0,
-            vignette_intensity: 0.0,
-            dithering: 0.0,
+            vignette_intensity: 0.22,
+            dithering: 0.4,
             style: 0,
             pixel_size: 8.0,
             quantize_levels: 8.0,
@@ -339,6 +377,24 @@ impl Default for RenderParams {
             smoke_min_limit: 0.0,
             smoke_density_clamp: 0.0,
             smoke_density_scale: 1.0,
+            key_temperature: 3000.0,
+            rim_on: true,
+            rim_azimuth: 140.0,
+            rim_elevation: 28.0,
+            rim_temperature: 7500.0,
+            rim_ratio: 0.34,
+            stage_on: true,
+            stage_ground: true,
+            stage_ground_color: [0.055, 0.054, 0.058],
+            stage_ground_roughness: 0.84,
+            stage_contact_shadow: 0.85,
+            stage_environment: 0.75,
+            camera_on: true,
+            camera_yaw: 35.0,
+            camera_pitch: 10.0,
+            camera_radius: 4.6,
+            camera_fov: 26.0,
+            camera_target: [0.0, -0.08, 0.0],
         }
     }
 }

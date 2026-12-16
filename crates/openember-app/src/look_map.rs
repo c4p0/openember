@@ -1,12 +1,15 @@
 //! Turns the Render node's settings into the renderer's look.
 
 use openember_graph::params::RenderParams;
-use openember_render::{LookLight, LookSettings, Pass, ramp_by_name, ramp_is_blackbody};
+use openember_render::{
+    LookLight, LookSettings, Pass, direction_from_angles, kelvin_color, ramp_by_name,
+    ramp_is_blackbody,
+};
 
 /// The azimuth of the key light when the artist has not turned it, in degrees.
-pub const DEFAULT_AZIMUTH: f32 = -52.0;
+pub const DEFAULT_AZIMUTH: f32 = -38.0;
 /// The elevation of the key light when the artist has not turned it, in degrees.
-pub const DEFAULT_ELEVATION: f32 = 55.0;
+pub const DEFAULT_ELEVATION: f32 = 46.0;
 
 /// The look the viewport draws for one Render node.
 ///
@@ -50,12 +53,22 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
-    // The key light keeps `DEFAULT_KEY` unless the artist turns it, so the
-    // default frame is bit for bit what 0.11.0 drew.
-    if params.light_azimuth != DEFAULT_AZIMUTH || params.light_elevation != DEFAULT_ELEVATION {
-        look.key_direction =
-            openember_render::direction_from_angles(params.light_azimuth, params.light_elevation);
-    }
+    // Warm key from above and behind one shoulder, low cool ambient, and a cool
+    // rim opposite the key.
+    look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
+    look.key_color = kelvin_color(params.key_temperature);
+    look.ambient = params.ambient_light.max(0.0);
+    look.ambient_color = kelvin_color(8000.0);
+    look.rim_on = u32::from(params.rim_on);
+    look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
+    look.rim_color = kelvin_color(params.rim_temperature);
+    look.rim_intensity = look.key_intensity * params.rim_ratio.max(0.0);
+    look.stage_on = u32::from(params.stage_on);
+    look.stage_ground_on = u32::from(params.stage_ground);
+    look.stage_ground_color = params.stage_ground_color;
+    look.stage_ground_roughness = params.stage_ground_roughness;
+    look.stage_contact_shadow = params.stage_contact_shadow;
+    look.stage_environment = params.stage_environment;
     look.quality = 1;
     // Scene grade, style and output. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
@@ -229,8 +242,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 352);
-        for index in 292..352 {
+        assert_eq!(a.len(), 368);
+        for index in 292..368 {
             assert_eq!(a[index], b[index], "index {index}");
         }
         assert_eq!(a[340], 1.0, "the default ramp is blackbody");

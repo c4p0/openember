@@ -20,9 +20,16 @@ fn the_defaults_are_the_expected_look() {
     assert_eq!(render.tonemap, "aces");
     assert_eq!(render.gamma, 2.2);
     assert!(render.lights.is_empty());
-    assert_eq!(render.background, "flat");
+    assert_eq!(render.background, "gradient");
     assert_eq!(render.bloom_threshold, 1.2);
     assert!((0.15..=0.4).contains(&render.bloom_strength));
+    assert!(render.stage_on && render.stage_ground && render.rim_on);
+    assert!((2200.0..=3200.0).contains(&render.key_temperature));
+    assert!((6500.0..=8000.0).contains(&render.rim_temperature));
+    assert!((0.25..=0.40).contains(&render.rim_ratio));
+    assert!(render.camera_on);
+    assert!((24.0..=30.0).contains(&render.camera_fov));
+    assert!((0.0..=15.0).contains(&render.camera_pitch));
 }
 
 #[test]

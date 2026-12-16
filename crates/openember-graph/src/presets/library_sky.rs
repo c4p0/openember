@@ -37,35 +37,47 @@ pub fn dusk_plume_document() -> Document {
         emission_strength: 0.0,
         exposure: 2.4,
         bloom_strength: 0.02,
-        background: "flat".to_string(),
-        background_top: [0.01, 0.012, 0.02],
-        background_bottom: [0.02, 0.02, 0.03],
+        background: "gradient".to_string(),
+        background_top: [0.007, 0.010, 0.016],
+        background_bottom: [0.002, 0.003, 0.005],
+        camera_yaw: 30.0,
+        camera_pitch: 9.0,
+        camera_radius: 5.0,
+        camera_target: [0.0, -0.02, 0.0],
+        rim_temperature: 7200.0,
+        rim_azimuth: 155.0,
+        rim_elevation: 22.0,
+        rim_ratio: 0.38,
         ..RenderParams::default()
     };
     let sky = SkyboxParams {
-        strength: 1.2,
-        ..SkyboxParams::dusk()
+        top: [0.007, 0.010, 0.016],
+        horizon: [0.011, 0.014, 0.021],
+        bottom: [0.002, 0.003, 0.005],
+        strength: 1.0,
+        noise: 0.0,
+        stars: 0.0,
     };
     let ground = GroundParams {
         height: -1.2,
-        color: [0.24, 0.21, 0.19],
-        roughness: 0.8,
+        color: [0.055, 0.054, 0.058],
+        roughness: 0.84,
         receive_shadows: true,
         soft_edge: 0.6,
     };
-    // One warm key from the left and a little above, so the shadow falls right.
+    // Warm key from above and behind one shoulder; cool rim opposite it.
     let key = DirectionalLightParams {
-        color: [1.0, 0.72, 0.45],
-        intensity: 4.0,
-        azimuth: 155.0,
-        elevation: 30.0,
+        color: [1.0, 0.45, 0.18],
+        intensity: 1.05,
+        azimuth: -38.0,
+        elevation: 46.0,
     };
     let ambient = AmbientParams {
-        color: [0.35, 0.45, 0.75],
-        intensity: 0.20,
+        color: [0.72, 0.79, 1.0],
+        intensity: 0.04,
     };
     let camera = CameraNodeParams {
-        focal_length: 55.0,
+        focal_length: 44.0,
         sensor: 36.0,
         aperture: 2.8,
         focus_distance: 3.0,
@@ -103,7 +115,10 @@ pub fn dusk_plume_document() -> Document {
         NodeKind::Ambient(ambient),
         NodeKind::Camera(camera),
         NodeKind::ToneCurve(tone),
-        NodeKind::VolumeShade(ShadeParams::default()),
+        NodeKind::VolumeShade(ShadeParams {
+            albedo: [0.88, 0.92, 0.96],
+            ..ShadeParams::default()
+        }),
     ] {
         let id = graph.add_node(node).expect("a scene node always fits");
         link(&mut graph, id, PinKind::Scene, render);
