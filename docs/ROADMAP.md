@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.21.0** (15 December 2026).
+**Current version: 0.22.0** (16 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -12,9 +12,9 @@ screenshot proves it, and every tick names its proof.
 | --- | --- | --- | --- | --- |
 | A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
 | B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
-| C | The features that reach 80% of EmberGen | 20 | 20 | 100% |
-| D | The features that reach 100% | 5 | 8 | 63% |
-| **All** | | **40** | **48** | **83%** |
+| C | The features that reach 80% of EmberGen | 19 | 21 | 90% |
+| D | The features that reach 100% | 8 | 9 | 89% |
+| **All** | | **42** | **50** | **84%** |
 
 ## Next three releases
 

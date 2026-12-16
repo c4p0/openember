@@ -4,8 +4,9 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased]
 
-Phases 2 and 3 of the v0.22.0 look: shape and turbulence, then smoke as a
-material and a real studio stage. `.ember` version 4 files still load; old
+Phases 2, 3 and 4 of the v0.22.0 look: shape and turbulence, smoke as a
+material and a real studio stage, then temporal accumulation, sharp rim,
+folding shear and 4D detail erosion. `.ember` version 4 files still load; old
 files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
 
 ### Changed
@@ -78,6 +79,29 @@ files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
   `0x2e5fa74e50250053` to `0xc7b59c44563a0490` in step 3a because the default
   smoke albedo is now cool clean smoke near 0.9 on the look path; the new
   stage and rim rows are appended after the old block.
+- **Temporal accumulation for stills.** Headless renders accumulate 8 samples
+  by default (`--samples` accepts 1 to 1024). Each sample jitters the camera
+  ray and the light and rim marches with a blue-noise and low-discrepancy
+  offset, averages the linear HDR history, and only then tonemaps. A cheap
+  5-tap edge-aware filter on the accumulated linear image backs up the
+  accumulation when more than one sample is used.
+- **Sharp rim and folding.** The backlit rim is now a narrow angle lobe
+  (`pow(dot(direction, rim), 5)`) weighted by the sunward density gradient, so
+  thin smoke edges read as a cool blue line instead of a soft haze. The curl
+  turbulence gains a slow, height-scaled twist and cross-shear on CPU and GPU,
+  making the plume roll and fold instead of standing as a column; the default
+  zero-turbulence sums are unchanged.
+- **4D detail erosion.** Time-varying detail noise at 2–4× the base smoke
+  frequency erodes the smoke edge and carves the dense interior, sent through
+  the renderer's animation time. `LookSettings` grows from 368 to 372 floats
+  with the four detail controls appended at indices 368–371.
+- **Golden look hash (phase 4).** The test now hashes the full 372-float
+  block and moves from `0xc7b59c44563a0490` to `0x47f39f3bb92fda42` because
+  the four detail rows are appended; the legacy first-292-float hash
+  `0xc7b59c44563a0490` is still checked.
+- **Phase 4 showcase renders.** `assets/showcase/` keeps the four phase 2
+  `-before` frames and overwrites the four `-after` frames at 1920×1080 from
+  256³ projects with 8 samples. `explosion-after.png` remains the hero.
 
 ### Tests
 
@@ -90,10 +114,15 @@ files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
   `openember-render` and `openember-library` ran one test at a time with
   `OPENEMBER_GPU_TESTS=1` on llvmpipe (LLVM 20.1.2, 256 bits), 409 passed, 0
   failed, 52 suites.
-- The golden look hash test in `render_settings.rs` holds
-  `0xc7b59c44563a0490` for the first 292 floats; the old value
-  `0x2e5fa74e50250053` and the reason (clean cool smoke albedo default) are in
-  the test comment.
+- The golden look hash test in `render_settings.rs` now hashes all 372
+  floats and holds `0x47f39f3bb92fda42`; the previous value
+  `0xc7b59c44563a0490` over the first 292 floats is still checked, and the
+  change and reason (four appended detail rows) are in the test comment.
+- Phase 4 adds the camera/light sample jitter and accumulation, the sharp
+  gradient-weighted rim, the height-scaled curl shear and the 4D detail erosion;
+  the default 8-sample stills and the showcase timings are in
+  `docs/PERFORMANCE.md`. The GPU/CPU parity tests still pass with the slow shear,
+  and the zero-turbulence sums are unchanged.
 
 ## [0.21.0] — 2026-12-15
 

@@ -205,6 +205,30 @@ time fell by 12.0% (13180.6 to 11601.8 ms) and frames/s rose by 13.6%
 (0.0759 to 0.0862). The run-to-run spread on this shared software driver is
 wide, so read the two runs as a range, not a precise constant.
 
+## Temporal accumulation, sharp rim and detail erosion (0.22.0 phase 4)
+
+Device: software Vulkan through lavapipe, llvmpipe (LLVM 20.1.2, 256 bits),
+on `0zquxpm8yr`, an Intel Xeon E-2386G at 3.50 GHz with 4 vCPU. Release
+build. Each row is one headless `openember-cli render` run at 256³,
+1920×1080, 8 samples (the new default for stills), including simulation and
+PNG write. Phase 4 adds per-sample blue-noise and low-discrepancy camera and
+light jitter accumulated in linear HDR, an optional 5-tap edge-aware linear
+blur after accumulation, the narrow gradient-weighted rim, the slow
+height-scaled curl shear and 4D detail erosion. The CLI `--samples` flag sets
+more samples when wanted.
+
+| Scene | Frame | Grid | Image | Samples | Time (phase 4) | Phase 3 (2 samples) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `look_fire` | 45 | 256³ | 1920×1080 | 8 | 333 s | 264 s |
+| `campfire_ring` | 40 | 256³ | 1920×1080 | 8 | 317 s | 221 s |
+| `explosion_box` | 40 | 256³ | 1920×1080 | 8 | 244 s | 221 s |
+| `dusk_plume` | 70 | 256³ | 1920×1080 | 8 | 392 s | 356 s |
+
+These are software Vulkan timings on the named machine, not hardware GPU
+frame rates. Single runs on this shared VM vary; the 8-sample default and the
+extra detail and gradient samples make the phase 4 software path slower than
+the 2-sample phase 3 path.
+
 ## Not measured
 
 - The live app frame time on a hardware GPU, at 128³ or any size.

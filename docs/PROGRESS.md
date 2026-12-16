@@ -3,6 +3,50 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-16 — OpenEmber 0.22.0 phase 4: accumulation, rim, folding and detail
+
+### Done
+
+- Commits on main: `0afc6cd` (4a temporal accumulation), `e466ff3` (4b sharp
+  rim and folding shear), `e7aa348` (4c 4D detail erosion).
+- Phase 3 push verified on GitHub `main` at `62cd279` before any phase 4 code.
+- Temporal accumulation: 8 samples by default for stills (`--samples` flag for
+  more), blue-noise and low-discrepancy camera ray and light march jitter,
+  linear HDR history average, optional 5-tap edge-aware linear blur after
+  accumulation.
+- Sharp rim: narrow `pow(dot(direction, rim), 5)` lobe weighted by the sunward
+  density gradient and thinness, giving a cool blue line on thin smoke edges.
+- Folding: slow height-scaled twist and cross-shear added to the curl
+  turbulence force on GPU and CPU, with parity kept and zero-turbulence sums
+  unchanged.
+- 4D detail erosion: time-varying detail noise at 2–4× base frequency erodes
+  the smoke edge and carves the interior; headless renderer passes animation
+  time. `LookSettings` grows from 368 to 372 floats.
+- Golden look hash `0xc7b59c44563a0490` (first 292 floats) →
+  `0x47f39f3bb92fda42` (full 372 floats) because the four detail rows were
+  appended; the old legacy 292-float hash is still checked. Old and new values
+  and the reason are in `crates/openember-render/tests/render_settings.rs`.
+- Four 1920×1080 `-after` showcase frames overwritten at 256³ with 8 samples,
+  software Vulkan lavapipe (llvmpipe LLVM 20.1.2), on `0zquxpm8yr`, Intel Xeon
+  E-2386G 3.50 GHz, 4 vCPU: `look_fire` frame 45 333 s; `campfire_ring` frame
+  40 317 s; `explosion_box` frame 40 244 s; `dusk_plume` frame 70 392 s. The
+  `-before` frames stay unchanged and `explosion-after.png` remains the hero.
+- `assets/showcase/README.md`, `CHANGELOG.md`, `docs/PERFORMANCE.md` and the
+  `docs/ROADMAP.md` summary table counts (42/50, 84%) updated.
+
+### Tests
+
+- `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
+  pass.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0`, `OPENEMBER_CPU=1`): 900 passed,
+  0 failed, 1 ignored in 144 suites. Lavapipe GPU gate (`OPENEMBER_GPU_TESTS=1`,
+  one test at a time: app bin then `openember-gpu`, `openember-render`,
+  `openember-library`): 409 passed, 0 failed in 52 suites.
+
+### Notes
+
+- No hardware GPU was tested; all timings are software Vulkan through lavapipe.
+
 ## 2026-12-16 — OpenEmber 0.22.0 phase 3: smoke as a material and a real stage
 
 ### Done

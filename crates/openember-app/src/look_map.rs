@@ -242,8 +242,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 368);
-        for index in 292..368 {
+        assert_eq!(a.len(), 372);
+        for index in 292..372 {
             assert_eq!(a[index], b[index], "index {index}");
         }
         assert_eq!(a[340], 1.0, "the default ramp is blackbody");
