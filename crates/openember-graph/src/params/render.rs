@@ -268,8 +268,8 @@ impl Default for RenderParams {
             dof_focus: 1.0,
             dof_strength: 0.0,
             background: "gradient".to_string(),
-            background_top: [0.007, 0.010, 0.016],
-            background_bottom: [0.002, 0.003, 0.005],
+            background_top: [0.10, 0.13, 0.17],
+            background_bottom: [0.03, 0.04, 0.055],
             lights: Vec::new(),
             grade: "look".to_string(),
             pass: "beauty".to_string(),
@@ -381,11 +381,11 @@ impl Default for RenderParams {
             rim_on: true,
             rim_azimuth: 140.0,
             rim_elevation: 28.0,
-            rim_temperature: 7500.0,
+            rim_temperature: 8000.0,
             rim_ratio: 0.34,
             stage_on: true,
             stage_ground: true,
-            stage_ground_color: [0.055, 0.054, 0.058],
+            stage_ground_color: [0.12, 0.135, 0.16],
             stage_ground_roughness: 0.84,
             stage_contact_shadow: 0.85,
             stage_environment: 0.75,
@@ -394,7 +394,7 @@ impl Default for RenderParams {
             camera_pitch: 10.0,
             camera_radius: 4.6,
             camera_fov: 26.0,
-            camera_target: [0.0, -0.08, 0.0],
+            camera_target: [0.0, -0.12, 0.0],
         }
     }
 }

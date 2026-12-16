@@ -759,7 +759,7 @@ fn look_environment(direction: vec3<f32>) -> vec3<f32> {
     let t = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
     let gradient = mix(look.bottom.rgb, look.top.rgb, smoothstep(0.15, 1.0, t));
     let cool = look.ambient.rgb * 0.012;
-    return (gradient * 2.2 + cool) * look_stage_environment();
+    return (gradient * 0.40 + cool) * look_stage_environment();
 }
 
 // A dark studio backdrop with a soft cool halo around the centre of the set.

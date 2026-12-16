@@ -458,19 +458,19 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
         "7500 K rim is cool: {cool:?}"
     );
     assert_eq!(look.key_color, kelvin_color(3000.0));
-    assert_eq!(look.rim_color, kelvin_color(7500.0));
+    assert_eq!(look.rim_color, kelvin_color(8000.0));
     assert_eq!(look.ambient_color, kelvin_color(8000.0));
     assert!(look.ambient <= 0.08, "ambient stays low");
     assert!(
         look.background_top[2] > look.background_top[0],
         "cool studio top"
     );
-    assert!(look.background_top.iter().sum::<f32>() < 0.1, "dark studio");
+    assert!(look.background_top.iter().sum::<f32>() < 0.6, "dark studio");
     // The stage and rig rows reach the end of the packed look block.
     let pack = look.pack();
     assert_eq!(pack.len(), 368);
     assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
-    assert_eq!(&pack[356..360], &[0.055, 0.054, 0.058, 0.75]);
+    assert_eq!(&pack[356..360], &[0.12, 0.135, 0.16, 0.75]);
     assert_eq!(pack[363], 1.0, "rim on");
     assert_eq!(&pack[364..367], &look.rim_color);
     assert_eq!(pack[367], look.rim_intensity);

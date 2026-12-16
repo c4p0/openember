@@ -292,7 +292,7 @@ fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     let rim = look_rim_direction();
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
     let steps = 8;
-    let step_length = extent / f32(steps) * 0.75;
+    let step_length = extent / f32(steps) * 0.30;
     var point = position + rim * step_length * (0.35 + 0.55 * jitter);
     var optical = 0.0;
     for (var i = 0; i < steps; i = i + 1) {
@@ -300,10 +300,10 @@ fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
             break;
         }
         optical = optical
-            + look_march_density(sample_density(point)) * (1.0 + look_absorption() * 0.6);
+            + look_march_density(sample_density(point)) * (1.0 + look_absorption() * 0.25);
         point = point + rim * step_length;
     }
-    return exp(-optical * step_length * camera.settings.y * 0.75);
+    return 0.25 + 0.75 * exp(-optical * step_length * camera.settings.y * 0.30);
 }
 
 fn cylinder_hit(
@@ -589,8 +589,8 @@ fn stage_floor_colour(
     let fire = look_light_at(point, center, extent) * (0.5 + 0.5 * visibility);
     let grain = 0.86 + 0.14 * sky_hash(vec3<f32>(point.xz * 11.0, 0.0));
     let colour = look_stage_ground_colour() * grain * (ambient + key_term + rim_term + fire);
-    let grazing = 1.0 - smoothstep(0.0, 0.16, abs(direction.y));
-    let far = smoothstep(extent * 1.8, extent * 4.2, plane_t);
+    let grazing = 1.0 - smoothstep(0.0, 0.28, abs(direction.y));
+    let far = smoothstep(extent * 1.2, extent * 3.2, plane_t);
     return mix(sky, colour, 1.0 - max(grazing, far));
 }
 
@@ -921,7 +921,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         lit = lit + look_environment(direction);
                         let rim_dir = look_rim_direction();
                         let rim_phase = 0.55 + 0.45 * max(dot(direction, rim_dir), 0.0);
-                        lit = lit + look_rim() * (0.9 * rim_transmittance(point, jitter) * rim_phase);
+                        lit = lit + look_rim() * (1.8 * rim_transmittance(point, jitter) * rim_phase);
                     }
                     let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
@@ -945,7 +945,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         + look_environment(direction);
                     let rim_dir = look_rim_direction();
                     let rim_phase = 0.55 + 0.45 * max(dot(direction, rim_dir), 0.0);
-                    lit = lit + look_rim() * (0.9 * rim_transmittance(point, jitter) * rim_phase);
+                    lit = lit + look_rim() * (1.8 * rim_transmittance(point, jitter) * rim_phase);
                     // Unlit mode keeps the albedo and drops every light term.
                     lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     var albedo = look_smoke_albedo(temperature, density);

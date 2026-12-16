@@ -49,9 +49,9 @@ pub fn campfire_ring_document() -> Document {
         vec![(shape, source)],
         sim,
         RenderParams {
-            camera_radius: 3.4,
-            camera_target: [0.0, -0.06, 0.0],
-            ..fire_look(1.4, 0.42, 1.1)
+            camera_radius: 2.8,
+            camera_target: [0.0, -0.50, 0.0],
+            ..fire_look(1.3, 0.16, 1.1)
         },
         (45, 135),
     )
@@ -100,9 +100,9 @@ pub fn explosion_box_document() -> Document {
         vec![(shape, source)],
         sim,
         RenderParams {
-            camera_radius: 4.2,
-            camera_target: [0.0, -0.02, 0.0],
-            ..fire_look(2.0, 1.9, 0.6)
+            camera_radius: 4.0,
+            camera_target: [0.0, 0.38, 0.0],
+            ..fire_look(1.7, 0.55, 0.6)
         },
         (20, 110),
     )
