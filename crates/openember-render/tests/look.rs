@@ -53,8 +53,9 @@ fn the_look_reaches_the_uniform_block() {
         "blackbody ramp point"
     );
     assert_eq!(packed[340], 1.0, "blackbody ramp on");
-    // The last vec4 carries the pass id and the two data-pass scales.
-    assert_eq!(&packed[100..104], &[4.0, 2.5, 0.5, 0.0], "pass info");
+    // The last vec4 carries the pass id, the two data-pass scales and the
+    // short light march steps.
+    assert_eq!(&packed[100..104], &[4.0, 2.5, 0.5, 40.0], "pass info");
 }
 
 #[test]

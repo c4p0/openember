@@ -46,6 +46,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
     look.light_steps = params.shadow_steps;
+    look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
@@ -205,7 +206,7 @@ mod tests {
         assert_eq!(a[145], 1.0, "self shadow is on");
         assert_eq!(a[163], 1.0, "scattering is on");
         assert_eq!(a[168], 0.0, "the emission ramp is off");
-        assert_eq!(a[103], 0.0, "the light steps come from the quality");
+        assert_eq!(a[103], 40.0, "40 short light march steps plus 8 long");
     }
 
     #[test]
@@ -228,8 +229,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 348);
-        for index in 292..348 {
+        assert_eq!(a.len(), 352);
+        for index in 292..352 {
             assert_eq!(a[index], b[index], "index {index}");
         }
         assert_eq!(a[340], 1.0, "the default ramp is blackbody");

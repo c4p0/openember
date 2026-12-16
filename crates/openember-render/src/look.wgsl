@@ -135,6 +135,8 @@ struct Look {
     look_extra: vec4<f32>,
     // soot albedo rgb, soot strength
     soot: vec4<f32>,
+    // multiple scattering, unused, unused, unused
+    shade_ms: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -491,6 +493,20 @@ fn look_smoke_albedo(temperature: f32, density: f32) -> vec3<f32> {
         return look.shade_tint.rgb;
     }
     return mix(look_albedo(), look.soot.rgb, look_soot_mix(temperature, density));
+}
+
+// Multiple scattering lifts a shadowed sample to a dark grey without lifting
+// the lit face. The old look keeps its single-scattered shadow.
+fn look_ms_lift(shadow: f32) -> f32 {
+    if (!look_on()) {
+        return shadow;
+    }
+    let ms = clamp(look.shade_ms.x, 0.0, 1.0);
+    if (ms <= 0.0) {
+        return shadow;
+    }
+    let blocked = 1.0 - clamp(shadow, 0.0, 1.0);
+    return clamp(shadow + ms * 0.62 * blocked, 0.0, 1.0);
 }
 
 // How much light the smoke scatters back.

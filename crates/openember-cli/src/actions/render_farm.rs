@@ -1272,6 +1272,7 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
     look.light_steps = params.shadow_steps;
+    look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;

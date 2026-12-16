@@ -798,7 +798,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // expensive part of the march.
                 var shadow = 1.0;
                 if (camera.sky.w < 0.5) {
-                    shadow = look_volume_shadow(look_shade_shadow(clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0)));
+                    shadow = look_ms_lift(look_volume_shadow(look_shade_shadow(clamp(shadow_transmittance(point, jitter) * look_shadow_density(), 0.0, 1.0))));
                 }
                 let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
                 if (mode != 0u) {

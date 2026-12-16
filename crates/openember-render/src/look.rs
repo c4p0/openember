@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 348;
+pub const LOOK_FLOATS: usize = 352;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -414,6 +414,8 @@ pub struct LookSettings {
     pub soot_albedo: [f32; 3],
     /// How strongly heat and density mix in the soot albedo, 0 to 1.
     pub soot_strength: f32,
+    /// Light that scattered more than once, lifting the shadowed interior.
+    pub multiple_scattering: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -661,6 +663,7 @@ impl LookSettings {
             motion_blur: 0.0,
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
+            multiple_scattering: 0.0,
         }
     }
 
@@ -740,7 +743,7 @@ impl LookSettings {
             smoke_absorption: 2.0,
             scatter_on: 1,
             scatter_amount: 1.0,
-            light_steps: 0,
+            light_steps: 40,
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
@@ -779,7 +782,7 @@ impl LookSettings {
             mv_inner_blur: 0.0,
             volumetric_shadow_intensity: 1.0,
             shapes_shadow_intensity: 1.0,
-            shadow_density_clamp: 0.0,
+            shadow_density_clamp: 0.8,
             smoke_shadow_density: 1.0,
             smoke_shadow_intensity: 1.0,
             flames_contribution: 0.0,
@@ -850,6 +853,7 @@ impl LookSettings {
             motion_blur: 0.0,
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
+            multiple_scattering: 0.45,
         }
     }
 
@@ -872,6 +876,18 @@ impl LookSettings {
             clean[1] + (soot[1] - clean[1]) * mix,
             clean[2] + (soot[2] - clean[2]) * mix,
         ]
+    }
+
+    /// The shadow term after multiple scattering. The old look keeps the
+    /// single-scattered shadow; the new look lifts it by up to `0.62` of the
+    /// multiple scattering amount, so a fully shadowed interior stays a dark
+    /// grey and the lit face is about 3.5 times brighter.
+    pub fn ms_lift(&self, shadow: f32) -> f32 {
+        if !self.enabled {
+            return shadow;
+        }
+        let ms = self.multiple_scattering.clamp(0.0, 1.0);
+        (shadow + ms * 0.62 * (1.0 - shadow.clamp(0.0, 1.0))).clamp(0.0, 1.0)
     }
 
     /// The uniform block, 18 `vec4`s in the order `look.wgsl` reads them.
@@ -1146,6 +1162,8 @@ impl LookSettings {
         // 0.22.0 phase 3: soot albedo rgb and strength.
         out[344..347].copy_from_slice(&self.soot_albedo);
         out[347] = self.soot_strength.clamp(0.0, 1.0);
+        // 0.22.0 phase 3b: multiple scattering, in the first lane of its vec4.
+        out[348] = self.multiple_scattering.clamp(0.0, 1.0);
         out
     }
 }

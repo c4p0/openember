@@ -107,6 +107,8 @@ pub struct RenderParams {
     pub scatter_amount: f32,
     /// Steps of the short light march, 0 picks them from the quality setting.
     pub shadow_steps: u32,
+    /// Multiple scattering fill, 0 keeps the single-scattered shadow.
+    pub multiple_scattering: f32,
     /// True colours the emission with [`Self::emission_ramp`].
     pub emission_ramp_on: bool,
     /// What the ramp reads: `temperature` or `density`.
@@ -242,7 +244,7 @@ impl Default for RenderParams {
             smoke_absorption: 2.0,
             scattering: true,
             scatter_amount: 1.0,
-            shadow_steps: 0,
+            shadow_steps: 40,
             emission_ramp_on: false,
             emission_source: "temperature".to_string(),
             emission_ramp: [
@@ -295,7 +297,7 @@ impl Default for RenderParams {
             motion_blur: 0.0,
             volumetric_shadow_intensity: 1.0,
             shapes_shadow_intensity: 1.0,
-            shadow_density_clamp: 0.0,
+            shadow_density_clamp: 0.8,
             smoke_shadow_density: 1.0,
             smoke_shadow_intensity: 1.0,
             flames_contribution: 0.0,
@@ -333,6 +335,7 @@ impl Default for RenderParams {
             smoke_remap_ramp: 1.0,
             smoke_coloring: 0,
             smoke_colour: [0.66, 0.68, 0.72],
+            multiple_scattering: 0.45,
             smoke_min_limit: 0.0,
             smoke_density_clamp: 0.0,
             smoke_density_scale: 1.0,

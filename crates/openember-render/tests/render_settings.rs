@@ -24,7 +24,7 @@ fn the_default_settings_keep_the_shading_numbers_of_before() {
     assert!((1.5..=3.0).contains(&look.smoke_absorption));
     assert_eq!(look.scatter_on, 1);
     assert_eq!(look.scatter_amount, 1.0);
-    assert_eq!(look.light_steps, 0);
+    assert!((32..=48).contains(&(look.light_steps + 8)));
     assert_eq!(look.emission_ramp_on, 0);
 
     // The 0.11.0 shadow term was the clamped product and nothing else.
@@ -320,11 +320,19 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
     // and the fire look pack the same new floats.
     let packed_default = look.pack();
     let packed_fire = fire.pack();
-    assert_eq!(
-        &packed_default[188..292],
-        &packed_fire[188..292],
-        "the new rows of a default look must match the fire look"
-    );
+    // The new look clamps the light march density (index 226); every other
+    // row of the 0.13.0 block still matches between the legacy and fire looks.
+    for index in 188..292 {
+        if index == 226 {
+            assert_eq!(packed_default[index], 0.0, "legacy keeps no density clamp");
+            assert_eq!(packed_fire[index], 0.8, "the fire look clamps at 0.8");
+        } else {
+            assert_eq!(
+                packed_default[index], packed_fire[index],
+                "new row {index} differs between the legacy and fire looks"
+            );
+        }
+    }
     assert_eq!(
         &packed_default[292..316],
         &packed_fire[292..316],
@@ -389,6 +397,31 @@ fn the_default_look_pack_matches_0_13_0() {
     assert_eq!(pack[325], 0.0, "camera pitch default");
     assert_eq!(&pack[344..347], &[0.27, 0.23, 0.21], "soot albedo");
     assert_eq!(pack[347], 1.0, "soot strength");
+    assert_eq!(pack[348], 0.0, "legacy has no multiple scattering");
+}
+
+#[test]
+fn multiple_scattering_keeps_the_lit_face_three_to_five_times_brighter() {
+    let look = LookSettings::fire();
+    assert!((32..=48).contains(&(look.light_steps + 8)));
+    assert!(
+        look.shadow_density_clamp > 0.0,
+        "the light march clamps density"
+    );
+    assert!((0.3..=0.6).contains(&look.multiple_scattering));
+    let lit = look.ms_lift(1.0);
+    let dark = look.ms_lift(0.0);
+    let ratio = lit / dark;
+    assert!(
+        (3.0..=5.0).contains(&ratio),
+        "lit face / shadow face is {ratio}, expected 3 to 5"
+    );
+    assert!(dark > 0.2 && dark < 0.35, "the interior stays dark grey");
+    assert_eq!(look.pack()[348], look.multiple_scattering);
+    // The old look keeps the single-scattered shadow exactly.
+    let legacy = LookSettings::legacy();
+    assert_eq!(legacy.ms_lift(0.0), 0.0);
+    assert_eq!(legacy.ms_lift(0.5), 0.5);
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,
