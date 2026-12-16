@@ -14,7 +14,7 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 344;
+pub const LOOK_FLOATS: usize = 348;
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -409,6 +409,11 @@ pub struct LookSettings {
     pub fuel_color: [f32; 3],
     /// Blurs the volume along its velocity, 0 keeps it sharp.
     pub motion_blur: f32,
+    // ---- 0.22.0 phase 3: soot and clean smoke ----
+    /// Colour of the soot the smoke carries near the flame.
+    pub soot_albedo: [f32; 3],
+    /// How strongly heat and density mix in the soot albedo, 0 to 1.
+    pub soot_strength: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -520,7 +525,7 @@ impl LookSettings {
             ground_roughness: 0.85,
             ground_soft: 1.6,
             ground_shadows: 1,
-            shade_albedo: [0.66, 0.68, 0.72],
+            shade_albedo: [0.88, 0.92, 0.96],
             shade_scatter: 1.0,
             shade_shadow: 1.0,
             shade_emission: 1.0,
@@ -636,7 +641,7 @@ impl LookSettings {
             spot_cone_angle: 28.0,
             spot_target: [0.0; 3],
             shade_colour_on: 0,
-            shade_colour: [0.66, 0.68, 0.72],
+            shade_colour: [0.88, 0.92, 0.96],
             camera_look_on: 0,
             camera_look_at: [0.0; 3],
             spot_penumbra: 0.0,
@@ -654,6 +659,8 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            soot_albedo: [0.27, 0.23, 0.21],
+            soot_strength: 1.0,
         }
     }
 
@@ -707,7 +714,7 @@ impl LookSettings {
             ground_roughness: 0.85,
             ground_soft: 1.6,
             ground_shadows: 1,
-            shade_albedo: [0.66, 0.68, 0.72],
+            shade_albedo: [0.88, 0.92, 0.96],
             shade_scatter: 1.0,
             shade_shadow: 1.0,
             shade_emission: 1.0,
@@ -730,7 +737,7 @@ impl LookSettings {
             shadow_strength: 1.0,
             self_shadow: 1,
             self_shadow_strength: 1.0,
-            smoke_absorption: 0.0,
+            smoke_absorption: 2.0,
             scatter_on: 1,
             scatter_amount: 1.0,
             light_steps: 0,
@@ -823,7 +830,7 @@ impl LookSettings {
             spot_cone_angle: 28.0,
             spot_target: [0.0; 3],
             shade_colour_on: 0,
-            shade_colour: [0.66, 0.68, 0.72],
+            shade_colour: [0.88, 0.92, 0.96],
             camera_look_on: 0,
             camera_look_at: [0.0; 3],
             spot_penumbra: 0.0,
@@ -841,7 +848,30 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            soot_albedo: [0.27, 0.23, 0.21],
+            soot_strength: 1.0,
         }
+    }
+
+    /// How strongly heat and density mix soot into the smoke albedo, 0 to 1.
+    pub fn soot_mix(&self, temperature: f32, density: f32) -> f32 {
+        let hot = ((temperature - 0.35) / 1.45).clamp(0.0, 1.0);
+        let hot = hot * hot * (3.0 - 2.0 * hot);
+        let dense = (((density - 1.0) / 1.6).clamp(0.0, 1.0) * 0.22).clamp(0.0, 1.0);
+        hot.max(dense) * self.soot_strength.clamp(0.0, 1.0)
+    }
+
+    /// The colour the smoke scatters at a sample: cool grey clean smoke above,
+    /// dark soot near the flame.
+    pub fn smoke_albedo(&self, temperature: f32, density: f32) -> [f32; 3] {
+        let mix = self.soot_mix(temperature, density);
+        let clean = self.shade_albedo;
+        let soot = self.soot_albedo;
+        [
+            clean[0] + (soot[0] - clean[0]) * mix,
+            clean[1] + (soot[1] - clean[1]) * mix,
+            clean[2] + (soot[2] - clean[2]) * mix,
+        ]
     }
 
     /// The uniform block, 18 `vec4`s in the order `look.wgsl` reads them.
@@ -1113,6 +1143,9 @@ impl LookSettings {
         // 0.22.0: blackbody ramp switch, appended so the old look block keeps
         // its layout. 1 selects the LOOK SPEC blackbody ramp.
         out[340] = f32::from(u8::from(self.ramp_blackbody > 0));
+        // 0.22.0 phase 3: soot albedo rgb and strength.
+        out[344..347].copy_from_slice(&self.soot_albedo);
+        out[347] = self.soot_strength.clamp(0.0, 1.0);
         out
     }
 }

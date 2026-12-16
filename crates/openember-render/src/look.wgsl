@@ -133,6 +133,8 @@ struct Look {
     fuel_c: vec4<f32>,
     // blackbody ramp on, unused, unused, unused
     look_extra: vec4<f32>,
+    // soot albedo rgb, soot strength
+    soot: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -461,12 +463,34 @@ fn look_shade_on() -> bool {
     return look.shade.w > 0.5;
 }
 
-// The colour the smoke scatters.
+// The colour the smoke scatters. The old path keeps its fixed grey; the new
+// look carries the clean, cool smoke albedo in the shade colour.
 fn look_albedo() -> vec3<f32> {
     if (look.shade_tint.a > 0.5) {
         return look.shade_tint.rgb;
     }
-    return select(vec3<f32>(0.66, 0.68, 0.72), look.shade_color.rgb, look_shade_on());
+    if (look_shade_on() || look_on()) {
+        return look.shade_color.rgb;
+    }
+    return vec3<f32>(0.66, 0.68, 0.72);
+}
+
+// Soot near the flame: hot gas and very dense gas carry dark soot, the cool
+// plume above it clears to the clean grey albedo. Mirror of
+// `LookSettings::soot_mix`.
+fn look_soot_mix(temperature: f32, density: f32) -> f32 {
+    let warm = clamp((temperature - 0.35) / 1.45, 0.0, 1.0);
+    let hot = warm * warm * (3.0 - 2.0 * warm);
+    let dense = clamp((density - 1.0) / 1.6, 0.0, 1.0) * 0.22;
+    return clamp(max(hot, dense) * clamp(look.soot.a, 0.0, 1.0), 0.0, 1.0);
+}
+
+// The smoke material at one sample.
+fn look_smoke_albedo(temperature: f32, density: f32) -> vec3<f32> {
+    if (look.shade_tint.a > 0.5) {
+        return look.shade_tint.rgb;
+    }
+    return mix(look_albedo(), look.soot.rgb, look_soot_mix(temperature, density));
 }
 
 // How much light the smoke scatters back.

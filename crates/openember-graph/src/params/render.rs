@@ -239,7 +239,7 @@ impl Default for RenderParams {
             shadow_strength: 1.0,
             self_shadow: true,
             self_shadow_strength: 1.0,
-            smoke_absorption: 0.0,
+            smoke_absorption: 2.0,
             scattering: true,
             scatter_amount: 1.0,
             shadow_steps: 0,

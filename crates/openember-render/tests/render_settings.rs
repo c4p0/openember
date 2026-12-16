@@ -21,7 +21,7 @@ fn the_default_settings_keep_the_shading_numbers_of_before() {
     assert_eq!(look.shadow_strength, 1.0);
     assert_eq!(look.self_shadow, 1);
     assert_eq!(look.self_shadow_strength, 1.0);
-    assert_eq!(look.smoke_absorption, 0.0);
+    assert!((1.5..=3.0).contains(&look.smoke_absorption));
     assert_eq!(look.scatter_on, 1);
     assert_eq!(look.scatter_amount, 1.0);
     assert_eq!(look.light_steps, 0);
@@ -45,11 +45,36 @@ fn the_default_settings_keep_the_shading_numbers_of_before() {
         assert_eq!(look.emission_colour(1200.0, 0.9), [0.0; 3]);
     }
 
-    // The light march steps stay the ones the quality setting picks.
+    // A zero light steps row still lets the quality setting pick the count.
+    let mut auto = look;
+    auto.light_steps = 0;
     for quality in [4.0, 8.0, 10.0, 24.0] {
-        assert_eq!(look.light_steps_or(quality), quality);
+        assert_eq!(auto.light_steps_or(quality), quality);
     }
-    assert_eq!(primary_steps(&look, 1.0, false)[1], 10.0);
+    assert_eq!(primary_steps(&auto, 1.0, false)[1], 10.0);
+}
+
+#[test]
+fn soot_darkens_the_flame_and_clean_smoke_stays_cool() {
+    let look = LookSettings::fire();
+    let clean = look.smoke_albedo(0.1, 0.4);
+    assert!(
+        clean[0] > 0.8 && clean[0] < 1.0 && clean[2] > clean[0],
+        "clean smoke is near 0.9 with a cool tint: {clean:?}"
+    );
+    let dirty = look.smoke_albedo(2.5, 1.0);
+    assert!(
+        dirty.iter().all(|channel| (0.15..=0.35).contains(channel)),
+        "soot near the flame sits in 0.15 to 0.35: {dirty:?}"
+    );
+    assert!(dirty.iter().sum::<f32>() < clean.iter().sum::<f32>() * 0.4);
+    assert!(
+        (1.5..=3.0).contains(&look.smoke_absorption),
+        "absorption is 1.5 to 3 times scattering"
+    );
+    let pack = look.pack();
+    assert_eq!(&pack[344..347], &[0.27, 0.23, 0.21]);
+    assert_eq!(pack[347], 1.0);
 }
 
 #[test]
@@ -321,10 +346,14 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 /// 0.15.0 rows are appended after them. The hash is FNV-1a over the bit
 /// patterns of the first 292 floats of `LookSettings::pack()`.
 ///
-/// v0.22.0 moved the hash from `0x2307701e2c7e1cc0` to
+/// v0.22.0 phase 1 moved the hash from `0x2307701e2c7e1cc0` to
 /// `0x2e5fa74e50250053`: the default ramp is now the LOOK SPEC blackbody
 /// ramp instead of the artist fire ramp, and the default hot-core bloom is
 /// 0.25 with threshold 1.2 instead of 0.10 with threshold 1.0.
+///
+/// v0.22.0 phase 3 moved it to `0xc7b59c44563a0490`: the default smoke albedo
+/// is now the clean, cool smoke colour (0.88, 0.92, 0.96) instead of the old
+/// warm grey (0.66, 0.68, 0.72).
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
@@ -336,8 +365,8 @@ fn the_default_look_pack_matches_0_13_0() {
         }
     }
     assert_eq!(
-        hash, 0x2e5fa74e50250053,
-        "the default look pack moved away from the v0.22.0 frame (hash {hash:#018x})"
+        hash, 0xc7b59c44563a0490,
+        "the default look pack moved away from the v0.22.0 phase 3 frame (hash {hash:#018x})"
     );
     assert_eq!(pack[292], 0.0, "spot light starts off");
     assert_eq!(pack[299], 0.0, "spot light starts dark");
@@ -358,6 +387,8 @@ fn the_default_look_pack_matches_0_13_0() {
     assert_eq!(pack[323], 3.0, "camera radius default");
     assert_eq!(pack[324], 0.0, "camera yaw default");
     assert_eq!(pack[325], 0.0, "camera pitch default");
+    assert_eq!(&pack[344..347], &[0.27, 0.23, 0.21], "soot albedo");
+    assert_eq!(pack[347], 1.0, "soot strength");
 }
 
 /// The three alpha blending modes keep their saved numbers: Opaque is 0,

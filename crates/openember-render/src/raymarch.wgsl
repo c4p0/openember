@@ -842,7 +842,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     if (look_on()) {
                         lit = lit + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz));
                     }
-                    let smoke = look_albedo() * lit * phase * gain * look_scatter() * look_scatter_gain();
+                    let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
@@ -864,7 +864,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         vec3<f32>(1.0),
                         camera.sky.w > 0.5,
                     );
-                    var albedo = look_albedo();
+                    var albedo = look_smoke_albedo(temperature, density);
                     if (look.smoke_b.y > 0.5) {
                         // Smoke colour overrides the grey albedo.
                         albedo = vec3<f32>(look.smoke_b.z, look.smoke_b.w, look.smoke_colour.x);
