@@ -158,11 +158,35 @@ pub(crate) fn vorticity_confinement(
 
 /// Adds the seeded turbulence force. The field is built once per seed and
 /// normalised to a maximum of one, so `strength` is an acceleration in m/s².
-pub(crate) fn turbulence(velocity: &mut [[f32; 3]], noise: &[[f32; 3]], strength: f32, dt: f32) {
+/// A slow height-scaled twist and cross-shear ride on top of the curl field so
+/// the plume rolls and folds instead of standing as a straight column.
+pub(crate) fn turbulence(
+    velocity: &mut [[f32; 3]],
+    noise: &[[f32; 3]],
+    strength: f32,
+    dt: f32,
+    dims: &super::Dims,
+    time: f32,
+) {
     let gain = strength * dt;
-    for (v, n) in velocity.iter_mut().zip(noise) {
-        v[0] += n[0] * gain;
-        v[1] += n[1] * gain;
-        v[2] += n[2] * gain;
+    let ny = dims.ny.max(1) as f32;
+    for z in 0..dims.nz {
+        for y in 0..dims.ny {
+            let h = (y as f32 + 0.5) / ny;
+            let cross = 0.35 * h * (time * 0.28 + y as f32 * 0.09).sin();
+            for x in 0..dims.nx {
+                let i = dims.index(x, y, z);
+                let n = noise[i];
+                let angle =
+                    0.85 * h * (time * 0.45 + h * 3.6 + x as f32 * 0.03 + z as f32 * 0.03).sin();
+                let (c, s) = (angle.cos(), angle.sin());
+                let sx = n[0] * c - n[2] * s + cross * n[1];
+                let sy = n[1] + 0.25 * h * s * n[0];
+                let sz = n[0] * s + n[2] * c - cross * n[1];
+                velocity[i][0] += sx * gain;
+                velocity[i][1] += sy * gain;
+                velocity[i][2] += sz * gain;
+            }
+        }
     }
 }

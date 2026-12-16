@@ -39,7 +39,8 @@ struct Uniforms {
     subgrid_strength: f32,
     subgrid_scale: f32,
     pad7: f32,
-    pad8: f32,
+    // Simulation time in seconds, used by the slow secondary shear.
+    time: f32,
     wind_x: f32,
     wind_y: f32,
     wind_z: f32,
@@ -669,9 +670,23 @@ fn turbulence(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let gain = u.turbulence * u.dt;
-    vx[slab_address(i)] = vx[slab_address(i)] + noise_x[slab_address(i)] * gain;
-    vy[slab_address(i)] = vy[slab_address(i)] + noise_y[slab_address(i)] * gain;
-    vz[slab_address(i)] = vz[slab_address(i)] + noise_z[slab_address(i)] * gain;
+    let x = f32(gid.x);
+    let y = f32(gid.y);
+    let z = f32(gid.z);
+    let h = (y + 0.5) / max(f32(u.ny), 1.0);
+    let twist = 0.85 * h * sin(u.time * 0.45 + h * 3.6 + x * 0.03 + z * 0.03);
+    let c = cos(twist);
+    let s = sin(twist);
+    let cross = 0.35 * h * sin(u.time * 0.28 + y * 0.09);
+    let nx0 = noise_x[slab_address(i)];
+    let ny0 = noise_y[slab_address(i)];
+    let nz0 = noise_z[slab_address(i)];
+    let sx = nx0 * c - nz0 * s + cross * ny0;
+    let sy = ny0 + 0.25 * h * s * nx0;
+    let sz = nx0 * s + nz0 * c - cross * ny0;
+    vx[slab_address(i)] = vx[slab_address(i)] + sx * gain;
+    vy[slab_address(i)] = vy[slab_address(i)] + sy * gain;
+    vz[slab_address(i)] = vz[slab_address(i)] + sz * gain;
 }
 
 @compute @workgroup_size(8, 8, 2)

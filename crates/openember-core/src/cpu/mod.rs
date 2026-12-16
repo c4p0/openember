@@ -114,6 +114,7 @@ pub struct CpuSolver {
     noise: Vec<[f32; 3]>,
     noise_seed: Option<u32>,
     last_substeps: u32,
+    time: f32,
     scratch: Scratch,
     /// Solids the flow cannot enter. Empty until the app sets them.
     solids: Vec<ColliderSolid>,
@@ -169,6 +170,7 @@ impl CpuSolver {
                 potential: vec![[0.0; 3]; cells],
             },
             last_substeps: 1,
+            time: 0.0,
         })
     }
 
@@ -343,7 +345,14 @@ impl CpuSolver {
             }
         }
         if p.turbulence != 0.0 {
-            forces::turbulence(&mut vol.velocity, &self.noise, p.turbulence, dt);
+            forces::turbulence(
+                &mut vol.velocity,
+                &self.noise,
+                p.turbulence,
+                dt,
+                &dims,
+                self.time,
+            );
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
@@ -432,6 +441,7 @@ impl Solver for CpuSolver {
         }
 
         self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+        self.time += p.dt;
         let dt = p.dt / self.last_substeps as f32;
         for _ in 0..self.last_substeps {
             self.substep(vol, p, dt, fuel_active);

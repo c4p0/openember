@@ -84,7 +84,7 @@ struct Uniforms {
     /// Sub-grid turbulence wavelength, in cells.
     subgrid_scale: f32,
     _pad5: f32,
-    _pad6: f32,
+    time: f32,
     wind_x: f32,
     wind_y: f32,
     wind_z: f32,
@@ -218,6 +218,7 @@ pub struct GpuSolver {
     emit_radius: f32,
     emit_origin: [f32; 4],
     emit_phase: u32,
+    time: f32,
     last_substeps: u32,
     /// True when the last write to the live fields ended with a sanitize pass
     /// or only zeroed buffers were written. A step then skips the leading
@@ -1076,6 +1077,7 @@ impl GpuSolver {
             emit_radius: 0.055,
             emit_origin: [0.0; 4],
             emit_phase: 0,
+            time: 0.0,
             last_substeps: 1,
             sanitized: true,
             sweeps: 2,
@@ -1230,6 +1232,7 @@ impl GpuSolver {
         } else {
             p.substeps.max(1)
         };
+        self.time += p.dt;
         self.prepare(p, self.last_substeps);
         let mut encoder = self
             .device
@@ -1445,6 +1448,7 @@ impl GpuSolver {
     pub fn step_retained(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.validate_params(p)?;
         self.last_substeps = p.substeps.max(1);
+        self.time += p.dt;
         self.prepare(p, self.last_substeps);
         let mut encoder = self
             .device
@@ -2375,7 +2379,7 @@ impl GpuSolver {
             subgrid_strength: p.subgrid_strength,
             subgrid_scale: p.subgrid_scale,
             _pad5: 0.0,
-            _pad6: 0.0,
+            time: self.time,
             wind_x: p.wind[0],
             wind_y: p.wind[1],
             wind_z: p.wind[2],
@@ -2886,6 +2890,7 @@ impl Solver for GpuSolver {
     fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
         self.validate(vol, p)?;
         self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+        self.time += p.dt;
         self.prepare(p, self.last_substeps);
         self.upload_volume(vol);
 
