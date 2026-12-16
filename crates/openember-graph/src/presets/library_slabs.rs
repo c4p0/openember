@@ -44,14 +44,14 @@ pub fn smoke_block_document() -> Document {
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
             buoyancy: 0.2,
-            vorticity_confinement: 0.4,
+            vorticity_confinement: 1.5,
             smoke_dissipation: 0.005,
             temperature_dissipation: 0.5,
             pressure_iterations: 18,
             substeps: 2,
             grid_resolution: 128,
             frame_rate: 60.0,
-            turbulence: 0.2,
+            turbulence: 0.04,
             turbulence_seed: SEED,
             confinement: 0.5,
             ..base_sim()
@@ -88,7 +88,7 @@ pub fn floor_mask_document() -> Document {
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
             buoyancy: 0.0,
-            vorticity_confinement: 0.4,
+            vorticity_confinement: 1.5,
             smoke_dissipation: 0.01,
             temperature_dissipation: 0.5,
             pressure_iterations: 18,

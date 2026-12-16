@@ -28,6 +28,7 @@ pub(crate) fn apply_compiled(document: &Document, ui: &mut UiState) -> Result<()
     ui.render.exposure = compiled.render.exposure;
     ui.render.emission = compiled.render.emission_strength;
     ui.render.fire_threshold = compiled.render.blackbody_ramp_position;
+    ui.render.render_resolution = compiled.render.render_resolution;
     Ok(())
 }
 

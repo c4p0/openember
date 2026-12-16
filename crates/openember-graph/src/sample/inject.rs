@@ -119,7 +119,7 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
                     x as usize + span[0] as usize * (y as usize + span[1] as usize * z as usize);
                 let cell_index = [min[0] + x, min[1] + y, min[2] + z];
                 if let Some((density, heat, target, weight)) =
-                    cell_source(&active, &sample_cells, point, cell_index, size)
+                    cell_source(&active, &sample_cells, point, cell_index, size, time)
                 {
                     out.density[index] = density;
                     out.temperature[index] = heat;
@@ -240,6 +240,7 @@ fn cell_source(
     point: [f32; 3],
     cell: [u32; 3],
     grid: [u32; 3],
+    time: f32,
 ) -> Option<(f32, f32, [f32; 3], f32)> {
     let index = cell[0] + grid[0] * (cell[1] + grid[1] * cell[2]);
     let mut density = 0.0;
@@ -283,8 +284,21 @@ fn cell_source(
                 emitter.sample_temperature.max(0.0) * heat_gain,
             )
         };
-        density += fuel * w * own_mask;
-        heat += temperature * w * own_mask;
+        // The footprint is never the primitive: the shape noise moves its
+        // edge, this low-frequency flicker changes it every frame, and the
+        // life curve drops the top of the source to about 15 percent.
+        let flicker = 0.82
+            + 0.18 * ((time * 7.0 + jitter(cell, 9) * std::f32::consts::TAU).sin() * 0.5 + 0.5);
+        let span = emitter
+            .shape
+            .radius
+            .max(emitter.shape.size[1] * 0.5)
+            .max(0.05);
+        let height = ((point[1] - emitter.shape.position[1] + span) / (2.0 * span)).clamp(0.0, 1.0);
+        let life = 1.0 - 0.85 * smoothstep(0.7, 1.0, height);
+        let gain = flicker * life;
+        density += fuel * w * own_mask * gain;
+        heat += temperature * w * own_mask * gain;
         let axis = unit(emitter.velocity);
         for (channel, slot) in target.iter_mut().enumerate() {
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
@@ -300,6 +314,12 @@ fn cell_source(
         *slot /= sum;
     }
     Some((density / sum, heat / sum, target, weight))
+}
+
+/// Smooth 0 to 1 ramp between `edge0` and `edge1`.
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Unit vector in the direction of `v`, or zero when `v` has no length.

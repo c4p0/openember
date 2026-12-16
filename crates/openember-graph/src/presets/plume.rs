@@ -82,7 +82,7 @@ pub fn plume_sim() -> SimulationParams {
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 2.5,
+        turbulence: 0.29,
         turbulence_seed: PLUME_SEED,
         confinement: 1.5,
         wind: [0.0, 0.0, 0.0],

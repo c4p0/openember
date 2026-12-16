@@ -179,7 +179,7 @@ pub fn render_farm(parsed: &Parsed) -> Result<Output, CliError> {
             fallback = true;
             note = Some(format!(
                 "{reason}; CPU fallback at {}^3 (emitters, masks and colliders; graph Force nodes and the GPU look renderer need an adapter)",
-                config.compiled.resolution.min(sim::CPU_FALLBACK_RES)
+                render_cells(&config).min(sim::CPU_FALLBACK_RES)
             ));
             run_cpu(&config, json_mode, &mut files)?;
         }
@@ -967,6 +967,12 @@ fn run_gpu(
     Ok(())
 }
 
+/// Cells along one axis for a headless render. The Render node owns the tier,
+/// so a preset can preview at 128³ and still publish at 256³.
+fn render_cells(config: &Config) -> u32 {
+    config.compiled.render.render_resolution.clamp(1, 1024)
+}
+
 /// A GPU project run: solver on device, look mapped from the Render node.
 struct GpuRunner {
     gpu: HeadlessGpu,
@@ -988,7 +994,7 @@ struct GpuRunner {
 impl GpuRunner {
     fn new(config: &Config) -> Result<Self, String> {
         let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
-        let resolution = config.compiled.resolution.max(1);
+        let resolution = render_cells(config);
         let grid = sim::grid(resolution);
         let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
             .map_err(|error| error.to_string())?;
@@ -1349,7 +1355,7 @@ fn look_from(params: &RenderParams) -> LookSettings {
 
 /// Runs the whole sequence on the deterministic CPU fallback.
 fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(), CliError> {
-    let resolution = config.compiled.resolution.clamp(1, sim::CPU_FALLBACK_RES);
+    let resolution = render_cells(config).clamp(1, sim::CPU_FALLBACK_RES);
     let grid = sim::grid(resolution);
     let solver = CpuSolver::new(grid).map_err(|error| CliError::new("sim", error.to_string()))?;
     let mut runner = CpuRunner {

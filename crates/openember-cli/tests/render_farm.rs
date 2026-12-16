@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use openember_graph::{Project, presets::plume_document};
+use openember_graph::{NodeKind, Project, presets::plume_document};
 use serde_json::json;
 
 fn binary() -> &'static str {
@@ -45,6 +45,17 @@ fn temp_root(label: &str) -> PathBuf {
 fn write_project(root: &Path) -> PathBuf {
     let mut document = plume_document();
     assert!(document.graph.set_resolution(24), "24^3 is a valid grid");
+    let render = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id);
+    if let Some(node) = render.and_then(|id| document.graph.node_mut(id))
+        && let NodeKind::Render(params) = &mut node.kind
+    {
+        params.render_resolution = 24;
+    }
     let mut project = Project::new(document);
     project.export.name = "farm".to_string();
     project.export.width = 160;

@@ -17,7 +17,7 @@ fn base_sim() -> SimulationParams {
     SimulationParams {
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 0.0,
-        vorticity_confinement: 1.0,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.10,
         temperature_dissipation: 0.5,
         pressure_iterations: 18,
@@ -117,8 +117,8 @@ pub fn hot_lowjet_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.6,
-        turbulence: 1.4,
-        vorticity_confinement: 1.2,
+        turbulence: 0.29,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.12,
         temperature_dissipation: 0.6,
         ..base_sim()

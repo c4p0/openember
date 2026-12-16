@@ -144,6 +144,23 @@ noise, dominates that number. The Phase 6a high-pass numbers were 1.093,
   The smoke has a warm base, a dark horizon and a soft contact shadow; its
   lit/dark side is visible but still gentle.
 
+## 256³ render tier and turbulence (0.22.0 phase 2)
+
+Device: llvmpipe (LLVM 17.0.6, 256 bits), software Vulkan through lavapipe, on
+`0zquxpm8yr`, an Intel Xeon E-2386G at 3.50 GHz with 4 vCPU. Release build.
+The Render node now defaults to `render_resolution = 256`; the live viewport
+stays at 128³. This frame includes the two-octave curl turbulence and the
+shaped emitter.
+
+| Scene | Frame | Grid | Image | Samples | Time |
+| --- | --- | --- | --- | --- | --- |
+| `look_fire` | 45 | 256³ | 1920×1080 | 2 | 221.5 s |
+
+The 256³ readback is split into 64 MB chunks. Before that change the staging
+buffer was 335 MB and failed on lavapipe's 256 MB buffer limit. The timing is
+one headless `openember-cli render` run, simulation and image together, not a
+live viewport frame rate.
+
 ## 256³ before and after (0.21.0)
 
 Device: llvmpipe (LLVM 17.0.6, 256 bits), software Vulkan through lavapipe, on

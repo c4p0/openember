@@ -34,8 +34,8 @@ pub fn cone_flame_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.2,
-        vorticity_confinement: 1.4,
-        turbulence: 1.2,
+        vorticity_confinement: 1.5,
+        turbulence: 0.40,
         smoke_dissipation: 0.04,
         temperature_dissipation: 0.5,
         ..base_sim()

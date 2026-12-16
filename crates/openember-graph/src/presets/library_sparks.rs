@@ -44,8 +44,8 @@ pub fn sparks_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.6,
-        vorticity_confinement: 0.3,
-        turbulence: 0.5,
+        vorticity_confinement: 1.5,
+        turbulence: 0.29,
         smoke_dissipation: 0.08,
         pressure_iterations: 14,
         ..base_sim()
@@ -87,8 +87,8 @@ pub fn embers_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.2,
-        vorticity_confinement: 0.4,
-        turbulence: 0.3,
+        vorticity_confinement: 1.5,
+        turbulence: 0.22,
         smoke_dissipation: 0.05,
         pressure_iterations: 16,
         ..base_sim()

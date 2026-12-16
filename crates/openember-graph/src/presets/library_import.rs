@@ -35,8 +35,8 @@ pub fn mesh_stream_document() -> Document {
     let sim = SimulationParams {
         // A light pull keeps the stream level, so it meets the sphere head on.
         buoyancy: 0.25,
-        vorticity_confinement: 0.5,
-        turbulence: 0.35,
+        vorticity_confinement: 1.5,
+        turbulence: 0.04,
         smoke_dissipation: 0.03,
         pressure_iterations: 16,
         ..base_sim()

@@ -1479,39 +1479,54 @@ impl GpuSolver {
             temperature: vec![0.0; cells],
             velocity: vec![[0.0; 3]; cells],
         };
-        // One slab a staging round, so the copy never needs a buffer as large as
-        // the whole field. A grid cut into slabs stays under the device limit.
+        // One slab a staging round, and the slab is split again so five
+        // fields fit under the device buffer limit. A 256³ grid is 64 MB a
+        // field, so copying all five at once asks for more than lavapipe's
+        // 256 MB buffer limit; 64 MB of staging keeps every card in range.
+        const STAGING_LIMIT: u64 = 64 * 1024 * 1024;
+        let max_cells = (STAGING_LIMIT / 5 / 4).max(1);
         for index in 0..plan.count {
             let (start, length) = plan.range(index, cell_count);
-            let bytes = length * 4;
-            let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("volume readback"),
-                size: (bytes * 5).max(4),
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("volume readback copy"),
+            let mut offset = 0u64;
+            while offset < length {
+                let count = (length - offset).min(max_cells);
+                let bytes = count * 4;
+                let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("volume readback"),
+                    size: (bytes * 5).max(4),
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
                 });
-            for (field, layer) in [
-                (&self.buffers.velocity.x, 0u64),
-                (&self.buffers.velocity.y, 1),
-                (&self.buffers.velocity.z, 2),
-                (&self.buffers.scalars.density, 3),
-                (&self.buffers.scalars.temperature, 4),
-            ] {
-                encoder.copy_buffer_to_buffer(field.slab(index), 0, &staging, layer * bytes, bytes);
-            }
-            let index = self.queue.submit(Some(encoder.finish()));
-            let floats = self.read_chunk(index, &staging)?;
-            let count = length as usize;
-            for i in 0..count {
-                let at = start as usize + i;
-                volume.velocity[at] = [floats[i], floats[count + i], floats[2 * count + i]];
-                volume.density[at] = floats[3 * count + i];
-                volume.temperature[at] = floats[4 * count + i];
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("volume readback copy"),
+                        });
+                for (field, layer) in [
+                    (&self.buffers.velocity.x, 0u64),
+                    (&self.buffers.velocity.y, 1),
+                    (&self.buffers.velocity.z, 2),
+                    (&self.buffers.scalars.density, 3),
+                    (&self.buffers.scalars.temperature, 4),
+                ] {
+                    encoder.copy_buffer_to_buffer(
+                        field.slab(index),
+                        offset * 4,
+                        &staging,
+                        layer * bytes,
+                        bytes,
+                    );
+                }
+                let submission = self.queue.submit(Some(encoder.finish()));
+                let floats = self.read_chunk(submission, &staging)?;
+                let count = count as usize;
+                for i in 0..count {
+                    let at = start as usize + offset as usize + i;
+                    volume.velocity[at] = [floats[i], floats[count + i], floats[2 * count + i]];
+                    volume.density[at] = floats[3 * count + i];
+                    volume.temperature[at] = floats[4 * count + i];
+                }
+                offset += count as u64;
             }
         }
         Ok(volume)

@@ -185,6 +185,7 @@ impl SceneSource {
             fov,
             render,
             render_knobs: openember_ui::RenderKnobs {
+                render_resolution: 256,
                 exposure: compiled.render.exposure,
                 white_point: 8.0,
                 bloom: compiled.render.bloom_strength,

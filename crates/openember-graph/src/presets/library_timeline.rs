@@ -25,8 +25,8 @@ pub fn keyed_burst_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.2,
-        vorticity_confinement: 0.6,
-        turbulence: 0.9,
+        vorticity_confinement: 1.5,
+        turbulence: 0.40,
         smoke_dissipation: 0.18,
         pressure_iterations: 14,
         ..base_sim()

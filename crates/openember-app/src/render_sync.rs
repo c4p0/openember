@@ -158,6 +158,24 @@ pub fn store_into_document(document: &mut Document, look: &LookSettings) -> bool
     look_to_params(params, look)
 }
 
+/// Writes the headless render tier into the Render node. True when it changed.
+pub fn store_render_resolution(document: &mut Document, resolution: u32) -> bool {
+    let Some(id) = render_node(document) else {
+        return false;
+    };
+    let Some(node) = document.graph.node_mut(id) else {
+        return false;
+    };
+    let NodeKind::Render(params) = &mut node.kind else {
+        return false;
+    };
+    if params.render_resolution == resolution {
+        return false;
+    }
+    params.render_resolution = resolution;
+    true
+}
+
 /// The azimuth and elevation of a key direction, in degrees. A direction that
 /// is the default one gives back the default pair.
 pub fn angles_of(direction: [f32; 3]) -> (f32, f32) {

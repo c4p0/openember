@@ -29,8 +29,8 @@ pub fn import_fire_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.8,
-        vorticity_confinement: 0.7,
-        turbulence: 0.3,
+        vorticity_confinement: 1.5,
+        turbulence: 0.32,
         smoke_dissipation: 0.05,
         pressure_iterations: 16,
         ..base_sim()
@@ -101,8 +101,8 @@ pub fn particle_veil_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 0.6,
-        vorticity_confinement: 0.2,
-        turbulence: 0.2,
+        vorticity_confinement: 1.5,
+        turbulence: 0.11,
         smoke_dissipation: 0.04,
         pressure_iterations: 14,
         ..base_sim()
@@ -145,8 +145,8 @@ pub fn oscillator_breath_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.6,
-        vorticity_confinement: 0.6,
-        turbulence: 0.3,
+        vorticity_confinement: 1.5,
+        turbulence: 0.29,
         smoke_dissipation: 0.05,
         pressure_iterations: 16,
         ..base_sim()

@@ -11,11 +11,11 @@ pub fn candle_document() -> Document {
     let source = emitter(&shape, 1.2, 3.0, [0.0, 2.5, 0.0], 1.2);
     let sim = SimulationParams {
         buoyancy: 6.0,
-        vorticity_confinement: 0.6,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.05,
         temperature_dissipation: 0.25,
         pressure_iterations: 18,
-        turbulence: 0.15,
+        turbulence: 1.08,
         confinement: 0.5,
         ..base_sim()
     };
@@ -30,24 +30,25 @@ pub fn candle_document() -> Document {
 
 /// A ring of flame with a cool middle.
 pub fn campfire_ring_document() -> Document {
-    let shape =
-        ShapeParams::torus(0.34, 0.05, [0.0, -0.90, 0.0]).with_falloff(Falloff::radial(0.03));
+    let shape = ShapeParams::torus(0.34, 0.05, [0.0, -0.90, 0.0])
+        .with_falloff(Falloff::radial(0.03))
+        .with_noise(0.025, 8.0, 17);
     let source = emitter(&shape, 1.6, 2.2, [0.0, 1.0, 0.0], 1.2);
     let sim = SimulationParams {
         buoyancy: 2.0,
-        vorticity_confinement: 1.4,
+        vorticity_confinement: 2.0,
         smoke_dissipation: 0.10,
         temperature_dissipation: 0.5,
         pressure_iterations: 18,
-        turbulence: 1.2,
-        confinement: 0.9,
+        turbulence: 0.80,
+        confinement: 1.1,
         ..base_sim()
     };
     build(
         "campfire_ring",
         vec![(shape, source)],
         sim,
-        fire_look(2.4, 1.1, 0.9),
+        fire_look(1.4, 0.42, 1.1),
         (45, 135),
     )
 }
@@ -62,7 +63,7 @@ pub fn jet_engine_document() -> Document {
         smoke_dissipation: 0.15,
         temperature_dissipation: 0.7,
         pressure_iterations: 20,
-        turbulence: 1.0,
+        turbulence: 0.04,
         confinement: 1.0,
         ..base_sim()
     };
@@ -82,12 +83,12 @@ pub fn explosion_box_document() -> Document {
     source.duration = Some(0.12);
     let sim = SimulationParams {
         buoyancy: 1.0,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 2.6,
         smoke_dissipation: 0.08,
         temperature_dissipation: 0.4,
         pressure_iterations: 20,
-        turbulence: 2.0,
-        confinement: 1.0,
+        turbulence: 0.60,
+        confinement: 1.2,
         ..base_sim()
     };
     build(
@@ -106,11 +107,11 @@ pub fn muzzle_flash_document() -> Document {
     source.duration = Some(0.10);
     let sim = SimulationParams {
         buoyancy: 0.2,
-        vorticity_confinement: 0.8,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.5,
         temperature_dissipation: 1.2,
         pressure_iterations: 18,
-        turbulence: 0.4,
+        turbulence: 0.04,
         confinement: 0.6,
         ..base_sim()
     };
@@ -133,11 +134,11 @@ pub fn fire_tornado_document() -> Document {
     let source = emitter(&shape, 9.0, 4.0, [0.0, 6.0, 0.0], 2.2);
     let sim = SimulationParams {
         buoyancy: 9.0,
-        vorticity_confinement: 8.0,
+        vorticity_confinement: 3.0,
         smoke_dissipation: 0.10,
         temperature_dissipation: 0.25,
         pressure_iterations: 20,
-        turbulence: 1.2,
+        turbulence: 1.62,
         confinement: 1.2,
         wind: [0.0, 0.0, 0.0],
         ..base_sim()

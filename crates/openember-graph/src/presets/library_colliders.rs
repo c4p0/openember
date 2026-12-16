@@ -49,14 +49,14 @@ fn scene(
 pub fn smoke_floor_plane_document() -> Document {
     let sim = SimulationParams {
         buoyancy: 1.1,
-        vorticity_confinement: 0.5,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.02,
         temperature_dissipation: 0.8,
         pressure_iterations: 18,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.8,
+        turbulence: 0.20,
         turbulence_seed: SEED,
         confinement: 0.4,
         ..base_sim()
@@ -85,14 +85,14 @@ pub fn smoke_floor_plane_document() -> Document {
 pub fn plume_around_box_document() -> Document {
     let sim = SimulationParams {
         buoyancy: 2.0,
-        vorticity_confinement: 0.8,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.02,
         temperature_dissipation: 0.6,
         pressure_iterations: 20,
         substeps: 3,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.6,
+        turbulence: 0.36,
         turbulence_seed: SEED,
         confinement: 0.6,
         ..base_sim()
@@ -123,14 +123,14 @@ pub fn plume_around_box_document() -> Document {
 pub fn wind_past_sphere_document() -> Document {
     let sim = SimulationParams {
         buoyancy: 0.15,
-        vorticity_confinement: 1.1,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
         temperature_dissipation: 0.6,
         pressure_iterations: 20,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 1.2,
+        turbulence: 0.03,
         turbulence_seed: SEED,
         confinement: 0.8,
         wind: [0.0, 0.0, 0.0],
@@ -169,8 +169,8 @@ pub fn smoke_hits_sphere_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.2,
-        vorticity_confinement: 1.1,
-        turbulence: 1.0,
+        vorticity_confinement: 1.5,
+        turbulence: 0.40,
         pressure_iterations: 18,
         ..base_sim()
     };

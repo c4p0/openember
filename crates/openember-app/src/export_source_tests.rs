@@ -28,6 +28,7 @@ fn a_keyed_value_reaches_the_export_frame() {
     timeline.set_key("render.exposure", 10, 3.0);
     let mut sim = openember_core::SimParams::default();
     let mut knobs = openember_ui::RenderKnobs {
+        render_resolution: 256,
         exposure: 0.0,
         white_point: 8.0,
         bloom: 0.0,

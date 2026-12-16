@@ -23,8 +23,8 @@ pub fn midi_pulse_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.0,
-        vorticity_confinement: 0.6,
-        turbulence: 0.8,
+        vorticity_confinement: 1.5,
+        turbulence: 0.36,
         smoke_dissipation: 0.1,
         pressure_iterations: 14,
         ..base_sim()

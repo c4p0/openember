@@ -45,6 +45,9 @@ pub const MAX_LIGHTS: usize = 8;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RenderParams {
+    /// Cells along one axis for a headless render. The live viewport keeps its
+    /// own tier, so a 256³ preset still previews at 128³.
+    pub render_resolution: u32,
     /// Position on the blackbody ramp where emission starts, in temperature
     /// units.
     pub blackbody_ramp_position: f32,
@@ -212,6 +215,7 @@ pub struct RenderParams {
 impl Default for RenderParams {
     fn default() -> Self {
         Self {
+            render_resolution: 256,
             blackbody_ramp_position: 1.6,
             emission_strength: 0.0,
             ambient_light: 0.0,

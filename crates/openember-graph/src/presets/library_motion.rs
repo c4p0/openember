@@ -86,14 +86,14 @@ pub fn sweeping_flame_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 0.8,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
         temperature_dissipation: 0.05,
         pressure_iterations: 20,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.9,
+        turbulence: 0.14,
         turbulence_seed: SEED,
         confinement: 0.7,
         ..base_sim()
@@ -130,14 +130,14 @@ pub fn pulsing_jet_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.4,
-        vorticity_confinement: 1.0,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.05,
         temperature_dissipation: 0.30,
         pressure_iterations: 20,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.7,
+        turbulence: 0.43,
         turbulence_seed: SEED,
         confinement: 0.6,
         ..base_sim()

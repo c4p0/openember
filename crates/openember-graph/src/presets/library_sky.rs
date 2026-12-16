@@ -13,9 +13,9 @@ use super::{link, ranged};
 
 /// A plume over a floor, under a dusk sky, lit from the left.
 pub fn dusk_plume_document() -> Document {
-    let shape = ShapeParams::sphere(0.24, [0.0, -0.85, 0.0]);
+    let shape = ShapeParams::sphere(0.24, [0.0, -0.85, 0.0]).with_noise(0.07, 7.0, 19);
     let source = EmitterParams {
-        fuel: 8.0,
+        fuel: 3.0,
         temperature: 0.4,
         velocity: [0.0, 2.2, 0.0],
         velocity_rate: 1.5,
@@ -24,8 +24,8 @@ pub fn dusk_plume_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.0,
-        vorticity_confinement: 0.9,
-        turbulence: 0.7,
+        vorticity_confinement: 2.0,
+        turbulence: 0.50,
         smoke_dissipation: 0.03,
         pressure_iterations: 18,
         ..base_sim()
@@ -35,7 +35,7 @@ pub fn dusk_plume_document() -> Document {
         ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
-        exposure: 0.2,
+        exposure: 2.4,
         bloom_strength: 0.02,
         background: "flat".to_string(),
         background_top: [0.01, 0.012, 0.02],
@@ -56,13 +56,13 @@ pub fn dusk_plume_document() -> Document {
     // One warm key from the left and a little above, so the shadow falls right.
     let key = DirectionalLightParams {
         color: [1.0, 0.72, 0.45],
-        intensity: 1.9,
-        azimuth: -68.0,
-        elevation: 22.0,
+        intensity: 4.0,
+        azimuth: 155.0,
+        elevation: 30.0,
     };
     let ambient = AmbientParams {
         color: [0.35, 0.45, 0.75],
-        intensity: 0.10,
+        intensity: 0.20,
     };
     let camera = CameraNodeParams {
         focal_length: 55.0,

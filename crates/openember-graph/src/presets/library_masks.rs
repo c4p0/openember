@@ -78,11 +78,11 @@ pub fn half_room_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 5.0,
-        vorticity_confinement: 1.0,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.010,
         temperature_dissipation: 0.4,
         pressure_iterations: 18,
-        turbulence: 1.0,
+        turbulence: 0.90,
         confinement: 0.8,
         ..base_sim()
     };
@@ -121,11 +121,11 @@ pub fn hollow_fire_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 0.5,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.06,
         temperature_dissipation: 0.25,
         pressure_iterations: 20,
-        turbulence: 1.6,
+        turbulence: 0.09,
         confinement: 1.0,
         substeps: 2,
         ..base_sim()
@@ -170,11 +170,11 @@ pub fn ball_cut_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 1.0,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.08,
         temperature_dissipation: 0.4,
         pressure_iterations: 20,
-        turbulence: 2.0,
+        turbulence: 0.18,
         confinement: 1.0,
         substeps: 2,
         ..base_sim()

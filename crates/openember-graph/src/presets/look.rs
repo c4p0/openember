@@ -103,12 +103,13 @@ pub fn look_fire_document() -> Document {
         if let Some(node) = document.graph.node_mut(id) {
             if is_shape {
                 node.kind = NodeKind::Shape(
-                    crate::params::ShapeParams::sphere(0.10, [0.0, -0.90, 0.0])
-                        .with_falloff(crate::params::Falloff::radial(0.05)),
+                    crate::params::ShapeParams::sphere(0.22, [0.0, -0.82, 0.0])
+                        .with_falloff(crate::params::Falloff::radial(0.10))
+                        .with_noise(0.15, 20.0, 23),
                 );
             } else if let NodeKind::Emitter(params) = &mut node.kind {
-                params.velocity = [0.0, 6.0, 0.0];
-                params.velocity_rate = 4.0;
+                params.velocity = [0.0, 3.0, 0.0];
+                params.velocity_rate = 1.2;
                 params.fuel = 3.0;
                 params.temperature = 3.0;
             }

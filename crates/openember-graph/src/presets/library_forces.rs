@@ -38,14 +38,14 @@ pub fn wind_bent_flame_document() -> Document {
     let sim = SimulationParams {
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 3.4,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.20,
         temperature_dissipation: 0.9,
         pressure_iterations: 18,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.8,
+        turbulence: 0.61,
         turbulence_seed: 2_654_435_769,
         confinement: 0.8,
         wind: [0.0, 0.0, 0.0],
@@ -108,7 +108,7 @@ pub fn vortex_spin_document() -> Document {
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 0.6,
+        turbulence: 0.29,
         turbulence_seed: 2_654_435_769,
         confinement: 0.8,
         wind: [0.0, 0.0, 0.0],
@@ -180,8 +180,8 @@ fn document(name: &str, forces: bool) -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.4,
-        vorticity_confinement: 1.0,
-        turbulence: 0.9,
+        vorticity_confinement: 1.5,
+        turbulence: 0.43,
         smoke_dissipation: 0.02,
         pressure_iterations: 18,
         ..base_sim()
@@ -268,8 +268,8 @@ pub fn pulse_rate_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.4,
-        vorticity_confinement: 1.0,
-        turbulence: 0.9,
+        vorticity_confinement: 1.5,
+        turbulence: 0.43,
         smoke_dissipation: 0.02,
         pressure_iterations: 18,
         ..base_sim()

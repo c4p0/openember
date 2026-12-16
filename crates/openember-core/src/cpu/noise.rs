@@ -35,11 +35,24 @@ fn smooth(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Lattice spacing of the small octave, in cells. It makes the ragged edge
+/// that the large octave cannot hold.
+const SMALL_LATTICE: f32 = 1.6;
+
 #[inline(always)]
 fn potential(x: f32, y: f32, z: f32, seed: u32, component: u32) -> f32 {
-    let gx = x / LATTICE;
-    let gy = y / LATTICE;
-    let gz = z / LATTICE;
+    // Two octaves of the same curl potential: the large one shapes the
+    // billows, the small one breaks their edges. The curl of a sum is the sum
+    // of the curls, so one pass over the combined potential is enough.
+    potential_octave(x, y, z, seed, component, LATTICE) * 0.72
+        + potential_octave(x, y, z, seed ^ 0x9E37_79B9, component, SMALL_LATTICE) * 0.28
+}
+
+#[inline(always)]
+fn potential_octave(x: f32, y: f32, z: f32, seed: u32, component: u32, spacing: f32) -> f32 {
+    let gx = x / spacing;
+    let gy = y / spacing;
+    let gz = z / spacing;
     let ix = gx as i32;
     let iy = gy as i32;
     let iz = gz as i32;

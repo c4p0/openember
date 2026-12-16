@@ -363,6 +363,17 @@ impl ShapeParams {
         self
     }
 
+    /// Moves the surface in and out with a seeded noise, so the emitter
+    /// footprint is never a flat primitive.
+    pub fn with_noise(mut self, amplitude: f32, frequency: f32, seed: u64) -> Self {
+        self.noise = crate::params::ShapeNoise {
+            amplitude,
+            frequency,
+            seed,
+        };
+        self
+    }
+
     /// Adds one hole.
     pub fn with_hole(mut self, hole: Hole) -> Self {
         self.holes.push(hole);

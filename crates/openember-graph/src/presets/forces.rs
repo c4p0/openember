@@ -19,14 +19,14 @@ fn jet_sim() -> SimulationParams {
     SimulationParams {
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 3.0,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.20,
         temperature_dissipation: 0.9,
         pressure_iterations: 18,
         substeps: 2,
         grid_resolution: 128,
         frame_rate: 60.0,
-        turbulence: 1.5,
+        turbulence: 0.54,
         turbulence_seed: SEED,
         confinement: 1.0,
         wind: [0.0, 0.0, 0.0],
@@ -140,8 +140,8 @@ pub fn vortex_plume_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.5,
-        turbulence: 0.4,
-        vorticity_confinement: 4.0,
+        turbulence: 0.45,
+        vorticity_confinement: 3.0,
         confinement: 0.6,
         ..jet_sim()
     };
@@ -171,7 +171,7 @@ pub fn wind_gust_document() -> Document {
     // it against the floor.
     let sim = SimulationParams {
         buoyancy: 1.8,
-        turbulence: 1.0,
+        turbulence: 0.32,
         ..jet_sim()
     };
     scene(
@@ -201,8 +201,8 @@ pub fn noise_burst_document() -> Document {
     // No turbulence of its own: the noise force is the only stirring.
     let sim = SimulationParams {
         buoyancy: 1.0,
-        turbulence: 0.0,
-        vorticity_confinement: 0.6,
+        turbulence: 0.18,
+        vorticity_confinement: 1.5,
         ..jet_sim()
     };
     scene(

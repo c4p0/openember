@@ -23,8 +23,8 @@ pub fn single_light_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.2,
-        vorticity_confinement: 0.9,
-        turbulence: 0.7,
+        vorticity_confinement: 1.5,
+        turbulence: 0.40,
         smoke_dissipation: 0.03,
         pressure_iterations: 18,
         ..base_sim()

@@ -71,24 +71,25 @@ pub fn box_jet_document() -> Document {
     // Wide in x, thin in z: the source is a slot, not a round hole, so the
     // flame leaves as a flat sheet with straight sides.
     let shape = ShapeParams::boxed([0.75, 0.05, 0.18], [0.0, -1.00, 0.0])
-        .with_falloff(Falloff::radial(0.015));
+        .with_falloff(Falloff::radial(0.015))
+        .with_noise(0.035, 8.0, 13);
     let emitter = EmitterParams {
         fuel: 5.0,
         temperature: 5.0,
-        velocity: [0.0, 14.0, 0.0],
-        velocity_rate: 6.0,
+        velocity: [0.0, 4.0, 0.0],
+        velocity_rate: 2.0,
         shape: shape.clone(),
         ..EmitterParams::default()
     };
-    // Low swirl and low noise: the sheet must stay a sheet.
+    // Enough swirl and noise to break the sheet into rolling billows.
     let sim = SimulationParams {
         buoyancy: 3.0,
-        vorticity_confinement: 0.4,
+        vorticity_confinement: 2.2,
         smoke_dissipation: 0.10,
         temperature_dissipation: 0.4,
         pressure_iterations: 18,
-        turbulence: 0.2,
-        confinement: 0.4,
+        turbulence: 3.20,
+        confinement: 1.2,
         ..base_sim()
     };
     scene(
@@ -117,7 +118,7 @@ pub fn hollow_torus_document() -> Document {
     // open. A rising ring becomes a column within a second.
     let sim = SimulationParams {
         buoyancy: 0.0,
-        vorticity_confinement: 1.0,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.8,
         temperature_dissipation: 1.0,
         pressure_iterations: 18,
@@ -159,11 +160,11 @@ pub fn two_emitters_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 3.0,
-        vorticity_confinement: 1.4,
+        vorticity_confinement: 2.2,
         smoke_dissipation: 0.04,
         temperature_dissipation: 0.35,
         pressure_iterations: 18,
-        turbulence: 1.0,
+        turbulence: 0.54,
         confinement: 0.8,
         ..base_sim()
     };

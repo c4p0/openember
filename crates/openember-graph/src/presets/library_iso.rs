@@ -12,11 +12,11 @@ pub fn thick_flame_floor_document() -> Document {
     let source = emitter(&shape, 26.0, 3.4, [0.0, 0.7, 0.0], 1.4);
     let sim = SimulationParams {
         buoyancy: 3.0,
-        vorticity_confinement: 0.9,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.03,
         temperature_dissipation: 0.45,
         pressure_iterations: 20,
-        turbulence: 0.9,
+        turbulence: 0.54,
         confinement: 0.7,
         ..base_sim()
     };
@@ -35,11 +35,11 @@ pub fn smoke_ball_hard_document() -> Document {
     let source = emitter(&shape, 30.0, 0.05, [0.0, 0.35, 0.0], 3.0);
     let sim = SimulationParams {
         buoyancy: 0.6,
-        vorticity_confinement: 0.7,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.001,
         temperature_dissipation: 0.9,
         pressure_iterations: 18,
-        turbulence: 0.25,
+        turbulence: 0.11,
         confinement: 0.5,
         ..base_sim()
     };
@@ -58,11 +58,11 @@ pub fn hot_flame_iso_document() -> Document {
     let source = emitter(&shape, 10.0, 4.2, [0.0, 2.0, 0.0], 1.2);
     let sim = SimulationParams {
         buoyancy: 4.5,
-        vorticity_confinement: 1.2,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.06,
         temperature_dissipation: 0.10,
         pressure_iterations: 20,
-        turbulence: 0.9,
+        turbulence: 0.81,
         confinement: 0.8,
         ..base_sim()
     };
@@ -81,7 +81,7 @@ pub fn thick_smoke_iso_document() -> Document {
         smoke_dissipation: 0.004,
         temperature_dissipation: 0.9,
         pressure_iterations: 20,
-        turbulence: 1.1,
+        turbulence: 0.50,
         confinement: 1.0,
         ..base_sim()
     };

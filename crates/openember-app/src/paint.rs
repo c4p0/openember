@@ -289,6 +289,10 @@ impl State {
             // The panel may have changed a render row: keep the Render node of
             // the project in step, so the saved file holds what is on screen.
             crate::render_sync::store_into_document(&mut self.document, &look);
+            crate::render_sync::store_render_resolution(
+                &mut self.document,
+                self.ui.render.render_resolution,
+            );
             // Everything up to here is volume work: the uploads, the blend and
             // the sprite list. The render call below is timed on its own.
             let volume_started = std::time::Instant::now();

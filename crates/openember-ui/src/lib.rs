@@ -305,7 +305,7 @@ impl ScenePreset {
                 vorticity: 1.5,
                 cooling: 0.7,
                 gravity: [0.0, 0.0, 0.0],
-                turbulence: 2.5,
+                turbulence: 0.29,
                 pressure_iterations: 16,
                 burner_holes: 3,
                 burner_spacing: 0.18,
@@ -374,6 +374,7 @@ impl ScenePreset {
                 fire_threshold: 2.0,
                 detail: 1.0,
                 iso_threshold: 0.35,
+                render_resolution: 256,
             },
             Self::Explosion => RenderKnobs {
                 exposure: 1.8,
@@ -385,6 +386,7 @@ impl ScenePreset {
                 fire_threshold: 0.8,
                 detail: 1.0,
                 iso_threshold: 0.35,
+                render_resolution: 256,
             },
             Self::Candle => RenderKnobs {
                 exposure: 2.0,
@@ -396,6 +398,7 @@ impl ScenePreset {
                 fire_threshold: 0.4,
                 detail: 1.0,
                 iso_threshold: 0.35,
+                render_resolution: 256,
             },
             Self::Chimney => RenderKnobs {
                 exposure: 2.0,
@@ -407,6 +410,7 @@ impl ScenePreset {
                 fire_threshold: 2.0,
                 detail: 1.0,
                 iso_threshold: 0.35,
+                render_resolution: 256,
             },
         }
     }
@@ -433,6 +437,9 @@ pub struct RenderKnobs {
     pub detail: f32,
     /// Density threshold of the isosurface pass, 0 to 1.
     pub iso_threshold: f32,
+    /// Cells along one axis for a headless render. The live viewport keeps its
+    /// own tier, so a 256³ preset still previews at 128³.
+    pub render_resolution: u32,
 }
 
 impl Default for RenderKnobs {
@@ -1834,6 +1841,18 @@ fn render_group(ui: &mut Ui, state: &mut UiState) {
         defaults.exposure,
     );
     state.touch("exposure");
+    ui.label("Render resolution");
+    ui.horizontal(|ui| {
+        for (label, cells) in [("128³", 128u32), ("256³", 256), ("512³", 512)] {
+            if ui
+                .selectable_label(state.render.render_resolution == cells, label)
+                .clicked()
+            {
+                state.render.render_resolution = cells;
+            }
+        }
+    });
+    state.touch("render_resolution");
     ui.label("Tone map");
     ui.horizontal(|ui| {
         for (index, label) in ["ACES", "Filmic"].into_iter().enumerate() {

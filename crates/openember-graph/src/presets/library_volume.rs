@@ -25,8 +25,8 @@ pub fn thin_haze_document() -> Document {
     };
     let sim = SimulationParams {
         buoyancy: 2.4,
-        vorticity_confinement: 0.7,
-        turbulence: 1.1,
+        vorticity_confinement: 1.5,
+        turbulence: 0.43,
         smoke_dissipation: 0.08,
         pressure_iterations: 14,
         ..base_sim()

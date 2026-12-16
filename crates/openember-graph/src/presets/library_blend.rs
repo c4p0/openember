@@ -18,8 +18,8 @@ use super::{link, ranged};
 fn twin_sim() -> SimulationParams {
     SimulationParams {
         buoyancy: 2.4,
-        vorticity_confinement: 0.5,
-        turbulence: 0.3,
+        vorticity_confinement: 1.5,
+        turbulence: 0.43,
         smoke_dissipation: 0.06,
         temperature_dissipation: 0.3,
         pressure_iterations: 18,

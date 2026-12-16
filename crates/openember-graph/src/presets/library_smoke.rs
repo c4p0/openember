@@ -14,11 +14,11 @@ pub fn steam_vent_document() -> Document {
     let source = emitter(&shape, 7.0, 2.0, [0.0, 5.0, 0.0], 2.0);
     let sim = SimulationParams {
         buoyancy: 5.0,
-        vorticity_confinement: 0.8,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
         temperature_dissipation: 0.25,
         pressure_iterations: 18,
-        turbulence: 0.7,
+        turbulence: 0.90,
         confinement: 0.8,
         ..base_sim()
     };
@@ -40,11 +40,11 @@ pub fn dust_devil_document() -> Document {
     let shaft_source = emitter(&shaft, 5.0, 0.05, [0.0, 5.0, 0.0], 2.6);
     let sim = SimulationParams {
         buoyancy: 4.0,
-        vorticity_confinement: 6.0,
+        vorticity_confinement: 3.0,
         smoke_dissipation: 0.015,
         temperature_dissipation: 0.2,
         pressure_iterations: 18,
-        turbulence: 1.6,
+        turbulence: 0.72,
         confinement: 1.0,
         wind: [0.0, 0.0, 0.0],
         ..base_sim()
@@ -66,7 +66,7 @@ pub fn waterfall_mist_document() -> Document {
     let sim = SimulationParams {
         gravity: [0.0, -2.0, 0.0],
         buoyancy: 0.0,
-        vorticity_confinement: 1.0,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.05,
         temperature_dissipation: 1.0,
         pressure_iterations: 18,
@@ -90,7 +90,7 @@ pub fn dry_ice_document() -> Document {
     let sim = SimulationParams {
         gravity: [0.0, -0.6, 0.0],
         buoyancy: 0.0,
-        vorticity_confinement: 0.8,
+        vorticity_confinement: 1.5,
         smoke_dissipation: 0.02,
         temperature_dissipation: 0.3,
         pressure_iterations: 18,
@@ -118,7 +118,7 @@ pub fn chimney_smoke_document() -> Document {
         smoke_dissipation: 0.01,
         temperature_dissipation: 0.2,
         pressure_iterations: 18,
-        turbulence: 0.6,
+        turbulence: 0.90,
         confinement: 0.9,
         wind: [0.25, 0.0, 0.0],
         ..base_sim()
@@ -143,7 +143,7 @@ pub fn ghost_wisp_document() -> Document {
         smoke_dissipation: 0.005,
         temperature_dissipation: 0.3,
         pressure_iterations: 18,
-        turbulence: 1.0,
+        turbulence: 0.04,
         confinement: 0.6,
         wind: [0.55, 0.12, 0.0],
         ..base_sim()

@@ -12,7 +12,7 @@
     "gravity": [0.0, 0.0, 0.0],
     "wind": [0.0, 0.0, 0.0],
     "ignition_temperature": 1.0,
-    "turbulence": 2.5,
+    "turbulence": 0.29,
     "velocity_damping": 0.0,
     "pressure_iterations": 16,
     "mac_cormack": false,

@@ -4,12 +4,31 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased]
 
-Phase 1 of the v0.22.0 look: fire reads as heat, with a blackbody default and
-hot-core bloom. `.ember` version 4 files still load; old files with
-`"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
+Phase 2 of the v0.22.0 look: shape and turbulence. `.ember` version 4 files
+still load; old files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their
+artist ramp.
 
 ### Changed
 
+- **Shape and turbulence.** The turbulence force is now two octaves of the
+  same seeded curl potential: a large 4-cell octave for the billows and a
+  1.6-cell octave for the ragged edge. Preset vorticity confinement sits in
+  the LOOK SPEC 1.5–3.0 range, and the turbulence strength is about 10–25% of
+  the effective buoyancy. The `look_fire` plume now leaves the emitter as a
+  rolling, ragged sheet instead of a smooth column.
+- **Emitter shape.** The shared flame and smoke shapes carry seeded surface
+  noise, the emitter field adds a low-frequency time flicker, and a life curve
+  drops the top 30% of the source to about 15% strength. No two frames use the
+  same footprint, and the primitive edge is no longer visible.
+- **Render resolution tier.** `RenderParams` gains `render_resolution`, default
+  256³. Headless `openember-cli render` uses that tier; the live viewport keeps
+  128³. The Render panel has 128³ / 256³ / 512³ buttons, and the value is saved
+  in the Render node of every preset. The GPU readback is split into 64 MB
+  chunks, so a 256³ frame no longer asks for a 335 MB staging buffer.
+- **Campfire clip.** `campfire_ring` now uses exposure 1.4 and emission 0.42
+  instead of 2.4 / 1.1, and its torus noise is gentler. The ring keeps an
+  orange body and a readable hole; white stays in the hottest core. The plume
+  keeps its white-yellow core.
 - **Blackbody fire default.** The default ramp in `openember-render` and
   `openember-look` is the LOOK SPEC blackbody table in linear sRGB: zero below
   700 K, dark red at 800 K (0.15, 0.01, 0.00), orange at 1300 K
@@ -33,9 +52,11 @@ hot-core bloom. `.ember` version 4 files still load; old files with
   moves from `0x2307701e2c7e1cc0` to `0x2e5fa74e50250053` because the default
   ramp is now blackbody and default bloom is now 0.25 / 1.2 instead of
   the artist default; the old value and the reason are recorded in the test.
-- **Look proof renders.** `assets/showcase/` holds before (v0.21.0 look) and
-  after 1920×1080 PNG frames for the `look_fire` plume and `campfire_ring`
-  scenes, with a README naming each file.
+- **Look proof renders.** `assets/showcase/` holds 1920×1080 before/after
+  pairs for `look_fire` (plume), `campfire_ring`, `explosion_box` and
+  `dusk_plume` (smoke lit from behind). The README names every file and uses
+  `plume-after.png` as the hero. Before frames come from v0.21.0 at 64³; after
+  frames use the 256³ render tier.
 
 ## [0.21.0] — 2026-12-15
 

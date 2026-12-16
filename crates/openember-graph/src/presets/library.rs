@@ -142,10 +142,14 @@ pub(crate) fn add_forces(document: &mut Document, forces: Vec<ForceParams>) {
 
 /// A soft round source, used by the flame presets.
 pub(crate) fn soft_sphere(radius: f32, position: [f32; 3]) -> ShapeParams {
-    ShapeParams::sphere(radius, position).with_falloff(Falloff::radial(radius * 0.5))
+    ShapeParams::sphere(radius, position)
+        .with_falloff(Falloff::radial(radius * 0.5))
+        .with_noise(radius * 0.35, 9.0, 7)
 }
 
 /// A flat source on the floor, used by the smoke presets.
 pub(crate) fn floor_box(size: [f32; 3], y: f32) -> ShapeParams {
-    ShapeParams::boxed(size, [0.0, y, 0.0]).with_falloff(Falloff::radial(0.08))
+    ShapeParams::boxed(size, [0.0, y, 0.0])
+        .with_falloff(Falloff::radial(0.08))
+        .with_noise(size[0].min(size[2]) * 0.30, 7.0, 11)
 }

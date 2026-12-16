@@ -66,14 +66,14 @@ pub fn funnel_flame_document() -> Document {
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
             buoyancy: 2.2,
-            vorticity_confinement: 1.2,
+            vorticity_confinement: 1.5,
             smoke_dissipation: 0.05,
             temperature_dissipation: 0.2,
             pressure_iterations: 20,
             substeps: 2,
             grid_resolution: 128,
             frame_rate: 60.0,
-            turbulence: 0.5,
+            turbulence: 0.40,
             turbulence_seed: SEED,
             confinement: 0.6,
             ..base_sim()
@@ -131,14 +131,14 @@ pub fn chalice_smoke_document() -> Document {
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
             buoyancy: 1.0,
-            vorticity_confinement: 0.9,
+            vorticity_confinement: 1.5,
             smoke_dissipation: 0.02,
             temperature_dissipation: 0.6,
             pressure_iterations: 20,
             substeps: 2,
             grid_resolution: 128,
             frame_rate: 60.0,
-            turbulence: 0.8,
+            turbulence: 0.18,
             turbulence_seed: SEED,
             confinement: 0.5,
             ..base_sim()
