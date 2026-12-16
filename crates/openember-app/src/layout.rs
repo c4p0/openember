@@ -63,6 +63,9 @@ pub struct Layout {
     pub timeline: f32,
     /// A panel the user filled the body with, if any.
     pub maximized: Option<Pane>,
+    /// Which panel content sits in each slot: top left, bottom left,
+    /// viewport, timeline. The move icon swaps two entries.
+    pub slots: [Pane; 4],
 }
 
 impl Default for Layout {
@@ -73,6 +76,7 @@ impl Default for Layout {
             top_share: splits.top,
             timeline: splits.timeline,
             maximized: None,
+            slots: [Pane::Graph, Pane::NodeInfo, Pane::Viewport, Pane::Timeline],
         }
     }
 }
@@ -106,6 +110,7 @@ impl Layout {
             top_share: share(splits.top, fallback.top),
             timeline,
             maximized: None,
+            slots: [Pane::Graph, Pane::NodeInfo, Pane::Viewport, Pane::Timeline],
         }
     }
 
@@ -122,12 +127,18 @@ impl Layout {
     /// whole body and the others get nothing.
     pub fn frame(self, body: Rect) -> Frame {
         if let Some(pane) = self.maximized {
-            let only = |which: Pane| if which == pane { body } else { Rect::NOTHING };
+            let only = |slot: usize| {
+                if self.slots[slot] == pane {
+                    body
+                } else {
+                    Rect::NOTHING
+                }
+            };
             return Frame {
-                graph: only(Pane::Graph),
-                info: only(Pane::NodeInfo),
-                viewport: only(Pane::Viewport),
-                timeline: only(Pane::Timeline),
+                graph: only(0),
+                info: only(1),
+                viewport: only(2),
+                timeline: only(3),
             };
         }
         let timeline = self.timeline_rect(body);
@@ -171,6 +182,39 @@ impl Layout {
         let limit = (body.height() - ROW_MIN - HEADER).max(TIMELINE_MIN);
         let height = self.timeline.clamp(TIMELINE_MIN, TIMELINE_MAX.min(limit));
         Rect::from_min_max(pos2(body.min.x, body.max.y - height), body.max)
+    }
+
+    /// The rect of one panel's content, wherever the move icon has put it.
+    pub fn pane_rect(&self, frame: &Frame, pane: Pane) -> Rect {
+        let slot = self.slots.iter().position(|p| *p == pane).unwrap_or(0);
+        match slot {
+            0 => frame.graph,
+            1 => frame.info,
+            2 => frame.viewport,
+            _ => frame.timeline,
+        }
+    }
+
+    /// Swaps the slots of two panels.
+    pub fn swap_panes(&mut self, a: Pane, b: Pane) {
+        let Some(ia) = self.slots.iter().position(|p| *p == a) else {
+            return;
+        };
+        let Some(ib) = self.slots.iter().position(|p| *p == b) else {
+            return;
+        };
+        self.slots.swap(ia, ib);
+    }
+
+    /// The move icon: swaps this panel with the next one in the cycle.
+    pub fn move_pane_on(&mut self, pane: Pane) {
+        let next = match pane {
+            Pane::Graph => Pane::NodeInfo,
+            Pane::NodeInfo => Pane::Viewport,
+            Pane::Viewport => Pane::Timeline,
+            Pane::Timeline => Pane::Graph,
+        };
+        self.swap_panes(pane, next);
     }
 
     /// Moves the divider between the graph column and the viewport.
@@ -394,6 +438,20 @@ mod tests {
         layout.maximized = Some(Pane::Timeline);
         let frame = layout.frame(body());
         assert_eq!(frame.timeline, body());
+    }
+
+    #[test]
+    fn the_move_icon_swaps_two_panels() {
+        let mut layout = Layout::default();
+        let before = layout.frame(body());
+        layout.move_pane_on(Pane::Graph);
+        let after = layout.frame(body());
+        assert_eq!(layout.pane_rect(&after, Pane::Graph), before.info);
+        assert_eq!(layout.pane_rect(&after, Pane::NodeInfo), before.graph);
+        layout.swap_panes(Pane::Viewport, Pane::Timeline);
+        let swapped = layout.frame(body());
+        assert_eq!(layout.pane_rect(&swapped, Pane::Viewport), before.timeline);
+        assert_eq!(layout.pane_rect(&swapped, Pane::Timeline), before.viewport);
     }
 
     #[test]

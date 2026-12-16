@@ -15,6 +15,15 @@ pub struct Link {
     pub to: PinRef,
 }
 
+/// A text note pinned to the graph canvas.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GraphNote {
+    /// Position in graph space.
+    pub at: [f32; 2],
+    /// Text shown on the note.
+    pub text: String,
+}
+
 /// A document's nodes and links.
 ///
 /// Nodes are kept in insertion order. Links keep their order too, so a saved
@@ -24,6 +33,8 @@ pub struct Link {
 pub struct Graph {
     nodes: Vec<Node>,
     links: Vec<Link>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<GraphNote>,
     next_id: u64,
 }
 
@@ -32,6 +43,7 @@ impl Default for Graph {
         Self {
             nodes: Vec::new(),
             links: Vec::new(),
+            notes: Vec::new(),
             next_id: 1,
         }
     }
@@ -46,6 +58,30 @@ impl Graph {
     /// The links, in insertion order.
     pub fn links(&self) -> &[Link] {
         &self.links
+    }
+
+    /// Notes pinned to the canvas.
+    pub fn notes(&self) -> &[GraphNote] {
+        &self.notes
+    }
+
+    /// Adds a note at a graph point and returns its index.
+    pub fn add_note(&mut self, at: [f32; 2], text: impl Into<String>) -> usize {
+        self.notes.push(GraphNote {
+            at,
+            text: text.into(),
+        });
+        self.notes.len() - 1
+    }
+
+    /// Removes a note by index.
+    pub fn remove_note(&mut self, index: usize) -> bool {
+        if index < self.notes.len() {
+            self.notes.remove(index);
+            true
+        } else {
+            false
+        }
     }
 
     /// One node by id.

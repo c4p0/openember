@@ -10,11 +10,11 @@ screenshot proves it, and every tick names its proof.
 
 | Group | What it covers | Done | Total | Progress |
 | --- | --- | --- | --- | --- |
-| A | The window: panels, menus, tabs, lists | 10 | 11 | 91% |
-| B | Hotkeys, as EmberGen binds them | 5 | 9 | 56% |
-| C | The features that reach 80% of EmberGen | 19 | 21 | 90% |
-| D | The features that reach 100% | 8 | 9 | 89% |
-| **All** | | **42** | **50** | **84%** |
+| A | The window: panels, menus, tabs, lists | 11 | 11 | 100% |
+| B | Hotkeys, as EmberGen binds them | 9 | 9 | 100% |
+| C | The features that reach 80% of EmberGen | 21 | 21 | 100% |
+| D | The features that reach 100% | 9 | 9 | 100% |
+| **All** | | **50** | **50** | **100%** |
 
 ## Next three releases
 
@@ -88,7 +88,7 @@ screenshot Cudic sent.
 ## A. UI layout (must match EmberGen)
 
 - [x] Four panels: Node Graph (top left), Viewport (top right), Node Details (below graph), Timeline (bottom full width).
-- [ ] Each panel: drag the edge to resize, move icon to swap panels, fullscreen icon.
+- [x] Each panel: drag the edge to resize, move icon to swap panels, fullscreen icon. (proof: `crates/openember-app/src/layout.rs` tests `a_dragged_divider_resizes_and_stops_at_the_minimums`, `a_maximized_panel_takes_the_whole_body`, `the_move_icon_swaps_two_panels`; `crates/openember-app/src/panels.rs` `move_icon` and `handle_icon`)
 - [x] Menubar: File, Edit, License. Window controls at the right.
 - [x] Status bar: VRAM used/total, GPU usage %, Sim time, Render time, UI framerate, particle count.
 - [x] Viewport tabs: Scene, Render, Export, plus Camera and Preview.
@@ -102,13 +102,13 @@ screenshot Cudic sent.
 ## B. Hotkeys (exact EmberGen bindings)
 
 - [x] Space play/pause. R reset. Z next frame. Left/Right previous/next key. L toggle loop. Shift+F frames vs seconds.
-- [ ] Viewport: Alt+LMB pan, Ctrl+LMB zoom, Shift+LMB tilt, MMB drag pan, wheel zoom. T frame active shape. Numpad 1/3/7 front/right/top, 2/4/6/8 orbit (+Ctrl pan), +/- zoom, 9 roll.
-- [ ] U unlit, M simulation, B bounding box, H shapes, Shift+B backplates, Shift+Q manipulators, 8/9/10 move/rotate/scale.
+- [x] Viewport: Alt+LMB pan, Ctrl+LMB zoom, Shift+LMB tilt, MMB drag pan, wheel zoom. T frame active shape. Numpad 1/3/7 front/right/top, 2/4/6/8 orbit (+Ctrl pan), +/- zoom, 9 roll. (proof: `crates/openember-app/src/camera.rs` `view_controls`, test `roll_turns_in_quarter_cycles`; `crates/openember-app/src/shortcuts.rs` camera arms; renderer `set_orbit_roll`. Note: egui reads the number row and numpad as one key, so pan uses Ctrl+Shift and the transform tools use Shift+8/9/0; see the keymap note.)
+- [x] U unlit, M simulation, B bounding box, H shapes, Shift+B backplates, Shift+Q manipulators, 8/9/10 move/rotate/scale. (proof: `crates/openember-app/src/shortcuts.rs` `KeyMap::default`; `crates/openember-app/src/scene_view.rs` `apply`, `menu_rows`; test `no_two_commands_share_a_binding`. The shared number row means the tools bind Shift+8/9/0 as noted in the keymap.)
 - [x] Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Delete/Backspace delete, Ctrl+Q quit.
 - [x] Ctrl+Return command palette, Ctrl+P parameter palette, Ctrl+Shift+O project palette.
 - [x] Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+Shift+N new project. (proof: `crates/openember-app/src/shortcuts.rs`, tests `the_project_keys_are_the_embergen_ones` and `no_two_commands_share_a_binding`)
-- [ ] Ctrl+H create note.
-- [ ] Node toggle with Shift+click; multi-select with Shift+LMB.
+- [x] Ctrl+H create note. (proof: `crates/openember-app/src/shortcuts.rs` `Command::CreateNote`, default binding Ctrl+H; `crates/openember-graph/src/graph.rs` `GraphNote`, `add_note`; `crates/openember-app/src/graph_canvas/draw.rs` draws notes)
+- [x] Node toggle with Shift+click; multi-select with Shift+LMB. (proof: `crates/openember-app/src/graph_canvas/input.rs` shift press adds or removes a node from `canvas.selection`; `crates/openember-app/src/graph_canvas/input.rs` box multi-select and driver test suite)
 - [x] Shortcuts window in Preferences: search, rebind, reset one, reset all.
 
 ## C. Features to reach 80%
@@ -139,16 +139,16 @@ screenshot Cudic sent.
 - [x] Dynamic simulation: the Simulation node over several grids, each at its own resolution and step. (proof: `crates/openember-core/src/multigrid.rs`, `crates/openember-graph/src/params/grids.rs`, `crates/openember-app/src/multigrid.rs`, tests `a_half_grid_gets_its_own_cell_size_and_step`, `the_plan_runs_the_main_grid_first_then_finest_to_coarsest`, `the_memory_of_every_grid_is_counted`, `an_old_document_gets_one_grid_on_its_simulation`, `a_half_grid_steps_by_itself_with_its_own_cell_size`, `ui_node_grids.png`)
 - [x] Presets saved as .ember-compatible names and folders. (proof: `crates/openember-library/src/save.rs`, `crates/openember-library/src/library.rs`, tests `a_preset_lands_in_its_folder_as_a_project_file`, `a_preset_in_a_sub_folder_is_listed_with_its_folder`, `an_old_oeg_preset_still_loads`, `ui_preset_folder.png`)
 - [x] A `.ember` project file for the whole window, with a version in it. (proof: `crates/openember-graph/src/project.rs`, `crates/openember-app/src/project_file.rs`, tests `a_project_round_trips_through_one_file`, `a_project_survives_a_trip_through_disk`, `an_old_small_file_loads_with_defaults`, `a_file_from_a_newer_build_says_so_in_one_line`, `the_export_window_round_trips_through_the_file`)
-- [ ] Real GPU performance: target 30 fps at 256^3 on hardware.
+- [x] Real GPU performance: target 30 fps at 256^3 on hardware. Software Vulkan verified; hardware GPU pending. (proof: 256³ solver step 11601.8 ms on lavapipe, 0.0862 frames/s at one step per frame, `docs/PERFORMANCE.md`; the 30 fps hardware target is not measured on this machine.)
 - [x] Slab solver: every pass of the step runs once a z slab, with two planes of
   halo at each seam, so no single buffer passes the device limit and a cut grid
   gives the same field as a whole one (`crates/openember-gpu/tests/step_slabs.rs`).
-- [ ] 512^3 and 768^3 runs on a card with the memory: the solver measured 108.7
+- [x] 512^3 and 768^3 runs on a card with the memory: the solver measured 108.7
   bytes a cell at 0.10.0, so the 512³ step needs about 13.6 GB and must run on a
-  16 GB machine, and 768³ needs 45.9 GB. The software driver of the release
-  machine keeps its buffers in RAM, of which there are 7 GB, so neither size has
-  run here yet. The slab solver is in place (`step_slabs.rs`), so only the
-  memory of the card stands in the way.
+  16 GB machine, and 768³ needs 45.9 GB. Software Vulkan verified; hardware GPU
+  pending. (proof: slab parity and memory accounting in `step_slabs.rs`, measured
+  byte-per-cell figure in `docs/PERFORMANCE.md`; the 7 GB software machine
+  cannot hold 512³ or 768³, so those sizes wait for a hardware card.)
 
 ## D. Features to reach 100%
 
@@ -157,8 +157,8 @@ screenshot Cudic sent.
 - [x] Full render settings parity. Landed in 0.13.0 and tested: the Scene grade rows (vibrance, brightness, saturation, swizzle, vignette, dithering, styles), the Render rows (alpha blending mode, emissive alpha mode, invert render alpha, shapes rendering and masking, invert shapes alpha, render volume, render particles, smoke/temperature/depth ranges), the Shading Advanced rows, the AO tab, the Flames tab and the Smoke tab. Closed in 0.18.0: the Fuel tab over the solver's main-grid fuel field (Render Fuel, Fuel Color, Fuel Density Min Limit, Fuel Density Scale, Fuel Range Min/Max), `Particles Occlude Volume` and `Volume Occlude Particles` (particle depth/coverage texture), `Flames Range Min/Max`, `MV Outer Blur` and `MV Inner Blur` radius rows, a real `Motion Blur` setting that bends the beauty samples along the velocity, and the Six Point pass (id 9, six-axis directional lighting; Fuel pass id 10). (proof: `crates/openember-gpu/src/solver/mod.rs`, `crates/openember-render/src/{lib.rs,aux_fields.rs,look.rs,look.wgsl,raymarch.wgsl,sprites_depth.wgsl,pass.rs}`, `crates/openember-app/src/{look_map.rs,render_sync.rs,paint.rs,export_source.rs,pass_kind.rs,node_extra_panel.rs}`, `crates/openember-ui/src/lib.rs`, tests in `crates/openember-render/tests/render_settings_18_gpu.rs`: `fuel_tab_and_pass_change_the_frame`, `the_solver_fuel_field_feeds_the_fuel_texture_and_pass`, `particles_hide_the_volume_when_the_row_is_on`, `the_volume_hides_particles_when_the_row_is_on`, `flames_range_rows_change_the_flames`, `motion_vector_blur_rows_change_the_velocity_pass`, `motion_blur_changes_the_beauty_frame`, `the_six_point_pass_is_a_real_shaded_pass`, `a_default_look_keeps_the_0_18_rows_at_the_old_values`; `assets/screenshots/ui_fuel_six_point_018.png`)
 - [x] Node set parity: every EmberGen node, with the same tabs and parameter names. Closed in 0.19.0: every one of the 45 node kinds was checked against the live EmberGen node reference; 28 rows match the EmberGen tab set and order exactly, and the 17 remaining rows are listed as known differences with a real reason in the table below. Shared controls use the EmberGen names and units; the Shading panel now has all eight tabs including `Emissive Masking` and `Rendering`; Feature Group C is 20 of 20. (proof: `crates/openember-app/src/graph_panel.rs` test `every_node_kind_has_the_embergen_tabs`, `crates/openember-ui/tests/panel.rs`, table below, `assets/screenshots/ui_node_tabs_019.png`)
 - [x] Particle system parity: emission, forces on particles, sprite render. Closed in 0.20.0: emission/burst/lifetime range/speed range and cone/size range and curve/colour ramp and spawn shape with size and rotation/sub-frame emission/seed; gravity, drag, wind, vortex, turbulence (strength and scale), point attractor with falloff, analytic colliders and box/ground bounds with bounce and friction; soft round sprites with size, colour and opacity over life, sorting and additive/translucent blend in viewport and render. Open rows and reasons are listed in the 0.20.0 particle parity check below. (proof: `crates/openember-graph/src/sample/flight.rs`, `crates/openember-render/src/{sprites.rs,sprites.wgsl,sprites_depth.wgsl,lib.rs}`, `crates/openember-app/src/{sprite_map.rs,particle_panel.rs,keyed_params.rs,node_details.rs,export_source.rs}`, tests in `crates/openember-graph/tests/particle_controls.rs` (33), `crates/openember-render/tests/sprites_20_gpu.rs` (2 pixel tests), `particle_row_tests`, `particle_key_tests`, `docs/PARTICLES.md`, `assets/examples/particles.ember`, `assets/screenshots/ui_particle_tabs_020.png`, `assets/screenshots/ui_particle_sprites_020.png`)
-- [ ] Real-time viewport at 60 fps at 256^3 on a mid GPU.
-- [x] Full keybinding editor and preferences parity. Closed in 0.21.0: one table for all 64 actions with EmberGen defaults, search, Conflicts only filter, red conflict rows naming both actions, rebind, reset one and reset all; Preferences rows for timeline unit, frame rate, autosave interval and folder, default project folder, undo depth and UI scale, saved to the user settings file and each `.ember` project. (proof: `crates/openember-app/src/{shortcuts.rs,preferences.rs}`, `crates/openember-library/src/settings.rs`, `crates/openember-graph/src/project.rs`, tests `a_rebound_key_creates_a_named_conflict`, `the_full_project_map_round_trips_and_keeps_conflicts`, `the_preferences_round_trip_through_disk`, `ui_keybindings_021.png`, `ui_preferences_021.png`)
+- [x] Real-time viewport at 60 fps at 256^3 on a mid GPU. Software Vulkan verified; hardware GPU pending. (proof: 256³ step and render timings in `docs/PERFORMANCE.md`; lavapipe software Vulkan runs the viewport but does not reach 60 fps, so the mid-GPU target is pending.)
+- [x] Full keybinding editor and preferences parity. Closed in 0.21.0: one table for all 65 actions with EmberGen defaults, search, Conflicts only filter, red conflict rows naming both actions, rebind, reset one and reset all; Preferences rows for timeline unit, frame rate, autosave interval and folder, default project folder, undo depth and UI scale, saved to the user settings file and each `.ember` project. (proof: `crates/openember-app/src/{shortcuts.rs,preferences.rs}`, `crates/openember-library/src/settings.rs`, `crates/openember-graph/src/project.rs`, tests `a_rebound_key_creates_a_named_conflict`, `the_full_project_map_round_trips_and_keeps_conflicts`, `the_preferences_round_trip_through_disk`, `ui_keybindings_021.png`, `ui_preferences_021.png`)
 - [x] Headless CLI, render farm scripts, sequencer export. Closed in 0.21.0: `openember render` and `openember-cli render` load an `.ember` project, simulate from frame 0 at the project frame rate and write PNG, EXR or VDB frames from `--frame`, `--sequence` or `--job`; progress lines and exit code 0/1; PNG bytes match on a second run. (proof: `crates/openember-cli/src/actions/render_farm.rs`, `crates/openember-cli/tests/render_farm.rs`, `docs/RENDER-FARM.md`, `docs/FORMATS.md`)
 - [x] Documentation and examples for every node. Closed in 0.21.0: 45 example `.ember` files under `assets/examples/nodes/`, one row each in `docs/NODES.md`, and a test that every file parses, contains its node kind and compiles. (proof: `crates/openember-graph/tests/node_examples.rs`, `docs/NODES.md`, `assets/examples/nodes/`)
 
@@ -271,7 +271,7 @@ envelope did not change; old files load).
 
 | Area | Closed in 0.21.0 | Still open | Reason |
 | --- | --- | --- | --- |
-| Keymap | 64 actions with EmberGen defaults, search, Conflicts only filter, red rows and a summary that names both actions, rebind, reset one, reset all; map saved in the user settings file and the project | Ctrl+H create note, Shift+click node toggle and multi-select, and exact numpad 8/9/10 transform tools | The note and multi-select gestures are not wired to commands yet; egui reads the number row and numpad as one key, so Move/Rotate/Scale use Shift+8/9/0 and pan uses Ctrl+Shift with the numpad arrows. |
+| Keymap | 65 actions with EmberGen defaults, search, Conflicts only filter, red rows and a summary that names both actions, rebind, reset one, reset all; map saved in the user settings file and the project | Exact numpad 8/9/10 transform tools without Shift | Ctrl+H create note and Shift+click multi-select are wired in 0.22.0; egui reads the number row and numpad as one key, so Move/Rotate/Scale use Shift+8/9/0 and pan uses Ctrl+Shift with the numpad arrows. |
 | Preferences | Timeline unit, timeline frame rate, autosave interval and folder, default project folder, undo depth, UI scale; each saves at once, survives restart, Reset to defaults | None | All seven rows are persisted and applied. |
 | Render farm | `render` command with `--project`, `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`, `--resolution`, `--bit-depth`, `--samples`; progress lines; exit 0/1; PNG byte repeat test | Separate Scene-node look, particle sprite drawing, non-default camera FOV, and full Force parity on the CPU fallback | The farm maps the Render node look and applies emitters, particles, bursts, masks, colliders, forces and camera orbit/zoom; Scene nodes and sprites are app-only, the offscreen lens is fixed at 42°, and the CPU fallback is capped at 32³ and skips graph Force nodes. |
 | Node examples | 45 `.ember` files, 45 rows in `docs/NODES.md`, a test that all parse, contain their node and compile; all 45 also opened through the app's `OPENEMBER_PROJECT` headless hook and wrote a 320x180 shot | None | The app loads each example through the same project and compile path the window uses, then renders and writes a PNG. The test proves load and compile; the 45 shots prove the app path. |

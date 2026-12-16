@@ -125,6 +125,7 @@ impl State {
         let mut accumulated = self.renderer.samples();
         if draw_scene {
             self.renderer.set_orbit(self.ui.yaw, self.ui.pitch);
+            self.renderer.set_orbit_roll(self.ui.roll);
             self.renderer.set_pass(self.pass);
             self.ui.look.pass = self.pass.id();
             if self.pass == openember_render::Pass::Beauty {

@@ -245,6 +245,7 @@ pub struct VolumeRenderer {
     camera_target: Vec3,
     orbit_yaw: f32,
     orbit_pitch: f32,
+    orbit_roll: f32,
     fov_degrees: f32,
     hdr: Option<HdrTarget>,
     samples: u32,
@@ -836,6 +837,7 @@ impl VolumeRenderer {
             camera_target: Vec3::new(0.5, 0.5, 0.5),
             orbit_yaw: 0.0,
             orbit_pitch: 0.0,
+            orbit_roll: 0.0,
             fov_degrees: FIELD_OF_VIEW_DEGREES,
             sprite_pipelines,
             sprite_layout,
@@ -1229,6 +1231,15 @@ impl VolumeRenderer {
     pub fn set_orbit(&mut self, yaw: f32, pitch: f32) {
         self.orbit_yaw = yaw;
         self.orbit_pitch = pitch.clamp(-1.2, 1.2);
+    }
+
+    /// Rolls the camera about its forward axis, in radians.
+    pub fn set_orbit_roll(&mut self, roll: f32) {
+        self.orbit_roll = if roll.is_finite() {
+            roll.rem_euclid(std::f32::consts::TAU)
+        } else {
+            0.0
+        };
     }
 
     /// Moves the point the camera looks at, in grid units. The app uses this
@@ -2145,7 +2156,7 @@ impl VolumeRenderer {
                 target = look_at;
             }
         }
-        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let view = Mat4::from_rotation_z(self.orbit_roll) * Mat4::look_at_rh(eye, target, Vec3::Y);
         let fov = if self.look.camera_look_on > 0 && self.look.camera_look_fov > 0.0 {
             self.look.camera_look_fov
         } else {

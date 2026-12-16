@@ -981,6 +981,8 @@ pub struct UiState {
     pub pitch: f32,
     /// Camera distance multiplier.
     pub zoom: f32,
+    /// Camera roll about the view axis, in radians.
+    pub roll: f32,
     /// Lens focal length in millimetres.
     pub focal_length: f32,
     /// Lens aperture. Zero is a pinhole, so nothing is blurred.
@@ -1031,6 +1033,7 @@ impl Default for UiState {
             yaw: 0.0,
             pitch: 0.0,
             zoom: 1.0,
+            roll: 0.0,
             focal_length: 50.0,
             aperture: 0.5,
             auto_orbit: false,

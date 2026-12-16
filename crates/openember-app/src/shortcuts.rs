@@ -69,6 +69,7 @@ pub enum Command {
     SearchDetails,
     KeyFilter,
     RandomSeeds,
+    CreateNote,
     // Palettes
     OpenCommands,
     OpenParameters,
@@ -131,7 +132,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 64] = [
+    pub const ALL: [Command; 65] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -182,6 +183,7 @@ impl Command {
         Self::SearchDetails,
         Self::KeyFilter,
         Self::RandomSeeds,
+        Self::CreateNote,
         Self::OpenCommands,
         Self::OpenParameters,
         Self::OpenProjects,
@@ -251,6 +253,7 @@ impl Command {
             Self::SearchDetails => "search_details",
             Self::KeyFilter => "key_filter",
             Self::RandomSeeds => "random_seeds",
+            Self::CreateNote => "create_note",
             Self::OpenCommands => "command_palette",
             Self::OpenParameters => "parameter_palette",
             Self::OpenProjects => "project_palette",
@@ -321,6 +324,7 @@ impl Command {
             Self::SearchDetails => "Search the node details",
             Self::KeyFilter => "Keyed rows only",
             Self::RandomSeeds => "Randomize seeds",
+            Self::CreateNote => "Create note",
             Self::OpenCommands => "Command palette",
             Self::OpenParameters => "Parameter palette",
             Self::OpenProjects => "Project palette",
@@ -392,6 +396,7 @@ impl Command {
             Self::SearchDetails => "put the cursor in the node details search",
             Self::KeyFilter => "show only the keyed rows in the node details",
             Self::RandomSeeds => "randomize the seeds of every node",
+            Self::CreateNote => "add a note to the node graph",
             Self::OpenCommands => "search and run any command",
             Self::OpenParameters => "search a parameter on any node",
             Self::OpenProjects => "search and open a preset",
@@ -459,7 +464,8 @@ impl Command {
             | Self::ShowTree
             | Self::SearchDetails
             | Self::KeyFilter
-            | Self::RandomSeeds => Section::Graph,
+            | Self::RandomSeeds
+            | Self::CreateNote => Section::Graph,
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
             Self::NewProject
             | Self::OpenProject
@@ -569,6 +575,7 @@ impl Command {
                 shift: true,
                 alt: false,
             },
+            Self::CreateNote => ctrl(Key::H),
             // The three palettes use the EmberGen keys.
             Self::OpenCommands => ctrl(Key::Enter),
             Self::OpenParameters => ctrl(Key::P),
@@ -1317,6 +1324,21 @@ impl crate::app::State {
                 self.canvas.edited |= changed > 0;
                 self.canvas.status = format!("{changed} seed(s) changed");
             }
+            Command::CreateNote => {
+                self.mode = crate::app::ViewMode::Graph;
+                let area = if self.graph_area.width() > 8.0 {
+                    self.graph_area
+                } else {
+                    egui::Rect::from_min_size(egui::pos2(240.0, 120.0), egui::vec2(420.0, 320.0))
+                };
+                let screen = self.canvas.pointer_screen.unwrap_or_else(|| area.center());
+                let at = self.canvas.view.graph(area, screen);
+                self.canvas.snapshot(&self.document);
+                let index = self.document.graph.add_note([at.x, at.y], "Note");
+                self.canvas.edited = true;
+                self.graph_dirty = true;
+                self.canvas.status = format!("added note {}", index + 1);
+            }
             Command::OpenCommands => self.palette.open(crate::palette::Kind::Command),
             Command::OpenParameters => self.palette.open(crate::palette::Kind::Parameter),
             Command::OpenProjects => self.palette.open(crate::palette::Kind::Project),
@@ -1420,7 +1442,8 @@ impl crate::app::State {
             Command::ZoomIn => self.zoom_by(0.9),
             Command::ZoomOut => self.zoom_by(1.1),
             Command::Roll => {
-                self.menu.message = Some("roll is not built yet".into());
+                self.ui.roll = crate::camera::next_roll(self.ui.roll);
+                self.menu.message = Some(format!("camera roll {:.0}°", self.ui.roll.to_degrees()));
             }
             Command::Unlit
             | Command::SimulationView

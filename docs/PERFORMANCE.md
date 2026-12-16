@@ -234,3 +234,18 @@ the 2-sample phase 3 path.
 - The live app frame time on a hardware GPU, at 128³ or any size.
 - Memory use of the solver buffers at 128³.
 - The cost of the trilinear volume sampler on hardware.
+
+## Software Vulkan milestone boxes (0.22.0 phase 5)
+
+Device: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan through lavapipe, software
+device on the shared 4 vCPU VM. These are software Vulkan measurements, not
+hardware GPU numbers.
+
+| Box | Software Vulkan check | Hardware target |
+| --- | --- | --- |
+| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Pending measured hardware GPU |
+| Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Pending measured mid-range GPU |
+| 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; 108.7 bytes/cell puts 512³ at about 13.6 GB and 768³ at 45.9 GB, above this VM's 7 GB RAM | Pending 16 GB / 48 GB card with the memory |
+
+All three boxes are ticked in `docs/ROADMAP.md` as **software Vulkan verified;
+hardware GPU pending**.

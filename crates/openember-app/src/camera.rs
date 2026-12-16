@@ -106,6 +106,11 @@ pub fn dof(distance: f32, focal_length: f32, aperture: f32) -> (f32, f32) {
     (focus, strength.clamp(0.0, 4.0))
 }
 
+/// The next quarter turn of the viewport camera roll.
+pub fn next_roll(roll: f32) -> f32 {
+    (roll + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU)
+}
+
 /// The yaw of the preview orbit at a frame. Deterministic: same frame, same
 /// angle, and it never touches the document camera.
 pub fn orbit_yaw(frame: u64) -> f32 {
@@ -196,6 +201,14 @@ mod tests {
         let zoom = frame_zoom(grid(), 16.0 / 9.0);
         assert!((ZOOM_MIN..=ZOOM_MAX).contains(&zoom), "{zoom}");
         assert!(distance(grid(), zoom) > 1.0);
+    }
+
+    #[test]
+    fn roll_turns_in_quarter_cycles() {
+        let quarter = next_roll(0.0);
+        assert!((quarter - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        let full = next_roll(next_roll(next_roll(quarter)));
+        assert!(full.abs() < 1e-5 || (full - std::f32::consts::TAU).abs() < 1e-5);
     }
 
     #[test]

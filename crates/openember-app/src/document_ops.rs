@@ -234,6 +234,7 @@ impl State {
         self.ui.zoom = scene.render.zoom;
         self.ui.yaw = 0.0;
         self.ui.pitch = 0.0;
+        self.ui.roll = 0.0;
         self.ui.preset = match scene.preset.as_str() {
             "explosion" => ScenePreset::Explosion,
             "candle" => ScenePreset::Candle,

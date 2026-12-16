@@ -368,7 +368,7 @@ A 0.21.0 `ember-project` file adds two optional top-level fields:
 }
 ```
 
-`keymap` in a project is the full map, all 64 command ids to key text. It is
+`keymap` in a project is the full map, all 65 command ids to key text. It is
 not sparse: a project carries the whole map so two users can open the same file
 on different machines and see the same keys. `preferences` is the same object
 as in the user settings file. Missing fields take their defaults. The project

@@ -84,8 +84,9 @@ fn pointer(
     }
     let _ = middle;
 
+    let shift = ui.input(|input| input.modifiers.shift);
     if response.drag_started_by(PointerButton::Primary) || response.clicked() {
-        press(canvas, document, graph, screen, slop, response);
+        press(canvas, document, graph, screen, slop, response, shift);
     }
     if response.dragged() {
         drag(canvas, document, graph, slop);
@@ -105,6 +106,7 @@ fn press(
     _screen: egui::Pos2,
     slop: f32,
     _response: &Response,
+    shift: bool,
 ) {
     if let Some((pin, is_output)) = layout::port_at(document.graph.nodes(), graph, slop) {
         if is_output {
@@ -116,7 +118,15 @@ fn press(
         return;
     }
     if let Some(id) = layout::node_at(document.graph.nodes(), graph) {
-        if !canvas.selection.contains(&id) {
+        if shift {
+            if let Some(index) = canvas.selection.iter().position(|other| *other == id) {
+                canvas.selection.remove(index);
+            } else {
+                canvas.selection.push(id);
+            }
+            canvas.selected_link = None;
+            canvas.status = format!("selected {}", canvas.selection.len());
+        } else if !canvas.selection.contains(&id) {
             canvas.selection = vec![id];
             canvas.selected_link = None;
         }

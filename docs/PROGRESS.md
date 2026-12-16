@@ -95,7 +95,7 @@ entries unchanged.
 
 ### Done
 
-- Keybinding editor: 64 actions with EmberGen defaults, search, Conflicts only
+- Keybinding editor: 65 actions with EmberGen defaults, search, Conflicts only
   filter, red rows and a summary naming both actions, rebind, reset one, reset
   all; new grid/wireframe/AOV/frame-all/scrub/add-node/group/export/curve rows.
   New project is Ctrl+N and recent projects Ctrl+Shift+P, as the EmberGen docs

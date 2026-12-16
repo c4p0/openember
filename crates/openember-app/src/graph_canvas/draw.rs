@@ -87,6 +87,26 @@ pub fn canvas(ui: &Ui, rect: Rect, view: View, graph: &Graph, marks: Marks<'_>) 
         };
         shade::curve(&painter, from, to, Stroke::new(3.0, color));
     }
+    for note in graph.notes() {
+        let at = view.screen(rect, Pos2::from(note.at));
+        let box_rect = Rect::from_min_size(at, vec2(140.0, 46.0)).intersect(rect);
+        if box_rect.width() > 8.0 && box_rect.height() > 8.0 {
+            painter.rect_filled(box_rect, 4.0, theme::surface_3());
+            painter.rect_stroke(
+                box_rect,
+                4.0,
+                Stroke::new(1.0, theme::accent().gamma_multiply(0.6)),
+                StrokeKind::Inside,
+            );
+            painter.text(
+                box_rect.min + vec2(8.0, 6.0),
+                Align2::LEFT_TOP,
+                &note.text,
+                FontId::proportional(theme::FONT_SMALL),
+                theme::text(),
+            );
+        }
+    }
     for node in graph.nodes() {
         card(&painter, view, rect, node, selection.contains(&node.id));
     }

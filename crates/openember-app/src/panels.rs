@@ -116,6 +116,10 @@ impl State {
         }
         let _ = ui.allocate_rect(body, egui::Sense::hover());
         let frame = layout.frame(body);
+        let graph_pane = layout.pane_rect(&frame, Pane::Graph);
+        let info_pane = layout.pane_rect(&frame, Pane::NodeInfo);
+        let viewport_pane = layout.pane_rect(&frame, Pane::Viewport);
+        let timeline_pane = layout.pane_rect(&frame, Pane::Timeline);
 
         // A divider drag moves one split. The rects are worked out again on the
         // next frame, so the panels follow the pointer.
@@ -185,10 +189,10 @@ impl State {
 
         // The node graph.
         let mut graph_changed = false;
-        if frame.graph.width() > 1.0 && frame.graph.height() > 1.0 {
+        if graph_pane.width() > 1.0 && graph_pane.height() > 1.0 {
             ui.painter()
-                .rect_filled(frame.graph, 0.0, theme::surface_2());
-            let (head, rest) = split_header(frame.graph);
+                .rect_filled(graph_pane, 0.0, theme::surface_2());
+            let (head, rest) = split_header(graph_pane);
             if panel_header(ui, head, "Node Graph", Pane::Graph, layout) {
                 layout_changed = true;
             }
@@ -241,9 +245,9 @@ impl State {
         }
 
         // The node info.
-        if frame.info.width() > 1.0 && frame.info.height() > 1.0 {
-            ui.painter().rect_filled(frame.info, 0.0, theme::surface());
-            let (head, after_head) = split_header(frame.info);
+        if info_pane.width() > 1.0 && info_pane.height() > 1.0 {
+            ui.painter().rect_filled(info_pane, 0.0, theme::surface());
+            let (head, after_head) = split_header(info_pane);
             if panel_header(ui, head, "Node Info", Pane::NodeInfo, layout) {
                 layout_changed = true;
             }
@@ -383,8 +387,8 @@ impl State {
         // The viewport, with its tab row.
         let mut pass_changed = false;
         let mut manager_action = None;
-        if frame.viewport.width() > 1.0 && frame.viewport.height() > 1.0 {
-            let (head, rest) = split_header(frame.viewport);
+        if viewport_pane.width() > 1.0 && viewport_pane.height() > 1.0 {
+            let (head, rest) = split_header(viewport_pane);
             ui.painter().rect_filled(head, 0.0, theme::surface());
             let mut head_ui = child(ui, head);
             head_ui.horizontal(|ui| {
@@ -396,6 +400,10 @@ impl State {
                 viewport_tabs(ui, viewport_tab, &mut library.open, &mut *export, document);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(6.0);
+                    if move_icon(ui) {
+                        layout.move_pane_on(Pane::Viewport);
+                        layout_changed = true;
+                    }
                     if handle_icon(ui) {
                         layout.maximized = if layout.maximized == Some(Pane::Viewport) {
                             None
@@ -478,7 +486,7 @@ impl State {
         if *start_state && *mode == ViewMode::Viewport {
             let asked = crate::start_state::card(
                 ui,
-                frame.viewport,
+                viewport_pane,
                 recents,
                 &mut project_manager.open,
                 start_state,
@@ -488,9 +496,17 @@ impl State {
 
         // The timeline editor across the bottom.
         let mut timeline_actions = Vec::new();
-        if frame.timeline.width() > 1.0 && frame.timeline.height() > 1.0 {
+        if timeline_pane.width() > 1.0 && timeline_pane.height() > 1.0 {
             ui.painter()
-                .rect_filled(frame.timeline, 0.0, theme::surface());
+                .rect_filled(timeline_pane, 0.0, theme::surface());
+            let mut move_ui = child(
+                ui,
+                Rect::from_min_size(timeline_pane.min + vec2(4.0, 4.0), vec2(18.0, 18.0)),
+            );
+            if move_icon(&mut move_ui) {
+                layout.move_pane_on(Pane::Timeline);
+                layout_changed = true;
+            }
             let keyed_paths: &[&'static str] = match selected_node {
                 Some(id) => document
                     .graph
@@ -508,10 +524,10 @@ impl State {
                     groups.push((node.name.clone(), paths.to_vec()));
                 }
             }
-            let mut child = child(ui, frame.timeline);
+            let mut child = child(ui, timeline_pane);
             timeline_actions = crate::timeline_bar::editor(
                 &mut child,
-                frame.timeline,
+                timeline_pane,
                 &mut document.timeline,
                 ui_state.frame,
                 ui_state.playing,
@@ -781,6 +797,10 @@ fn panel_header(
         if handle_icon(ui) {
             clicked = true;
         }
+        if move_icon(ui) {
+            layout.move_pane_on(pane);
+            clicked = true;
+        }
         ui.label(
             RichText::new(title)
                 .size(theme::FONT_LABEL)
@@ -823,6 +843,34 @@ pub(crate) fn handle_icon(ui: &mut Ui) -> bool {
     );
     response
         .on_hover_text("fill the window with this panel")
+        .clicked()
+}
+
+/// The move icon: a click swaps this panel with the next one in the cycle.
+fn move_icon(ui: &mut Ui) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
+    let ink = if response.hovered() {
+        theme::text()
+    } else {
+        theme::muted()
+    };
+    let painter = ui.painter();
+    let c = rect.center();
+    let stroke = egui::Stroke::new(1.0, ink);
+    painter.line_segment([c - vec2(4.5, 0.0), c + vec2(4.5, 0.0)], stroke);
+    painter.line_segment([c - vec2(0.0, 4.5), c + vec2(0.0, 4.5)], stroke);
+    for (tip, back) in [
+        (vec2(5.5, 0.0), vec2(3.2, 1.6)),
+        (vec2(-5.5, 0.0), vec2(-3.2, 1.6)),
+        (vec2(0.0, 5.5), vec2(1.6, 3.2)),
+        (vec2(0.0, -5.5), vec2(1.6, -3.2)),
+    ] {
+        painter.line_segment([c + tip, c + tip - back], stroke);
+        let flip = vec2(back.y, back.x);
+        painter.line_segment([c + tip, c + tip - flip], stroke);
+    }
+    response
+        .on_hover_text("move icon: swap this panel with the next one")
         .clicked()
 }
 
