@@ -249,3 +249,21 @@ hardware GPU numbers.
 
 All three boxes are ticked in `docs/ROADMAP.md` as **software Vulkan verified;
 hardware GPU pending**.
+
+## Phase 5 final showcase renders (0.22.0)
+
+Device: llvmpipe (LLVM 20.1.2, 256 bits), software Vulkan through lavapipe, on
+`0zquxpm8yr`, Intel Xeon E-2386G 3.50 GHz, 4 vCPU, release build. Each row is
+one headless `openember-cli render` run at 256³, 1920×1080, 8 samples. Before
+sets `grade: "legacy"` in the same project; after uses the tuned defaults.
+
+| Scene | Frame | Before | After |
+| --- | --- | --- | --- |
+| `look_fire` | 45 | 226 s | 250 s |
+| `campfire_ring` | 40 | 228 s | 225 s |
+| `explosion_box` | 40 | 207 s | 205 s |
+| `dusk_plume` | 70 | 316 s | 344 s |
+
+Total for the eight frames: 2001 s (33 min 21 s). These are software Vulkan
+timings, not hardware GPU frame rates. The tuned look remains in the same
+render-time band as phase 4 (244-392 s per frame).

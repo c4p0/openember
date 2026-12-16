@@ -4,7 +4,7 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased]
 
-Phases 2, 3 and 4 of the v0.22.0 look: shape and turbulence, smoke as a
+Phases 2, 3, 4 and 5 of the v0.22.0 look: shape and turbulence, smoke as a
 material and a real studio stage, then temporal accumulation, sharp rim,
 folding shear and 4D detail erosion. `.ember` version 4 files still load; old
 files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
@@ -103,6 +103,41 @@ files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
   `-before` frames and overwrites the four `-after` frames at 1920×1080 from
   256³ projects with 8 samples. `explosion-after.png` remains the hero.
 
+### Phase 5 final look pass (0.22.0)
+
+- **Final look tuning (5a).** The backlit rim uses a wider, stronger lobe
+  (`0.22 + 0.78 * dot^2`, strength 16) weighted by the sunward density gradient
+  on thin smoke; `campfire_ring` uses lower exposure 0.82 and a thin wavy torus
+  wall; curl shear is strong height-scaled twist 1.65 and cross-shear 0.72 on
+  both GPU and CPU; 4D detail noise runs at 2.4× base scale with strength 0.48,
+  speed 0.70 and interior carve 0.70. Golden look hash moves from
+  `0x47f39f3bb92fda42` to `0x48a7b2e9b41e16c4` because the four default detail
+  rows changed from 0.34/3.2/0.65/0.55 to 0.48/2.4/0.70/0.70; the legacy
+  292-float prefix hash stays `0xc7b59c44563a0490`.
+- **Saved preset cameras and look spec (5b).** `docs/LOOK-SPEC.md` lists twelve
+  showcase scenes and the camera/look contract. The viewport maps the Render
+  node's saved 3/4 low camera (yaw 35°, pitch 10°, radius 4.6, FOV 26° / about
+  44 mm) the same way the CLI does. New test
+  `crates/openember-graph/tests/preset_shots.rs` checks every catalogue preset
+  has a non-zero saved camera in the 40–50 mm range, warm 2500–3500 K key, cool
+  6000–9000 K rim, dark gradient backdrop and non-beige ground, with the look
+  block inside the spec ranges.
+- **Roadmap boxes closed (5c).** A1: panel move icon swaps panel slots while
+  divider drag resize and the fullscreen handle stay (layout test
+  `the_move_icon_swaps_two_panels`). B4: Ctrl+H creates a graph note
+  (`GraphNote` in `graph.rs`), Shift+click toggles nodes in the multi-selection,
+  numpad 9 rolls the camera through `set_orbit_roll`, and the keymap now has 65
+  actions. C2 and D1 are ticked with software Vulkan measurements and
+  "software Vulkan verified; hardware GPU pending" in `docs/ROADMAP.md`; the
+  summary table is 50/50 (100%). `docs/PERFORMANCE.md` records the software
+  checks for 30 fps / 60 fps at 256³ and the 512³/768³ memory figures.
+- **Phase 5 showcase renders (5d).** All eight 1920×1080 frames in
+  `assets/showcase/` were re-rendered at 256³ with 8 samples: before uses the
+  legacy grade in the same tuned project, after uses the tuned defaults.
+  Timings (before/after): `look_fire` 226/250 s, `campfire_ring` 228/225 s,
+  `explosion_box` 207/205 s, `dusk_plume` 316/344 s; total 2001 s.
+  `explosion-after.png` remains the hero.
+
 ### Tests
 
 - `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings`
@@ -123,6 +158,16 @@ files with `"ramp": "fire"`, `"smoke"` or `"ember"` keep their artist ramp.
   the default 8-sample stills and the showcase timings are in
   `docs/PERFORMANCE.md`. The GPU/CPU parity tests still pass with the slow shear,
   and the zero-turbulence sums are unchanged.
+
+- **Phase 5 final gates.** `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` pass. Non-GPU suite
+  (`OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test --all-targets --
+  --test-threads=1`): 903 passed, 0 failed, 1 ignored in 145 suites. Lavapipe
+  GPU gate (`OPENEMBER_GPU_TESTS=1`, app bin then `openember-gpu`,
+  `openember-render`, `openember-library` all targets, one test at a time):
+  411 passed, 0 failed in 52 suites. The golden hash test holds
+  `0x48a7b2e9b41e16c4` over all 372 floats and `0xc7b59c44563a0490` over the
+  legacy 292-float prefix.
 
 ## [0.21.0] — 2026-12-15
 

@@ -15,11 +15,13 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.21.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.22.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 63 presets, export variations, the
 > exports, a project file, the Project manager, an editable keymap with
-> preferences, a headless render farm CLI and one example for every node kind.
+> preferences, a headless render farm CLI, one example for every node kind and
+> the v0.22.0 look with a studio stage, saved 3/4 showcase cameras and
+> 8-sample accumulation.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
@@ -152,6 +154,15 @@ cargo test --workspace
   New screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
   Six Point pass in the viewport). The old look hash and 32³ sums are unchanged
   and old `.ember` files load with today's defaults.
+- **The v0.22.0 look.** The default fire is blackbody colour with hot-core bloom;
+  the 256³ render tier is the default for stills. Smoke is soot-dark near the
+  flame and cool clean grey above, lit by a warm 3000 K key and an 8000 K cool
+  rim over a dark studio backdrop and rough ground with contact shadow. Every
+  shipped preset saves a 3/4 low 40–50 mm camera that the CLI and the viewport
+  both use. Stills accumulate 8 samples by default, thin backlit edges carry a
+  gradient-weighted cool blue rim, the curl field folds the plume with a
+  height-scaled shear, and time-varying 4D detail noise carves wisps at full
+  size.
 - **Keybindings, preferences and render farm, 0.21.0.** One editable keymap
   table has every action with its EmberGen default, search, a **Conflicts
   only** filter and red conflict rows that name both actions. The Preferences
@@ -252,7 +263,8 @@ cargo test --workspace
 - Click a node, edit it in the inspector. Keyable numbers take a key from the
   diamond or from a right-click on the number.
 - 63 graph presets and a library of 61 cards, from a candle flame to a plume
-  cut by a box mask. Copy one, change it, save your own.
+  cut by a box mask, with twelve showcase scenes that open as finished shots on
+  their own saved cameras. Copy one, change it, save your own.
 
 **Node families**
 - **Emitters:** emitter, particle emitter, shapes (box, sphere, cylinder, cone,
@@ -285,7 +297,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.21.0 |
+| EmberGen node | OpenEmber 0.22.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -298,7 +310,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.21.0):** particle unfreeze threshold rows (the
+**Not in this release (0.22.0):** particle unfreeze threshold rows (the
 reference gives no names or units); static mesh collider triangle collision for
 puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
 toggles remain an open row); full EmberGen parameter lists on every node (many
@@ -410,7 +422,9 @@ numbers, 512³ claims or a 60 fps claim.
 ## Roadmap
 
 The plan to EmberGen parity is one checkbox per item in
-[docs/ROADMAP.md](docs/ROADMAP.md). The next large pieces:
+[docs/ROADMAP.md](docs/ROADMAP.md): all 50 boxes are closed (50/50, 100%; the
+hardware GPU performance boxes are marked software Vulkan verified, hardware
+GPU pending). The next large pieces:
 
 - [ ] Multi-emitter blending weights
 - [ ] A project file that keeps the undo stack
@@ -430,6 +444,7 @@ The plan to EmberGen parity is one checkbox per item in
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
 - [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook, scene JSON, keymaps, preferences and render farm files.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark method and tables.
+- [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
 
 ## License

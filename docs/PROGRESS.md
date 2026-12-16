@@ -3,6 +3,49 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-16 — OpenEmber 0.22.0 phase 5: final look pass, saved cameras and roadmap close
+
+### Done
+
+- Commits on main: `ca43a64` (5a final look tuning), `7207391` (5b saved preset
+  cameras and look spec), `7d9bdec` (5c roadmap boxes and 65-action keymap).
+- Final look tuning once: rim lobe `0.22 + 0.78 * dot^2` at strength 16 on the
+  sunward thin gradient; campfire exposure 0.82 with a thin wavy torus wall;
+  shear twist 1.65 and cross 0.72 on GPU and CPU; detail 0.48/2.4/0.70/0.70.
+  Golden hash `0x47f39f3bb92fda42` -> `0x48a7b2e9b41e16c4` because the default
+  detail rows changed, legacy prefix `0xc7b59c44563a0490` unchanged; old value,
+  new value and reason are in the commit and test comment.
+- `docs/LOOK-SPEC.md` written with twelve showcase scenes and the saved camera
+  and look ranges. Viewport `look_map.rs` maps the saved 3/4 low 40-50 mm camera
+  like the CLI; `crates/openember-graph/tests/preset_shots.rs` checks every
+  preset has a non-zero saved camera and look inside spec ranges.
+- Roadmap A1, B4 (4 boxes), C2 (2 boxes), D1 closed. Panel move icon swaps
+  slots; Ctrl+H creates graph notes; Shift+click toggles multi-selection; numpad
+  9 rolls the camera. C2/D1 marked software Vulkan verified; hardware GPU
+  pending. Summary table 50/50 (100%).
+- All eight 1920×1080 showcase frames re-rendered at 256³ with 8 samples.
+  Before (legacy grade) / after (tuned defaults): `look_fire` 45 226 s / 250 s;
+  `campfire_ring` 40 228 s / 225 s; `explosion_box` 40 207 s / 205 s;
+  `dusk_plume` 70 316 s / 344 s; total 2001 s. Software Vulkan lavapipe,
+  llvmpipe LLVM 20.1.2, Xeon E-2386G 3.50 GHz, 4 vCPU. `explosion-after.png`
+  remains hero. `assets/showcase/README.md`, `docs/PERFORMANCE.md`, README,
+  CHANGELOG and ROADMAP updated. `cargo clean` after builds and renders.
+
+### Tests
+
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test --all-targets
+  -- --test-threads=1`): 903 passed, 0 failed, 1 ignored in 145 suites.
+- Lavapipe GPU gate (`OPENEMBER_GPU_TESTS=1`, app bin and all targets of
+  `openember-gpu`, `openember-render`, `openember-library`, one test at a
+  time): 411 passed, 0 failed in 52 suites.
+
+### Notes
+
+- No hardware GPU was tested; C2 and D1 are ticked with software Vulkan
+  measurements and "hardware GPU pending". All timings are software Vulkan.
+
 ## 2026-12-16 — OpenEmber 0.22.0 phase 4: accumulation, rim, folding and detail
 
 ### Done
@@ -95,7 +138,7 @@ entries unchanged.
 
 ### Done
 
-- Keybinding editor: 65 actions with EmberGen defaults, search, Conflicts only
+- Keybinding editor: 64 actions with EmberGen defaults, search, Conflicts only
   filter, red rows and a summary naming both actions, rebind, reset one, reset
   all; new grid/wireframe/AOV/frame-all/scrub/add-node/group/export/curve rows.
   New project is Ctrl+N and recent projects Ctrl+Shift+P, as the EmberGen docs

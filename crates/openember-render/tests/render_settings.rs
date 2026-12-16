@@ -380,7 +380,8 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 ///
 /// v0.22.0 phase 5 tunes the default detail rows from 0.34/3.2/0.65/0.55 to
 /// 0.48/2.4/0.70/0.70 so wisps read at full size, moving the full-block hash
-/// to `0x48a7b2e9b41e16c4`; the prefix hash stays `0xc7b59c44563a0490`.
+/// from `0x47f39f3bb92fda42` to `0x48a7b2e9b41e16c4`; the prefix hash stays
+/// `0xc7b59c44563a0490`.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
