@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.22.0** (16 December 2026).
+**Current version: 0.23.0** (17 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a

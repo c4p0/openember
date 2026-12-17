@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.22.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.22.0)
+[![Release](https://img.shields.io/badge/release-v0.23.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.23.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,13 +15,15 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.22.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.23.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 63 presets, export variations, the
 > exports, a project file, the Project manager, an editable keymap with
 > preferences, a headless render farm CLI, one example for every node kind and
-> the v0.22.0 look with a studio stage, saved 3/4 showcase cameras and
-> 8-sample accumulation.
+> the v0.23.0 look polish: a golden fire core that no longer blows out to
+> white, a crisp blue rim on backlit smoke and a campfire ring of flame tongues,
+> over the v0.22.0 studio stage, saved 3/4 showcase cameras and 8-sample
+> accumulation.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
@@ -33,13 +35,13 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-0.22.0-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.22.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.22.0` tag |
-| Windows x86_64 | Not built for v0.22.0 | build from source for now |
-| macOS arm64 | Not built for v0.22.0 | build from source for now |
+| `openember-0.23.0-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.23.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.23.0` tag |
+| Windows x86_64 | Not built for v0.23.0 | build from source for now |
+| macOS arm64 | Not built for v0.23.0 | build from source for now |
 
 Each archive has a `.sha256` file next to it. To check a download, run
-`sha256sum openember-0.22.0-linux-x86_64.tar.gz` and compare it with the hash
+`sha256sum openember-0.23.0-linux-x86_64.tar.gz` and compare it with the hash
 in that file.
 
 Unpack the file, then run the `openember` binary. The app needs a GPU with
@@ -155,6 +157,16 @@ cargo test --workspace
   New screenshot: `assets/screenshots/ui_fuel_six_point_018.png` (Fuel tab open,
   Six Point pass in the viewport). The old look hash and 32³ sums are unchanged
   and old `.ember` files load with today's defaults.
+- **The v0.23.0 look polish.** The look path caps blackbody colour at a hot
+  golden 1950 K and rolls emission off above 1.2 with a luminance-preserving
+  shoulder, so plume cores stay gold-orange instead of clipping to white.
+  `look_fire` emits slower and sits lower, with a round ragged top. The cool
+  blue rim on thin smoke is now gated by the optical depth along the rim light
+  and a blue-biased 8000 K tint, and `dusk_plume` puts the key behind the smoke
+  so the rim reads as a blue edge over a grey-brown body. `campfire_ring` is
+  eight inward-leaning noisy flame sources in a ring, with a cool middle
+  instead of a blocky torus wall. The golden look hash is unchanged
+  (`0x48a7b2e9b41e16c4`); the fixes are shader constants and preset documents.
 - **The v0.22.0 look.** The default fire is blackbody colour with hot-core bloom;
   the 256³ render tier is the default for stills. Smoke is soot-dark near the
   flame and cool clean grey above, lit by a warm 3000 K key and an 8000 K cool
@@ -298,7 +310,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.22.0 |
+| EmberGen node | OpenEmber 0.23.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -311,7 +323,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.22.0):** particle unfreeze threshold rows (the
+**Not in this release (0.23.0):** particle unfreeze threshold rows (the
 reference gives no names or units); static mesh collider triangle collision for
 puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
 toggles remain an open row); full EmberGen parameter lists on every node (many

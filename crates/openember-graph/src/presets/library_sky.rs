@@ -13,20 +13,20 @@ use super::{link, ranged};
 
 /// A plume over a floor, under a dusk sky, lit from the left.
 pub fn dusk_plume_document() -> Document {
-    let shape = ShapeParams::sphere(0.24, [0.0, -0.85, 0.0]).with_noise(0.07, 7.0, 19);
+    let shape = ShapeParams::sphere(0.24, [0.0, -0.85, 0.0]).with_noise(0.11, 7.0, 19);
     let source = EmitterParams {
-        fuel: 3.0,
+        fuel: 2.1,
         temperature: 0.4,
-        velocity: [0.0, 2.2, 0.0],
-        velocity_rate: 1.5,
+        velocity: [0.0, 1.3, 0.0],
+        velocity_rate: 1.2,
         shape: shape.clone(),
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
-        buoyancy: 2.0,
-        vorticity_confinement: 2.0,
-        turbulence: 0.50,
-        smoke_dissipation: 0.03,
+        buoyancy: 1.6,
+        vorticity_confinement: 2.4,
+        turbulence: 1.1,
+        smoke_dissipation: 0.04,
         pressure_iterations: 18,
         ..base_sim()
     };
@@ -35,8 +35,9 @@ pub fn dusk_plume_document() -> Document {
         ramp: "blackbody".to_string(),
         blackbody_ramp_position: 2.4,
         emission_strength: 0.0,
-        exposure: 2.4,
-        bloom_strength: 0.02,
+        exposure: 2.5,
+        bloom_strength: 0.04,
+        multiple_scattering: 0.25,
         background: "gradient".to_string(),
         background_top: [0.10, 0.13, 0.17],
         background_bottom: [0.03, 0.04, 0.055],
@@ -44,10 +45,15 @@ pub fn dusk_plume_document() -> Document {
         camera_pitch: 9.0,
         camera_radius: 4.5,
         camera_target: [0.0, -0.30, 0.0],
+        // Backlit: the warm key sits behind the plume on the right and the
+        // cool rim sits behind it on the left, so the visible body is in
+        // shadow and the thin edges carry the blue rim line.
+        light_azimuth: 140.0,
+        light_elevation: 20.0,
         rim_temperature: 8000.0,
-        rim_azimuth: 155.0,
+        rim_azimuth: 195.0,
         rim_elevation: 22.0,
-        rim_ratio: 0.40,
+        rim_ratio: 0.45,
         ..RenderParams::default()
     };
     let sky = SkyboxParams {
@@ -69,8 +75,8 @@ pub fn dusk_plume_document() -> Document {
     let key = DirectionalLightParams {
         color: [1.0, 0.45, 0.18],
         intensity: 1.05,
-        azimuth: -38.0,
-        elevation: 46.0,
+        azimuth: 140.0,
+        elevation: 20.0,
     };
     let ambient = AmbientParams {
         color: [0.72, 0.79, 1.0],

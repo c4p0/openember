@@ -2,6 +2,62 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.23.0] — 2026-12-17
+
+OpenEmber 0.23.0 is a look polish release. It fixes the three look gaps left at
+full 1920×1080 size in the v0.22.0 showcase frames: the plume core that blew
+out to white, the blue rim on backlit smoke that was too soft to read, and the
+campfire shell that still looked blocky. The golden look pack hash is unchanged
+(`0x48a7b2e9b41e16c4`, 372 floats): every fix is a shader change or a preset
+document change, and no default `LookSettings` row moved. `.ember` version 4
+files still load.
+
+### Changed
+
+- **Plume core stays golden instead of white.** In the look path of
+  `raymarch.wgsl`, blackbody colour now maps `300 + temperature * 760` K capped
+  at 1950 K (it was `300 + temperature * 1200` K up to 3900 K), so hot gas
+  stays gold-orange instead of running to blue-white. Emission above a 1.2
+  peak passes through a luminance-preserving shoulder
+  `1.2 + (peak - 1.2) / (1 + (peak - 1.2) * 0.25)`, so the hottest pixels still
+  exceed 1.0 before tone mapping (the hot-core GPU test still passes) but roll
+  off instead of clipping. `look_fire` lowers emission to 0.16 and emitter
+  velocity to 1.5 m/s with buoyancy 1.4 and frame 45 now has a round ragged top
+  instead of hitting the simulation box top, with exposure 1.25, bloom 0.22 at
+  threshold 1.25, camera radius 3.9 aimed at y = -0.18 and a 25% rim ratio.
+- **Blue rim reads on backlit smoke.** The old rim weight was a local density
+  gradient with wide smooth thresholds; the 4D detail erosion puts gradients in
+  the whole turbulent body, so the rim washed the plume as a pale haze. The rim
+  now marches toward the rim light (10 steps, 0.95 absorption along the ray),
+  cubes that transmittance, and lights only the thin smoke skin, so dense body
+  and hot gas stay out. The rim colour gets a blue bias
+  (`look_rim() * (0.40, 0.66, 1.32)`, gain 29) and the phase is
+  `0.25 + 0.75 * dot²`. `dusk_plume` moves the key behind the smoke (azimuth
+  140°, elevation 20°, `DirectionalLight` node in step), sets the 8000 K rim at
+  45% of key (azimuth 195°, elevation 22°), lowers multiple scattering to 0.25
+  so the shadowed body reads darker, and uses exposure 2.5, turbulence 1.1,
+  fuel 2.1 and emitter velocity 1.3 m/s over a noisier emitter sphere.
+- **Campfire ring instead of a blocky torus wall.** `campfire_ring` replaces
+  the single noisy torus with eight soft-sphere flame sources on a 0.40 m ring,
+  each with its own radius, fuel, temperature and inward-leaning velocity toward
+  the axis, plus buoyancy 1.3, vorticity 3.0 and turbulence 2.4. The flames
+  fan inward and break into tongues around a dark cool middle. Exposure rises
+  from 0.82 to 1.5 and emission from 0.095 to 0.175, with a raised 26° camera at
+  radius 2.55 aimed at y = -0.55, so the ring is warm orange-gold and grounded,
+  not dim and box-like.
+- **`render still` follows `OPENEMBER_CPU=1` for the image too.** The
+  `openember-cli render still` command now uses the CPU projection image when
+  `OPENEMBER_CPU=1` is set, matching the forced CPU solver. The headless CI
+  job no longer compiles the volume shader on the Windows software adapter,
+  where it crashed with a driver access violation since 0.22.0 phase 4b; the
+  e2e test still checks a real 1920×1080 PNG and its byte count.
+- **Showcase frames.** `assets/showcase/plume-after.png`, `campfire-after.png`,
+  `smoke-after.png` and `explosion-after.png` are re-rendered at 256³,
+  1920×1080, 8 samples from the tuned presets; the `-before.png` frames are
+  untouched. `docs/releases/v0.23.0.md`, `docs/LOOK-SPEC.md`,
+  `assets/showcase/README.md` and `docs/PERFORMANCE.md` carry the notes and the
+  measured software timings.
+
 ## [0.22.0] — 2026-12-16
 
 OpenEmber 0.22.0 is the look release. It changes the default fire and smoke

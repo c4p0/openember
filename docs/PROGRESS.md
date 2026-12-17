@@ -3,6 +3,79 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-17 — OpenEmber 0.23.0 release (look polish)
+
+### Done
+
+- **Plume core no longer blows out to white.** `raymarch.wgsl` look path caps
+  blackbody colour at 1950 K (`300 + temperature * 760`) and rolls emission
+  above a 1.2 peak through a luminance-preserving shoulder instead of clipping
+  to cream. `look_fire` emits slower (velocity 1.5 m/s, buoyancy 1.4) so frame
+  45 has a round ragged top, with emission 0.15, exposure 1.25, bloom 0.22 at
+  threshold 1.25, camera radius 3.9 aimed at y = -0.18 and rim ratio 0.25.
+- **Blue rim reads on backlit smoke.** The rim is now marched 10 steps toward
+  the rim light with 0.95 absorption and cubed transmittance, weighted to the
+  thin smoke skin (dense body and hot gas excluded), blue-biased
+  `look_rim() * (0.40, 0.66, 1.32)` at gain 29 with a `0.25 + 0.75 * dot²`
+  phase. `dusk_plume` moves the key behind the smoke (azimuth 140°, elevation
+  20°; `DirectionalLight` node synced), sets the 8000 K rim at 45% of key
+  (azimuth 195°, elevation 22°), multiple scattering 0.25, exposure 2.5,
+  turbulence 1.1, fuel 2.1 and emitter velocity 1.3 m/s.
+- **Campfire ring instead of a blocky torus wall.** `campfire_ring` now uses
+  eight soft-sphere flame sources on a 0.40 m ring with varied radius, fuel,
+  temperature and inward-leaning velocity toward the axis, buoyancy 1.3,
+  vorticity 3.0 and turbulence 2.4. Exposure 1.5, emission 0.175, 26° camera at
+  radius 2.55 aimed at y = -0.55.
+- **Windows CI fix.** `openember-cli render still` now uses the CPU projection
+  image when `OPENEMBER_CPU=1` is set, so the Windows headless CI job no longer
+  hits a WARP driver crash in the volume shader that had kept Windows CI red
+  since v0.22.0 phase 4b.
+- Golden look hash unchanged at `0x48a7b2e9b41e16c4` (372 floats); legacy
+  prefix hash still `0xc7b59c44563a0490`. No default `LookSettings` row moved:
+  fixes are shader constants and the three preset documents, so there is no
+  hash commit.
+- `assets/showcase/plume-after.png`, `campfire-after.png`, `smoke-after.png`
+  and `explosion-after.png` re-rendered at 256³, 1920×1080, 8 samples; all
+  `-before.png` frames untouched. Timings (software Vulkan through lavapipe on
+  `0zquxpm8yr`, Intel Xeon E-2386G 3.50 GHz, 4 vCPU, release build): look_fire
+  45 = 262 s, campfire_ring 40 = 276 s, dusk_plume 70 = 430 s,
+  explosion_box 40 = 257 s; total 1225 s.
+- Version bump: workspace crates `0.22.0` -> `0.23.0` in `Cargo.toml` and
+  `Cargo.lock`; `CHANGELOG.md` `[0.23.0] — 2026-12-17`; README badge, status,
+  download table and look notes updated to v0.23.0; `docs/LOOK-SPEC.md`,
+  `docs/ROADMAP.md`, `assets/showcase/README.md`, `docs/PERFORMANCE.md` and
+  `docs/releases/v0.23.0.md` updated. `openember --version` prints
+  `openember 0.23.0`.
+- Linux x86_64 archive `openember-0.23.0-linux-x86_64.tar.gz` (binary, README,
+  LICENSE, CHANGELOG), source archive `openember-0.23.0-source.tar.gz` from
+  `git archive` of the final commit, and a `.sha256` for each.
+- Windows x86_64 and macOS arm64 archives not built on this machine: only the
+  Linux Rust target is installed and no Windows or macOS linker exists here.
+- Annotated tag `v0.23.0` pushed with `main`; GitHub Release `v0.23.0` named
+  "OpenEmber v0.23.0 — look polish" created with notes and the Linux and
+  source archives plus their `.sha256` files.
+
+### Tests
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test --all-targets
+  -- --test-threads=1`): 903 passed, 0 failed, 1 ignored in 145 suites.
+- Lavapipe GPU gate (`OPENEMBER_GPU_TESTS=1`, `openember-app` bin and
+  `openember-gpu`, `openember-render`, `openember-library` one test at a time):
+  411 passed, 0 failed in 52 suites.
+
+### Notes
+
+- No hardware GPU was tested; all timings and frame checks are software Vulkan
+  through lavapipe (llvmpipe, LLVM 20.1.2).
+- Remaining look gaps: `look_fire` is still a straight vertical sheet with
+  little sideways fold; the campfire reads as eight straight-stalked tongues
+  more than one merged ragged crown at frame 40; the brightest cap pixels of
+  the backlit smoke rim read periwinkle-white rather than deep blue, and the
+  fire core is still a pale gold. Windows and macOS builds, fresh v0.23.0 UI
+  screenshots and the clip/social assets are still missing.
+
 ## 2026-12-16 — OpenEmber 0.22.0 release
 
 ### Done

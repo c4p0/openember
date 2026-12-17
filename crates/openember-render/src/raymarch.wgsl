@@ -211,7 +211,14 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
     let source = u32(look.pass_extra.z + 0.5);
     let blackbody = look.look_extra.x > 0.5;
     if (source == 0u) {
-        let kelvin = select(300.0 + temperature * 620.0, 300.0 + temperature * 1200.0, blackbody);
+        // The blackbody fire stays in the golden-orange band: the hottest gas
+        // tops out near 1950 K instead of climbing to blue-white, so the core
+        // keeps its colour instead of clipping to white.
+        let kelvin = select(
+            300.0 + temperature * 620.0,
+            min(300.0 + temperature * 760.0, 1950.0),
+            blackbody,
+        );
         return look_ramp(kelvin);
     }
     var t = density;
@@ -340,8 +347,8 @@ fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     }
     let rim = look_rim_direction();
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
-    let steps = 8;
-    let step_length = extent / f32(steps) * 0.30;
+    let steps = 10;
+    let step_length = extent / f32(steps) * 0.45;
     var point = position + rim * step_length * (0.35 + 0.55 * jitter);
     var optical = 0.0;
     for (var i = 0; i < steps; i = i + 1) {
@@ -352,30 +359,19 @@ fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
             + look_march_density(sample_density(point)) * (1.0 + look_absorption() * 0.25);
         point = point + rim * step_length;
     }
-    return exp(-optical * step_length * camera.settings.y * 0.30);
+    return exp(-optical * step_length * camera.settings.y * 0.95);
 }
 
-// A thin silhouette edge that faces the rim light: the density gradient has
-// to cross steeply over a couple of cells, the smoke has to be thin, and the
-// outward normal has to point toward the light.
-fn rim_edge_weight(position: vec3<f32>, density: f32) -> f32 {
+// The cool rim lives on the thin smoke skin, not in the dense body: a little
+// density is enough to carry the rim line, dense smoke and hot gas keep it
+// out, so the blue stays a crisp edge instead of a haze over the whole plume.
+fn rim_skin_weight(density: f32, temperature: f32) -> f32 {
     if (!look_rim_on()) {
         return 0.0;
     }
-    let cell = max(camera.grid_size.w, 1.0e-4);
-    let e = cell * 2.0;
-    let bx = sample_density(position + vec3<f32>(e, 0.0, 0.0))
-        - sample_density(position - vec3<f32>(e, 0.0, 0.0));
-    let by = sample_density(position + vec3<f32>(0.0, e, 0.0))
-        - sample_density(position - vec3<f32>(0.0, e, 0.0));
-    let bz = sample_density(position + vec3<f32>(0.0, 0.0, e))
-        - sample_density(position - vec3<f32>(0.0, 0.0, e));
-    let gradient = length(vec3<f32>(bx, by, bz));
-    let flank = smoothstep(0.001, 0.020, gradient);
-    let thin = smoothstep(0.0005, 0.008, density) * clamp(1.25 - density, 0.25, 1.0);
-    let normal = vec3<f32>(bx, by, bz) / max(gradient, 1.0e-5);
-    let sun_side = clamp(dot(-normal, look_rim_direction()), 0.0, 1.0);
-    return flank * thin * (0.55 + 0.45 * pow(sun_side, 1.5));
+    let skin = smoothstep(0.00005, 0.003, density) * (1.0 - 0.72 * smoothstep(0.20, 0.95, density));
+    let smoke = 1.0 - 0.85 * smoothstep(0.60, 2.40, temperature);
+    return skin * smoke;
 }
 
 fn cylinder_hit(
@@ -1010,9 +1006,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         lit = lit + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz));
                         lit = lit + look_environment(direction);
                         let rim_dir = look_rim_direction();
-                        let rim_phase = 0.22 + 0.78 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
-                        let rim_edge = rim_edge_weight(point, density);
-                        lit = lit + look_rim() * (16.0 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
+                        let rim_phase = 0.25 + 0.75 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
+                        let rim_vis = rim_transmittance(point, jitter);
+                        let rim_skin = rim_skin_weight(density, temperature);
+                        let cool = look_rim() * vec3<f32>(0.40, 0.66, 1.32);
+                        lit = lit + cool * (29.0 * rim_vis * rim_vis * rim_vis * rim_phase * rim_skin);
                     }
                     let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
                     var emission = vec3<f32>(0.0);
@@ -1035,9 +1033,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         + look_key() * 0.9 * shadow
                         + look_environment(direction);
                     let rim_dir = look_rim_direction();
-                    let rim_phase = 0.22 + 0.78 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
-                    let rim_edge = rim_edge_weight(point, density);
-                    lit = lit + look_rim() * (16.0 * rim_transmittance(point, jitter) * rim_phase * rim_edge);
+                    let rim_phase = 0.25 + 0.75 * pow(max(dot(direction, rim_dir), 0.0), 2.0);
+                    let rim_vis = rim_transmittance(point, jitter);
+                    let rim_skin = rim_skin_weight(density, temperature);
+                    let cool = look_rim() * vec3<f32>(0.40, 0.66, 1.32);
+                    lit = lit + cool * (29.0 * rim_vis * rim_vis * rim_vis * rim_phase * rim_skin);
                     // Unlit mode keeps the albedo and drops every light term.
                     lit = select(lit, vec3<f32>(1.0), camera.sky.w > 0.5);
                     var albedo = look_smoke_albedo(temperature, density);
@@ -1088,6 +1088,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         emission = emission * factor;
                     }
                     emission = look_flame_emission(temperature, density, emission);
+                    // A luminance-preserving shoulder: the hot core rolls off
+                    // in brightness while it keeps its golden hue, instead of
+                    // pushing every channel to white.
+                    let emission_peak = max(emission.r, max(emission.g, emission.b));
+                    if (emission_peak > 1.2) {
+                        let rolled = 1.2 + (emission_peak - 1.2) / (1.0 + (emission_peak - 1.2) * 0.25);
+                        emission = emission * (rolled / emission_peak);
+                    }
                     // Flames contribution: the fire also feeds the smoke term.
                     if (look.scatter_a.x > 0.0) {
                         smoke = smoke + emission * look.scatter_a.x;

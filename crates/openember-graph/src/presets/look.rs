@@ -65,15 +65,16 @@ pub fn look_fire_document() -> Document {
     let look = RenderParams {
         ramp: "blackbody".to_string(),
         tonemap: "aces".to_string(),
-        emission_strength: 0.20,
-        exposure: 1.2,
-        bloom_strength: 0.25,
-        bloom_threshold: 1.2,
+        emission_strength: 0.15,
+        exposure: 1.25,
+        bloom_strength: 0.22,
+        bloom_threshold: 1.25,
+        rim_ratio: 0.25,
         background: "gradient".to_string(),
         background_top: [0.10, 0.13, 0.17],
         background_bottom: [0.03, 0.04, 0.055],
-        camera_radius: 4.1,
-        camera_target: [0.0, -0.36, 0.0],
+        camera_radius: 3.9,
+        camera_target: [0.0, -0.18, 0.0],
         lights: vec![LightParams {
             position: [0.0, -0.4, 0.0],
             radius: 0.8,
@@ -110,14 +111,17 @@ pub fn look_fire_document() -> Document {
                         .with_noise(0.15, 20.0, 23),
                 );
             } else if let NodeKind::Emitter(params) = &mut node.kind {
-                params.velocity = [0.0, 2.4, 0.0];
+                // A slower push keeps the billowing top inside the box at
+                // frame 45, so the plume ends in rolling tongues and not a
+                // flat cut on the top of the domain.
+                params.velocity = [0.0, 1.5, 0.0];
                 params.velocity_rate = 1.0;
                 params.fuel = 3.0;
                 params.temperature = 3.0;
             } else if let NodeKind::Simulation(params) = &mut node.kind {
-                // Lower rise and stronger vorticity so the plume curls and
-                // folds instead of shooting up as a ragged column.
-                params.buoyancy = 2.0;
+                // Gentle rise with strong vorticity and turbulence so the
+                // plume rolls and folds instead of standing as a column.
+                params.buoyancy = 1.4;
                 params.vorticity_confinement = 3.0;
                 params.turbulence = 2.2;
             }

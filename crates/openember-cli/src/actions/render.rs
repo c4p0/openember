@@ -45,34 +45,43 @@ pub fn render_still(parsed: &Parsed) -> Result<Output, CliError> {
     };
     let mut renderer = "gpu";
     let mut render_note = None;
-    let gpu_ready = match openember_gpu::headless() {
-        Ok(gpu) => {
-            let rendered = render_screenshot(
-                &gpu.device,
-                &gpu.queue,
-                grid,
-                &volume,
-                width,
-                height,
-                &settings,
-                64,
-                &out,
-            );
-            match rendered {
-                Ok(()) => true,
-                Err(error) => {
-                    render_note = Some(format!(
-                        "GPU render failed ({error}); front-view CPU image used"
-                    ));
-                    false
+    // `OPENEMBER_CPU=1` forces the whole command onto the CPU path, including
+    // the still renderer, so headless CI never compiles the volume shader on a
+    // software adapter (WARP on the Windows runner crashed inside the driver).
+    let forced_cpu = std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
+    let gpu_ready = if forced_cpu {
+        render_note = Some("OPENEMBER_CPU=1: front-view CPU image used".to_string());
+        false
+    } else {
+        match openember_gpu::headless() {
+            Ok(gpu) => {
+                let rendered = render_screenshot(
+                    &gpu.device,
+                    &gpu.queue,
+                    grid,
+                    &volume,
+                    width,
+                    height,
+                    &settings,
+                    64,
+                    &out,
+                );
+                match rendered {
+                    Ok(()) => true,
+                    Err(error) => {
+                        render_note = Some(format!(
+                            "GPU render failed ({error}); front-view CPU image used"
+                        ));
+                        false
+                    }
                 }
             }
-        }
-        Err(error) => {
-            render_note = Some(format!(
-                "no GPU renderer ({error}); front-view CPU image used"
-            ));
-            false
+            Err(error) => {
+                render_note = Some(format!(
+                    "no GPU renderer ({error}); front-view CPU image used"
+                ));
+                false
+            }
         }
     };
     if !gpu_ready {

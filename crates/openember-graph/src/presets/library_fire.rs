@@ -29,29 +29,52 @@ pub fn candle_document() -> Document {
 }
 
 /// A ring of flame with a cool middle.
+///
+/// The ring is a circle of small flame sources rather than one smooth torus:
+/// each source gives a softly noisy tongue, so the wall breaks into flames
+/// and the hole in the middle stays readable from a raised 3/4 camera.
 pub fn campfire_ring_document() -> Document {
-    let shape = ShapeParams::torus(0.34, 0.038, [0.0, -0.90, 0.0])
-        .with_falloff(Falloff::radial(0.045))
-        .with_noise(0.065, 5.0, 17);
-    let source = emitter(&shape, 1.4, 2.0, [0.0, 0.85, 0.0], 1.1);
+    let mut sources = Vec::new();
+    let count = 8;
+    for index in 0..count {
+        let angle = std::f32::consts::TAU * index as f32 / count as f32 + 0.21;
+        let radius = 0.080 + 0.016 * ((index * 7) % 3) as f32;
+        let x = 0.40 * angle.sin();
+        let z = 0.40 * angle.cos();
+        let shape = ShapeParams::sphere(radius, [x, -1.00, z])
+            .with_falloff(Falloff::radial(radius * 0.55))
+            .with_noise(radius * 0.55, 10.0, 17 + index as u64);
+        let fuel = 0.75 + 0.15 * ((index * 3) % 3) as f32;
+        let temperature = 2.4 + 0.25 * ((index * 5) % 3) as f32;
+        let source = emitter(
+            &shape,
+            fuel,
+            temperature,
+            [-x * 0.45, 0.45 + 0.10 * ((index * 5) % 3) as f32, -z * 0.45],
+            0.9,
+        );
+        sources.push((shape, source));
+    }
     let sim = SimulationParams {
-        buoyancy: 1.6,
-        vorticity_confinement: 2.2,
+        buoyancy: 1.3,
+        vorticity_confinement: 3.0,
         smoke_dissipation: 0.12,
-        temperature_dissipation: 0.55,
+        temperature_dissipation: 0.50,
         pressure_iterations: 18,
-        turbulence: 1.05,
-        confinement: 1.0,
+        turbulence: 2.4,
+        confinement: 1.1,
         ..base_sim()
     };
     build(
         "campfire_ring",
-        vec![(shape, source)],
+        sources,
         sim,
         RenderParams {
-            camera_radius: 2.8,
-            camera_target: [0.0, -0.50, 0.0],
-            ..fire_look(0.82, 0.095, 1.0)
+            camera_yaw: 35.0,
+            camera_pitch: 26.0,
+            camera_radius: 2.55,
+            camera_target: [0.0, -0.55, 0.0],
+            ..fire_look(1.5, 0.175, 1.0)
         },
         (45, 135),
     )
