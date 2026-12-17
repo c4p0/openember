@@ -46,13 +46,15 @@ entries unchanged.
   `docs/ROADMAP.md`, `assets/showcase/README.md`, `docs/PERFORMANCE.md` and
   `docs/releases/v0.23.0.md` updated. `openember --version` prints
   `openember 0.23.0`.
-- Linux x86_64 archive `openember-0.23.0-linux-x86_64.tar.gz` (binary, README,
-  LICENSE, CHANGELOG), source archive `openember-0.23.0-source.tar.gz` from
-  `git archive` of the final commit, and a `.sha256` for each.
-- Windows x86_64 and macOS arm64 archives not built on this machine: only the
-  Linux Rust target is installed and no Windows or macOS linker exists here.
+- Release assets: CI Release workflow builds
+  `openember-v0.23.0-linux-x86_64.tar.gz`,
+  `openember-v0.23.0-macos-arm64.zip` and
+  `openember-v0.23.0-windows-x86_64.zip`, each with a `.sha256` file, plus
+  source archive `openember-0.23.0-source.tar.gz` from `git archive` of the
+  final commit and its `.sha256`. An earlier duplicate manual Linux archive
+  was removed so there is one clean asset set.
 - Annotated tag `v0.23.0` pushed with `main`; GitHub Release `v0.23.0` named
-  "OpenEmber v0.23.0 — look polish" created with notes and the Linux and
+  "OpenEmber v0.23.0 — look polish" created with notes and the platform and
   source archives plus their `.sha256` files.
 
 ### Tests
@@ -73,8 +75,8 @@ entries unchanged.
   little sideways fold; the campfire reads as eight straight-stalked tongues
   more than one merged ragged crown at frame 40; the brightest cap pixels of
   the backlit smoke rim read periwinkle-white rather than deep blue, and the
-  fire core is still a pale gold. Windows and macOS builds, fresh v0.23.0 UI
-  screenshots and the clip/social assets are still missing.
+  fire core is still a pale gold. Fresh v0.23.0 UI screenshots and the
+  clip/social assets are still missing.
 
 ## 2026-12-16 — OpenEmber 0.22.0 release
 
@@ -95,8 +97,11 @@ entries unchanged.
   README, LICENSE and CHANGELOG as `openember-0.22.0-linux-x86_64.tar.gz`.
   Source archive `openember-0.22.0-source.tar.gz` made from `git archive` of
   the final commit. `.sha256` files written and verified by recomputing.
-- Windows x86_64 and macOS arm64 archives not built: only the Linux Rust target
-  is installed and no Windows or macOS linker exists on this machine.
+- Windows x86_64 and macOS arm64 archives were not built on this Linux machine
+  (only the Linux Rust target is installed); the CI Release workflow builds and
+  attaches `openember-v0.22.0-linux-x86_64.tar.gz`,
+  `openember-v0.22.0-macos-arm64.zip` and
+  `openember-v0.22.0-windows-x86_64.zip`, each with a `.sha256` file.
 - Annotated tag `v0.22.0` on the final commit, pushed to origin; GitHub Release
   `v0.22.0` created with the release notes and the Linux and source archives
   plus their `.sha256` files. Repository description and topics updated.
@@ -115,8 +120,8 @@ entries unchanged.
 ### Notes
 
 - No hardware GPU was tested; all timings are software Vulkan through lavapipe.
-- Launch assets still missing: Windows and macOS builds, fresh v0.22.0 UI
-  screenshots, and the clip and social assets.
+- Launch assets still missing: fresh v0.22.0 UI screenshots, and the clip and
+  social assets.
 
 ## 2026-12-16 — OpenEmber 0.22.0 phase 5: final look pass, saved cameras and roadmap close
 

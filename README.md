@@ -35,17 +35,19 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-0.23.0-linux-x86_64.tar.gz` | Linux, 64-bit | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.23.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.23.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.23.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 | `openember-0.23.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.23.0` tag |
-| Windows x86_64 | Not built for v0.23.0 | build from source for now |
-| macOS arm64 | Not built for v0.23.0 | build from source for now |
 
-Each archive has a `.sha256` file next to it. To check a download, run
-`sha256sum openember-0.23.0-linux-x86_64.tar.gz` and compare it with the hash
+Windows, macOS and Linux builds are attached to the release, each with a
+`.sha256` file. To check a download, run
+`sha256sum openember-v0.23.0-linux-x86_64.tar.gz` and compare it with the hash
 in that file.
 
-Unpack the file, then run the `openember` binary. The app needs a GPU with
-Vulkan (Linux and Windows), Metal (macOS) or DX12 (Windows).
+Unpack the file, then run the `openember` binary (`openember.exe` on Windows).
+The app needs a GPU with Vulkan (Linux and Windows), Metal (macOS) or DX12
+(Windows).
 
 No build for your system yet? Build it from source, below.
 
