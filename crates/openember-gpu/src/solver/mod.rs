@@ -150,9 +150,8 @@ struct Buffers {
 }
 
 struct Layouts {
-    advect_velocity: wgpu::BindGroupLayout,
     advect_scalars: wgpu::BindGroupLayout,
-    advect_fuel: wgpu::BindGroupLayout,
+    velocity_fuel: wgpu::BindGroupLayout,
     advect_age: wgpu::BindGroupLayout,
     boundaries: wgpu::BindGroupLayout,
     subgrid: wgpu::BindGroupLayout,
@@ -168,15 +167,15 @@ struct Layouts {
 }
 
 struct Pipelines {
-    advect_velocity: wgpu::ComputePipeline,
     advect_scalars: wgpu::ComputePipeline,
-    advect_fuel: wgpu::ComputePipeline,
+    advect_velocity_fuel: wgpu::ComputePipeline,
     advect_age: wgpu::ComputePipeline,
     boundaries: wgpu::ComputePipeline,
     subgrid: wgpu::ComputePipeline,
     forces: wgpu::ComputePipeline,
     curl: wgpu::ComputePipeline,
     vorticity: wgpu::ComputePipeline,
+    vorticity_confinement: wgpu::ComputePipeline,
     confinement: wgpu::ComputePipeline,
     turbulence: wgpu::ComputePipeline,
     divergence: wgpu::ComputePipeline,
@@ -193,9 +192,8 @@ struct Pipelines {
 
 /// The layouts the advection bind groups are built from, one a slab.
 struct AdvectLayouts {
-    velocity: wgpu::BindGroupLayout,
     scalars: wgpu::BindGroupLayout,
-    fuel: wgpu::BindGroupLayout,
+    velocity_fuel: wgpu::BindGroupLayout,
     age: wgpu::BindGroupLayout,
 }
 
@@ -569,18 +567,6 @@ impl GpuSolver {
         };
 
         let layouts = Layouts {
-            advect_velocity: storage_layout(
-                &device,
-                "advect velocity layout",
-                &[
-                    (0, true),
-                    (1, true),
-                    (2, true),
-                    (3, false),
-                    (4, false),
-                    (5, false),
-                ],
-            ),
             advect_scalars: storage_layout(
                 &device,
                 "advect scalars layout",
@@ -594,10 +580,19 @@ impl GpuSolver {
                     (9, false),
                 ],
             ),
-            advect_fuel: storage_layout(
+            velocity_fuel: storage_layout(
                 &device,
-                "advect fuel layout",
-                &[(0, true), (1, true), (2, true), (10, true), (11, false)],
+                "advect velocity and fuel layout",
+                &[
+                    (0, true),
+                    (1, true),
+                    (2, true),
+                    (3, false),
+                    (4, false),
+                    (5, false),
+                    (10, true),
+                    (11, false),
+                ],
             ),
             advect_age: storage_layout(
                 &device,
@@ -757,39 +752,40 @@ impl GpuSolver {
             label: Some("emit layout"),
             entries: &emit_entries,
         });
+        // Four storage reads and four texture writes: one dispatch copies
+        // density, temperature, fuel and age to their volume textures.
+        let field_entries = [
+            (6u32, true),
+            (9, true),
+            (10, true),
+            (11, true),
+            (7, false),
+            (12, false),
+            (13, false),
+            (14, false),
+        ];
         let field_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("field copy layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 6,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
+            entries: &field_entries.map(|(binding, read_only)| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: if read_only {
+                    wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage { read_only: true },
                         has_dynamic_offset: false,
                         min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 7,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::StorageTexture {
+                    }
+                } else {
+                    wgpu::BindingType::StorageTexture {
                         access: wgpu::StorageTextureAccess::WriteOnly,
                         format: wgpu::TextureFormat::R32Float,
                         view_dimension: wgpu::TextureViewDimension::D3,
-                    },
-                    count: None,
+                    }
                 },
-            ],
+                count: None,
+            }),
         });
         let pipelines = Pipelines {
-            advect_velocity: pipeline(
-                &device,
-                &shader,
-                &uniform_layout,
-                &layouts.advect_velocity,
-                "advect_velocity",
-            ),
             advect_scalars: pipeline(
                 &device,
                 &shader,
@@ -797,12 +793,12 @@ impl GpuSolver {
                 &layouts.advect_scalars,
                 "advect_scalars",
             ),
-            advect_fuel: pipeline(
+            advect_velocity_fuel: pipeline(
                 &device,
                 &shader,
                 &uniform_layout,
-                &layouts.advect_fuel,
-                "advect_fuel",
+                &layouts.velocity_fuel,
+                "advect_velocity_fuel",
             ),
             advect_age: pipeline(
                 &device,
@@ -840,6 +836,13 @@ impl GpuSolver {
                 &uniform_layout,
                 &layouts.curl,
                 "confinement",
+            ),
+            vorticity_confinement: pipeline(
+                &device,
+                &shader,
+                &uniform_layout,
+                &layouts.curl,
+                "vorticity_confinement",
             ),
             turbulence: pipeline(
                 &device,
@@ -903,7 +906,7 @@ impl GpuSolver {
                 &emit_shader,
                 &uniform_layout,
                 &field_layout,
-                "field_to_texture",
+                "fields_to_texture",
             ),
             max_speed: pipeline(
                 &device,
@@ -921,9 +924,8 @@ impl GpuSolver {
         // its first plane and its depth, and its own bind groups, built when
         // the pass is recorded from the layouts kept here.
         let advect_layouts = AdvectLayouts {
-            velocity: layouts.advect_velocity.clone(),
             scalars: layouts.advect_scalars.clone(),
-            fuel: layouts.advect_fuel.clone(),
+            velocity_fuel: layouts.velocity_fuel.clone(),
             age: layouts.advect_age.clone(),
         };
         let curl_layout = layouts.curl.clone();
@@ -1333,16 +1335,23 @@ impl GpuSolver {
         for run in &self.advect_runs {
             let slab = run.index;
             let uniform = &self.advect_groups[slab as usize];
-            for (field, view) in [
-                (&scalars.density, &self.density_view),
-                (&scalars.temperature, &self.temperature_view),
-                (&scalars.fuel, &self.fuel_view),
-                (&scalars.age, &self.age_view),
-            ] {
-                let group =
-                    field_bind_group(&self.device, &self.field_layout, field.slab(slab), view);
-                self.run_with(encoder, &self.pipelines.field_to_texture, uniform, &group);
-            }
+            let group = field_bind_group(
+                &self.device,
+                &self.field_layout,
+                [
+                    scalars.density.slab(slab),
+                    scalars.temperature.slab(slab),
+                    scalars.fuel.slab(slab),
+                    scalars.age.slab(slab),
+                ],
+                [
+                    &self.density_view,
+                    &self.temperature_view,
+                    &self.fuel_view,
+                    &self.age_view,
+                ],
+            );
+            self.run_with(encoder, &self.pipelines.field_to_texture, uniform, &group);
         }
     }
 
@@ -1819,31 +1828,30 @@ impl GpuSolver {
             &self.buffers.scratch.e,
             &self.buffers.scalars.temperature,
         );
-        for (pass, pipeline, to) in [
-            (
-                2usize,
-                &self.pipelines.advect_fuel,
-                &self.buffers.scalars.fuel,
-            ),
-            (3, &self.pipelines.advect_age, &self.buffers.scalars.age),
-        ] {
-            for run in &self.advect_runs {
-                let group = self.advect_bind_group(pass, run.index);
-                let uniform = &self.advect_groups[run.index as usize];
-                self.run_with(encoder, pipeline, uniform, &group);
-            }
-            copy_same_shape(encoder, &self.buffers.scratch.d, to);
-        }
-        // Last, so the passes above advect with the velocity of the step and
-        // not with the one this step just made.
+        // Age is a passive scalar that needs the old velocity too.
         for run in &self.advect_runs {
-            let group = self.advect_bind_group(0, run.index);
+            let group = self.advect_bind_group(3, run.index);
             let uniform = &self.advect_groups[run.index as usize];
-            self.run_with(encoder, &self.pipelines.advect_velocity, uniform, &group);
+            self.run_with(encoder, &self.pipelines.advect_age, uniform, &group);
+        }
+        copy_same_shape(encoder, &self.buffers.scratch.d, &self.buffers.scalars.age);
+        // Last, so the passes above advect with the velocity of the step and
+        // not with the one this step just made. Velocity and fuel share one
+        // backtrace and one dispatch.
+        for run in &self.advect_runs {
+            let group = self.advect_bind_group(2, run.index);
+            let uniform = &self.advect_groups[run.index as usize];
+            self.run_with(
+                encoder,
+                &self.pipelines.advect_velocity_fuel,
+                uniform,
+                &group,
+            );
         }
         copy_same_shape(encoder, &self.buffers.scratch.a, &self.buffers.velocity.x);
         copy_same_shape(encoder, &self.buffers.scratch.b, &self.buffers.velocity.y);
         copy_same_shape(encoder, &self.buffers.scratch.c, &self.buffers.velocity.z);
+        copy_same_shape(encoder, &self.buffers.scratch.d, &self.buffers.scalars.fuel);
     }
 
     /// The bind groups of one slab, built from the layouts kept for this pass.
@@ -1856,17 +1864,6 @@ impl GpuSolver {
             bind_group(&self.device, layout, entries)
         };
         match pass {
-            0 => make(
-                &self.advect_layouts.velocity,
-                &[
-                    (0, velocity_src.x.slab(slab)),
-                    (1, velocity_src.y.slab(slab)),
-                    (2, velocity_src.z.slab(slab)),
-                    (3, velocity_dst.a.slab(slab)),
-                    (4, velocity_dst.b.slab(slab)),
-                    (5, velocity_dst.c.slab(slab)),
-                ],
-            ),
             1 => make(
                 &self.advect_layouts.scalars,
                 &[
@@ -1880,11 +1877,14 @@ impl GpuSolver {
                 ],
             ),
             2 => make(
-                &self.advect_layouts.fuel,
+                &self.advect_layouts.velocity_fuel,
                 &[
                     (0, velocity_src.x.slab(slab)),
                     (1, velocity_src.y.slab(slab)),
                     (2, velocity_src.z.slab(slab)),
+                    (3, velocity_dst.a.slab(slab)),
+                    (4, velocity_dst.b.slab(slab)),
+                    (5, velocity_dst.c.slab(slab)),
                     (10, scalars_src.fuel.slab(slab)),
                     (11, scalars_dst.d.slab(slab)),
                 ],
@@ -2569,12 +2569,7 @@ impl GpuSolver {
         self.encode_force_pass(encoder);
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             self.encode_curl(encoder);
-            if p.vorticity != 0.0 {
-                self.encode_confinement(encoder, &self.pipelines.vorticity);
-            }
-            if p.confinement != 0.0 {
-                self.encode_confinement(encoder, &self.pipelines.confinement);
-            }
+            self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
         }
         if p.turbulence != 0.0 {
             self.encode_turbulence(encoder);
@@ -2996,22 +2991,47 @@ fn emit_bind_group(
 fn field_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    field: &wgpu::Buffer,
-    texture: &wgpu::TextureView,
+    fields: [&wgpu::Buffer; 4],
+    textures: [&wgpu::TextureView; 4],
 ) -> wgpu::BindGroup {
+    let entries = [
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: fields[0].as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 9,
+            resource: fields[1].as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 10,
+            resource: fields[2].as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 11,
+            resource: fields[3].as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: wgpu::BindingResource::TextureView(textures[0]),
+        },
+        wgpu::BindGroupEntry {
+            binding: 12,
+            resource: wgpu::BindingResource::TextureView(textures[1]),
+        },
+        wgpu::BindGroupEntry {
+            binding: 13,
+            resource: wgpu::BindingResource::TextureView(textures[2]),
+        },
+        wgpu::BindGroupEntry {
+            binding: 14,
+            resource: wgpu::BindingResource::TextureView(textures[3]),
+        },
+    ];
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("field copy bind group"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: field.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: wgpu::BindingResource::TextureView(texture),
-            },
-        ],
+        entries: &entries,
     })
 }
 

@@ -52,6 +52,8 @@ pub struct EmitterSource {
     pub particles: Option<crate::params::ParticleParams>,
     /// Set when this source is a Shapes: Burst node.
     pub burst: Option<crate::params::BurstParams>,
+    /// Blend weight of this emitter in the mix, 0 to 1.
+    pub weight: f32,
 }
 
 impl EmitterSource {
@@ -226,6 +228,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                         velocity: particles.velocity,
                         velocity_rate: particles.velocity_rate,
                         shape: particles.shape.clone(),
+                        weight: particles.weight,
                         ..crate::params::EmitterParams::default()
                     };
                     params.shape.density = 1.0;
@@ -291,6 +294,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 masks,
                 particles,
                 burst,
+                weight: params.weight.clamp(0.0, 1.0),
             })
         })
         .collect()

@@ -6,6 +6,7 @@
 mod bench;
 mod blender;
 mod doctor;
+mod emitters;
 mod export;
 mod presets;
 mod render;
@@ -44,6 +45,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "render still" => render::render_still(parsed),
         "render" => render_farm::render_farm(parsed),
         "blender" => blender::blender(parsed),
+        "emitters" => emitters::emitters(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),

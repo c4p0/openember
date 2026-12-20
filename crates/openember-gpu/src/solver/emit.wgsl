@@ -54,6 +54,13 @@ struct Uniforms {
 @group(1) @binding(6) var<storage, read> field_in: array<f32>;
 @group(1) @binding(8) var<storage, read_write> age: array<f32>;
 @group(1) @binding(7) var field_out: texture_storage_3d<r32float, write>;
+// The other three fields of the fused field texture copy.
+@group(1) @binding(9) var<storage, read> field_temp_in: array<f32>;
+@group(1) @binding(10) var<storage, read> field_fuel_in: array<f32>;
+@group(1) @binding(11) var<storage, read> field_age_in: array<f32>;
+@group(1) @binding(12) var field_temp_out: texture_storage_3d<r32float, write>;
+@group(1) @binding(13) var field_fuel_out: texture_storage_3d<r32float, write>;
+@group(1) @binding(14) var field_age_out: texture_storage_3d<r32float, write>;
 
 // Maps a global cell index to its address in the bound slab. A cell in the
 // two-cell halo at a seam is sent to the halo planes that follow the slab.
@@ -160,4 +167,20 @@ fn field_to_texture(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     textureStore(field_out, gid, vec4<f32>(field_in[slab_address(i)], 0.0, 0.0, 0.0));
+}
+
+// Density, temperature, fuel and age are copied to their volume textures in
+// one dispatch: the four reads share the cell address and the four writes
+// share the dispatch.
+@compute @workgroup_size(8, 8, 2)
+fn fields_to_texture(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let address = slab_address(i);
+    textureStore(field_out, gid, vec4<f32>(field_in[address], 0.0, 0.0, 0.0));
+    textureStore(field_temp_out, gid, vec4<f32>(field_temp_in[address], 0.0, 0.0, 0.0));
+    textureStore(field_fuel_out, gid, vec4<f32>(field_fuel_in[address], 0.0, 0.0, 0.0));
+    textureStore(field_age_out, gid, vec4<f32>(field_age_in[address], 0.0, 0.0, 0.0));
 }

@@ -415,6 +415,37 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "emitters",
+        summary: "List the emitters of an .ember project and set their blend weights; several emitters on one Simulation mix in proportion to their weights.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to read.",
+            },
+            ArgSpec {
+                name: "assignments",
+                kind: ArgKind::Text,
+                required: false,
+                variadic: true,
+                default: None,
+                help: "Optional blend weight edits as emitter_name_or_id=weight, weight 0 to 1, for example Flame=0.25.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save the edited project here instead of in place.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "params",
         summary: "List every simulation and render field with its type and default.",
         args: &[],
@@ -456,6 +487,18 @@ pub const COMMANDS: &[CommandSpec] = &[
             RES,
             MATRIX,
             ALLOW_LARGE,
+            FlagSpec {
+                name: "--substeps",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Fixed substeps per step; disables the adaptive substep count.",
+            },
+            FlagSpec {
+                name: "--device",
+                kind: None,
+                default: None,
+                help: "Time the device-only step (no host copy each step).",
+            },
             FlagSpec {
                 name: "--steps",
                 kind: Some(ArgKind::UInt),

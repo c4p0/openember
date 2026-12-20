@@ -289,3 +289,37 @@ a speedup.
 
 Total for the four re-rendered 0.23.0 after frames: 1225 s. These are
 software Vulkan timings, not hardware GPU frame rates.
+
+## v0.25.0 solver: 256³ before and after
+
+Machine: cloud VM host `nzbbxdksu8`, 4 vCPU (Intel Xeon E-2386G, 3.50 GHz),
+7 GB RAM, no hardware GPU. Vulkan adapter: llvmpipe (LLVM 17.0.6, 256 bits),
+Vulkan, type Cpu (Mesa lavapipe 24.0.5). The same seeded benchmark scene ran
+at 256³ with one fixed substep and the device-only step, interleaved ABBA for
+six runs each:
+
+```sh
+openember benchmark --res 256 --steps 1 --substeps 1 --allow-large --device
+```
+
+| Run | v0.24.0 solver (ms) | v0.25.0 solver (ms) |
+| --- | ---: | ---: |
+| 1 | 4016.5 | 3807.7 |
+| 2 | 5323.8 | 5091.6 |
+| 3 | 5593.6 | 5156.7 |
+| 4 | 6206.9 | 5346.1 |
+| 5 | 6386.8 | 5570.9 |
+| 6 | 6781.7 | 6046.3 |
+| median | 5900.3 | 5251.4 |
+| min | 4016.5 | 3807.7 |
+
+Median wall-clock step: 5900.3 ms to 5251.4 ms (11.0 percent faster). Minimum:
+4016.5 ms to 3807.7 ms (5.2 percent faster). Process CPU time over the whole
+invocation (warmup included): median 45.02 s to 40.36 s (10.3 percent less).
+This shared host varied wall times by up to 1.6 times between runs, so the
+interleaved median and the CPU time are the figures to trust. Advection was
+about 57 percent of each substep before the change; the fused passes, the
+single-buffer address fast path, the shared trilinear corners, the one-dispatch
+field copy and the boundary early-out are listed in `CHANGELOG.md`. No
+hardware GPU was available, so no hardware number is claimed. The 32³ default
+sums and the golden look hash are unchanged.

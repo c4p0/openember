@@ -59,6 +59,14 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             changed |= row(ui, "Fuel, Smoke Rate", &mut params.rate, 0.01, 0.0..=20.0);
             changed |= row(ui, "Fuel", &mut params.fuel, 0.05, 0.0..=40.0);
             changed |= row(ui, "Temperature", &mut params.temperature, 0.05, 0.0..=20.0);
+            changed |= row(ui, "Blend weight", &mut params.weight, 0.01, 0.0..=1.0);
+            ui.label(
+                RichText::new(
+                    "Relative mix with other emitters on the same Simulation; 0 turns it off.",
+                )
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+            );
         }
         3 => {
             section(ui, "Pressure", "pressure rows");

@@ -583,6 +583,14 @@ pub fn panel(
                 "Temperature",
                 &mut params.heat,
             );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.weight",
+                "Blend weight",
+                &mut params.weight,
+            );
         }
     }
     changed

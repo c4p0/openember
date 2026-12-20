@@ -1,0 +1,64 @@
+# Emitter blending weights
+
+Several Emitter and Particle Emitter nodes can feed one Simulation. Each node
+has a **Blend weight** from 0 to 1, and the sources mix in proportion to their
+weights at every cell they both cover.
+
+## What the weight does
+
+For one cell, every active emitter that covers it contributes
+
+```
+weight_i * shape coverage_i * (fuel or temperature)
+```
+
+and the result is divided by the sum of `weight_i * shape coverage_i`. The mix
+is therefore relative:
+
+- Two overlapping emitters with weights 0.75 and 0.25 give a 75/25 mix of
+  their density and temperature, whatever their absolute fuels are.
+- Equal weights (the default, 1.0 each) give the plain average, which is what
+  older projects without a `weight` field do.
+- A weight of 0 removes the emitter from the mix entirely; it injects nothing.
+- A single emitter keeps its own value at any weight above 0: the weight is a
+  mix ratio, not a volume knob. Use Fuel, Temperature or Rate for strength.
+- Velocity targets mix the same way, and particle puffs scale their fuel and
+  heat by the weight.
+
+Weights are clamped to 0..=1 in the solver. The field is stored on the
+`emitter` and `particle_emitter` nodes of an `.ember` project as `weight`; a
+project written before this field loads with weight 1.0.
+
+## In the app
+
+Select an Emitter node and open the **Emission** tab of Node Info. **Blend
+weight** sits under Temperature with a 0 to 1 drag value. On a Particle
+Emitter it is the last row of the **Injection** tab. Both rows are keyable on
+the timeline with the diamond: path `emitter.weight` for an Emitter and
+`particle.weight` for a Particle Emitter. The key writes the compiled emitter
+at every frame, so a weight can fade one source out and another in.
+
+## In the CLI and MCP
+
+The `emitters` command lists the emitters of an `.ember` project and edits
+their weights:
+
+```sh
+openember-cli emitters project.ember
+openember-cli emitters project.ember Flame=0.25 Embers=0.75 --json
+openember-cli emitters project.ember 3=0.5 --out copy.ember --json
+```
+
+- **Arguments:** `<project>` and zero or more `name_or_id=weight` assignments.
+  A name is the node name; an id is the node id with or without `#`.
+- **Flags:** `--out <path>` saves to a copy instead of editing in place;
+  `--json` prints `emitters` (id, name, type, weight, fuel, temperature),
+  `changed` and `saved`.
+- Weights must be numbers from 0 to 1. An unknown or ambiguous name fails with
+  code `emitter`; a bad weight or a malformed assignment fails with code
+  `usage`.
+
+The MCP server exposes the same command as the `emitters` tool because its
+tools are generated from `openember_core::COMMANDS`. `render`, `render still`,
+`export vdb`, `export flipbook` and `blender` all load `.ember` projects
+through the same compiler, so the saved weights apply to every render path.

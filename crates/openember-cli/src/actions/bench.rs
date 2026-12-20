@@ -20,18 +20,32 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     let grid = sim::grid(res);
     let mut engine = sim::engine(&mut backend, grid)?;
     let steps = parsed.number("--steps").max(1);
-    let params = SimParams {
+    let mut params = SimParams {
         buoyancy: 2.0,
         vorticity: 0.8,
         turbulence: 1.2,
         ..SimParams::default()
     };
+    // A fixed substep count gives a repeatable timing without the adaptive CFL
+    // reduction choosing a different count for each run.
+    if let Some(substeps) = parsed
+        .flag("--substeps")
+        .and_then(|text| text.parse::<u32>().ok())
+    {
+        params.substeps = substeps.max(1);
+        params.adaptive_substeps = false;
+    }
     let mut volume = sim::empty(grid);
     sim::seed_explosion(&mut volume, grid);
     engine.step(&mut volume, &params)?;
+    let device_only = parsed.switch("--device");
     let start = Instant::now();
     for _ in 0..steps {
-        engine.step(&mut volume, &params)?;
+        if device_only {
+            engine.step_device(&params)?;
+        } else {
+            engine.step(&mut volume, &params)?;
+        }
     }
     let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
     let per_step = elapsed / f64::from(steps);

@@ -324,6 +324,16 @@ pub struct ParticleParams {
     pub render_particles: bool,
     /// Emit frozen puffs, without their flight.
     pub emit_frozen: bool,
+    /// Blend weight of this emitter in the mix, 0 to 1. Several emitters that
+    /// cover the same cell mix in proportion to their weights, and zero removes
+    /// the emitter from the mix.
+    #[serde(default = "one")]
+    pub weight: f32,
+}
+
+/// Default blend weight of a particle emitter, for files written before weights.
+fn one() -> f32 {
+    1.0
 }
 
 impl Default for ParticleParams {
@@ -385,6 +395,7 @@ impl Default for ParticleParams {
             friction: 0.2,
             render_particles: true,
             emit_frozen: false,
+            weight: 1.0,
         }
     }
 }

@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.24.0** (20 December 2026).
+**Current version: 0.25.0** (20 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -78,15 +78,17 @@ screenshot proves it, and every tick names its proof.
   11601.8 ms a step (0.0759 to 0.0862 frames/s at one step per frame), with the
   look hash and 32³ sums unchanged. (shipped)
 
+- **0.25.0 — blend weights, faster 256³ solver, real Primer window shots.** Every Emitter and Particle Emitter carries a Blend weight (0..1, keyable, saved in `.ember` as `weight`, default 1.0) so several emitters on one Simulation mix in proportion to their weights; the shared `emitters` command covers the CLI and MCP. The solver does less work at 256³: single-buffer address fast path, one trilinear corner set shared by the velocity components, fused velocity and fuel advection, fused vorticity and confinement, one field-to-texture dispatch and a boundary early-out. Measured on the 4 vCPU cloud VM `nzbbxdksu8` with lavapipe: 256³ one-substep step median 5900.3 ms → 5251.4 ms (11.0 percent faster, CPU time 10.3 percent less), 32³ sums and look hash unchanged. Real window captures under Xvfb and lavapipe show Primer dark and light (`assets/screenshots/ui_primer_{dark,light}_1600x1200.png`). (shipped)
+
 - **0.24.0 — Primer interface, undo history, Blender bridge, noise library and samples.** The desktop window now uses GitHub Primer (`@primer/primitives` colour roles, 4 px spacing, type scale, radii, borders and control heights) in the native Rust/egui theme, with real `@primer/octicons` SVG paths for every icon (no typed glyphs or emoji) and a sun/moon light/dark toggle in the top bar and File menu. The `.ember` project file keeps its undo and redo stacks (format version 5; version 4 files load with empty history). `openember blender <project> --out <folder>` writes a VDB sequence, a Blender 4.x import script and a manifest. Nine turbulence profiles write the real solver fields from the Simulation and Turbulence Force panels. Five complete sample scenes live in `assets/samples/` and open from the Library window. (shipped)
 
-## Open items after 0.24.0
+## Open items after 0.24.0 (closed in 0.25.0)
 
 The 50 EmberGen parity boxes are closed. The larger follow-up pieces now sit
-here, with their proof when closed:
+here, with their proof when closed. Both items below were closed in 0.25.0:
 
-- [ ] Multi-emitter blending weights — blend several emitters in one domain by a per-emitter weight instead of adding every source equally.
-- [ ] Faster solver at 256³ and above — optimise the slab passes and pressure solve; any number must be measured on software Vulkan and on hardware, with the VM and device named.
+- [x] Multi-emitter blending weights — closed in 0.25.0 (`EmitterParams::weight` and `ParticleParams::weight` default 1.0, relative mix in `crates/openember-graph/src/sample/inject.rs`, keyable `emitter.weight`/`particle.weight`, UI row on Emission/Injection, `emitters` CLI/MCP command, tests in `crates/openember-graph/tests/blend.rs` and `crates/openember-cli/tests/emitters.rs`, `docs/EMITTERS.md`).
+- [x] Faster solver at 256³ and above — closed in 0.25.0 on software Vulkan (4 vCPU cloud VM `nzbbxdksu8`, lavapipe 24.0.5): fused advection (velocity+fuel), fused vorticity+confinement, single-buffer address fast path, shared trilinear corners, one field-to-texture dispatch, boundary early-out; 256³ one-substep step median 5900.3 → 5251.4 ms (11.0 percent faster) and CPU time 10.3 percent less, with 32³ sums unchanged; full numbers in `docs/releases/v0.25.0.md`. Hardware GPU timing is still pending a GPU machine.
 - [x] A project file that keeps the undo stack — closed in 0.24.0 (`.ember` version 5, history trimmed to Preferences → undo depth; tests in `crates/openember-graph/src/project.rs` and `crates/openember-app/src/graph_canvas/tests.rs`, `docs/FORMATS.md`).
 - [x] Turbulence presets and a noise library — closed in 0.24.0 (nine profiles in `crates/openember-graph/src/turbulence.rs`, dropdowns on Simulation → Shredding and Turbulence Force → General, `docs/TURBULENCE.md`).
 - [x] Blender bridge — closed in 0.24.0 (`openember blender`, `crates/openember-cli/src/actions/blender.rs`, tests in `crates/openember-cli/tests/blender.rs`, `docs/BLENDER-BRIDGE.md`).
@@ -105,8 +107,11 @@ here, with their proof when closed:
 - The light/dark switch is the sun/moon button in the top bar and the row in
   the File menu. `OPENEMBER_LIGHT=1` still starts the app in the light palette.
   Proof: `crates/openember-ui/tests/theme.rs` (8 tests including the token
-  values, the fully light style and the accessor switch) and the icon tests in
-  `crates/openember-ui/src/icons.rs`.
+  values, the fully light style and the accessor switch), the icon tests in
+  `crates/openember-ui/src/icons.rs`, and the real window captures
+  `assets/screenshots/ui_primer_dark_1600x1200.png` and
+  `ui_primer_light_1600x1200.png` taken headless under Xvfb and lavapipe
+  (`docs/SCREENSHOTS.md`).
 
 ## How this file is kept
 

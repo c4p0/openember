@@ -66,6 +66,12 @@ path as `render --format vdb`), `openember_to_blender.py` and
 `blender --python openember_to_blender.py`. Details are in
 [BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
 
+The `emitters` command lists the Emitter and Particle Emitter nodes of an
+`.ember` project and edits their blend weights: `openember-cli emitters
+project.ember Flame=0.25 Embers=0.75 [--out copy.ember] [--json]`. Several
+emitters on one Simulation mix in proportion to their weights (0 to 1, default
+1.0); see [EMITTERS.md](EMITTERS.md).
+
 The render tiers are 128³ for the live viewport, 256³ as the default still and
 headless render tier in the Render node (`render_resolution`), and 512³/768³
 when the device memory allows. Headless stills accumulate 8 samples by default
@@ -111,6 +117,7 @@ openember-cli export vdb scene.json --out plume.vdb --frames 120 --json
 openember-cli export flipbook scene.json --range 1-120 --out flip/ --json
 openember-cli render still scene.json --frame 60 --out still.png --size 1920x1080 --json
 openember-cli blender project.ember --out package --frame 0-120 --json
+openember-cli emitters project.ember Flame=0.25 Embers=0.75 --json
 openember-cli params --json
 openember-cli preset list --json
 openember-cli preset apply candle --out candle.json --json

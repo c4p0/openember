@@ -26,6 +26,10 @@ struct Grid {
 // Maps a cell of a grid to its address in the bound slab, or to its halo plane
 // at a seam. Mirrors `slab_address` in `passes.wgsl`.
 fn slab_address(grid: vec3<u32>, slab_start: u32, slab_depth: u32, global: u32) -> u32 {
+    // A level held in one buffer maps a cell to its own flat index.
+    if (slab_start == 0u && slab_depth == grid.z) {
+        return global;
+    }
     let plane = grid.x * grid.y;
     let depth = select(grid.z, slab_depth, slab_depth > 0u);
     let z = global / plane;
@@ -68,6 +72,9 @@ fn coarse_range() -> vec2<u32> {
 
 // True when a coarse plane belongs to the coarse slab this dispatch was handed.
 fn in_coarse_slab(z: u32) -> bool {
+    if (coarse.slab_start == 0u && coarse.slab_depth == coarse.nz) {
+        return true;
+    }
     let depth = select(coarse.nz, coarse.slab_depth, coarse.slab_depth > 0u);
     return z >= coarse.slab_start && z < coarse.slab_start + depth;
 }
@@ -79,6 +86,9 @@ fn finite(value: f32) -> bool {
 // True when a plane belongs to the slab this dispatch was handed. A level in
 // one slab covers every plane, so the test is always true for it.
 fn in_slab(z: u32) -> bool {
+    if (u.slab_start == 0u && u.slab_depth == u.nz) {
+        return true;
+    }
     let depth = select(u.nz, u.slab_depth, u.slab_depth > 0u);
     return z >= u.slab_start && z < u.slab_start + depth;
 }

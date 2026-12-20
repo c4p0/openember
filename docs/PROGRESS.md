@@ -3,6 +3,64 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-20 — OpenEmber 0.25.0 release (blend weights, faster 256³ solver, real Primer window screenshots)
+
+### Done
+
+- **Multi-emitter blending weights.** `weight` (0..=1, default 1.0, serde
+  default 1.0) on `EmitterParams` and `ParticleParams`, carried into
+  `EmitterSource::weight`; `cell_source` and the puff splat in
+  `crates/openember-graph/src/sample/inject.rs` mix every contribution and the
+  divisor by the weight, so weights 0.75/0.25 give a 75/25 mix and 0 removes
+  the emitter. UI rows **Blend weight** on Emitter → Emission and Particle
+  Emitter → Injection, keyable as `emitter.weight` / `particle.weight`.
+- **`emitters` command.** Shared command table entry (CLI and MCP):
+  `openember emitters <project> [name=weight ...] [--out path] [--json]`
+  lists emitters and saves changed weights into the `.ember` file. Tests:
+  `crates/openember-graph/tests/blend.rs` (9 tests), `crates/openember-cli/
+  tests/emitters.rs` (9 tests), keyed-weight test in
+  `crates/openember-app/src/keyed_params.rs`. Docs: `docs/EMITTERS.md`.
+- **Faster GPU solver at 256³.** Hot path: advection was about 57 percent of a
+  substep by per-pass timing at 256³. Changes: single-buffer fast path in
+  `slab_address`/`in_slab`; single-load trilinear corners shared across the
+  velocity components; `advect_velocity_fuel` fusion (8 storage bindings);
+  `vorticity_confinement` fusion; `fields_to_texture` one-dispatch copy of the
+  four scalar fields; boundary shader early-out for interior cells. `benchmark`
+  gained `--substeps N` and `--device`.
+- **Measured before/after.** Cloud VM `nzbbxdksu8`, 4 vCPU Intel Xeon
+  E-2386G, Mesa lavapipe 24.0.5 software Vulkan, same seeded scene at 256³,
+  one fixed substep, interleaved ABBA, six runs each: median step 5900.3 ms →
+  5251.4 ms (11.0 percent faster), minimum 4016.5 → 3807.7 ms (5.2 percent
+  faster), CPU time median 45.02 s → 40.36 s (10.3 percent less). No hardware
+  GPU available; no hardware number claimed. 32³ sums and look hash unchanged.
+- **Real window screenshots.** `assets/screenshots/ui_primer_dark_1600x1200.png`
+  and `assets/screenshots/ui_primer_light_1600x1200.png` captured from the
+  actual release window under Xvfb 1600x1200 with Mesa lavapipe Vulkan and
+  viewed; both show the Campfire Night sample and Emitter 1 with the Emission
+  tab open (Blend weight row visible). Capture hooks `OPENEMBER_WINDOW` and
+  `OPENEMBER_NODE_TAB`; recipe in `docs/SCREENSHOTS.md`; README uses both.
+- **Docs and release.** Workspace version `0.25.0`; README, CHANGELOG,
+  ROADMAP (open items ticked), PERFORMANCE, FORMATS, AI, PROGRESS and
+  `docs/releases/v0.25.0.md` updated.
+
+### Tests
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- Non-GPU suite (`TMPDIR=/tmp/oe25/testtmp OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1
+  cargo test --all-targets -- --test-threads=1`): 946 passed, 0 failed, 2
+  ignored in 149 suites, run on the final 0.25.0 code.
+- GPU tests on lavapipe (`OPENEMBER_GPU_TESTS=1`, lavapipe 24.0.5): options
+  (6), advect_slabs (4), step_slabs (4), slab_address (1) and
+  forces_vorticity_slabs (4) pass; 32³ sum constants unchanged.
+
+### Notes
+
+- No hardware GPU was tested; all solver timing and screenshots are on software
+  Vulkan (lavapipe 24.0.5).
+- The shared cloud VM wall time is noisy (up to 1.6× across runs); the
+  interleaved median and process CPU time both show the ~10 percent gain.
+
 ## 2026-12-20 — OpenEmber 0.24.0 release (Primer interface, undo history, Blender bridge, noise library, samples)
 
 ### Done

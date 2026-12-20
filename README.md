@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.24.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.24.0)
+[![Release](https://img.shields.io/badge/release-v0.25.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.25.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,18 +15,24 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.24.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.25.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 63 presets, five sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
 > Project manager, an editable keymap with preferences, a headless render farm
 > CLI, a Blender bridge, a turbulence and noise library, one example for every
 > node kind, the v0.23.0 look polish (golden fire core, blue rim on backlit
-> smoke, campfire ring) and the v0.24.0 GitHub Primer interface with real
-> Octicons and a light/dark toggle.
+> smoke, campfire ring), the v0.24.0 GitHub Primer interface with real
+> Octicons and a light/dark toggle, and the v0.25.0 multi-emitter blend
+> weights, faster 256³ solver and real-window Primer screenshots.
 > Expect things to move. See [Roadmap](#roadmap).
 
-![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
+![The OpenEmber window in the Primer dark theme: the Campfire Night sample, Emitter 1 on the Emission tab with the Blend weight row, node graph, viewport and timeline](assets/screenshots/ui_primer_dark_1600x1200.png)
+
+![The same OpenEmber window in the Primer light theme](assets/screenshots/ui_primer_light_1600x1200.png)
+
+Both pictures are captures of the real window taken headless under Xvfb and
+software Vulkan; see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
 ## Download
 
@@ -35,10 +41,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.24.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.24.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.24.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.24.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.24.0` tag |
+| `openember-v0.25.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.25.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.25.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.25.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.25.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -88,6 +94,26 @@ cargo test --workspace
 
 ## Features
 
+- **Multi-emitter blend weights, 0.25.0.** Every Emitter and Particle Emitter
+  has a **Blend weight** from 0 to 1 on its Emission or Injection tab. Several
+  emitters on one Simulation mix in proportion to their weights (0.75 and 0.25
+  give a 75/25 mix; 0 removes the emitter), the rows can be keyed, and `.ember`
+  files save the weight as `weight` (older files load it as 1.0). The
+  `openember emitters <project> [name=weight ...]` command changes weights in
+  the CLI and MCP server. See [docs/EMITTERS.md](docs/EMITTERS.md).
+- **Faster solver at 256³, 0.25.0.** Advection shares one trilinear corner
+  set, velocity and fuel advect in one dispatch, vorticity and confinement run
+  in one pass, the four scalar fields copy to their textures in one dispatch
+  and the boundary pass skips interior cells. On the 4 vCPU cloud VM
+  `nzbbxdksu8` with lavapipe software Vulkan at 256³, the interleaved median
+  step fell from 5900.3 ms to 5251.4 ms (11.0 percent faster) with 10.3
+  percent less CPU time; the 32³ sums and the look hash are unchanged. See
+  [docs/releases/v0.25.0.md](docs/releases/v0.25.0.md).
+- **Primer window screenshots, 0.25.0.** The Primer dark and light themes are
+  shown in real window captures under Xvfb and software Vulkan
+  (`assets/screenshots/ui_primer_dark_1600x1200.png` and
+  `ui_primer_light_1600x1200.png`); the recipe is in
+  [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 - **GitHub Primer interface, 0.24.0.** The window uses the GitHub Primer
   design system (`@primer/primitives` colour roles, 4 px spacing, type scale,
   radii, borders and control heights) in a native Rust/egui theme. Every
@@ -472,14 +498,15 @@ numbers, 512³ claims or a 60 fps claim.
 The plan to EmberGen parity is one checkbox per item in
 [docs/ROADMAP.md](docs/ROADMAP.md): all 50 boxes are closed (50/50, 100%; the
 hardware GPU performance boxes are marked software Vulkan verified, hardware
-GPU pending). The next large pieces:
+GPU pending). The follow-up pieces:
 
-- [ ] Multi-emitter blending weights
+- [x] Multi-emitter blending weights (0.25.0; [docs/EMITTERS.md](docs/EMITTERS.md))
 - [x] A project file that keeps the undo stack (0.24.0; `.ember` version 5)
 - [x] Turbulence presets and a noise library (0.24.0; [docs/TURBULENCE.md](docs/TURBULENCE.md))
-- [ ] Faster solver at 256³ and above
+- [x] Faster solver at 256³ and above (0.25.0; [docs/releases/v0.25.0.md](docs/releases/v0.25.0.md))
 - [x] Blender bridge (0.24.0; [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md))
 - [x] Sample scenes (0.24.0; [assets/samples/README.md](assets/samples/README.md))
+- [x] Real window screenshots in Primer dark and light (0.25.0; [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md))
 
 ## Documentation
 
@@ -495,6 +522,8 @@ GPU pending). The next large pieces:
 - [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
 - [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
+- [docs/EMITTERS.md](docs/EMITTERS.md): emitter blend weights, the mix rule and the `emitters` command.
+- [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md): real-window Primer dark and light captures under Xvfb and lavapipe.
 - [docs/TURBULENCE.md](docs/TURBULENCE.md): the nine turbulence profiles and how to apply them.
 - [assets/samples/README.md](assets/samples/README.md): the five sample scenes and how to open them.
 

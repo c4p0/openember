@@ -35,7 +35,7 @@ pub fn emitter_field(grid: Grid, emitters: &[EmitterSource], time: f32) -> Vec<f
         if !emitter.is_active(time) {
             continue;
         }
-        let load = emitter.load() * emitter.shape.density.max(0.0);
+        let load = emitter.load() * emitter.shape.density.max(0.0) * emitter.weight.clamp(0.0, 1.0);
         if !emitter.samples.is_empty() {
             // A mesh shape fires from its surface points: every cell that
             // holds a sample gets the shape's own density.

@@ -180,7 +180,10 @@ a temperature target from `temperature`, and a velocity target from `velocity`
 direction times `velocity_rate`, with a small deterministic jitter so a wide
 emitter is not a uniform jet. `GpuSolver::inject_fields` then holds each cell at
 those targets: density, temperature and velocity are each mixed towards the
-source value by the per-cell weight. Nothing is burned, so two emitters with
+source value by the per-cell weight. Each emitter carries a blend `weight`
+from 0 to 1 (default 1.0 when absent); overlapping emitters mix in proportion
+to their weights, so several sources feed one Simulation with a chosen mix.
+Nothing is burned, so two emitters with
 the same `fuel` and different `temperature` give the same density and different
 heat.
 

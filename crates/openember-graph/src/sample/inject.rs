@@ -4,6 +4,11 @@
 //! `temperature`, and a velocity target from `velocity` times
 //! `velocity_rate`. The samples cover the box that holds every active emitter,
 //! so the app uploads one small block instead of the whole grid.
+//!
+//! Several emitters that cover the same cell mix in proportion to their
+//! `EmitterSource::weight`: each contribution is scaled by the weight and the
+//! sum is divided by the total weight, so weights 0.75 and 0.25 give a 75/25
+//! mix and a weight of zero removes the emitter from the mix.
 
 use openember_core::Grid;
 
@@ -25,7 +30,9 @@ pub struct EmitterFields {
     pub temperature: Vec<f32>,
     /// Velocity target per cell, in metres per second.
     pub velocity: Vec<[f32; 3]>,
-    /// How strongly the velocity target applies, 0 to 1.
+    /// How strongly the velocity target applies, 0 to 1. This is the shape
+    /// coverage of the strongest emitter at the cell, not the emitter blend
+    /// weight, which is already folded into density and temperature.
     pub weight: Vec<f32>,
 }
 
@@ -36,7 +43,7 @@ pub struct EmitterFields {
 pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> EmitterFields {
     let active: Vec<&EmitterSource> = emitters
         .iter()
-        .filter(|emitter| emitter.is_active(time))
+        .filter(|emitter| emitter.is_active(time) && emitter.weight > 0.0)
         .collect();
     let size = grid.size;
     if active.is_empty() || size.contains(&0) {
@@ -144,13 +151,19 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
                 colour_over_life: vec![crate::params::ColourStop::new(0.0, [1.0; 3])],
                 ..ParticleParams::default()
             };
-            splat(&mut out, grid, cloud, &params);
+            let blend = emitter.weight.clamp(0.0, 1.0);
+            if blend > 0.0 {
+                splat(&mut out, grid, cloud, &params, blend);
+            }
             continue;
         }
         let Some(params) = &emitter.particles else {
             continue;
         };
-        splat(&mut out, grid, cloud, params);
+        let blend = emitter.weight.clamp(0.0, 1.0);
+        if blend > 0.0 {
+            splat(&mut out, grid, cloud, params, blend);
+        }
     }
     out
 }
@@ -168,8 +181,9 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
         .collect()
 }
 
-/// Adds one cloud of puffs into the field block.
-fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleParams) {
+/// Adds one cloud of puffs into the field block, scaled by the emitter's
+/// blend weight.
+fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleParams, blend: f32) {
     let cell = grid.cell_size;
     let half = [
         grid.size[0] as f32 * 0.5,
@@ -224,6 +238,7 @@ fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleP
                         + out.size[0] as usize
                             * ((y - out.min[1] as i64) as usize
                                 + out.size[1] as usize * (z - out.min[2] as i64) as usize);
+                    let w = w * blend;
                     out.density[index] += params.fuel.max(0.0) * w;
                     out.temperature[index] += heat * w;
                     out.weight[index] = out.weight[index].max(w);
@@ -262,6 +277,15 @@ fn cell_source(
         if w <= 0.0 {
             continue;
         }
+        // The blend weight is relative: every contribution and the sum it is
+        // divided by carry it, so the mix follows the chosen ratio. The shape
+        // coverage itself still sets how strongly the velocity target applies.
+        let blend = emitter.weight.clamp(0.0, 1.0);
+        if blend <= 0.0 {
+            continue;
+        }
+        let cover = w;
+        let w = w * blend;
         // The emitter's own masks scale what it injects, before the
         // simulation-wide masks run over the whole field.
         let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
@@ -305,7 +329,7 @@ fn cell_source(
             *slot += axis[channel] * speed * w;
         }
         sum += w;
-        weight = weight.max(w);
+        weight = weight.max(cover);
     }
     if sum <= 0.0 {
         return None;

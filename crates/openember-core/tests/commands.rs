@@ -16,6 +16,7 @@ fn the_table_has_every_required_verb_once() {
         "render",
         "render still",
         "blender",
+        "emitters",
         "params",
         "preset list",
         "preset apply",

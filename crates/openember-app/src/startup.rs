@@ -662,11 +662,17 @@ impl State {
     }
 
     pub(crate) fn new(event_loop: &ActiveEventLoop) -> Result<Self, AppError> {
+        // A screenshot run can ask for a larger window than the default, so
+        // the whole workspace fits in one picture.
+        let (width, height) = std::env::var("OPENEMBER_WINDOW")
+            .ok()
+            .and_then(|text| window_size(&text))
+            .unwrap_or((INITIAL_WIDTH, INITIAL_HEIGHT));
         let window = Arc::new(
             event_loop.create_window(
                 Window::default_attributes()
                     .with_title("OpenEmber")
-                    .with_inner_size(LogicalSize::new(INITIAL_WIDTH, INITIAL_HEIGHT))
+                    .with_inner_size(LogicalSize::new(width, height))
                     .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT)),
             )?,
         );
@@ -825,17 +831,19 @@ impl State {
             app.canvas_needs_fit = true;
         }
         // A headless capture can open a graph preset straight away.
-        if let Ok(name) = std::env::var("OPENEMBER_PRESET")
-            && let Err(error) = app.apply_graph_preset(&name)
-        {
-            eprintln!("openember: cannot load {name}: {error}");
+        if let Ok(name) = std::env::var("OPENEMBER_PRESET") {
+            match app.apply_graph_preset(&name) {
+                Ok(_) => app.start_state = false,
+                Err(error) => eprintln!("openember: cannot load {name}: {error}"),
+            }
         }
         // A capture can open any .ember project, so every example can be
         // checked through the same load and render path the window uses.
-        if let Ok(path) = std::env::var("OPENEMBER_PROJECT")
-            && let Err(error) = app.open_project(PathBuf::from(path))
-        {
-            eprintln!("openember: cannot open project: {error}");
+        if let Ok(path) = std::env::var("OPENEMBER_PROJECT") {
+            match app.open_project(PathBuf::from(path)) {
+                Ok(_) => app.start_state = false,
+                Err(error) => eprintln!("openember: cannot open project: {error}"),
+            }
         }
         // A capture can open the export panel on the multi-layer choice, so a
         // still shows what a user gets in one file. It runs after the preset,
@@ -1063,6 +1071,13 @@ impl State {
                 app.selected_node = Some(node);
             }
         }
+        // A capture can open a node details tab by index (Emission is tab 2 on
+        // an Emitter node).
+        if let Ok(text) = std::env::var("OPENEMBER_NODE_TAB")
+            && let Ok(tab) = text.trim().parse::<usize>()
+        {
+            app.ui.node_tab = tab;
+        }
         // A capture must reach a real solver frame, and only after its preset
         // is loaded, otherwise the preset reset throws the work away.
         if let Some(target) = parts_frame
@@ -1136,4 +1151,13 @@ impl State {
         }
         Ok(app)
     }
+}
+
+/// Parses `WIDTHxHEIGHT` for `OPENEMBER_WINDOW`, keeping the minimum size.
+fn window_size(text: &str) -> Option<(f64, f64)> {
+    let (width, height) = text.trim().split_once(['x', 'X'])?;
+    let width: f64 = width.trim().parse().ok()?;
+    let height: f64 = height.trim().parse().ok()?;
+    (width.is_finite() && height.is_finite() && width >= MIN_WIDTH && height >= MIN_HEIGHT)
+        .then_some((width, height))
 }

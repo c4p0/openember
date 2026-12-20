@@ -95,6 +95,16 @@ pub struct EmitterParams {
     pub shape: ShapeParams,
     /// Region that limits injection.
     pub mask: Mask,
+    /// Blend weight of this emitter in the mix, 0 to 1. Several emitters that
+    /// cover the same cell mix in proportion to their weights, and zero removes
+    /// the emitter from the mix. One leaves it at full strength.
+    #[serde(default = "one")]
+    pub weight: f32,
+}
+
+/// Default blend weight of an emitter, for files written before weights.
+fn one() -> f32 {
+    1.0
 }
 
 impl Default for EmitterParams {
@@ -109,6 +119,7 @@ impl Default for EmitterParams {
             velocity_rate: 0.0,
             shape: ShapeParams::default(),
             mask: Mask::default(),
+            weight: 1.0,
         }
     }
 }

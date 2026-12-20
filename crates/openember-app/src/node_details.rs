@@ -77,6 +77,7 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Fire threshold" => Spec::new(0.5, 0.0, 2.0),
         // Emitter
         "Fuel" => Spec::new(3.0, 0.0, 10.0),
+        "Blend weight" => Spec::new(1.0, 0.0, 1.0),
         "Rate (m/s)" => Spec::new(3.0, 0.0, 10.0),
         "Rate ×" => Spec::new(1.0, 0.0, 4.0),
         "Temperature" => Spec::new(3.0, 0.0, 10.0),
@@ -327,6 +328,7 @@ fn write_particle(
         "Sharpness" => params.sharpness = value.clamp(0.0, 1.0),
         "Fuel" => params.fuel = value.max(0.0),
         "Heat" | "Temperature" => params.heat = value.max(0.0),
+        "Blend weight" => params.weight = value.clamp(0.0, 1.0),
         "Rate (m/s)" => params.velocity_rate = value.max(0.0),
         "Opacity" => params.opacity = value.clamp(0.0, 1.0),
         "Alpha attenuation over life" => params.alpha_attenuation = value.clamp(0.0, 1.0),

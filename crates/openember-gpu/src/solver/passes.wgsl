@@ -162,6 +162,11 @@ fn offset_z(c: Cell) -> u32 {
 // cell lies in the two-cell halo at a seam. A grid held in one slab, with the
 // start at zero and the depth at the whole grid, gets its own flat index back.
 fn slab_address(global: u32) -> u32 {
+    // A grid held in one buffer maps a cell to its own flat index; skip the
+    // division that finds the plane for the slab-by-slab path.
+    if (u.slab_start_z == 0u && u.slab_depth_z == u.nz) {
+        return global;
+    }
     let plane = u.nx * u.ny;
     let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
     let z = global / plane;
@@ -179,6 +184,9 @@ fn slab_address(global: u32) -> u32 {
 // True when a plane belongs to the slab this dispatch was handed. A grid in
 // one slab covers every plane, so the test is always true for it.
 fn in_slab(z: u32) -> bool {
+    if (u.slab_start_z == 0u && u.slab_depth_z == u.nz) {
+        return true;
+    }
     let depth = select(u.nz, u.slab_depth_z, u.slab_depth_z > 0u);
     return z >= u.slab_start_z && z < u.slab_start_z + depth;
 }
@@ -191,37 +199,65 @@ fn max8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
     return max(max(max(a, b), max(c, d)), max(max(e, f), max(g, h)));
 }
 
-fn interp_rho(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = rho_src[slab_address(b)] + (rho_src[slab_address(b + x)] - rho_src[slab_address(b)]) * t.x;
-    let c10 = rho_src[slab_address(b + y)] + (rho_src[slab_address(b + y + x)] - rho_src[slab_address(b + y)]) * t.x;
-    let c01 = rho_src[slab_address(b + z)] + (rho_src[slab_address(b + z + x)] - rho_src[slab_address(b + z)]) * t.x;
-    let c11 =
-        rho_src[slab_address(b + z + y)] + (rho_src[slab_address(b + z + y + x)] - rho_src[slab_address(b + z + y)]) * t.x;
+// One trilinear blend of eight corner values. The corner order is the same
+// for every field, so every sampler shares it.
+fn trilerp(
+    v000: f32, v010: f32, v001: f32, v011: f32,
+    v100: f32, v110: f32, v101: f32, v111: f32,
+    t: vec3<f32>,
+) -> f32 {
+    let c00 = v000 + (v100 - v000) * t.x;
+    let c10 = v010 + (v110 - v010) * t.x;
+    let c01 = v001 + (v101 - v001) * t.x;
+    let c11 = v011 + (v111 - v011) * t.x;
     let c0 = c00 + (c10 - c00) * t.y;
     let c1 = c01 + (c11 - c01) * t.y;
     return c0 + (c1 - c0) * t.z;
+}
+
+fn interp_rho(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        rho_src[a000], rho_src[a010], rho_src[a001], rho_src[a011],
+        rho_src[a100], rho_src[a110], rho_src[a101], rho_src[a111], t,
+    );
 }
 
 fn interp_temp(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = temp_src[slab_address(b)] + (temp_src[slab_address(b + x)] - temp_src[slab_address(b)]) * t.x;
-    let c10 = temp_src[slab_address(b + y)] + (temp_src[slab_address(b + y + x)] - temp_src[slab_address(b + y)]) * t.x;
-    let c01 = temp_src[slab_address(b + z)] + (temp_src[slab_address(b + z + x)] - temp_src[slab_address(b + z)]) * t.x;
-    let c11 =
-        temp_src[slab_address(b + z + y)] + (temp_src[slab_address(b + z + y + x)] - temp_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        temp_src[a000], temp_src[a010], temp_src[a001], temp_src[a011],
+        temp_src[a100], temp_src[a110], temp_src[a101], temp_src[a111], t,
+    );
 }
 
 fn interp_age(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = age_src[slab_address(b)] + (age_src[slab_address(b + x)] - age_src[slab_address(b)]) * t.x;
-    let c10 = age_src[slab_address(b + y)] + (age_src[slab_address(b + y + x)] - age_src[slab_address(b + y)]) * t.x;
-    let c01 = age_src[slab_address(b + z)] + (age_src[slab_address(b + z + x)] - age_src[slab_address(b + z)]) * t.x;
-    let c11 =
-        age_src[slab_address(b + z + y)] + (age_src[slab_address(b + z + y + x)] - age_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        age_src[a000], age_src[a010], age_src[a001], age_src[a011],
+        age_src[a100], age_src[a110], age_src[a101], age_src[a111], t,
+    );
 }
 
 fn sample_age(p: vec3<f32>) -> f32 {
@@ -230,44 +266,63 @@ fn sample_age(p: vec3<f32>) -> f32 {
 }
 
 fn interp_fuel(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = fuel_src[slab_address(b)] + (fuel_src[slab_address(b + x)] - fuel_src[slab_address(b)]) * t.x;
-    let c10 = fuel_src[slab_address(b + y)] + (fuel_src[slab_address(b + y + x)] - fuel_src[slab_address(b + y)]) * t.x;
-    let c01 = fuel_src[slab_address(b + z)] + (fuel_src[slab_address(b + z + x)] - fuel_src[slab_address(b + z)]) * t.x;
-    let c11 =
-        fuel_src[slab_address(b + z + y)] + (fuel_src[slab_address(b + z + y + x)] - fuel_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        fuel_src[a000], fuel_src[a010], fuel_src[a001], fuel_src[a011],
+        fuel_src[a100], fuel_src[a110], fuel_src[a101], fuel_src[a111], t,
+    );
 }
 
 fn interp_vx(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vx_src[slab_address(b)] + (vx_src[slab_address(b + x)] - vx_src[slab_address(b)]) * t.x;
-    let c10 = vx_src[slab_address(b + y)] + (vx_src[slab_address(b + y + x)] - vx_src[slab_address(b + y)]) * t.x;
-    let c01 = vx_src[slab_address(b + z)] + (vx_src[slab_address(b + z + x)] - vx_src[slab_address(b + z)]) * t.x;
-    let c11 = vx_src[slab_address(b + z + y)] + (vx_src[slab_address(b + z + y + x)] - vx_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        vx_src[a000], vx_src[a010], vx_src[a001], vx_src[a011],
+        vx_src[a100], vx_src[a110], vx_src[a101], vx_src[a111], t,
+    );
 }
 
 fn interp_vy(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vy_src[slab_address(b)] + (vy_src[slab_address(b + x)] - vy_src[slab_address(b)]) * t.x;
-    let c10 = vy_src[slab_address(b + y)] + (vy_src[slab_address(b + y + x)] - vy_src[slab_address(b + y)]) * t.x;
-    let c01 = vy_src[slab_address(b + z)] + (vy_src[slab_address(b + z + x)] - vy_src[slab_address(b + z)]) * t.x;
-    let c11 = vy_src[slab_address(b + z + y)] + (vy_src[slab_address(b + z + y + x)] - vy_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        vy_src[a000], vy_src[a010], vy_src[a001], vy_src[a011],
+        vy_src[a100], vy_src[a110], vy_src[a101], vy_src[a111], t,
+    );
 }
 
 fn interp_vz(b: u32, x: u32, y: u32, z: u32, t: vec3<f32>) -> f32 {
-    let c00 = vz_src[slab_address(b)] + (vz_src[slab_address(b + x)] - vz_src[slab_address(b)]) * t.x;
-    let c10 = vz_src[slab_address(b + y)] + (vz_src[slab_address(b + y + x)] - vz_src[slab_address(b + y)]) * t.x;
-    let c01 = vz_src[slab_address(b + z)] + (vz_src[slab_address(b + z + x)] - vz_src[slab_address(b + z)]) * t.x;
-    let c11 = vz_src[slab_address(b + z + y)] + (vz_src[slab_address(b + z + y + x)] - vz_src[slab_address(b + z + y)]) * t.x;
-    let c0 = c00 + (c10 - c00) * t.y;
-    let c1 = c01 + (c11 - c01) * t.y;
-    return c0 + (c1 - c0) * t.z;
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    return trilerp(
+        vz_src[a000], vz_src[a010], vz_src[a001], vz_src[a011],
+        vz_src[a100], vz_src[a110], vz_src[a101], vz_src[a111], t,
+    );
 }
 
 fn sample_rho(p: vec3<f32>) -> f32 {
@@ -291,11 +346,29 @@ fn sample_velocity(p: vec3<f32>) -> vec3<f32> {
     let x = offset_x(c);
     let y = offset_y(c);
     let z = offset_z(c);
-    return vec3<f32>(
-        interp_vx(b, x, y, z, c.t),
-        interp_vy(b, x, y, z, c.t),
-        interp_vz(b, x, y, z, c.t),
+    // The three components share the same eight corners, so the corner
+    // addresses are found once for all of them.
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    let ax = trilerp(
+        vx_src[a000], vx_src[a010], vx_src[a001], vx_src[a011],
+        vx_src[a100], vx_src[a110], vx_src[a101], vx_src[a111], c.t,
     );
+    let ay = trilerp(
+        vy_src[a000], vy_src[a010], vy_src[a001], vy_src[a011],
+        vy_src[a100], vy_src[a110], vy_src[a101], vy_src[a111], c.t,
+    );
+    let az = trilerp(
+        vz_src[a000], vz_src[a010], vz_src[a001], vz_src[a011],
+        vz_src[a100], vz_src[a110], vz_src[a101], vz_src[a111], c.t,
+    );
+    return vec3<f32>(ax, ay, az);
 }
 
 fn sample_rho_limited(p: vec3<f32>) -> Bounded {
@@ -313,7 +386,7 @@ fn sample_rho_limited(p: vec3<f32>) -> Bounded {
     let v011 = rho_src[slab_address(b + z + y)];
     let v111 = rho_src[slab_address(b + z + y + x)];
     return Bounded(
-        interp_rho(b, x, y, z, c.t),
+        trilerp(v000, v010, v001, v011, v100, v110, v101, v111, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
         max8(v000, v100, v010, v110, v001, v101, v011, v111),
     );
@@ -334,7 +407,7 @@ fn sample_temp_limited(p: vec3<f32>) -> Bounded {
     let v011 = temp_src[slab_address(b + z + y)];
     let v111 = temp_src[slab_address(b + z + y + x)];
     return Bounded(
-        interp_temp(b, x, y, z, c.t),
+        trilerp(v000, v010, v001, v011, v100, v110, v101, v111, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
         max8(v000, v100, v010, v110, v001, v101, v011, v111),
     );
@@ -355,7 +428,7 @@ fn sample_fuel_limited(p: vec3<f32>) -> Bounded {
     let v011 = fuel_src[slab_address(b + z + y)];
     let v111 = fuel_src[slab_address(b + z + y + x)];
     return Bounded(
-        interp_fuel(b, x, y, z, c.t),
+        trilerp(v000, v010, v001, v011, v100, v110, v101, v111, c.t),
         min8(v000, v100, v010, v110, v001, v101, v011, v111),
         max8(v000, v100, v010, v110, v001, v101, v011, v111),
     );
@@ -367,39 +440,47 @@ fn sample_velocity_limited(p: vec3<f32>) -> BoundedVec {
     let x = offset_x(c);
     let y = offset_y(c);
     let z = offset_z(c);
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
 
-    let x000 = vx_src[slab_address(b)];
-    let x100 = vx_src[slab_address(b + x)];
-    let x010 = vx_src[slab_address(b + y)];
-    let x110 = vx_src[slab_address(b + y + x)];
-    let x001 = vx_src[slab_address(b + z)];
-    let x101 = vx_src[slab_address(b + z + x)];
-    let x011 = vx_src[slab_address(b + z + y)];
-    let x111 = vx_src[slab_address(b + z + y + x)];
+    let x000 = vx_src[a000];
+    let x100 = vx_src[a100];
+    let x010 = vx_src[a010];
+    let x110 = vx_src[a110];
+    let x001 = vx_src[a001];
+    let x101 = vx_src[a101];
+    let x011 = vx_src[a011];
+    let x111 = vx_src[a111];
 
-    let y000 = vy_src[slab_address(b)];
-    let y100 = vy_src[slab_address(b + x)];
-    let y010 = vy_src[slab_address(b + y)];
-    let y110 = vy_src[slab_address(b + y + x)];
-    let y001 = vy_src[slab_address(b + z)];
-    let y101 = vy_src[slab_address(b + z + x)];
-    let y011 = vy_src[slab_address(b + z + y)];
-    let y111 = vy_src[slab_address(b + z + y + x)];
+    let y000 = vy_src[a000];
+    let y100 = vy_src[a100];
+    let y010 = vy_src[a010];
+    let y110 = vy_src[a110];
+    let y001 = vy_src[a001];
+    let y101 = vy_src[a101];
+    let y011 = vy_src[a011];
+    let y111 = vy_src[a111];
 
-    let z000 = vz_src[slab_address(b)];
-    let z100 = vz_src[slab_address(b + x)];
-    let z010 = vz_src[slab_address(b + y)];
-    let z110 = vz_src[slab_address(b + y + x)];
-    let z001 = vz_src[slab_address(b + z)];
-    let z101 = vz_src[slab_address(b + z + x)];
-    let z011 = vz_src[slab_address(b + z + y)];
-    let z111 = vz_src[slab_address(b + z + y + x)];
+    let z000 = vz_src[a000];
+    let z100 = vz_src[a100];
+    let z010 = vz_src[a010];
+    let z110 = vz_src[a110];
+    let z001 = vz_src[a001];
+    let z101 = vz_src[a101];
+    let z011 = vz_src[a011];
+    let z111 = vz_src[a111];
 
     return BoundedVec(
         vec3<f32>(
-            interp_vx(b, x, y, z, c.t),
-            interp_vy(b, x, y, z, c.t),
-            interp_vz(b, x, y, z, c.t),
+            trilerp(x000, x010, x001, x011, x100, x110, x101, x111, c.t),
+            trilerp(y000, y010, y001, y011, y100, y110, y101, y111, c.t),
+            trilerp(z000, z010, z001, z011, z100, z110, z101, z111, c.t),
         ),
         vec3<f32>(
             min8(x000, x100, x010, x110, x001, x101, x011, x111),
@@ -414,29 +495,38 @@ fn sample_velocity_limited(p: vec3<f32>) -> BoundedVec {
     );
 }
 
+// Velocity and fuel read the same backtrace, so one dispatch advances both.
+// The order and every expression match the two separate passes: the velocity
+// result and the fuel result each use the old velocity and the same rewind.
 @compute @workgroup_size(8, 8, 2)
-fn advect_velocity(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn advect_velocity_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
+    let out = slab_address(i);
+    let v = vec3<f32>(vx_src[out], vy_src[out], vz_src[out]);
     let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
     var result = vec3<f32>(0.0);
     if (u.mac != 0u) {
         let first = sample_velocity_limited(back);
-        let second = sample_velocity(back + first.value * u.k);
-        result = clamp(
-            first.value + 0.5 * (v - second),
-            first.low,
-            first.high,
+        let rewind = back + first.value * u.k;
+        let second = sample_velocity(rewind);
+        result = clamp(first.value + 0.5 * (v - second), first.low, first.high);
+        let fuel_first = sample_fuel_limited(back);
+        let fuel_second = sample_fuel(rewind);
+        fuel_dst[out] = clamp(
+            fuel_first.value + 0.5 * (fuel_src[out] - fuel_second),
+            fuel_first.low,
+            fuel_first.high,
         );
     } else {
         result = sample_velocity(back);
+        fuel_dst[out] = sample_fuel(back);
     }
-    vx_dst[slab_address(i)] = result.x;
-    vy_dst[slab_address(i)] = result.y;
-    vz_dst[slab_address(i)] = result.z;
+    vx_dst[out] = result.x;
+    vy_dst[out] = result.y;
+    vz_dst[out] = result.z;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -531,6 +621,12 @@ fn subgrid(@builtin(global_invocation_id) gid: vec3<u32>) {
 @compute @workgroup_size(8, 8, 2)
 fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    // Only the six faces change, so a cell away from every wall returns
+    // before it reads a field.
+    if (gid.x > 0u && gid.x + 1u < u.nx && gid.y > 0u && gid.y + 1u < u.ny
+        && gid.z > 0u && gid.z + 1u < u.nz) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
@@ -661,6 +757,62 @@ fn confinement_force(gid: vec3<u32>, strength: f32) {
     vx[slab_address(i)] = vx[slab_address(i)] + correction.x;
     vy[slab_address(i)] = vy[slab_address(i)] + correction.y;
     vz[slab_address(i)] = vz[slab_address(i)] + correction.z;
+}
+
+// Vorticity and confinement add two corrections to the velocity from the same
+// curl field. One pass finds the gradient and the curl once and adds the two
+// corrections in the order the two separate passes did.
+@compute @workgroup_size(8, 8, 2)
+fn vorticity_confinement(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let out = slab_address(i);
+    let scale = 1.0 / u.cell_size;
+
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let yd = select(1.0, 0.5, gid.y > 0u && gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    let gradient = vec3<f32>(
+        (curl_mag[slab_address(xp)] - curl_mag[slab_address(xm)]) * xd * scale,
+        (curl_mag[slab_address(yp)] - curl_mag[slab_address(ym)]) * yd * scale,
+        (curl_mag[slab_address(zp)] - curl_mag[slab_address(zm)]) * zd * scale,
+    );
+    let length = sqrt(gradient.x * gradient.x + gradient.y * gradient.y + gradient.z * gradient.z);
+    if (length < 1.0e-6 || !is_finite_value(length)) {
+        return;
+    }
+    let normal = gradient / length;
+    let omega = vec3<f32>(curl_x[out], curl_y[out], curl_z[out]);
+    let base = cross(normal, omega);
+    var x = vx[out];
+    var y = vy[out];
+    var z = vz[out];
+    if (u.vorticity != 0.0) {
+        let gain = u.vorticity * u.cell_size * u.dt;
+        let correction = base * gain;
+        x = x + correction.x;
+        y = y + correction.y;
+        z = z + correction.z;
+    }
+    if (u.confinement != 0.0) {
+        let gain = u.confinement * u.cell_size * u.dt;
+        let correction = base * gain;
+        x = x + correction.x;
+        y = y + correction.y;
+        z = z + correction.z;
+    }
+    vx[out] = x;
+    vy[out] = y;
+    vz[out] = z;
 }
 
 @compute @workgroup_size(8, 8, 2)

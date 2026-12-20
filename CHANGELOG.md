@@ -2,6 +2,75 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.25.0] — 2026-12-20
+
+OpenEmber 0.25.0 closes the two open follow-up items from 0.24.0 and the
+screenshot gap. Several emitters on one Simulation now mix by a per-emitter
+Blend weight, the GPU solver does less work per step at 256³, and the Primer
+dark and light themes are shown in real window captures taken headless under
+Xvfb and software Vulkan. The golden look hash is unchanged
+(`0x48a7b2e9b41e16c4`, 372 floats) and the 32³ solver sums are unchanged.
+
+### Added
+
+- **Multi-emitter blending weights.** `EmitterParams::weight` and
+  `ParticleParams::weight` (0..=1, default 1.0, serde default 1.0 so older
+  files load at full weight) feed `EmitterSource::weight`. In
+  `crates/openember-graph/src/sample/inject.rs` every contribution and the
+  divisor carry the weight, so two overlapping emitters with weights 0.75 and
+  0.25 mix 75/25 in density, temperature and the velocity target; a weight of
+  0 removes the emitter. The UI row **Blend weight** is on Emitter → Emission
+  and Particle Emitter → Injection, and can be keyed (`emitter.weight`,
+  `particle.weight`).
+- **`emitters` command.** `openember emitters <project> [name=weight ...]
+  [--out path] [--json]` lists Emitter and Particle Emitter nodes with their
+  weights and saves new weights back into the `.ember` file (or a copy with
+  `--out`). It is in the shared command table, so the CLI and the MCP server
+  both expose it. Docs: `docs/EMITTERS.md`.
+- **Real window screenshots.** `assets/screenshots/ui_primer_dark_1600x1200.png`
+  and `assets/screenshots/ui_primer_light_1600x1200.png` are captures of the
+  real window under Xvfb 1600x1200 and Mesa lavapipe Vulkan, showing the
+  Campfire Night sample and the Emitter Emission tab with the Blend weight
+  row. Capture hooks `OPENEMBER_WINDOW` and `OPENEMBER_NODE_TAB` were added to
+  `crates/openember-app/src/startup.rs`; the recipe is in
+  `docs/SCREENSHOTS.md`. The README now uses both pictures.
+- **`benchmark --substeps N --device`.** The benchmark command can fix the
+  substep count (turning off adaptive CFL) and time the device-only step, which
+  gives a repeatable solver measurement with no host copy each step.
+
+### Changed
+
+- **Faster GPU solver at 256³ and above.** The hot path was found by per-pass
+  timing at 256³: advection took about 57 percent of a substep. Changes in
+  `crates/openember-gpu/src/solver`:
+  - single-buffer fast path in `slab_address` and `in_slab` (`passes.wgsl`,
+    `multigrid.wgsl`), so a whole-grid field avoids a plane division per
+    sample;
+  - one trilinear blend shared by all eight corners, loaded once per corner,
+    with the three velocity components reading the same eight addresses;
+  - `advect_velocity_fuel`: velocity and fuel advection share one backtrace
+    and one dispatch (8 storage bindings);
+  - `vorticity_confinement`: vorticity and confinement corrections run in one
+    pass in the same order as before;
+  - `fields_to_texture`: density, temperature, fuel and age copy to their
+    volume textures in one dispatch;
+  - `boundaries` returns before reading a field for interior cells.
+  - Measured on the 4 vCPU cloud VM `nzbbxdksu8` (Intel Xeon E-2386G) with
+    Mesa lavapipe 24.0.5 software Vulkan, same seeded benchmark scene, 256³,
+    one fixed substep, interleaved ABBA runs: median step 5900.3 ms → 5251.4
+    ms (11.0 percent faster), minimum 4016.5 ms → 3807.7 ms (5.2 percent
+    faster), process CPU time median 45.02 s → 40.36 s (10.3 percent less).
+    No hardware GPU was available; no hardware number is claimed. Details:
+    `docs/releases/v0.25.0.md`.
+
+### Verification
+
+- `crates/openember-graph/tests/blend.rs` (mix tests) and
+  `crates/openember-cli/tests/emitters.rs` (CLI and `.ember` round-trip).
+- GPU tests pass on lavapipe: `options`, `advect_slabs`, `step_slabs`,
+  `slab_address`, `forces_vorticity_slabs`; the 32³ sum constants are
+  unchanged.
+
 ## [0.24.0] — 2026-12-20
 
 OpenEmber 0.24.0 is the interface and workflow release. The desktop window now

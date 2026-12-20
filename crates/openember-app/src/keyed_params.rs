@@ -20,10 +20,11 @@ pub const SIM: [(&str, &str); 8] = [
 ];
 
 /// Emitter paths the inspector can key.
-pub const EMITTER: [(&str, &str); 3] = [
+pub const EMITTER: [(&str, &str); 4] = [
     ("emitter.fuel", "Fuel"),
     ("emitter.rate", "Rate ×"),
     ("emitter.temperature", "Temperature"),
+    ("emitter.weight", "Blend weight"),
 ];
 
 /// The emitter field behind a path.
@@ -35,6 +36,7 @@ pub fn emitter_field<'a>(
         "emitter.fuel" => &mut params.fuel,
         "emitter.rate" => &mut params.rate,
         "emitter.temperature" => &mut params.temperature,
+        "emitter.weight" => &mut params.weight,
         _ => return None,
     })
 }
@@ -208,6 +210,10 @@ pub fn apply_emitter_keys(
             source.velocity_rate = params.velocity_rate;
             source.fuel = params.fuel;
             source.temperature = params.heat;
+            source.weight = timeline
+                .value("particle.weight", at)
+                .unwrap_or(params.weight)
+                .clamp(0.0, 1.0);
             continue;
         }
         let NodeKind::Emitter(params) = &node.kind else {
@@ -219,6 +225,10 @@ pub fn apply_emitter_keys(
         if let Some(temperature) = timeline.value("emitter.temperature", at) {
             source.temperature = temperature;
         }
+        source.weight = timeline
+            .value("emitter.weight", at)
+            .unwrap_or(params.weight)
+            .clamp(0.0, 1.0);
         source.sample_density = params.shape.mesh.density * rate;
     }
 }
@@ -336,7 +346,12 @@ pub fn node_key_rows(
 /// The paths a node owns, for the key row under the timeline.
 pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
     match kind {
-        NodeKind::Emitter(_) => &["emitter.fuel", "emitter.rate", "emitter.temperature"],
+        NodeKind::Emitter(_) => &[
+            "emitter.fuel",
+            "emitter.rate",
+            "emitter.temperature",
+            "emitter.weight",
+        ],
         NodeKind::ParticleEmitter(_) => PARTICLE_PATHS,
         NodeKind::Blur(_) => &["blur.radius"],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => &["light.intensity"],
@@ -592,7 +607,7 @@ pub(crate) fn row(
 }
 
 /// Particle paths the inspector can key.
-pub const PARTICLE: [(&str, &str); 40] = [
+pub const PARTICLE: [(&str, &str); 41] = [
     ("particle.rate", "Emission Rate"),
     ("particle.spread", "Jitter Distance"),
     ("particle.clump_size", "Clump size"),
@@ -623,6 +638,7 @@ pub const PARTICLE: [(&str, &str); 40] = [
     ("particle.color_attenuation", "Color attenuation over life"),
     ("particle.fuel", "Fuel"),
     ("particle.heat", "Heat"),
+    ("particle.weight", "Blend weight"),
     ("particle.position.0", "Position X"),
     ("particle.position.1", "Position Y"),
     ("particle.position.2", "Position Z"),
@@ -667,6 +683,7 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.color_attenuation",
     "particle.fuel",
     "particle.heat",
+    "particle.weight",
     "particle.position.0",
     "particle.position.1",
     "particle.position.2",
@@ -740,6 +757,7 @@ pub fn particle_field<'a>(
         "particle.color_attenuation" => &mut params.color_attenuation,
         "particle.fuel" => &mut params.fuel,
         "particle.heat" => &mut params.heat,
+        "particle.weight" => &mut params.weight,
         "particle.position.0" => &mut params.shape.position[0],
         "particle.position.1" => &mut params.shape.position[1],
         "particle.position.2" => &mut params.shape.position[2],
@@ -1016,6 +1034,36 @@ mod tracked_tests {
 mod keyed_graph_tests {
     use super::*;
     use openember_graph::presets;
+
+    #[test]
+    fn a_keyed_weight_reaches_the_compiled_emitter() {
+        let mut document = presets::graph_preset("keyed_burst").expect("the preset");
+        let compiled = document.compile().expect("compiles");
+        let mut emitters = compiled.emitters.clone();
+        assert_eq!(emitters[0].weight, 1.0, "the preset starts at full weight");
+        document.timeline.set_key("emitter.weight", 0, 0.75);
+        document.timeline.set_key("emitter.weight", 30, 0.25);
+        apply_emitter_keys(&document.timeline, 0, &document.graph, &mut emitters);
+        assert!(
+            (emitters[0].weight - 0.75).abs() < 1.0e-6,
+            "frame 0 weight {}",
+            emitters[0].weight
+        );
+        apply_emitter_keys(&document.timeline, 30, &document.graph, &mut emitters);
+        assert!(
+            (emitters[0].weight - 0.25).abs() < 1.0e-6,
+            "frame 30 weight {}",
+            emitters[0].weight
+        );
+        // The key table maps the row path to the weight field.
+        let mut params = openember_graph::EmitterParams {
+            weight: 0.6,
+            ..openember_graph::EmitterParams::default()
+        };
+        let field = emitter_field(&mut params, "emitter.weight").expect("the weight path");
+        *field = 0.4;
+        assert!((params.weight - 0.4).abs() < 1.0e-6);
+    }
 
     #[test]
     fn a_keyed_fuel_thins_the_compiled_emitter() {
