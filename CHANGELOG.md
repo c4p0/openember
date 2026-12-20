@@ -2,6 +2,67 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.24.0] — 2026-12-20
+
+OpenEmber 0.24.0 is the interface and workflow release. The desktop window now
+uses GitHub Primer with real Octicons and a working light/dark toggle. The
+`.ember` project file keeps its undo history (format version 5; version 4 files
+still load). It adds the Blender bridge, the turbulence and noise library, and
+five sample scenes. The golden look hash is unchanged (`0x48a7b2e9b41e16c4`,
+372 floats) and no default `LookSettings` row moved.
+
+### Added
+
+- **GitHub Primer interface.** `crates/openember-ui/src/primer.rs` ports the
+  `@primer/primitives` colour roles for light and dark (canvas, fg, border,
+  neutral, accent, success, attention, danger, done, open), the 4 px spacing
+  scale, the type scale, radii, control heights and shadows. `theme.rs` and
+  `theme_style.rs` build all buttons, inputs, menus, panels, tabs, chips and
+  badges from those tokens (`primer_dark`, `primer_light`).
+- **Real Octicons.** `crates/openember-ui/src/icons.rs` parses the real
+  `@primer/octicons` v19.11.0 SVG path data (`icons_data.rs`) and rasterises it
+  to an egui texture at any size and colour. All typed glyph icons in the
+  window (override chips, row menus, panel buttons, window buttons, transport,
+  key marks and close buttons) are replaced with these icons; no emoji and no
+  icon font are used.
+- **Light/dark toggle.** A sun/moon Octicon button in the top bar and a row in
+  the File menu switch the whole window between the Primer dark and light
+  palettes; `OPENEMBER_LIGHT=1` still starts in the light palette.
+- **Undo history in the project file.** `.ember` format version 5 stores the
+  undo and redo graph stacks in `history`; saving trims them to
+  `preferences.undo_depth`, opening restores them, and opening another project
+  clears the old history. Older files load with empty history.
+- **Blender bridge.** `openember blender <project> --out <folder> [--frame
+  START-END] [--res N] [--json]` writes a VDB sequence into `vdb/`, a Blender
+  4.x import script `openember_to_blender.py` (VDB sequence import, Principled
+  Volume material, frame range, frame rate, Cycles, AgX and a 3/4 camera) and
+  `blender_bridge.json`. The command is in the shared command table, so the
+  CLI and MCP both expose it. Docs: `docs/BLENDER-BRIDGE.md`.
+- **Turbulence and noise library.** Nine named profiles in
+  `crates/openember-graph/src/turbulence.rs` write the real solver fields of
+  the Simulation node and every Turbulence Force node. The dropdown sits on
+  Simulation → Shredding and Turbulence Force → General. Docs:
+  `docs/TURBULENCE.md`.
+- **Sample scenes.** Five complete `.ember` projects in `assets/samples/`
+  (Campfire Night, Dusk Smoke, Explosion Breakdown, Candle Study, Jet
+  Afterburner) open from the Library window's **Sample scenes** row with their
+  saved camera, frame range and keys. Docs: `assets/samples/README.md`.
+- **One binary for the window and the CLI.** The `openember` app binary now
+  forwards every headless CLI command (`render`, `blender`, `export`, `doctor`,
+  `preset`, `params`, `new`, `run`, `step`, `set`, `benchmark`), not just
+  `render`.
+- **Release workflow assets.** `release.yml` now also builds the source
+  archive and a `SHA256SUMS` file and attaches all archives, their `.sha256`
+  files and `SHA256SUMS` to the GitHub Release. `showcase.yml` renders the
+  sample scenes headlessly on software Vulkan.
+
+### Changed
+
+- The License menu names the interface as GitHub Primer.
+- `docs/FORMATS.md` documents project format version 5 and the `history`
+  field. `docs/AI.md` lists the `blender` command. `docs/REPO-MAP.md` lists the
+  new modules and workflows.
+
 ## [0.23.0] — 2026-12-17
 
 OpenEmber 0.23.0 is a look polish release. It fixes the three look gaps left at

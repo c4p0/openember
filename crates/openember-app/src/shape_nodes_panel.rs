@@ -2,7 +2,7 @@
 //!
 //! Every row writes the node in the document, so a change saves with the scene.
 //! The Primitive rows pick one of seven types; the shape nodes reshape whatever
-//! shape is linked into them. The panel uses the Meridian tokens only, and no
+//! shape is linked into them. The panel uses the Primer tokens only, and no
 //! blue: shape nodes are drawn in the warning tone, like the mask is green.
 
 use egui::{RichText, Ui};
@@ -87,7 +87,7 @@ fn drag(
 fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
     let mut changed = false;
     if tab == 1 {
-        header(ui, "Transform", "◇ where the shape sits in the box");
+        header(ui, "Transform", "where the shape sits in the box");
         for axis in 0..3 {
             drag(
                 ui,
@@ -109,7 +109,7 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
         drag(ui, "Scale", &mut shape.scale, 0.01, 0.01..=10.0);
         return true;
     }
-    header(ui, "General", "◇ type, size and what one cell adds");
+    header(ui, "General", "type, size and what one cell adds");
     ui.horizontal(|ui| {
         label(ui, "Type");
         ui.add_space(theme::SPACE_8);

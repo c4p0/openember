@@ -51,6 +51,53 @@ fn the_undo_limit_follows_the_preference() {
 }
 
 #[test]
+fn a_saved_history_comes_back_and_undo_still_steps_back() {
+    let mut document = presets::plume_document();
+    let mut canvas = Canvas::default();
+    let before = document.graph.nodes().len();
+    menu::add_node_at(
+        &mut canvas,
+        &mut document,
+        NodeKind::Force(Default::default()),
+        egui::pos2(40.0, 60.0),
+    );
+    let (undo, redo) = canvas.history();
+    assert_eq!(undo.len(), 1);
+    assert!(redo.is_empty());
+
+    // A fresh canvas, as after reopening the project.
+    let mut reopened = Canvas::default();
+    reopened.set_history(undo, redo);
+    assert!(reopened.undo(&mut document));
+    assert_eq!(document.graph.nodes().len(), before);
+    let (undo, redo) = reopened.history();
+    assert!(undo.is_empty());
+    assert_eq!(redo.len(), 1);
+    assert!(reopened.redo(&mut document));
+    assert_eq!(document.graph.nodes().len(), before + 1);
+}
+
+#[test]
+fn opening_a_document_clears_the_old_history() {
+    let document = presets::plume_document();
+    let mut canvas = Canvas {
+        undo_limit: 2,
+        ..Canvas::default()
+    };
+    for _ in 0..5 {
+        canvas.snapshot(&document);
+    }
+    assert_eq!(canvas.history().0.len(), 2);
+    canvas.clear_history();
+    let (undo, redo) = canvas.history();
+    assert!(undo.is_empty() && redo.is_empty());
+    // A history over the limit keeps its newest steps.
+    let saved: Vec<Graph> = (0..4).map(|_| document.graph.clone()).collect();
+    canvas.set_history(saved, Vec::new());
+    assert_eq!(canvas.history().0.len(), 2);
+}
+
+#[test]
 fn the_pointer_finds_the_port_that_takes_the_drag() {
     let mut graph = Graph::default();
     let sim = graph

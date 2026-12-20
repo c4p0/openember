@@ -171,6 +171,10 @@ impl State {
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
         self.document = document;
+        // A new document starts with an empty undo history; `open_project`
+        // restores the saved history after this call.
+        self.canvas.clear_history();
+        self.canvas.edited = false;
         self.graph_emitters = compiled.emitters;
         self.graph_forces = compiled.forces;
         self.ui.scene_label = Some(self.document.name.clone());

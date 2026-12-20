@@ -15,6 +15,7 @@ fn the_table_has_every_required_verb_once() {
         "export flipbook",
         "render",
         "render still",
+        "blender",
         "params",
         "preset list",
         "preset apply",

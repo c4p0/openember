@@ -24,7 +24,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let visuals_tab = physics_tab + 1;
     let transform_tab = (!cylinder_node).then_some(1);
     if tab == visuals_tab {
-        section(ui, "Visuals", "◇ preview outline");
+        section(ui, "Visuals", "preview outline");
         if ui.checkbox(&mut params.preview, "Show collider").changed() {
             changed = true;
         }
@@ -51,7 +51,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         return changed;
     }
     if tab == physics_tab {
-        section(ui, "Physics", "◇ how smoke reacts on contact");
+        section(ui, "Physics", "how smoke reacts on contact");
         changed |= row(ui, "Repulsion", &mut params.bounce, 0.01, 0.0..=1.0);
         changed |= row(ui, "Friction", &mut params.friction, 0.01, 0.0..=1.0);
         changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
@@ -70,7 +70,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         return changed;
     }
     if transform_tab == Some(tab) {
-        section(ui, "Transform", "◇ placement of the collider");
+        section(ui, "Transform", "placement of the collider");
         for axis in 0..3 {
             changed |= row(
                 ui,
@@ -91,7 +91,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         return changed;
     }
-    section(ui, "General", "◇ a solid the smoke cannot enter");
+    section(ui, "General", "a solid the smoke cannot enter");
     if cylinder_node {
         changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
         changed |= row(ui, "Height", &mut params.size[1], 0.01, 0.01..=10.0);

@@ -11,9 +11,9 @@ Where everything lives. Start at the top, go down when you need one file.
 | `CHANGELOG.md` | One section per release, newest first. |
 | `LICENSE` | MIT licence. |
 | `docs/` | The guide, the roadmap, the formats, the performance tables and this map. |
-| `assets/` | The screenshots and the sample meshes and volumes the presets read. |
+| `assets/` | The screenshots, the showcase renders, the five sample scenes in `assets/samples/` and the sample meshes and volumes the presets read. |
 | `testdata/` | Tiny files for the tests: an OBJ, a VDB-lite volume and two broken files. |
-| `.github/workflows/` | `ci.yml` (the checks on three systems) and `release.yml` (the three builds). |
+| `.github/workflows/` | `ci.yml` (the checks on three systems), `showcase.yml` (software-Vulkan showcase renders on the samples) and `release.yml` (the three builds, the source archive and `SHA256SUMS`). |
 
 ## Crates
 
@@ -22,10 +22,10 @@ Where everything lives. Start at the top, go down when you need one file.
 | `openember-core` | The grid, the volume arrays, the simulation parameters and the multi-grid plan (`multigrid.rs`). No device. |
 | `openember-gpu` | The wgpu solver, the compute passes and `headless()` for a device without a window. |
 | `openember-render` | The raymarch, the nine passes (`pass.rs`), the look settings and the readback. |
-| `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`), the node parameters (`params/`, with the grid list in `params/grids.rs`), presets, compile, particles and variations. |
+| `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`, with the undo history), the node parameters (`params/`, with the grid list in `params/grids.rs`), presets including the sample scenes (`presets/samples.rs`), the turbulence library (`turbulence.rs`), compile, particles and variations. |
 | `openember-io` | Scene JSON, VDB read and write, and the export loop (`export/`). |
 | `openember-mesh` | Reads an OBJ file into triangles. |
-| `openember-ui` | The Meridian theme pieces that more than one crate draws. |
+| `openember-ui` | The GitHub Primer tokens (`primer.rs`), Octicon paths and rasteriser (`icons.rs`, `icons_data.rs`), and the theme pieces that more than one crate draws. |
 | `openember-library` | The preset library and its folders, preset saving (`save.rs`), the recent list (`recent.rs`), thumbnails and the settings file (`settings.rs`). |
 | `openember-look` | Reference stills for the look. |
 | `openember-cli` | The `openember-cli` binary, one JSON object a command. |
@@ -62,6 +62,8 @@ Where everything lives. Start at the top, go down when you need one file.
 | `export_panel.rs` | The Export window: settings, dry run, progress and the folder it wrote. |
 | `variations_panel.rs` | The Export variations window: rows, count, Run all and progress. |
 | `export_source.rs` | Renders a document frame by frame on its own device. |
+| `library_view.rs`, `library_card.rs`, `library_state.rs` | The Library window: presets, the Sample scenes row and the cards. |
+| `force_panel.rs`, `node_extra_panel.rs` | The Turbulence library dropdown on the Turbulence Force and Simulation → Shredding tabs. |
 | `export_fields.rs`, `export_estimate.rs` | The settings grid and the size and time estimate. |
 | `sprite_map.rs` | The particle puffs as sprites or points. |
 | `shortcuts.rs` | The one key map, the Shortcuts window and the command list. |

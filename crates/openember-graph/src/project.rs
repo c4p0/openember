@@ -2,13 +2,14 @@
 //!
 //! A project holds the document (nodes, links, notes, the timeline with its
 //! keys, the variations and the camera), the render choices (the current pass
-//! and the output chosen for each pass, plus the viewport) and the export
-//! settings. The file names the format and the version that wrote it, so a
-//! file from a newer build says so in one line instead of failing with a
-//! parse error.
+//! and the output chosen for each pass, plus the viewport), the export
+//! settings and the undo/redo history. The file names the format and the
+//! version that wrote it, so a file from a newer build says so in one line
+//! instead of failing with a parse error.
 //!
 //! An older file, even one written before this format with the bare document
-//! in it, still loads: every missing field takes its default.
+//! in it, still loads: every missing field takes its default (the history of
+//! a v4 file is empty).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,16 +17,55 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Document, GraphError, Timeline, variations::Variation};
+use crate::{Document, Graph, GraphError, Timeline, variations::Variation};
 
 /// What the file says it is.
 pub const PROJECT_FORMAT: &str = "ember-project";
 
 /// The format version this build writes.
-pub const PROJECT_VERSION: u32 = 4;
+///
+/// Version 5 adds `history`; a version 4 file loads with an empty history.
+pub const PROJECT_VERSION: u32 = 5;
 
 /// The extension of a project file.
 pub const PROJECT_EXTENSION: &str = "ember";
+
+/// Most undo and redo graphs a project file keeps. The Preferences window
+/// bounds `undo_depth` at the same number.
+pub const HISTORY_LIMIT: usize = 500;
+
+/// The undo and redo stacks of the graph, oldest entry first.
+///
+/// Each entry is one graph before an edit (undo) or after one (redo). The
+/// canvas moves a graph from one stack to the other on Ctrl+Z and Ctrl+Y, so
+/// saving and reopening a project puts Ctrl+Z back where it was.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectHistory {
+    /// Graphs before each edit; the last entry is the next undo step.
+    pub undo: Vec<Graph>,
+    /// Graphs after an undone edit; the last entry is the next redo step.
+    pub redo: Vec<Graph>,
+}
+
+impl ProjectHistory {
+    /// Keeps the newest `limit` entries of each stack and drops the oldest.
+    pub fn trimmed(&self, limit: usize) -> Self {
+        let limit = limit.clamp(1, HISTORY_LIMIT);
+        fn keep(steps: &[Graph], limit: usize) -> Vec<Graph> {
+            steps[steps.len().saturating_sub(limit)..].to_vec()
+        }
+        Self {
+            undo: keep(&self.undo, limit),
+            redo: keep(&self.redo, limit),
+        }
+    }
+
+    /// True when there is no undo or redo step to write.
+    pub fn is_empty(&self) -> bool {
+        self.undo.is_empty() && self.redo.is_empty()
+    }
+}
 
 /// Everything the app keeps for one scene.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,6 +88,8 @@ pub struct Project {
     pub keymap: BTreeMap<String, String>,
     /// The editor preferences of this project.
     pub preferences: Preferences,
+    /// The undo and redo stacks, capped by `preferences.undo_depth`.
+    pub history: ProjectHistory,
 }
 
 /// The unit the timeline clock shows.
@@ -250,6 +292,7 @@ impl Default for Project {
             export: ProjectExport::default(),
             keymap: BTreeMap::new(),
             preferences: Preferences::default(),
+            history: ProjectHistory::default(),
         }
     }
 }
@@ -286,8 +329,22 @@ impl Project {
     }
 
     /// Pretty JSON, with a final newline.
+    ///
+    /// The history is trimmed to the undo depth the file carries, so a large
+    /// history can never write a file larger than that setting allows.
     pub fn to_json(&self) -> Result<String, GraphError> {
-        let mut text = serde_json::to_string_pretty(self)?;
+        let limit = self.preferences.normalized().undo_depth as usize;
+        let bounded;
+        let write = if self.history.undo.len() > limit || self.history.redo.len() > limit {
+            bounded = Self {
+                history: self.history.trimmed(limit),
+                ..self.clone()
+            };
+            &bounded
+        } else {
+            self
+        };
+        let mut text = serde_json::to_string_pretty(write)?;
         text.push('\n');
         Ok(text)
     }
@@ -318,6 +375,11 @@ impl Project {
         // upgraded there, so the next save is current.
         let document = std::mem::take(&mut project.document);
         project.document = Document::parse_json(&document.to_json()?)?;
+        // A hand-edited file or one from a build with a larger depth still
+        // loads: the newest steps that fit the preference are kept.
+        let prefs = project.preferences.normalized();
+        project.history = project.history.trimmed(prefs.undo_depth as usize);
+        project.preferences = prefs;
         project.format = PROJECT_FORMAT.to_string();
         project.version = PROJECT_VERSION;
         Ok(project)
@@ -407,6 +469,13 @@ mod tests {
         project.preferences.default_project_folder = "shots".to_string();
         project.preferences.undo_depth = 250;
         project.preferences.ui_scale = 1.25;
+        let mut older = presets::plume_document().graph;
+        let sim = older.nodes()[0].id;
+        older.set_position(sim, [10.0, 20.0]);
+        let mut newer = older.clone();
+        newer.set_position(sim, [30.0, 40.0]);
+        project.history.undo = vec![older.clone(), newer.clone()];
+        project.history.redo = vec![newer];
         project
     }
 
@@ -431,7 +500,66 @@ mod tests {
             Some("Ctrl+Space")
         );
         assert_eq!(back.preferences, project.preferences);
+        assert_eq!(back.history, project.history);
+        assert_eq!(back.history.undo.len(), 2);
+        assert_eq!(back.history.redo.len(), 1);
         assert!(!back.is_newer());
+    }
+
+    #[test]
+    fn the_history_keeps_the_newest_steps_up_to_the_undo_depth() {
+        let mut project = filled();
+        project.preferences.undo_depth = 3;
+        let base = presets::plume_document().graph;
+        let sim = base.nodes()[0].id;
+        project.history.undo = (0..6)
+            .map(|step| {
+                let mut graph = base.clone();
+                graph.set_position(sim, [step as f32 * 10.0, 0.0]);
+                graph
+            })
+            .collect();
+        project.history.redo = (0..5)
+            .map(|step| {
+                let mut graph = base.clone();
+                graph.set_position(sim, [step as f32 * 5.0, 100.0]);
+                graph
+            })
+            .collect();
+        let text = project.to_json().expect("json");
+        let back = Project::parse_json(&text).expect("read back");
+        assert_eq!(back.history.undo.len(), 3);
+        assert_eq!(back.history.redo.len(), 3);
+        // The oldest steps go first; the newest step stays on top.
+        assert_eq!(
+            back.history.undo[2].node(sim).unwrap().position,
+            Some([50.0, 0.0])
+        );
+        assert_eq!(
+            back.history.redo[2].node(sim).unwrap().position,
+            Some([20.0, 100.0])
+        );
+    }
+
+    #[test]
+    fn a_version_4_file_loads_with_an_empty_history() {
+        let text = format!(
+            "{{\"format\":\"{PROJECT_FORMAT}\",\"version\":4,\"document\":{{\"name\":\"old\"}}}}"
+        );
+        let project = Project::parse_json(&text).expect("a v4 file loads");
+        assert_eq!(project.version, PROJECT_VERSION);
+        assert!(project.history.is_empty());
+    }
+
+    #[test]
+    fn the_history_round_trips_through_disk() {
+        let project = filled();
+        let dir = std::env::temp_dir().join(format!("openember-history-{}", std::process::id()));
+        let path = with_project_extension(&dir.join("history"));
+        project.save(&path).expect("save");
+        let back = Project::load(&path).expect("load");
+        assert_eq!(back.history, project.history);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

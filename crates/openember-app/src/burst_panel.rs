@@ -34,12 +34,12 @@ pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bo
             changed |= row(ui, "Burst duration", &mut params.duration, 0.01, 0.0..=10.0);
         }
         1 => {
-            section(ui, "Transform", "◇ where the burst sits in the box");
+            section(ui, "Transform", "where the burst sits in the box");
             changed |= xyz(ui, "Position", &mut params.position);
             changed |= xyz(ui, "Direction", &mut params.direction);
         }
         2 => {
-            section(ui, "Positions", "◇ where the particles start");
+            section(ui, "Positions", "where the particles start");
             changed |= row(ui, "Initial radius", &mut params.radius, 0.01, 0.01..=4.0);
             changed |= row(
                 ui,
@@ -57,7 +57,7 @@ pub fn burst_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bo
             );
         }
         _ => {
-            section(ui, "Shapes", "◇ what each burst particle adds");
+            section(ui, "Shapes", "what each burst particle adds");
             changed |= row(
                 ui,
                 "Velocity injection",
@@ -146,7 +146,7 @@ pub fn export_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> b
             changed |= int_row(ui, "Num Frames", &mut params.frame_range[1], 1, 0..=100_000);
             changed |= int_row(ui, "Frame Stride", &mut params.frame_step, 1, 1..=120);
         } else {
-            section(ui, "Controls", "◇ files, stream type and the export action");
+            section(ui, "Controls", "files, stream type and the export action");
             ui.horizontal(|ui| {
                 changed |= ui
                     .checkbox(&mut params.one_file_per_frame, "Single file")

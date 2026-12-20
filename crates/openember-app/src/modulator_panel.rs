@@ -47,7 +47,7 @@ pub fn panel(
         params.kind = kind;
     }
     if tab == 1 {
-        section(ui, "Output", "◇ parameters this modulator writes onto");
+        section(ui, "Output", "parameters this modulator writes onto");
         let mut changed = row(
             ui,
             "Output range min",
@@ -91,7 +91,7 @@ pub fn panel(
         return changed;
     }
     let mut changed = false;
-    section(ui, "Modulator", "◇ a number that moves over the timeline");
+    section(ui, "Modulator", "a number that moves over the timeline");
     if forced.is_none() {
         changed |= kind_row(ui, id, &mut params.kind);
     }

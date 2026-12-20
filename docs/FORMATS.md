@@ -371,12 +371,37 @@ A 0.21.0 `ember-project` file adds two optional top-level fields:
 `keymap` in a project is the full map, all 65 command ids to key text. It is
 not sparse: a project carries the whole map so two users can open the same file
 on different machines and see the same keys. `preferences` is the same object
-as in the user settings file. Missing fields take their defaults. The project
-format version stays **4** because the additions are optional and old files
-load unchanged; an old project with an empty `keymap` keeps the user's current
-map, and an old project with no `preferences` restores the EmberGen defaults.
-Opening a project applies its `keymap` and `preferences` and writes them to the
-user settings file; saving a project writes the current map and rows.
+as in the user settings file. Missing fields take their defaults. An old
+project with an empty `keymap` keeps the user's current map, and an old project
+with no `preferences` restores the EmberGen defaults. Opening a project
+applies its `keymap` and `preferences` and writes them to the user settings
+file; saving a project writes the current map and rows.
+
+### Undo history in the project file
+
+A 0.24.0 `ember-project` file is format version **5**. Version 5 adds the
+`history` object, which saves the graph undo and redo stacks so Ctrl+Z and
+Ctrl+Y keep working after the project is saved, closed and opened again:
+
+```json
+"history": {
+  "undo": [ { "nodes": [], "links": [] } ],
+  "redo": []
+}
+```
+
+- Each entry is one graph, the same shape as `document.graph`. Entries are
+  oldest first: the last `undo` entry is the next undo step and the last `redo`
+  entry is the next redo step.
+- Both stacks are trimmed to `preferences.undo_depth` (1 to 500, default 100)
+  when the file is written and when it is read. The newest steps stay, so a
+  saved project never writes more history than that setting allows. A history
+  longer than the limit in a hand-edited file loads with its newest steps.
+- A version 4 file (and any older project) still loads with an empty history.
+  A file from a newer build is refused with one line that names its version.
+- Opening a project replaces the canvas history with the file's history;
+  opening any other document clears it, so a new document starts with no undo
+  steps. The undo depth is applied before the history is restored.
 
 ## Render farm files
 

@@ -6,7 +6,10 @@
 
 pub mod details;
 pub mod fonts;
+pub mod icons;
+mod icons_data;
 pub mod meridian;
+pub mod primer;
 pub mod theme;
 pub mod theme_style;
 

@@ -458,7 +458,7 @@ pub fn shape_key_rows(
             .color(theme::muted()),
     );
     ui.label(
-        RichText::new("◇ keys placement, scale and gain on the timeline")
+        RichText::new("keys placement, scale and gain on the timeline")
             .size(theme::FONT_SMALL)
             .color(theme::muted()),
     );
@@ -561,14 +561,23 @@ pub(crate) fn row(
             changed = true;
         }
         let here = timeline.has_key_at(path, frame);
-        let glyph = if here { "◆" } else { "◇" };
-        let button = ui
-            .add(egui::Button::new(RichText::new(glyph).size(12.0)).frame(false))
-            .on_hover_text(if here {
+        let icon = if here { "diamond" } else { "circle" };
+        let colour = if here {
+            theme::accent()
+        } else {
+            theme::faint()
+        };
+        let button = openember_ui::icons::small_icon_button(
+            ui,
+            icon,
+            12.0,
+            colour,
+            if here {
                 "remove the key on this frame"
             } else {
                 "key this value on this frame"
-            });
+            },
+        );
         if button.clicked() {
             if here {
                 timeline.remove_key(path, frame);

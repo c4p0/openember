@@ -154,7 +154,7 @@ fn spot_light(ui: &mut Ui, id: NodeId, params: &mut SpotLightParams, _tab: usize
 }
 
 fn camera_look_at(ui: &mut Ui, params: &mut CameraLookAtParams, _tab: usize) -> bool {
-    section(ui, "Camera: Look At", "◎ the point the camera turns to");
+    section(ui, "Camera: Look At", "the point the camera turns to");
     let mut changed = false;
     changed |= ui
         .horizontal(|ui| {
@@ -250,11 +250,11 @@ fn ambient(ui: &mut Ui, _id: NodeId, params: &mut AmbientParams, _tab: usize) ->
 }
 
 fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -> bool {
-    section(ui, "Camera", "◎ the lens the viewport and the export use");
+    section(ui, "Camera", "the lens the viewport and the export use");
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "General", "◇ camera activation");
+            section(ui, "General", "camera activation");
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Activate")
@@ -266,7 +266,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
             });
         }
         1 => {
-            section(ui, "Transform", "◇ camera placement");
+            section(ui, "Transform", "camera placement");
             ui.label(
                 RichText::new("The viewport camera is placed by the view controls; no separate camera transform rows are wired in this build.")
                     .size(theme::FONT_SMALL)
@@ -274,7 +274,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
             );
         }
         2 => {
-            section(ui, "Display", "◇ lens and sensor");
+            section(ui, "Display", "lens and sensor");
             let mut fov = params.fov_degrees();
             if row(ui, "Field Of View", &mut fov, 0.5, 2.0..=150.0) {
                 let half = (fov.clamp(2.0, 150.0) * 0.5).to_radians();
@@ -284,7 +284,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
             changed |= row(ui, "Sensor width (mm)", &mut params.sensor, 0.5, 4.0..=70.0);
         }
         3 => {
-            section(ui, "Preview", "◇ depth of field and exposure");
+            section(ui, "Preview", "depth of field and exposure");
             changed |= row(ui, "Aperture (f)", &mut params.aperture, 0.1, 0.7..=32.0);
             changed |= row(
                 ui,
@@ -296,7 +296,7 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
             changed |= row(ui, "Exposure", &mut params.exposure, 0.01, -8.0..=8.0);
         }
         _ => {
-            section(ui, "Backplate", "◇ background plate");
+            section(ui, "Backplate", "background plate");
             ui.label(
                 RichText::new("No backplate controls are wired in this build.")
                     .size(theme::FONT_SMALL)
@@ -375,7 +375,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Lighting", "◇ shadow density");
+            section(ui, "Lighting", "shadow density");
             changed |= row(
                 ui,
                 "Volumetric shadow intensity",
@@ -385,7 +385,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         1 => {
-            section(ui, "Scattering", "◇ how much light the smoke scatters");
+            section(ui, "Scattering", "how much light the smoke scatters");
             changed |= row(
                 ui,
                 "Scattering intensity",
@@ -395,7 +395,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         2 => {
-            section(ui, "AO (adv)", "◇ ambient occlusion");
+            section(ui, "AO (adv)", "ambient occlusion");
             ui.label(
                 RichText::new("AO rows live on the scene Shading panel's AO (adv) tab.")
                     .size(theme::FONT_SMALL)
@@ -403,7 +403,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         3 => {
-            section(ui, "Emissive Masking", "◇ emission gain");
+            section(ui, "Emissive Masking", "emission gain");
             changed |= row(
                 ui,
                 "Emissive boost",
@@ -413,7 +413,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         4 => {
-            section(ui, "Flames", "◇ flame material");
+            section(ui, "Flames", "flame material");
             ui.label(
                 RichText::new("Flame material rows live on the scene Shading panel's Flames tab.")
                     .size(theme::FONT_SMALL)
@@ -421,11 +421,11 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         5 => {
-            section(ui, "Smoke", "◇ smoke colour");
+            section(ui, "Smoke", "smoke colour");
             changed |= colour_row(ui, id, &mut params.albedo);
         }
         6 => {
-            section(ui, "Fuel", "◇ fuel material");
+            section(ui, "Fuel", "fuel material");
             ui.label(
                 RichText::new("Fuel rows live on the scene Shading panel's Fuel tab.")
                     .size(theme::FONT_SMALL)
@@ -433,7 +433,7 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             );
         }
         _ => {
-            section(ui, "Rendering", "◇ march quality");
+            section(ui, "Rendering", "march quality");
             let mut steps = params.steps as f32;
             if row(ui, "Steps (0 is auto)", &mut steps, 1.0, 0.0..=512.0) {
                 params.steps = steps.round().max(0.0) as u32;
@@ -573,7 +573,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Asset", "◇ imported mesh file and use");
+            section(ui, "Asset", "imported mesh file and use");
             changed |= file_row(ui, "Filepath", &mut params.mesh.path);
             ui.horizontal(|ui| {
                 for mode in [
@@ -592,12 +592,12 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
             });
         }
         2 => {
-            section(ui, "Transform", "◇ scale and offset of the mesh");
+            section(ui, "Transform", "scale and offset of the mesh");
             changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
             changed |= xyz_rows(ui, "Position offset", &mut params.mesh.offset, 0.02);
         }
         4 => {
-            section(ui, "Simulation", "◇ collision sampling");
+            section(ui, "Simulation", "collision sampling");
             let mut samples = params.mesh.samples as f32;
             if row(ui, "Samples", &mut samples, 50.0, 0.0..=200_000.0) {
                 params.mesh.samples = samples.max(0.0) as u32;
@@ -612,7 +612,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
                 6 => "Control",
                 _ => "Mask",
             };
-            section(ui, name, "◇ imported mesh ");
+            section(ui, name, "imported mesh ");
             ui.label(
                 RichText::new(format!(
                     "No {name} controls are wired for this mesh in this build."
@@ -770,18 +770,14 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams, tab: usize) -> bo
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Asset", "◇ camera file");
+            section(ui, "Asset", "camera file");
             changed |= file_row(ui, "Filename", &mut params.path);
             if ui.checkbox(&mut params.enabled, "Activate").changed() {
                 changed = true;
             }
         }
         1 => {
-            section(
-                ui,
-                "Transform",
-                "◇ camera position and target from the file",
-            );
+            section(ui, "Transform", "camera position and target from the file");
             ui.label(
                 RichText::new(format!(
                     "position ({:.2}, {:.2}, {:.2})",
@@ -805,7 +801,7 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams, tab: usize) -> bo
             );
         }
         _ => {
-            section(ui, "Display", "◇ field of view");
+            section(ui, "Display", "field of view");
             changed |= row(
                 ui,
                 "Field of view",
@@ -836,7 +832,7 @@ fn camera_import(ui: &mut Ui, params: &mut CameraImportParams, tab: usize) -> bo
 }
 
 fn transform(ui: &mut Ui, params: &mut TransformParams, _tab: usize) -> bool {
-    section(ui, "Post Process", "⟳ moves the whole volume in the box");
+    section(ui, "Post Process", "moves the whole volume in the box");
     let mut changed = false;
     changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
     changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);

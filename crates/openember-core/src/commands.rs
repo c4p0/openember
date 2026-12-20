@@ -382,6 +382,39 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "blender",
+        summary: "Export an .ember project as a Blender package: a VDB sequence, an import script and a manifest.",
+        args: &[ArgSpec {
+            name: "project",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: ".ember project file to export.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("blender_bridge"),
+                help: "Output folder for vdb/, openember_to_blender.py and blender_bridge.json.",
+            },
+            FlagSpec {
+                name: "--frame",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Inclusive frame range such as 0..120 or 0-120; default is the project export window.",
+            },
+            FlagSpec {
+                name: "--res",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "VDB grid size along one axis, 1 to 1024; default is the Render node render_resolution.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "params",
         summary: "List every simulation and render field with its type and default.",
         args: &[],

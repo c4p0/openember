@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.23.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.23.0)
+[![Release](https://img.shields.io/badge/release-v0.24.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.24.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,15 +15,15 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.23.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.24.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
-> large one fits, eleven render passes, 63 presets, export variations, the
-> exports, a project file, the Project manager, an editable keymap with
-> preferences, a headless render farm CLI, one example for every node kind and
-> the v0.23.0 look polish: a golden fire core that no longer blows out to
-> white, a crisp blue rim on backlit smoke and a campfire ring of flame tongues,
-> over the v0.22.0 studio stage, saved 3/4 showcase cameras and 8-sample
-> accumulation.
+> large one fits, eleven render passes, 63 presets, five sample scenes, export
+> variations, the exports, a project file that keeps its undo history, the
+> Project manager, an editable keymap with preferences, a headless render farm
+> CLI, a Blender bridge, a turbulence and noise library, one example for every
+> node kind, the v0.23.0 look polish (golden fire core, blue rim on backlit
+> smoke, campfire ring) and the v0.24.0 GitHub Primer interface with real
+> Octicons and a light/dark toggle.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window: node graph, node info, viewport, timeline and status bar](assets/screenshots/ui_layout_1600x900.png)
@@ -35,15 +35,16 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.23.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.23.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.23.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.23.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.23.0` tag |
+| `openember-v0.24.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.24.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.24.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.24.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.24.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
-`.sha256` file. To check a download, run
-`sha256sum openember-v0.23.0-linux-x86_64.tar.gz` and compare it with the hash
-in that file.
+`.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
+every archive. To check a download, run
+`sha256sum -c SHA256SUMS --ignore-missing` or compare the hash with the `.sha256`
+file.
 
 Unpack the file, then run the `openember` binary (`openember.exe` on Windows).
 The app needs a GPU with Vulkan (Linux and Windows), Metal (macOS) or DX12
@@ -87,6 +88,36 @@ cargo test --workspace
 
 ## Features
 
+- **GitHub Primer interface, 0.24.0.** The window uses the GitHub Primer
+  design system (`@primer/primitives` colour roles, 4 px spacing, type scale,
+  radii, borders and control heights) in a native Rust/egui theme. Every
+  panel, button, input, menu, tab, chip and badge follows Primer component
+  styles. The top bar has a sun/moon button and the File menu has a matching
+  row to switch between the dark and light Primer palettes. Every icon is a
+  real `@primer/octicons` SVG path rasterised to an egui texture: no typed
+  glyphs, no emoji, no icon font. Tokens and icons live in
+  `crates/openember-ui/src/{primer.rs,icons.rs,icons_data.rs}`.
+- **Undo history in the project file, 0.24.0.** Ctrl+S now writes the undo and
+  redo stacks into the `.ember` file (format version 5) and opening a project
+  restores them, trimmed to Preferences → undo depth. Older version 4 files
+  load with empty history; a file from a newer build still says so in one
+  line.
+- **Turbulence and noise library, 0.24.0.** Nine named profiles (Calm, Wispy
+  Smoke, Billowing Fire, Rolling Plume, Chimney Draft, Storm Gust, Vortex
+  Twist, Ember Storm, Dense Fog Drift) write the real solver fields of the
+  Simulation node and every Turbulence Force node from dropdowns on the
+  Simulation → Shredding tab and the Turbulence Force → General tab. See
+  [docs/TURBULENCE.md](docs/TURBULENCE.md).
+- **Sample scenes, 0.24.0.** Five complete `.ember` projects in
+  `assets/samples/` (Campfire Night, Dusk Smoke, Explosion Breakdown, Candle
+  Study, Jet Afterburner) show up as cards in the Library window's **Sample
+  scenes** row and open with their camera, frame range and keys. See
+  [assets/samples/README.md](assets/samples/README.md).
+- **Blender bridge, 0.24.0.** `openember blender project.ember --out package`
+  writes a VDB sequence, a Blender 4.x import script and a JSON manifest. Run
+  the script in Blender to get the volume with a Principled Volume material,
+  frame range, frame rate, AgX colour management and a 3/4 camera. See
+  [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md).
 **Graph**
 - Node graph with typed ports. One Simulation node feeds one Render node, and
   the viewport updates as you type.
@@ -97,12 +128,12 @@ cargo test --workspace
   seeds and the tree toggle. A minimap in the corner shows the whole graph and
   the part you are looking at, and a click on it moves the view there.
 - The node details panel filters rows by name and can show only rows that hold
-  a keyframe (Ctrl+K). Each row ends in an override chip: `·` for none, `◆` for
-  the timeline and `▮` for pinned. A click moves it to the next state, and the
-  state decides what the timeline may write: a pinned row keeps its value, a
-  timeline row follows its keys, and a row with no state goes back to the
-  untracked value. The `⋮` menu of a row resets it to its default or randomizes
-  it inside its range.
+  a keyframe (Ctrl+K). Each row ends in an override chip drawn as an Octicon:
+  a faint circle for none, a diamond for the timeline and a pin for pinned. A
+  click moves it to the next state, and the state decides what the timeline may
+  write: a pinned row keeps its value, a timeline row follows its keys, and a
+  row with no state goes back to the untracked value. The row's menu icon
+  resets it to its default or randomizes it inside its range.
 - **One project file.** Ctrl+S saves everything the window knows into one
   `.ember` file: the nodes and links, the notes, the timeline and its keys, the
   render passes and the output of each, the export window, the variations, the
@@ -312,7 +343,7 @@ cargo test --workspace
 
 **EmberGen node list**
 
-| EmberGen node | OpenEmber 0.23.0 |
+| EmberGen node | OpenEmber 0.24.0 |
 | --- | --- |
 | Spot light | In: Active, Position, Direction definition (Angles / Positions), Azimuth, Elevation, Target position, Light intensity, Light color, Cone angle, Penumbra angle and Bulb size. |
 | Color | In: Color, wired into the Render Colour input to set the shading colour. |
@@ -325,7 +356,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.23.0):** particle unfreeze threshold rows (the
+**Not in this release (0.24.0):** particle unfreeze threshold rows (the
 reference gives no names or units); static mesh collider triangle collision for
 puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
 toggles remain an open row); full EmberGen parameter lists on every node (many
@@ -335,7 +366,7 @@ Modulator and its undocumented main tab names, MIDI Import main tab name,
 Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
 volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
 world-space, black-background and normal-map options; multi-emitter blending
-weights; the undo stack in the project file; separate Scene-node looks,
+weights; separate Scene-node looks,
 particle sprite drawing and a non-default FOV in the headless render farm (the
 Render node look, emitters, particles, bursts, masks, colliders, forces and
 camera orbit/zoom are used; the CPU fallback is capped at 32³); hardware GPU
@@ -371,6 +402,8 @@ numbers, 512³ claims or a 60 fps claim.
   viewport corner says what the pass shows, and the file name, the layer names
   and the channels follow: a Motion Vector pass writes the velocity, a Data
   pass writes density and temperature.
+- **Blender bridge:** one command writes a VDB sequence, a Blender import
+  script and a manifest; see [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md).
 - **Export variations:** a list of rows beside the export. Each row has a name,
   a seed and the values the seed gives it: resolution, frame count, emitter
   rate and fire colour. One **Run all** button writes one folder per variation
@@ -442,11 +475,11 @@ hardware GPU performance boxes are marked software Vulkan verified, hardware
 GPU pending). The next large pieces:
 
 - [ ] Multi-emitter blending weights
-- [ ] A project file that keeps the undo stack
-- [ ] Turbulence presets and a noise library
+- [x] A project file that keeps the undo stack (0.24.0; `.ember` version 5)
+- [x] Turbulence presets and a noise library (0.24.0; [docs/TURBULENCE.md](docs/TURBULENCE.md))
 - [ ] Faster solver at 256³ and above
-- [ ] Blender bridge
-- [ ] Sample scenes
+- [x] Blender bridge (0.24.0; [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md))
+- [x] Sample scenes (0.24.0; [assets/samples/README.md](assets/samples/README.md))
 
 ## Documentation
 
@@ -461,6 +494,9 @@ GPU pending). The next large pieces:
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark method and tables.
 - [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
+- [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
+- [docs/TURBULENCE.md](docs/TURBULENCE.md): the nine turbulence profiles and how to apply them.
+- [assets/samples/README.md](assets/samples/README.md): the five sample scenes and how to open them.
 
 ## License
 

@@ -16,7 +16,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
     };
     let mut changed = false;
     if tab == 1 {
-        section(ui, "Output", "◇ phase, offset and the value it gives");
+        section(ui, "Output", "phase, offset and the value it gives");
         changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
         changed |= row(
             ui,
@@ -26,7 +26,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
             -OSCILLATOR_AMPLITUDE_MAX..=OSCILLATOR_AMPLITUDE_MAX,
         );
     } else {
-        section(ui, "Oscillator", "◇ one wave that drives a number");
+        section(ui, "Oscillator", "one wave that drives a number");
         changed |= wave_row(ui, id, &mut params.shape);
         changed |= row(
             ui,

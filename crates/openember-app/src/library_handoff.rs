@@ -15,6 +15,7 @@ impl State {
                     Ok(format!("favourite {id}"))
                 }
                 CardAction::OpenPath(path) => self.open_scene_path(&path),
+                CardAction::OpenSample(path) => self.open_project(path),
             };
             self.menu.message = Some(match message {
                 Ok(message) => message,

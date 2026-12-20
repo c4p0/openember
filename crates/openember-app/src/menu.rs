@@ -121,7 +121,7 @@ pub(crate) fn menu_bar(
             }
         });
         ui.menu_button("License", |ui| {
-            ui.label(RichText::new("Meridian interface, MIT licence").small());
+            ui.label(RichText::new("GitHub Primer interface, MIT licence").small());
             ui.label(RichText::new(format!("OpenEmber {}", env!("CARGO_PKG_VERSION"))).small());
             ui.separator();
             if ui.button("Preset library…").clicked() {
@@ -130,18 +130,20 @@ pub(crate) fn menu_bar(
             }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if window_button(ui, "✕", "close the window") {
+            if window_button(ui, "x", "close the window") {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             }
-            if window_button(ui, "□", "fill the screen") {
+            if window_button(ui, "square", "fill the screen") {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
             }
-            if window_button(ui, "-", "shrink the window") {
+            if window_button(ui, "dash", "shrink the window") {
                 ui.ctx()
                     .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
             ui.add_space(4.0);
+            theme_icon_button(ui);
+            ui.add_space(2.0);
             if let Some(message) = &menu.message {
                 ui.label(
                     RichText::new(message)
@@ -153,40 +155,65 @@ pub(crate) fn menu_bar(
     });
 }
 
-/// One of the three window buttons at the top right.
-fn window_button(ui: &mut Ui, glyph: &str, tip: &str) -> bool {
-    use openember_ui::theme;
-    ui.add(
-        egui::Button::new(
-            RichText::new(glyph)
-                .size(theme::FONT_SMALL)
-                .color(theme::muted()),
-        )
-        .frame(false)
-        .min_size(egui::vec2(20.0, 18.0)),
-    )
-    .on_hover_text(tip)
-    .clicked()
+/// One of the three window buttons at the top right: a real Octicon.
+fn window_button(ui: &mut Ui, icon: &str, tip: &str) -> bool {
+    use openember_ui::{icons, theme};
+    icons::icon_button(ui, icon, 14.0, theme::muted(), tip).clicked()
 }
 
-/// The light theme switch. It starts off, so the app opens dark.
+/// Applies the light or dark Primer palette to the whole egui context.
+pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
+    use openember_ui::theme;
+    theme::set_light_mode(light);
+    let current = theme::current(context);
+    context.set_theme(if light {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
+    });
+    context.set_style_of(egui::Theme::Dark, current.style());
+    context.set_style_of(
+        egui::Theme::Light,
+        if current.is_primer() || current.is_meridian() {
+            theme::light_style()
+        } else {
+            current.style()
+        },
+    );
+    context.request_repaint();
+}
+
+/// The sun/moon button in the top bar. A click flips the palette.
+fn theme_icon_button(ui: &mut Ui) {
+    use openember_ui::{icons, theme};
+    let light = theme::light_mode();
+    let (icon, tip) = if light {
+        ("moon", "Switch to the dark theme")
+    } else {
+        ("sun", "Switch to the light theme")
+    };
+    if icons::icon_button(ui, icon, 14.0, theme::muted(), tip).clicked() {
+        apply_palette(ui.ctx(), !light);
+    }
+}
+
+/// The light theme switch in the File menu. It starts off, so the app opens
+/// dark.
 fn theme_toggle(ui: &mut Ui) {
     use openember_ui::theme;
-    let mut light = theme::light_mode();
+    let light = theme::light_mode();
+    let label = if light {
+        "Switch to the dark theme"
+    } else {
+        "Switch to the light theme"
+    };
     if ui
-        .checkbox(&mut light, "Light")
-        .on_hover_text("Switch the interface between the dark and light palettes")
-        .changed()
+        .button(label)
+        .on_hover_text("Switch the interface between the Primer dark and light palettes")
+        .clicked()
     {
-        theme::set_light_mode(light);
-        let context = ui.ctx();
-        context.set_theme(if light {
-            egui::ThemePreference::Light
-        } else {
-            egui::ThemePreference::Dark
-        });
-        context.set_style_of(egui::Theme::Light, theme::light_style());
-        context.request_repaint();
+        apply_palette(ui.ctx(), !light);
+        ui.close();
     }
 }
 

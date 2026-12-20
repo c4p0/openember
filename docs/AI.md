@@ -56,6 +56,16 @@ frame and exits 0 on success or 1 on bad input. The sequencer and job formats
 are in [FORMATS.md](FORMATS.md); farm sharding and determinism are in
 [RENDER-FARM.md](RENDER-FARM.md).
 
+The `blender` command turns an `.ember` project into a Blender package in one
+step. It takes `<project>`, `--out <folder>` (default `blender_bridge`),
+`--frame 0..120` or `--frame 0-120` (default: the project export window) and
+`--res N` (VDB grid size along one axis, default: the Render node
+`render_resolution`). It writes `vdb/` (the VDB sequence, from the same render
+path as `render --format vdb`), `openember_to_blender.py` and
+`blender_bridge.json`. Run the script in Blender with
+`blender --python openember_to_blender.py`. Details are in
+[BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
+
 The render tiers are 128³ for the live viewport, 256³ as the default still and
 headless render tier in the Render node (`render_resolution`), and 512³/768³
 when the device memory allows. Headless stills accumulate 8 samples by default
@@ -100,6 +110,7 @@ openember-cli run scene.json --frames 120 --out frames/ --json
 openember-cli export vdb scene.json --out plume.vdb --frames 120 --json
 openember-cli export flipbook scene.json --range 1-120 --out flip/ --json
 openember-cli render still scene.json --frame 60 --out still.png --size 1920x1080 --json
+openember-cli blender project.ember --out package --frame 0-120 --json
 openember-cli params --json
 openember-cli preset list --json
 openember-cli preset apply candle --out candle.json --json

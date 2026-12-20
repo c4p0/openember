@@ -243,10 +243,14 @@ fn key_line(ui: &mut Ui, path: &str, key: &Key, frame: u32, pixels_per_frame: f3
         {
             ask(ui.ctx(), Request::Seek(key.frame));
         }
-        if ui
-            .add(egui::Button::new(RichText::new("✕").size(theme::FONT_SMALL)).frame(false))
-            .on_hover_text(format!("delete the key on frame {}", key.frame))
-            .clicked()
+        if openember_ui::icons::small_icon_button(
+            ui,
+            "x",
+            12.0,
+            theme::muted(),
+            &format!("delete the key on frame {}", key.frame),
+        )
+        .clicked()
         {
             ask(
                 ui.ctx(),

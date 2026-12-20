@@ -138,12 +138,24 @@ struct Config {
     pattern: String,
     camera: Vec<CameraKey>,
     default_camera: Camera,
+    camera_override: Option<u32>,
 }
 
 /// Runs the `render` command.
 pub fn render_farm(parsed: &Parsed) -> Result<Output, CliError> {
+    render_inner(parsed, None)
+}
+
+/// Runs the `render` command with an optional cube grid size override for
+/// VDB output. The Blender bridge uses it so `--res` sets the VDB grid.
+pub(super) fn render_with_grid(parsed: &Parsed, grid: u32) -> Result<Output, CliError> {
+    render_inner(parsed, Some(grid))
+}
+
+fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> {
     let started = Instant::now();
-    let config = build_config(parsed)?;
+    let mut config = build_config(parsed)?;
+    config.camera_override = grid;
     let json_mode = parsed.switch("--json");
     let started_frames = config.targets.len();
     std::fs::create_dir_all(&config.out_dir)
@@ -395,6 +407,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         pattern,
         camera,
         default_camera,
+        camera_override: None,
     };
     validate_output_names(&config)?;
     Ok(config)
@@ -968,7 +981,10 @@ fn run_gpu(
 /// Cells along one axis for a headless render. The Render node owns the tier,
 /// so a preset can preview at 128³ and still publish at 256³.
 fn render_cells(config: &Config) -> u32 {
-    config.compiled.render.render_resolution.clamp(1, 1024)
+    config
+        .camera_override
+        .unwrap_or(config.compiled.render.render_resolution)
+        .clamp(1, 1024)
 }
 
 /// A GPU project run: solver on device, look mapped from the Render node.

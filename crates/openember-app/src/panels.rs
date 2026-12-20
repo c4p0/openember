@@ -258,25 +258,26 @@ impl State {
                 info_tabs(ui, info_tab);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(6.0);
-                    let label = if *details_keys_only {
-                        "◆ keyed"
-                    } else {
-                        "◇ keyed"
-                    };
                     let colour = if *details_keys_only {
                         theme::accent()
                     } else {
                         theme::muted()
                     };
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(label).size(theme::FONT_SMALL).color(colour),
-                            )
-                            .frame(false),
-                        )
-                        .on_hover_text("show only rows with a keyframe")
-                        .clicked()
+                    let icon = if *details_keys_only {
+                        "diamond"
+                    } else {
+                        "circle"
+                    };
+                    if openember_ui::icons::icon_text_button(
+                        ui,
+                        icon,
+                        12.0,
+                        "keyed",
+                        theme::FONT_SMALL,
+                        colour,
+                        "show only rows with a keyframe",
+                    )
+                    .clicked()
                     {
                         *details_keys_only = !*details_keys_only;
                     }
@@ -997,12 +998,16 @@ fn view_row(ui: &mut Ui, row: &crate::scene_view::Row, key: &str) -> egui::Respo
         row.field,
         crate::scene_view::Field::Tool | crate::scene_view::Field::Quality
     );
-    let marker = if radio {
-        if row.checked { "●" } else { "○" }
+    let icon = if radio {
+        if row.checked {
+            Some("dot-fill")
+        } else {
+            Some("circle")
+        }
     } else if row.checked {
-        "✓"
+        Some("check")
     } else {
-        ""
+        None
     };
     let colour = if !row.enabled {
         theme::faint()
@@ -1013,17 +1018,21 @@ fn view_row(ui: &mut Ui, row: &crate::scene_view::Row, key: &str) -> egui::Respo
     };
     let font = egui::FontId::proportional(theme::FONT_SMALL);
     let painter = ui.painter();
-    painter.text(
-        rect.left_center() + vec2(6.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        marker,
-        font.clone(),
-        if row.enabled {
-            theme::accent()
-        } else {
-            theme::faint()
-        },
-    );
+    if let Some(name) = icon {
+        let icon_rect =
+            egui::Rect::from_center_size(rect.left_center() + vec2(13.0, 0.0), vec2(12.0, 12.0));
+        openember_ui::icons::paint_icon(
+            ui.ctx(),
+            painter,
+            name,
+            icon_rect,
+            if row.enabled {
+                theme::accent()
+            } else {
+                theme::faint()
+            },
+        );
+    }
     let label = match row.note {
         Some(note) => format!("{} — {note}", row.label),
         None => row.label.to_string(),
@@ -1085,10 +1094,14 @@ fn tab_panel(
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
-            if ui
-                .small_button("✕")
-                .on_hover_text("close this panel")
-                .clicked()
+            if openember_ui::icons::small_icon_button(
+                ui,
+                "x",
+                12.0,
+                theme::muted(),
+                "close this panel",
+            )
+            .clicked()
             {
                 *tab = ViewportTab::Scene;
             }

@@ -30,7 +30,7 @@ pub fn panel(
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Emission", "◇ how many puffs are born and where");
+            section(ui, "Emission", "how many puffs are born and where");
             changed |= checkbox(
                 ui,
                 timeline,
@@ -140,11 +140,7 @@ pub fn panel(
             });
         }
         1 => {
-            section(
-                ui,
-                "Transform",
-                "◇ where the particle shape sits in the box",
-            );
+            section(ui, "Transform", "where the particle shape sits in the box");
             for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
                 changed |= key_row(
                     ui,
@@ -175,7 +171,7 @@ pub fn panel(
             );
         }
         2 => {
-            section(ui, "Freeze", "◇ frozen particles");
+            section(ui, "Freeze", "frozen particles");
             changed |= checkbox(
                 ui,
                 timeline,
@@ -191,7 +187,7 @@ pub fn panel(
             );
         }
         3 => {
-            section(ui, "Life", "◇ how long a puff lives");
+            section(ui, "Life", "how long a puff lives");
             changed |= key_row(
                 ui,
                 timeline,
@@ -223,7 +219,7 @@ pub fn panel(
             );
         }
         4 => {
-            section(ui, "Initial forces", "◇ speed at birth");
+            section(ui, "Initial forces", "speed at birth");
             changed |= choice(
                 ui,
                 timeline,
@@ -294,7 +290,7 @@ pub fn panel(
             );
         }
         5 => {
-            section(ui, "Active forces", "◇ drag and gravity over a life");
+            section(ui, "Active forces", "drag and gravity over a life");
             changed |= key_row(
                 ui,
                 timeline,
@@ -318,7 +314,7 @@ pub fn panel(
             );
         }
         6 => {
-            section(ui, "Collisions", "◇ particle hits");
+            section(ui, "Collisions", "particle hits");
             changed |= key_row(
                 ui,
                 timeline,
@@ -368,7 +364,7 @@ pub fn panel(
             );
         }
         7 => {
-            section(ui, "Shape", "◇ the spawn shape, size and edge of a puff");
+            section(ui, "Shape", "the spawn shape, size and edge of a puff");
             changed |= choice(
                 ui,
                 timeline,
@@ -475,7 +471,7 @@ pub fn panel(
             changed |= curve(ui, &mut params.size_over_life);
         }
         8 => {
-            section(ui, "Rendering", "◇ how a puff looks");
+            section(ui, "Rendering", "how a puff looks");
             changed |= checkbox(
                 ui,
                 timeline,
@@ -570,7 +566,7 @@ pub fn panel(
             });
         }
         _ => {
-            section(ui, "Injection", "◇ what each puff adds to the fields");
+            section(ui, "Injection", "what each puff adds to the fields");
             changed |= key_row(
                 ui,
                 timeline,
@@ -629,14 +625,23 @@ fn int_row(
 
 fn diamond(ui: &mut Ui, timeline: &mut Timeline, frame: u32, path: &str, value: f32) -> bool {
     let here = timeline.has_key_at(path, frame);
-    let glyph = if here { "◆" } else { "◇" };
-    let button = ui
-        .add(egui::Button::new(RichText::new(glyph).size(12.0)).frame(false))
-        .on_hover_text(if here {
+    let icon = if here { "diamond" } else { "circle" };
+    let colour = if here {
+        theme::accent()
+    } else {
+        theme::faint()
+    };
+    let button = openember_ui::icons::small_icon_button(
+        ui,
+        icon,
+        12.0,
+        colour,
+        if here {
             "remove the key on this frame"
         } else {
             "key this value on this frame"
-        });
+        },
+    );
     if button.clicked() {
         if here {
             timeline.remove_key(path, frame);

@@ -1,0 +1,66 @@
+name: Showcase
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  OPENEMBER_CPU: "1"
+  OPENEMBER_GPU_TESTS: "0"
+
+jobs:
+  showcase:
+    name: Software-Vulkan showcase renders
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GPU system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check the look showcase frames are in the tree
+        run: |
+          set -euo pipefail
+          for frame in plume campfire explosion smoke; do
+            test -s "assets/showcase/${frame}-before.png"
+            test -s "assets/showcase/${frame}-after.png"
+          done
+
+      - name: Build the app
+        run: cargo build --release -p openember-app
+
+      # The CI runners have no hardware GPU. OPENEMBER_CPU=1 renders the CPU
+      # projection path, which keeps this job quick and repeatable. These are
+      # proof frames for the sample scenes, not the 256³ showcase stills.
+      - name: Render the sample scenes
+        run: |
+          set -euo pipefail
+          mkdir -p showcase
+          bin=./target/release/openember
+          "$bin" render --project assets/samples/campfire-night.ember --frame 20 --resolution 640x360 --out showcase/campfire-night --format png
+          "$bin" render --project assets/samples/dusk-smoke.ember --frame 30 --resolution 640x360 --out showcase/dusk-smoke --format png
+          "$bin" render --project assets/samples/explosion-breakdown.ember --frame 24 --resolution 640x360 --out showcase/explosion-breakdown --format png
+          "$bin" render --project assets/samples/candle-study.ember --frame 20 --resolution 640x360 --out showcase/candle-study --format png
+          "$bin" render --project assets/samples/jet-afterburner.ember --frame 20 --resolution 640x360 --out showcase/jet-afterburner --format png
+          find showcase -name '*.png' -size +0c | sort
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: showcase-frames
+          path: showcase/**/*.png
+          if-no-files-found: error

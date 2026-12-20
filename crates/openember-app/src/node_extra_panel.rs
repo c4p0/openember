@@ -21,25 +21,37 @@ pub fn panel(
     tab: usize,
     look: &mut openember_render::LookSettings,
 ) -> bool {
+    // The turbulence library on the Shredding tab writes the whole graph, so
+    // it draws before the node is borrowed.
+    let library_changed = if tab == 10
+        && graph
+            .node(id)
+            .is_some_and(|node| matches!(node.kind, NodeKind::Simulation(_)))
+    {
+        section(ui, "Shredding", "turbulence strength and seed");
+        crate::force_panel::turbulence_library(ui, graph, id, "simulation")
+    } else {
+        false
+    };
     let Some(node) = graph.node_mut(id) else {
-        return false;
+        return library_changed;
     };
     match &mut node.kind {
         NodeKind::Simulation(params) => {
-            let mut changed = false;
+            let mut changed = library_changed;
             match tab {
                 0 => {
-                    section(ui, "Domain", "◇ grid, voxel count and burners");
+                    section(ui, "Domain", "grid, voxel count and burners");
                     changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
                 }
                 1 => {
-                    section(ui, "Simulation", "◇ advection and substeps");
+                    section(ui, "Simulation", "advection and substeps");
                     changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
                     changed |= bool_row(ui, "Voxel Advection method", &mut params.mac_cormack);
                     changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
                 }
                 2 => {
-                    section(ui, "Time Control", "◇ timestep");
+                    section(ui, "Time Control", "timestep");
                     let mut timestep = 1.0 / params.frame_rate.max(1.0e-4);
                     if num_row(ui, "Timestep", &mut timestep, 0.0005, 0.001..=1.0) {
                         params.frame_rate = 1.0 / timestep.max(1.0e-4);
@@ -47,7 +59,7 @@ pub fn panel(
                     }
                 }
                 3 => {
-                    section(ui, "Projection", "◇ pressure solve");
+                    section(ui, "Projection", "pressure solve");
                     changed |= int_row(
                         ui,
                         "Projection Iterations",
@@ -77,7 +89,7 @@ pub fn panel(
                     );
                 }
                 4 => {
-                    section(ui, "Combustion", "◇ ignition and ambient temperature");
+                    section(ui, "Combustion", "ignition and ambient temperature");
                     changed |= num_row(
                         ui,
                         "Combustion ignition temp",
@@ -94,7 +106,7 @@ pub fn panel(
                     );
                 }
                 5 => {
-                    section(ui, "Dissipation", "◇ smoke and temperature loss");
+                    section(ui, "Dissipation", "smoke and temperature loss");
                     changed |= num_row(
                         ui,
                         "Smoke dissipation",
@@ -111,7 +123,7 @@ pub fn panel(
                     );
                 }
                 6 => {
-                    section(ui, "Diffusion", "◇ velocity damping");
+                    section(ui, "Diffusion", "velocity damping");
                     changed |= num_row(
                         ui,
                         "Velocity Diffusion Speed",
@@ -121,7 +133,7 @@ pub fn panel(
                     );
                 }
                 7 => {
-                    section(ui, "Vorticity", "◇ small and large vortices");
+                    section(ui, "Vorticity", "small and large vortices");
                     changed |= num_row(
                         ui,
                         "Vorticity intensity",
@@ -138,16 +150,17 @@ pub fn panel(
                     );
                 }
                 8 => {
-                    section(ui, "Force", "◇ gravity and buoyancy");
+                    section(ui, "Force", "gravity and buoyancy");
                     changed |= xyz_row(ui, "Gravity", &mut params.gravity);
                     changed |= num_row(ui, "Buoyancy", &mut params.buoyancy, 0.01, -10.0..=10.0);
                 }
                 9 => {
-                    section(ui, "Wind", "◇ constant wind");
+                    section(ui, "Wind", "constant wind");
                     changed |= xyz_row(ui, "Wind direction", &mut params.wind);
                 }
                 10 => {
-                    section(ui, "Shredding", "◇ turbulence strength and seed");
+                    // The Shredding header and the turbulence library dropdown
+                    // already drew above the node borrow.
                     changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=10.0);
                     changed |= int_row(
                         ui,
@@ -157,7 +170,7 @@ pub fn panel(
                     );
                 }
                 11 => {
-                    section(ui, "Mask", "◇ burner holes and spacing");
+                    section(ui, "Mask", "burner holes and spacing");
                     changed |= int_row(ui, "Burner holes", &mut params.burner_holes, 0..=64);
                     changed |= num_row(
                         ui,
@@ -175,7 +188,7 @@ pub fn panel(
             let mut changed = false;
             match tab {
                 0 => {
-                    section(ui, "Render Passes", "◇ the output pass and its layers");
+                    section(ui, "Render Passes", "the output pass and its layers");
                     changed |= pass_row(ui, &mut params.pass);
                     changed |= num_row(
                         ui,
@@ -310,7 +323,7 @@ pub fn panel(
                     );
                 }
                 1 => {
-                    section(ui, "Export", "◇ exposure, glow, grade and layers");
+                    section(ui, "Export", "exposure, glow, grade and layers");
                     changed |= num_row(
                         ui,
                         "Exposure adjustment",
@@ -354,7 +367,7 @@ pub fn panel(
                     changed |= toggle_row(ui, "Render particles", &mut params.render_particles);
                 }
                 _ => {
-                    section(ui, "Render Settings", "◇ the volume look");
+                    section(ui, "Render Settings", "the volume look");
                     changed |= num_row(
                         ui,
                         "Exposure adjustment",

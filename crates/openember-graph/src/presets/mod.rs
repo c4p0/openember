@@ -29,6 +29,7 @@ mod library_twin;
 mod library_volume;
 mod look;
 mod plume;
+mod samples;
 mod shapes;
 
 use crate::pin::{Pin, PinKind};
@@ -77,6 +78,7 @@ pub use library_twin::{twin_colliders_document, twin_wind_document};
 pub use library_volume::thin_haze_document;
 pub use look::{LOOK_PRESET_NAMES, look_fire_document, look_fire_legacy_document, look_preset};
 pub use plume::{plume_document, plume_graph, plume_sim};
+pub use samples::{SAMPLE_SCENES, SampleScene, sample, sample_document};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.

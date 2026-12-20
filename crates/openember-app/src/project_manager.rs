@@ -2,7 +2,7 @@
 //!
 //! It reads the recent store, marks a file that is gone, and asks before it
 //! removes one. The cards use the same frame as the library card, so the window
-//! has the Meridian look without a second card style.
+//! has the Primer look without a second card style.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -329,10 +329,14 @@ fn card(
                     if ui.small_button("Remove").clicked() {
                         delete = true;
                     }
-                } else if ui
-                    .small_button("✕")
-                    .on_hover_text("remove from the list")
-                    .clicked()
+                } else if openember_ui::icons::small_icon_button(
+                    ui,
+                    "x",
+                    12.0,
+                    theme::muted(),
+                    "remove from the list",
+                )
+                .clicked()
                 {
                     delete = true;
                 }

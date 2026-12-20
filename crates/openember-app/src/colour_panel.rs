@@ -241,10 +241,14 @@ fn stop_rows(ui: &mut Ui, id: NodeId, params: &mut ColourRampParams) -> bool {
             ui.add_space(theme::SPACE_8);
             changed |= ui.color_edit_button_rgb(&mut stop.color).changed();
             if count > 2
-                && ui
-                    .small_button("×")
-                    .on_hover_text("Remove this stop")
-                    .clicked()
+                && openember_ui::icons::small_icon_button(
+                    ui,
+                    "trash",
+                    12.0,
+                    theme::muted(),
+                    "Remove this stop",
+                )
+                .clicked()
             {
                 remove = Some(index);
             }

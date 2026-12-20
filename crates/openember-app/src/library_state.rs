@@ -33,6 +33,8 @@ pub struct LibraryState {
     pub worker: Option<Worker>,
     /// Id of the preset that is open now.
     pub open_preset: Option<String>,
+    /// File name of the sample scene that is open now.
+    pub open_sample: Option<String>,
     /// The save-as-preset dialog.
     pub save: SaveDialog,
     /// A short note under the toolbar.
@@ -61,6 +63,7 @@ impl Default for LibraryState {
             requested: HashSet::new(),
             worker: None,
             open_preset: None,
+            open_sample: None,
             save: SaveDialog::default(),
             message: None,
         }
@@ -71,6 +74,11 @@ impl LibraryState {
     /// The presets that pass the current filter, in the chosen order.
     pub fn presets(&self) -> Vec<PresetInfo> {
         self.library.filtered(&self.filter)
+    }
+
+    /// Folder that holds the shipped sample scenes.
+    pub fn samples_folder() -> PathBuf {
+        crate::mesh_root::repo_root().join("assets/samples")
     }
 
     /// Reads the folder again, after a save or an outside change.
@@ -183,6 +191,27 @@ impl LibraryState {
             for (key, document) in jobs {
                 worker.queue(key, document);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sample_folder_holds_every_shipped_scene() {
+        let folder = LibraryState::samples_folder();
+        assert!(folder.is_dir(), "{} is missing", folder.display());
+        for sample in &openember_graph::presets::SAMPLE_SCENES {
+            let path = folder.join(sample.file);
+            assert!(path.is_file(), "{} is missing", path.display());
+            let project = openember_graph::Project::load(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", sample.file));
+            assert_eq!(
+                project.document.name,
+                sample.file.trim_end_matches(".ember")
+            );
         }
     }
 }

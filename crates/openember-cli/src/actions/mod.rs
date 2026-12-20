@@ -4,6 +4,7 @@
 //! `bench` and `doctor`. They share the small helpers below.
 
 mod bench;
+mod blender;
 mod doctor;
 mod export;
 mod presets;
@@ -42,6 +43,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "export flipbook" => export::export_flipbook(parsed),
         "render still" => render::render_still(parsed),
         "render" => render_farm::render_farm(parsed),
+        "blender" => blender::blender(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),

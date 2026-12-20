@@ -38,13 +38,13 @@ impl Override {
         }
     }
 
-    /// The mark on the row: one glyph per state, so the three are easy to tell
-    /// apart at a glance.
-    pub fn glyph(self) -> &'static str {
+    /// The Octicon drawn on the row: one icon per state, so the three are
+    /// easy to tell apart at a glance.
+    pub fn icon_name(self) -> &'static str {
         match self {
-            Self::None => "·",
-            Self::Timeline => "◆",
-            Self::Pinned => "▮",
+            Self::None => "circle",
+            Self::Timeline => "diamond",
+            Self::Pinned => "pin",
         }
     }
 
@@ -240,35 +240,25 @@ pub fn chip(ui: &mut Ui, label: &str) {
         Override::Timeline => theme::accent(),
         Override::Pinned => theme::notice(),
     };
-    let text = RichText::new(state.glyph())
-        .size(theme::FONT_SMALL)
-        .color(colour);
-    if ui
-        .add(
-            egui::Button::new(text)
-                .frame(false)
-                .min_size(egui::vec2(14.0, 18.0)),
-        )
-        .on_hover_text(format!(
-            "{}: click for {}",
-            state.label(),
-            state.next().label()
-        ))
-        .clicked()
+    if crate::icons::small_icon_button(
+        ui,
+        state.icon_name(),
+        12.0,
+        colour,
+        &format!("{}: click for {}", state.label(), state.next().label()),
+    )
+    .clicked()
     {
         note(ui, label, RowAction::Cycle);
     }
     // The menu of the row: back to the default, or a new value in its range.
-    let menu = RichText::new("⋮")
-        .size(theme::FONT_SMALL)
-        .color(theme::faint());
-    let response = ui
-        .add(
-            egui::Button::new(menu)
-                .frame(false)
-                .min_size(egui::vec2(12.0, 18.0)),
-        )
-        .on_hover_text("reset this row, or randomize it inside its range");
+    let response = crate::icons::small_icon_button(
+        ui,
+        "kebab-horizontal",
+        12.0,
+        theme::faint(),
+        "reset this row, or randomize it inside its range",
+    );
     response.context_menu(|ui| {
         ui.label(
             RichText::new(format!("{}: {}", label, state.label()))
@@ -311,10 +301,10 @@ mod tests {
     fn the_three_states_read_apart() {
         let labels: Vec<&str> = Override::ALL.iter().map(|s| s.label()).collect();
         assert_eq!(labels, ["None", "Timeline", "Pinned"]);
-        let glyphs: Vec<&str> = Override::ALL.iter().map(|s| s.glyph()).collect();
-        for (index, glyph) in glyphs.iter().enumerate() {
-            assert!(!glyph.is_empty());
-            assert!(!glyphs[..index].contains(glyph), "{glyph} is used twice");
+        let icons: Vec<&str> = Override::ALL.iter().map(|s| s.icon_name()).collect();
+        for (index, icon) in icons.iter().enumerate() {
+            assert!(crate::icons::has(icon), "{icon} is not an octicon");
+            assert!(!icons[..index].contains(icon), "{icon} is used twice");
         }
     }
 

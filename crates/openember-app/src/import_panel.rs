@@ -20,7 +20,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
 
     match tab {
         0 => {
-            section(ui, "Asset", "◇ a mesh and a volume read from disk");
+            section(ui, "Asset", "a mesh and a volume read from disk");
             if params.use_mesh {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -69,7 +69,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             });
         }
         2 => {
-            section(ui, "Transform", "◇ scale and offset of the imported data");
+            section(ui, "Transform", "scale and offset of the imported data");
             if params.use_mesh {
                 changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
                 for axis in 0..3 {
@@ -102,11 +102,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
         }
         4 => {
-            section(
-                ui,
-                "Simulation",
-                "◇ mesh use, sampling and volume threshold",
-            );
+            section(ui, "Simulation", "mesh use, sampling and volume threshold");
             if params.use_mesh {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -170,7 +166,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
         }
         6 => {
-            section(ui, "Control", "◇ which imported assets take part");
+            section(ui, "Control", "which imported assets take part");
             ui.horizontal(|ui| {
                 changed |= ui.checkbox(&mut params.use_mesh, "Mesh").changed();
                 changed |= ui.checkbox(&mut params.use_volume, "Volume").changed();
@@ -183,7 +179,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 5 => "Rendering",
                 _ => "Mask",
             };
-            section(ui, name, "◇ import tab");
+            section(ui, name, "import tab");
             ui.label(
                 RichText::new(format!(
                     "No {name} controls are wired for the Import node in this build."

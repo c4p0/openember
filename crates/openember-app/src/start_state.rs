@@ -35,10 +35,14 @@ pub(crate) fn card(
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("OpenEmber").size(theme::FONT_LABEL));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .small_button("✕")
-                            .on_hover_text("put the card away")
-                            .clicked()
+                        if openember_ui::icons::small_icon_button(
+                            ui,
+                            "x",
+                            12.0,
+                            theme::muted(),
+                            "put the card away",
+                        )
+                        .clicked()
                         {
                             *dismissed = true;
                         }

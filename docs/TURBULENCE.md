@@ -1,0 +1,66 @@
+# Turbulence presets and the noise library
+
+OpenEmber ships nine named turbulence profiles in
+`crates/openember-graph/src/turbulence.rs`. Each profile writes real solver
+fields — no row is stored without a consumer. Pick a profile in the node
+details panel and the graph takes its shape at once.
+
+## Where to find it
+
+- **Simulation node → Shredding tab.** The **Turbulence library** dropdown
+  sits above the Turbulence row. A pick writes the Simulation node's
+  `turbulence`, `vorticity_confinement`, `confinement`, `wind`,
+  `velocity_damping`, `subgrid_strength`, `subgrid_scale` and
+  `turbulence_seed`, and also writes every Turbulence Force node wired into
+  the graph.
+- **Force node (mode Turbulence) → General tab.** The same dropdown sits at
+  the top. A pick writes the Simulation node too, so the solver noise and the
+  force noise move together.
+
+The force nodes keep their box, position and channel mask, so a mask stays in
+force after a library pick. Other Force modes (wind, vortex, drag and so on)
+are left alone. The selected profile name is remembered in the window while
+the app runs; every applied value saves in `.ember` through the node
+parameters, and Undo steps back over a pick on the Simulation node.
+
+## The profiles
+
+| Id | Name | Motion | Turbulence | Vorticity | Confinement | Wind (m/s) | Force strength | Noise scale (m) | Speed | Octaves |
+| --- | --- | --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| `calm` | Calm | Still air with the faintest drift | 0.12 | 0.6 | 0.2 | (0, 0, 0) | 0.2 | 0.55 | 0.25 | 1 |
+| `wispy_smoke` | Wispy Smoke | Thin curling threads that fold and fade | 0.55 | 1.6 | 0.6 | (0.15, 0.05, 0) | 0.9 | 0.42 | 0.55 | 2 |
+| `billowing_fire` | Billowing Fire | Fat rolling billows with a hot core | 1.4 | 2.4 | 1.0 | (0, 0, 0) | 2.0 | 0.38 | 0.8 | 2 |
+| `rolling_plume` | Rolling Plume | Large slow sideways lobes | 1.05 | 2.0 | 1.2 | (0.45, 0.1, 0) | 1.5 | 0.50 | 0.45 | 2 |
+| `chimney_draft` | Chimney Draft | Steady rising column with light cross wind | 0.85 | 1.2 | 0.5 | (0.5, 0.35, 0) | 1.1 | 0.62 | 0.6 | 2 |
+| `storm_gust` | Storm Gust | Hard side wind with sharp eddies and heavy drag | 2.6 | 2.8 | 1.4 | (2.4, 0.2, -0.6) | 3.2 | 0.30 | 1.6 | 3 |
+| `vortex_twist` | Vortex Twist | Tight spin around the vertical axis | 1.8 | 3.6 | 2.0 | (0, 0.2, 0) | 2.2 | 0.34 | 1.0 | 2 |
+| `ember_storm` | Ember Storm | Fast fine detail and high vorticity | 3.4 | 4.2 | 1.8 | (-0.8, 0.6, 0.9) | 4.5 | 0.24 | 2.2 | 4 |
+| `dense_fog_drift` | Dense Fog Drift | Low heavy fog that creeps along the floor | 0.38 | 0.9 | 0.3 | (0.35, -0.05, 0.2) | 0.7 | 0.78 | 0.3 | 2 |
+
+Two more fields differ per profile and are written too: `velocity_damping`
+(0.35 for Dense Fog Drift down to 0 for the fire presets),
+`subgrid_strength`/`subgrid_scale` (up to 0.5 at 0.9 cells for Ember Storm)
+and the force box `falloff` (0.3 to 0.7).
+
+The seed rule is fixed: `turbulence_seed = 2654435769 XOR seed_offset`, with a
+different offset per profile, so the same profile always gives the same field
+and two profiles never share a noise pattern.
+
+## API
+
+```rust
+use openember_graph::turbulence::{TURBULENCE_PRESETS, apply_to_graph, by_id};
+
+let preset = by_id("billowing_fire").expect("known preset");
+let changed = apply_to_graph(&mut document.graph, preset);
+```
+
+- `by_id(id)` and `by_name(title)` look a profile up.
+- `apply_to_simulation(preset, &mut SimulationParams)` writes the solver rows.
+- `apply_to_force(preset, &mut ForceParams)` writes the Turbulence Force rows.
+- `apply_to_graph(&mut Graph, preset)` writes the Simulation node and every
+  Turbulence Force node in one call and returns true when anything matched.
+
+The profiles are covered by `cargo test -p openember-graph --lib turbulence`
+(unique ids and names, safe ranges, apply stability, force box and mask kept,
+graph apply touches only Simulation and Turbulence forces).

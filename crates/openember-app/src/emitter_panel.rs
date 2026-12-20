@@ -21,7 +21,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Activity", "◇ when the emitter fires");
+            section(ui, "Activity", "when the emitter fires");
             changed |= row(ui, "Start (s)", &mut params.start_time, 0.01, 0.0..=30.0);
             let mut hold = params.duration.is_none();
             if ui.checkbox(&mut hold, "Fires for the whole run").changed() {
@@ -33,7 +33,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
         }
         1 => {
-            section(ui, "Transform", "◇ where the emitter shape sits in the box");
+            section(ui, "Transform", "where the emitter shape sits in the box");
             for axis in 0..3 {
                 changed |= row(
                     ui,
@@ -55,13 +55,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             changed |= row(ui, "Scale", &mut params.shape.scale, 0.01, 0.01..=10.0);
         }
         2 => {
-            section(ui, "Emission", "◇ the source of fuel and heat");
+            section(ui, "Emission", "the source of fuel and heat");
             changed |= row(ui, "Fuel, Smoke Rate", &mut params.rate, 0.01, 0.0..=20.0);
             changed |= row(ui, "Fuel", &mut params.fuel, 0.05, 0.0..=40.0);
             changed |= row(ui, "Temperature", &mut params.temperature, 0.05, 0.0..=20.0);
         }
         3 => {
-            section(ui, "Pressure", "◇ pressure rows");
+            section(ui, "Pressure", "pressure rows");
             ui.label(
                 RichText::new("This emitter has no separate pressure control in this build.")
                     .size(theme::FONT_SMALL)
@@ -69,7 +69,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             );
         }
         4 => {
-            section(ui, "Forces", "◇ the push on each new cell");
+            section(ui, "Forces", "the push on each new cell");
             changed |= row(
                 ui,
                 "Velocity transfer",
@@ -88,7 +88,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
         }
         _ => {
-            section(ui, "Visuals", "◇ the region the emitter fills");
+            section(ui, "Visuals", "the region the emitter fills");
             changed |= mask_rows(ui, params);
         }
     }

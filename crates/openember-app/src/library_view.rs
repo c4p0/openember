@@ -4,7 +4,9 @@ use egui::{RichText, Stroke, Ui};
 use openember_library::{Kind, Sort};
 use openember_ui::theme;
 
-use crate::library_card::{CARD_GAP, CARD_HEIGHT, CARD_WIDTH, CardAction, card};
+use crate::library_card::{
+    CARD_GAP, CARD_HEIGHT, CARD_WIDTH, CardAction, SAMPLE_CARD_HEIGHT, card, sample_card,
+};
 
 /// Whole rows the window shows before it scrolls.
 const GRID_ROWS: f32 = 2.0;
@@ -23,6 +25,8 @@ fn chrome_height() -> f32 {
         + theme::CHIP_ROW_HEIGHT * theme::CHIP_ROWS
         + theme::SPACE_40
         + theme::SPACE_24
+        + theme::SPACE_32
+        + SAMPLE_CARD_HEIGHT
         + theme::SPACE_32
 }
 use crate::library_state::LibraryState;
@@ -52,6 +56,7 @@ pub fn window(ui: &mut Ui, state: &mut LibraryState) -> Vec<CardAction> {
         .default_pos(egui::pos2(150.0, 38.0))
         .show(ui.ctx(), |ui| {
             toolbar(ui, state);
+            samples(ui, state, &mut actions);
             recents(ui, state, &mut actions);
             ui.separator();
             // Show the largest number of whole rows that fits, and scroll for
@@ -162,6 +167,29 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
                     .size(theme::FONT_SMALL)
                     .color(theme::muted()),
             );
+        }
+    });
+}
+
+/// The shipped sample scenes: complete projects a new user can open in one
+/// click. One compact card each, in the same card style as the preset grid.
+fn samples(ui: &mut Ui, state: &mut LibraryState, actions: &mut Vec<CardAction>) {
+    use openember_graph::presets::SAMPLE_SCENES;
+    ui.label(
+        RichText::new("Sample scenes")
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+    );
+    let folder = LibraryState::samples_folder();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(CARD_GAP, theme::SPACE_8);
+        for sample in &SAMPLE_SCENES {
+            let path = folder.join(sample.file);
+            let is_open = state.open_sample.as_deref() == Some(sample.file);
+            if let Some(action) = sample_card(ui, sample, &path, is_open) {
+                state.open_sample = Some(sample.file.to_string());
+                actions.push(action);
+            }
         }
     });
 }

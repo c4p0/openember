@@ -3,6 +3,57 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-20 — OpenEmber 0.24.0 release (Primer interface, undo history, Blender bridge, noise library, samples)
+
+### Done
+
+- **GitHub Primer interface.** Ported `@primer/primitives` light and dark
+  colour roles, 4 px spacing, type scale, radii, control heights and shadows
+  into `crates/openember-ui/src/primer.rs`; rebuilt the egui styles in
+  `theme_style.rs` (`primer_dark`, `primer_light`) and the shared widgets in
+  `theme.rs`. Primer is the default theme.
+- **Real Octicons.** 76 `@primer/octicons` v19.11.0 SVG paths in
+  `icons_data.rs`, parsed and rasterised to egui textures by `icons.rs` (curves
+  and arcs flattened, non-zero winding, anti-aliased). Every typed glyph icon in
+  the app panels, override chips, menus and window buttons is replaced; no
+  emoji or icon font.
+- **Light/dark toggle.** Sun/moon Octicon button in the top bar and a File menu
+  row switch the full Primer light and dark styles; `OPENEMBER_LIGHT=1` still
+  selects light at start.
+- **Undo history in `.ember`.** `ProjectHistory { undo, redo }` in project
+  format version 5, trimmed to `undo_depth` (max 500), restored on open and
+  cleared when a different document opens; v4 files load with empty history.
+- **Blender bridge.** New `blender` command in the shared command table (CLI
+  and MCP) writes VDB frames, `openember_to_blender.py` (standard library only,
+  imports the VDB sequence, Principled Volume material, frame range/fps, Cycles,
+  AgX, 3/4 camera) and `blender_bridge.json`. `docs/BLENDER-BRIDGE.md` and
+  `crates/openember-cli/tests/blender.rs` (3 tests, including `py_compile`).
+- **Turbulence library.** Nine profiles in openember-graph `turbulence.rs`
+  write real Simulation and Turbulence Force fields; dropdowns on Simulation →
+  Shredding and Turbulence Force → General. `docs/TURBULENCE.md`.
+- **Sample scenes.** Five `.ember` projects in `assets/samples/` plus Library
+  window cards (`Sample scenes` row); `crates/openember-graph/tests/samples.rs`
+  checks load, camera, frame range, keys and compile. `assets/samples/README.md`.
+- **Docs and release.** README, ROADMAP, CHANGELOG, FORMATS, AI, REPO-MAP and
+  `docs/releases/v0.24.0.md` updated; workspace version `0.24.0`;
+  `release.yml` now also produces the source archive and `SHA256SUMS`;
+  `showcase.yml` added.
+
+### Tests
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- Non-GPU suite (`TMPDIR=/tmp/oe-test OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test --all-targets -- --test-threads=1`): 933 passed, 0 failed, 2 ignored in 147 suites, run on the final 0.24.0 code.
+- `openember-ui` tests: 39 passed (token values, Primer dark/light styles, light/dark accessor switch, Octicon tessellation).
+
+### Notes
+
+- No hardware GPU was tested; GPU work stays on software Vulkan (lavapipe).
+- The rendered look of the new Primer theme was not viewed in a window or
+  screenshot here; the theme is checked by token, style and accessor tests.
+- The generated Blender script passed `python3 -m py_compile`; Blender itself
+  is not installed here, so it was not run inside Blender.
+
 ## 2026-12-17 — OpenEmber 0.23.0 release (look polish)
 
 ### Done

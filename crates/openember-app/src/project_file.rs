@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use openember_graph::{Project, ProjectExport, ProjectRender};
+use openember_graph::{Project, ProjectExport, ProjectHistory, ProjectRender};
 use openember_io::export::{ExportSettings, Format};
 use openember_render::Pass;
 
@@ -17,6 +17,8 @@ use crate::pass_kind::{self, PassKind};
 impl State {
     /// The project the window would save, ready to write.
     pub(crate) fn project(&self) -> Project {
+        let preferences = self.library.settings.preferences.normalized();
+        let (undo, redo) = self.canvas.history();
         Project {
             document: self.document.clone(),
             render: ProjectRender {
@@ -28,7 +30,8 @@ impl State {
             },
             export: export_to_file(self.export.settings()),
             keymap: self.keys.to_map(),
-            preferences: self.library.settings.preferences.clone(),
+            history: ProjectHistory { undo, redo }.trimmed(preferences.undo_depth as usize),
+            preferences,
             ..Project::default()
         }
     }
@@ -71,6 +74,11 @@ impl State {
         self.library.settings.preferences = project.preferences.normalized();
         self.library.save_settings();
         self.apply_preferences();
+        // The history comes back after the preferences set the undo depth.
+        // `open_document` cleared the old history, so nothing leaks across
+        // projects.
+        self.canvas
+            .set_history(project.history.undo.clone(), project.history.redo.clone());
         self.document_path = Some(path.clone());
         let variations = self.document.variations.len();
         Ok(format!(

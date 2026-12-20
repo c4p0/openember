@@ -111,14 +111,31 @@ fn main() -> ExitCode {
         println!("openember {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    if args.first().map(String::as_str) == Some("render") {
+    // The app binary also forwards every headless CLI command, so one binary
+    // is enough for the window, the render farm and the Blender bridge.
+    const CLI_COMMANDS: [&str; 11] = [
+        "blender",
+        "doctor",
+        "new",
+        "run",
+        "step",
+        "set",
+        "export",
+        "render",
+        "params",
+        "preset",
+        "benchmark",
+    ];
+    if let Some(first) = args.first().map(String::as_str)
+        && CLI_COMMANDS.contains(&first)
+    {
         return match openember_cli::execute(&args) {
             Ok(output) => {
                 let want_json = args.iter().any(|arg| arg == "--json");
                 if want_json {
                     let mut object = serde_json::Map::new();
                     object.insert("version".to_owned(), serde_json::json!(1));
-                    object.insert("command".to_owned(), serde_json::json!("render"));
+                    object.insert("command".to_owned(), serde_json::json!(first));
                     object.insert("ok".to_owned(), serde_json::json!(true));
                     if let serde_json::Value::Object(fields) = output.value {
                         object.extend(fields);

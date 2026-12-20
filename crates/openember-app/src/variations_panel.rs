@@ -165,10 +165,19 @@ impl VariationsPanel {
                                         .speed(0.01),
                                 )
                                 .changed();
-                            if ui
-                                .add_enabled(!running, egui::Button::new("✕"))
-                                .on_hover_text("remove this variation")
-                                .clicked()
+                            if openember_ui::icons::small_icon_button(
+                                ui,
+                                "trash",
+                                12.0,
+                                if running {
+                                    theme::faint()
+                                } else {
+                                    theme::muted()
+                                },
+                                "remove this variation",
+                            )
+                            .clicked()
+                                && !running
                             {
                                 remove = Some(index);
                             }

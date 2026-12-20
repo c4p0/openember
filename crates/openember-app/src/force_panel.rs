@@ -18,39 +18,54 @@ pub(crate) fn force_panel(
     frame: u32,
     tab: usize,
 ) -> bool {
+    // The turbulence library sits above the turbulence rows and writes the
+    // whole graph (Simulation plus every Turbulence force), so it draws before
+    // the node is borrowed.
+    let is_turbulence_tab = tab == 0
+        && graph.node(id).is_some_and(|node| {
+            matches!(
+                &node.kind,
+                NodeKind::Force(params) if params.kind == ForceKind::Turbulence
+            )
+        });
+    let library_changed = if is_turbulence_tab {
+        turbulence_library(ui, graph, id, "force")
+    } else {
+        false
+    };
     let Some(node) = graph.node_mut(id) else {
-        return false;
+        return library_changed;
     };
     let NodeKind::Force(params) = &mut node.kind else {
-        return false;
+        return library_changed;
     };
     let mut changed = false;
     if params.kind == ForceKind::Vorticles {
         match tab {
             0 => {
-                section(ui, "Main", "◇ vorticle count and seed");
+                section(ui, "Main", "vorticle count and seed");
                 changed |= kind_row(ui, id, params);
                 changed |= count(ui, "Vorticles count", &mut params.vorticles);
                 changed |= count(ui, "Vorticles seed", &mut params.seed);
             }
             1 => {
-                section(ui, "Transform", "◇ scale of the force box");
+                section(ui, "Transform", "scale of the force box");
                 changed |= axes(ui, "Scale", &mut params.size);
             }
             2 => {
-                section(ui, "Position", "◇ centre of the force box");
+                section(ui, "Position", "centre of the force box");
                 changed |= axes(ui, "Position", &mut params.position);
             }
             3 => {
-                section(ui, "Orientation", "◇ turn of the force box");
+                section(ui, "Orientation", "turn of the force box");
                 changed |= axes(ui, "Rotation", &mut params.rotation);
             }
             4 => {
-                section(ui, "Life", "◇ vorticle spin");
+                section(ui, "Life", "vorticle spin");
                 changed |= number(ui, "Spin", &mut params.spin);
             }
             5 => {
-                section(ui, "Force", "◇ strength, falloff and mask");
+                section(ui, "Force", "strength, falloff and mask");
                 changed |= number(ui, "Strength", &mut params.strength);
                 changed |= falloff_rows(ui, id, params);
                 changed |= mask_rows(ui, params);
@@ -59,14 +74,14 @@ pub(crate) fn force_panel(
                 }
             }
             _ => {
-                section(ui, "Size", "◇ vorticle radius");
+                section(ui, "Size", "vorticle radius");
                 changed |= number(ui, "Size", &mut params.vorticle_size);
             }
         }
         return changed;
     }
     if tab == 1 {
-        section(ui, "Transform", "◇ where the force sits in the box");
+        section(ui, "Transform", "where the force sits in the box");
         changed |= axes(ui, "Position", &mut params.position);
         changed |= axes(ui, "Rotation", &mut params.rotation);
         changed |= axes(ui, "Scale", &mut params.size);
@@ -75,7 +90,7 @@ pub(crate) fn force_panel(
     if params.kind == ForceKind::Line {
         match tab {
             0 => {
-                section(ui, "General", "◇ direction, length and strength");
+                section(ui, "General", "direction, length and strength");
                 changed |= kind_row(ui, id, params);
                 changed |= axes(ui, "Direction", &mut params.direction);
                 changed |= number(ui, "Segment length", &mut params.length);
@@ -86,17 +101,17 @@ pub(crate) fn force_panel(
                 }
             }
             2 => {
-                section(ui, "Chaos", "◇ falloff of the line force");
+                section(ui, "Chaos", "falloff of the line force");
                 changed |= falloff_rows(ui, id, params);
             }
             _ => {
-                section(ui, "Masking", "◇ channels the force may touch");
+                section(ui, "Masking", "channels the force may touch");
                 changed |= mask_rows(ui, params);
             }
         }
         return changed;
     }
-    section(ui, "General", "◇ the force and its region");
+    section(ui, "General", "the force and its region");
     changed |= kind_row(ui, id, params);
     match params.kind {
         ForceKind::Wind => {
@@ -113,6 +128,7 @@ pub(crate) fn force_panel(
             changed |= number(ui, "Strength", &mut params.strength);
         }
         ForceKind::Turbulence => {
+            changed |= library_changed;
             changed |= number(ui, "Strength", &mut params.strength);
             changed |= number(ui, "Scale", &mut params.scale);
             changed |= number(ui, "Animation speed", &mut params.speed);
@@ -144,6 +160,62 @@ pub(crate) fn force_panel(
     if crate::keyed_params::force_key_rows(ui, timeline, frame, params) {
         changed = true;
     }
+    changed
+}
+
+/// The turbulence and noise library: one dropdown of named profiles. A pick
+/// writes the profile onto the Simulation node and every Turbulence force.
+/// Returns true when a profile was applied this frame.
+pub(crate) fn turbulence_library(
+    ui: &mut Ui,
+    graph: &mut Graph,
+    node_id: NodeId,
+    salt: &str,
+) -> bool {
+    use openember_graph::turbulence::{self, TURBULENCE_PRESETS};
+    let key = ui.make_persistent_id(("turbulence_library", salt, node_id.to_string()));
+    let mut picked: Option<&'static str> = ui.data(|data| data.get_temp::<&'static str>(key));
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Turbulence library")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        let selected = picked
+            .and_then(turbulence::by_id)
+            .map(|preset| preset.name)
+            .unwrap_or("Choose a preset");
+        egui::ComboBox::from_id_salt(("turbulence_library_pick", salt, node_id.to_string()))
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                for preset in &TURBULENCE_PRESETS {
+                    let active = picked == Some(preset.id);
+                    if ui
+                        .selectable_label(active, preset.name)
+                        .on_hover_text(preset.description)
+                        .clicked()
+                        && turbulence::apply_to_graph(graph, preset)
+                    {
+                        picked = Some(preset.id);
+                        changed = true;
+                    }
+                }
+            });
+    });
+    if let Some(preset) = picked.and_then(turbulence::by_id) {
+        ui.label(
+            RichText::new(preset.description)
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+        );
+        ui.label(
+            RichText::new(preset.tags.join(" · "))
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+        );
+    }
+    ui.data_mut(|data| data.insert_temp(key, picked));
     changed
 }
 

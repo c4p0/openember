@@ -543,10 +543,13 @@ mod tests {
     fn the_three_states_are_easy_to_tell_apart() {
         let labels: Vec<&str> = Override::ALL.iter().map(|state| state.label()).collect();
         assert_eq!(labels, ["None", "Timeline", "Pinned"]);
-        let glyphs: Vec<&str> = Override::ALL.iter().map(|state| state.glyph()).collect();
-        for (index, glyph) in glyphs.iter().enumerate() {
-            assert!(!glyph.is_empty());
-            assert!(!glyphs[..index].contains(glyph), "{glyph} is used twice");
+        let icons: Vec<&str> = Override::ALL
+            .iter()
+            .map(|state| state.icon_name())
+            .collect();
+        for (index, icon) in icons.iter().enumerate() {
+            assert!(openember_ui::icons::has(icon), "{icon} is not an octicon");
+            assert!(!icons[..index].contains(icon), "{icon} is used twice");
         }
         for state in Override::ALL {
             assert_eq!(Override::from_index(state.index()), state);
