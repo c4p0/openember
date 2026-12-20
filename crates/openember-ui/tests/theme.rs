@@ -7,7 +7,13 @@ use openember_ui::primer::{
     LINE_STRONG, MUTED, NOTICE, ON_BRAND, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_PANEL, SPACE_4,
     SPACE_8, SPACE_12, SPACE_16, SPACE_20, SPACE_24, SPACE_32, SURFACE, SURFACE_2, SURFACE_3, TEXT,
 };
+use std::sync::Mutex;
+
 use openember_ui::theme::{self, Theme};
+
+/// The light switch is one process-wide flag, so the tests that flip it take
+/// turns instead of racing each other.
+static LIGHT_SWITCH: Mutex<()> = Mutex::new(());
 use openember_ui::theme_style::{legacy, meridian_dark, primer_dark, primer_light, spectrum_dark};
 
 #[test]
@@ -154,6 +160,7 @@ fn the_four_themes_differ_in_background_and_text() {
 
 #[test]
 fn a_node_is_surface_2_with_a_hairline_and_an_accent_when_selected() {
+    let _guard = LIGHT_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     theme::set_light_mode(false);
     let (fill, stroke) = theme::node_colors(false);
     assert_eq!(fill, SURFACE_2);
@@ -169,6 +176,7 @@ fn a_node_is_surface_2_with_a_hairline_and_an_accent_when_selected() {
 
 #[test]
 fn the_light_and_dark_accessors_follow_the_switch() {
+    let _guard = LIGHT_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     theme::set_light_mode(false);
     assert_eq!(theme::bg(), primer::dark::CANVAS_INSET);
     assert_eq!(theme::text(), primer::dark::FG_DEFAULT);
