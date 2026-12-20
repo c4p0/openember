@@ -38,6 +38,11 @@ entries unchanged.
   `docs/releases/v0.24.0.md` updated; workspace version `0.24.0`;
   `release.yml` now also produces the source archive and `SHA256SUMS`;
   `showcase.yml` added.
+- **Release.** Tag `v0.24.0` and `main` pushed; CI, Showcase and Release
+  workflows green on 3 systems; release assets attached (Linux 10614776 B,
+  macOS 7988358 B, Windows 8716465 B, source 75703466 B) with their `.sha256`
+  files and `SHA256SUMS`. A macOS CI race in the two light-switch theme tests
+  was fixed with a test mutex and the tag was moved to the fixed commit.
 
 ### Tests
 
