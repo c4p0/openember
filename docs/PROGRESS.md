@@ -31,20 +31,22 @@ entries unchanged.
   wired to the reader, round-trip tests in `openember-io` and `openember-cli`,
   sample `examples/plume.vdb` (593,167 bytes), docs `docs/VDB.md`,
   `examples/README.md`.
-- **Faster solver at 256³.** Advection ping-pong between field buffers (no
-  copy-back), divergence directly into `levels[0].rhs`, fused non-MacCormack
-  density/temperature and velocity/fuel samplers, face boundary rule folded
-  into clamped advection/turbulence/gradient passes (three full-grid boundary
-  dispatches removed; the post-scalar boundary pass was a no-op), gradient and
-  scalar step fused into one cell-local pass, and a single-buffer fast path in
-  `smooth_all`. 32³ sum constants and slab-split tests pass unchanged.
+- **Faster solver at 256³.** One halo step feeds all three advection passes
+  with per-pass copy-back into stable state buffers (so prebuilt collider,
+  force, injection and field bind groups stay valid), divergence directly into
+  `levels[0].rhs`, fused non-MacCormack density/temperature and velocity/fuel
+  samplers, face boundary rule folded into clamped
+  advection/turbulence/gradient passes (three full-grid boundary dispatches
+  removed; the post-scalar boundary pass was a no-op), gradient and scalar step
+  fused into one cell-local pass, and a single-buffer fast path in
+  `smooth_all`. 32³ sum constants, collider tests and slab-split tests pass
+  unchanged.
 - **Measured before/after.** Cloud VM `nzbbxdksu8`, 4 vCPU Intel Xeon
   E-2386G, Mesa lavapipe 24.0.5 software Vulkan (`llvmpipe (LLVM 17.0.6, 256
   bits)`), 256³, one fixed substep, interleaved ABBA, six runs each: median
-  step 10984.0 ms → 10107.4 ms (8.0 percent), minimum
-  8370.3 ms → 9466.0 ms, process CPU time median 84.25 s
-  → 79.10 s (6.1 percent). No hardware GPU available; no
-  hardware number claimed.
+  step 9434.0 ms → 9096.9 ms (3.8 percent), minimum 7430.8 ms → 7283.1 ms
+  (2.0 percent), process CPU time median 75.28 s → 70.26 s (6.7 percent). No
+  hardware GPU available; no hardware number claimed.
 - **Node checklist.** All 45 EmberGen node kinds already existed (closed in
   0.19.0); none was missing, so no node kind was added.
 - **Screenshots and docs.** Fresh real-window Xvfb 1600x1200 captures

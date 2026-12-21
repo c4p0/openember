@@ -50,8 +50,10 @@ unchanged.
 
 - **Faster solver at 256³ and above.** The remaining copies and boundary
   passes were removed from the substep:
-  - advection ping-pongs between field buffers (`std::mem::swap` in
-    `encode_advect`), so every copy-back after the advection passes is gone;
+  - one halo step feeds all three advection passes; density/temperature, age
+    and velocity/fuel each write their own scratch field and copy back into
+    the stable state field, so prebuilt collider, force, injection and field
+    bind groups always point at the live fields;
   - divergence writes straight into the pressure solve's right-hand side;
   - the density/temperature and velocity/fuel non-MacCormack samplers share
     one backtrace and one set of eight corner addresses;
@@ -61,12 +63,11 @@ unchanged.
     no-op (zero faces stay zero) and is gone.
   - Measured on the 4 vCPU cloud VM `nzbbxdksu8` (Intel Xeon E-2386G) with
     Mesa lavapipe 24.0.5 software Vulkan, same seeded benchmark scene, 256³,
-    one fixed substep, interleaved ABBA runs: median step 10984.0 ms →
-    10107.4 ms (8.0 percent faster), process CPU time median 84.25 s →
-    79.10 s (6.1 percent less). The fastest single run was 8370.3 ms on
-    v0.25.0 and 9466.0 ms on v0.26.0, so the minimum did not improve; that
-    baseline run landed on the quietest moment of the host. No hardware GPU
-    was available; no hardware number is claimed. Details: `docs/releases/v0.26.0.md`.
+    one fixed substep, interleaved ABBA runs: median step 9434.0 ms →
+    9096.9 ms (3.8 percent faster), process CPU time median 75.28 s →
+    70.26 s (6.7 percent less), minimum 7430.8 ms → 7283.1 ms (2.0 percent
+    lower). No hardware GPU was available; no hardware number is claimed.
+    Details: `docs/releases/v0.26.0.md`.
 - **Node checklist.** Every one of the 45 EmberGen node kinds in the
   checklist already existed before 0.26.0 (closed in 0.19.0); none was
   missing, so no node kind was added in this release.

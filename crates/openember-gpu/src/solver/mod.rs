@@ -1819,11 +1819,13 @@ impl GpuSolver {
     /// Each slab is advected with its own uniform, its own bind groups and the
     /// two halo planes it reads across a seam, so a field cut into slabs is
     /// advected slab by slab instead of as one buffer.
-    fn encode_advect(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        // Every output lands in its own scratch field, then the state and the
-        // scratch swap: the next substep reads the new state and writes the
-        // old buffers. No field is copied back after its pass. All three
-        // passes run before the swap, so each reads the old state of the step.
+    fn encode_advect(&self, encoder: &mut wgpu::CommandEncoder) {
+        // Every output lands in its own scratch field, then copies into the
+        // stable state field. The state buffers keep their identity so the
+        // prebuilt bind groups of the collider, force, inject and field passes
+        // always write and read the live fields. All three advection passes
+        // read the old velocity of the step; the copies make each pass's
+        // output live before the next pass as before.
         for run in &self.advect_runs {
             self.encode_advect_halo(encoder, run);
         }
@@ -1832,12 +1834,23 @@ impl GpuSolver {
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(encoder, &self.pipelines.advect_scalars, uniform, &group);
         }
+        copy_same_shape(
+            encoder,
+            &self.buffers.scratch.d,
+            &self.buffers.scalars.density,
+        );
+        copy_same_shape(
+            encoder,
+            &self.buffers.scratch.e,
+            &self.buffers.scalars.temperature,
+        );
         // Age is a passive scalar that needs the old velocity too.
         for run in &self.advect_runs {
             let group = self.advect_bind_group(3, run.index);
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(encoder, &self.pipelines.advect_age, uniform, &group);
         }
+        copy_same_shape(encoder, &self.buffers.scratch.g, &self.buffers.scalars.age);
         // Last, so the passes above advect with the velocity of the step and
         // not with the one this step just made. Velocity and fuel share one
         // backtrace and one dispatch.
@@ -1851,19 +1864,10 @@ impl GpuSolver {
                 &group,
             );
         }
-        let Buffers {
-            velocity,
-            scalars,
-            scratch,
-            ..
-        } = &mut self.buffers;
-        std::mem::swap(&mut velocity.x, &mut scratch.a);
-        std::mem::swap(&mut velocity.y, &mut scratch.b);
-        std::mem::swap(&mut velocity.z, &mut scratch.c);
-        std::mem::swap(&mut scalars.density, &mut scratch.d);
-        std::mem::swap(&mut scalars.temperature, &mut scratch.e);
-        std::mem::swap(&mut scalars.fuel, &mut scratch.f);
-        std::mem::swap(&mut scalars.age, &mut scratch.g);
+        copy_same_shape(encoder, &self.buffers.scratch.a, &self.buffers.velocity.x);
+        copy_same_shape(encoder, &self.buffers.scratch.b, &self.buffers.velocity.y);
+        copy_same_shape(encoder, &self.buffers.scratch.c, &self.buffers.velocity.z);
+        copy_same_shape(encoder, &self.buffers.scratch.f, &self.buffers.scalars.fuel);
     }
 
     /// The bind groups of one slab, built from the layouts kept for this pass.
@@ -3098,6 +3102,17 @@ fn storage_layout(
         label: Some(label),
         entries: &entries,
     })
+}
+
+fn copy_same_shape(
+    encoder: &mut wgpu::CommandEncoder,
+    from: &field_list::FieldList,
+    to: &field_list::FieldList,
+) {
+    for index in 0..from.slabs().count {
+        let source = from.slab(index);
+        encoder.copy_buffer_to_buffer(source, 0, to.slab(index), 0, source.size());
+    }
 }
 
 /// Writes one host field into every slab of a field list.

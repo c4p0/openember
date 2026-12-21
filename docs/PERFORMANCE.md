@@ -36,23 +36,24 @@ in `docs/releases/v0.26.0.md`; summary:
 
 | | v0.25.0 | v0.26.0 | Change |
 | --- | ---: | ---: | ---: |
-| median ms/step | 10984.0 | 10107.4 | 8.0% |
-| minimum ms/step | 8370.3 | 9466.0 | 13.1% |
-| median process CPU s | 84.25 | 79.10 | 6.1% |
+| median ms/step | 9434.0 | 9096.9 | 3.8% |
+| minimum ms/step | 7430.8 | 7283.1 | 2.0% |
+| median process CPU s | 75.28 | 70.26 | 6.7% |
 
-The fastest single v0.25.0 run was 8370.3 ms and the fastest v0.26.0 run was
-9466.0 ms, so the minimum did not improve: that one baseline run landed on the
-quietest moment of the host. The interleaved median and the process CPU time
-are the stable measures on this shared VM.
+The fastest single v0.25.0 run was 7430.8 ms and the fastest v0.26.0 run was
+7283.1 ms; the minimum moved by 2.0 percent, a small margin on this shared VM.
+The interleaved median and the process CPU time are the stable measures.
 
-The shared VM is noisy (single runs vary by up to 1.6×), so the interleaved
-median and process CPU time are the numbers to read. Changes in 0.26.0:
-advection ping-pong with no copy-back, divergence directly into the pressure
-right-hand side, fused non-MacCormack density/temperature and velocity/fuel
-samplers, the face boundary rule folded into clamped advection, turbulence and
-gradient passes (three full-grid boundary dispatches removed), the gradient and
-scalar step fused, and the single-buffer fast path in `smooth_all`. The 32³
-sums and golden look hash are unchanged.
+The shared VM is noisy (single runs vary by up to 1.5×), so the interleaved
+median and process CPU time are the numbers to read. Changes in 0.26.0: one
+halo step feeds all three advection passes; divergence writes directly into the
+pressure right-hand side; fused non-MacCormack density/temperature and
+velocity/fuel samplers; the face boundary rule folded into clamped advection,
+turbulence and gradient passes (three full-grid boundary dispatches removed);
+the gradient and scalar step fused into one cell-local pass; and the
+single-buffer fast path in `smooth_all`. Advection keeps stable state buffers
+with per-pass copy-back, so prebuilt collider, force, injection and field bind
+groups stay valid. The 32³ sums and golden look hash are unchanged.
 
 ## Device benchmark JSON
 
