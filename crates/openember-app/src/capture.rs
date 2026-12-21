@@ -8,9 +8,11 @@ impl State {
     pub(crate) fn capture(&mut self, width: u32, height: u32) -> Result<Vec<u8>, AppError> {
         let (width, height) = (width.max(1), height.max(1));
         self.size = [width, height];
-        // Two frames so the panels lay out, then the frame that is saved.
-        for _ in 0..2 {
-            let input = self.raw_input();
+        // Two frames so the panels lay out. The times step forward so the
+        // egui window fade-in finishes and the saved window is opaque.
+        for step in 0..2 {
+            let mut input = self.raw_input();
+            input.time = Some(step as f64);
             self.run_frame(input)?;
         }
         let target = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -38,7 +40,8 @@ impl State {
         // One frame painted and waited on, so the stats chip in the saved frame
         // shows measured figures instead of zeros.
         let started = std::time::Instant::now();
-        let warm_input = self.raw_input();
+        let mut warm_input = self.raw_input();
+        warm_input.time = Some(2.0);
         let (warm_full, warm_out) = self.run_frame(warm_input)?;
         let warm_jobs = self
             .egui_ctx
@@ -64,7 +67,8 @@ impl State {
         self.stats
             .finish_frame(started.elapsed().as_secs_f32() * 1000.0);
         // The frame that is saved, with the chip reading those figures.
-        let saved_input = self.raw_input();
+        let mut saved_input = self.raw_input();
+        saved_input.time = Some(3.0);
         let (full, ui_output) = self.run_frame(saved_input)?;
         let egui::FullOutput {
             textures_delta,

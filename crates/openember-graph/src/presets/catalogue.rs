@@ -20,7 +20,7 @@ pub struct PresetMeta {
 }
 
 /// Every preset in the library, sorted by title.
-pub const CATALOGUE: [PresetMeta; 61] = [
+pub const CATALOGUE: [PresetMeta; 64] = [
     PresetMeta {
         name: "box_jet",
         title: "Box Jet",
@@ -506,6 +506,30 @@ pub const CATALOGUE: [PresetMeta; 61] = [
         title: "Oscillator Breath",
         description: "An oscillator swings the wind and a modulator writes onto the fuel.",
         tags: &["fire", "modulator", "oscillator"],
+        resolution: 128,
+        frames: 120,
+    },
+    PresetMeta {
+        name: "fireball",
+        title: "Fireball",
+        description: "A short explosive fireball that tears open into a ragged smoke shell.",
+        tags: &["fire", "explosion", "cinematic"],
+        resolution: 128,
+        frames: 100,
+    },
+    PresetMeta {
+        name: "rolling_smoke",
+        title: "Rolling Smoke",
+        description: "Slow, heavy smoke that folds over itself on a dark stage.",
+        tags: &["smoke", "slow", "cinematic"],
+        resolution: 128,
+        frames: 120,
+    },
+    PresetMeta {
+        name: "candle_flame",
+        title: "Candle Flame",
+        description: "A small steady candle flame framed close against a dark backdrop.",
+        tags: &["fire", "candle", "cinematic"],
         resolution: 128,
         frames: 120,
     },

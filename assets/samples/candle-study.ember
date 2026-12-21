@@ -1,7 +1,7 @@
 {
   "format": "ember-project",
   "version": 5,
-  "saved_by": "0.23.0",
+  "saved_by": "0.27.0",
   "document": {
     "version": 3,
     "name": "candle-study",
@@ -221,7 +221,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "weight": 1.0
         },
         {
           "id": 4,
@@ -576,7 +577,8 @@
     "autosave_folder": "autosave",
     "default_project_folder": "projects",
     "undo_depth": 100,
-    "ui_scale": 1.0
+    "ui_scale": 1.0,
+    "interactive_scale": "Half"
   },
   "history": {
     "undo": [],

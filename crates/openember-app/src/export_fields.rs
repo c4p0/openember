@@ -136,9 +136,6 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
                 for quality in ["low", "high"] {
                     ui.selectable_value(&mut s.quality, quality.to_string(), quality);
                 }
-                if s.format == Format::Mp4 {
-                    ui.label("MP4 needs ffmpeg on the PATH");
-                }
             });
             ui.end_row();
         }

@@ -223,6 +223,13 @@ cargo run --release -p openember-io --example exr_stats -- \
 ./target/release/openember --export mp4 --out assets/exports/flame.mp4 \
   --preset hot_flame_iso --pass isosurface --start 1 --end 24 \
   --frames-per-second 24 --size 320x180 --fit subject
+
+# Launch clip: 10 seconds at 1920x1080 and 60 frames a second (600 frames).
+# This writes assets/exports/launch_clip/launch_clip.mp4 and its manifest.json.
+./target/release/openember --export mp4 \
+  --project assets/samples/campfire-night.ember \
+  --out assets/exports/launch_clip.mp4 \
+  --start 0 --end 599 --fps 60 --size 1920x1080
 ```
 
 `--out` is the folder the files land in. For a flipbook it names the run, and
@@ -232,8 +239,11 @@ the atlas takes that name inside it: `--out flip.png` writes `flip/flip.png`,
 `flame/manifest.json`.
 
 Other flags: `--step`, `--fps` (also `--frames-per-second`), `--pass`,
-`--quality`, `--preset <name>` (any library preset), `--resolution` (solver
-grid for VDB), `--pattern`, and `--fit subject`.
+`--quality`, `--project <file.ember>` (an OpenEmber project with its graph,
+camera and timeline), `--preset <name>` (any library preset), `--resolution`
+(solver grid for VDB), `--pattern`, and `--fit subject`. `--project` and
+`--preset` both replace the starting document; the later flag wins when both
+are given.
 
 ### Every pass in one file
 
@@ -302,6 +312,7 @@ ends with `manifest.json`. It steps the solver from frame 0, so a run that
 starts at frame 150 simulates 150 frames first.
 
 Other variables: `OPENEMBER_EXPORT_STEP`, `OPENEMBER_EXPORT_PASS`,
+`OPENEMBER_EXPORT_PROJECT` (path to an `.ember` project),
 `OPENEMBER_EXPORT_RESOLUTION` (grid size of the exported scene) and
 `OPENEMBER_EXPORT_FOLDER`.
 
@@ -340,15 +351,21 @@ colours, so a mostly grey scene keeps fine steps in its smoke. The encoder is th
 (version 0.14, MIT/Apache-2.0, pure Rust).
 
 **MP4 and ffmpeg**: `--export mp4` pipes raw RGBA frames to
-`ffmpeg -f rawvideo -pix_fmt rgba -c:v libx264 -pix_fmt yuv420p`. When
-`ffmpeg` is not on the `PATH` the run stops before any frame is rendered and
-prints exactly:
+`ffmpeg -f rawvideo -pix_fmt rgba -c:v libx264 -pix_fmt yuv420p`. The Export
+panel checks `ffmpeg` when MP4 is selected, shows whether it was found, and
+disables **Start** with the clear line `mp4 export needs ffmpeg; install it and
+try again` when it is missing. The same check runs before the CLI renders a
+frame. When `ffmpeg` is not on the `PATH` the run stops before any frame is
+rendered and prints exactly:
 
 ```
 openember: mp4 export needs ffmpeg; install it and try again
 ```
 
-It never writes an empty file and never writes a fake container.
+It never writes an empty file and never writes a fake container. The Export
+panel shows a progress bar with the frame count, elapsed time and time left
+for a PNG sequence and for every other format; **Cancel** stops after the
+current frame.
 
 **What each pass means**
 
@@ -429,9 +446,10 @@ no network calls and collects no data. `OPENEMBER_CPU=1` is optional.
 
 ## File formats
 
-- **OpenVDB**: `density` and `temperature` as 32-bit float grids, grid type
-  `Tree_float_5_4_3`, no compression. Grids up to 128³. See
-  [docs/FORMATS.md](docs/FORMATS.md).
+- **OpenVDB**: `density` and `temperature` as 32-bit float grids, an optional
+  32-bit `velocity` vector grid, Zip or Blosc compression on write, and
+  level-set read. Grids up to 256 cells an axis and 256³ cells in total. See
+  [docs/VDB.md](docs/VDB.md) and [docs/FORMATS.md](docs/FORMATS.md).
 - **PNG sequence and flipbook**: the exporter writes one PNG per frame, or one
   atlas of the columns and rows you pick, plus a JSON sidecar and a manifest.
   See [Export](#export). The older CLI commands `run` and `export flipbook`
@@ -585,8 +603,9 @@ loadable example under `assets/examples/nodes/` with a row in
   its CPU fallback is capped at 32³ and skips graph Force nodes.
 - An EXR holds one RGBA colour layer: no named AOVs, no deep samples, and no
   white point baked in (only the exposure).
-- The exporter writes one 128³ field per file, with no animation or velocity
-  grids.
+- The VDB exporter writes one static grid set per file (density, temperature
+  and optionally velocity, up to 256³) with no animation or VDB points; level
+  sets are read but not written. MP4 export needs `ffmpeg` on the `PATH`.
 - The macOS build is arm64 only. Windows and macOS binaries are built by CI but
   were not run on this machine.
 

@@ -149,6 +149,13 @@ impl Request {
         if let Some(resolution) = number("OPENEMBER_EXPORT_RESOLUTION") {
             request.resolution = Some(resolution.max(2));
         }
+        if let Ok(path) = std::env::var("OPENEMBER_EXPORT_PROJECT")
+            && !path.is_empty()
+        {
+            let project = openember_graph::Project::load(std::path::Path::new(&path))
+                .map_err(|error| format!("cannot open project {path:?}: {error}"))?;
+            request.document = project.document;
+        }
         Ok(request)
     }
 

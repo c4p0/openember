@@ -212,3 +212,33 @@ A minimal farm manifest is a folder of job JSON files plus a launcher that
 runs `openember-cli render --job <job>` for each and checks the exit code.
 No window, display server or GPU window is opened. `OPENEMBER_CPU=1` forces
 the CPU fallback for a worker with no adapter.
+
+
+## Launch clip: 10 seconds at 1080p60
+
+The desktop binary also has the headless exporter, so one command renders a
+frame range at 1920x1080 and 60 frames a second and writes one H.264 MP4
+through `ffmpeg`:
+
+```sh
+./target/release/openember --export mp4 \
+  --project assets/samples/campfire-night.ember \
+  --out assets/exports/launch_clip.mp4 \
+  --start 0 --end 599 --fps 60 --size 1920x1080
+```
+
+- Frames 0 to 599 inclusive are 600 frames, 10 seconds at 60 fps. The result is
+  `assets/exports/launch_clip/launch_clip.mp4` plus `manifest.json` beside it.
+- `--project` loads the `.ember` file (graph, saved camera and timeline).
+  `--preset <name>` starts from any library preset instead.
+- `--quality high` (the default) renders 24 accumulated samples a frame;
+  `--quality low` renders 8 samples for a faster preview. Use the same
+  `--out`, `--start`, `--end`, `--fps` and `--size` flags.
+- This path uses the GPU renderer. It needs a working wgpu device and
+  `ffmpeg` on the `PATH`. Without `ffmpeg` it prints
+  `openember: mp4 export needs ffmpeg; install it and try again` before
+  rendering and writes nothing.
+- A 600-frame 1080p clip with a real `ffmpeg` has not been rendered on the
+  software-Vulkan cloud VM. The command was checked there with a two-frame
+  64x36 run at a 32 grid and a stand-in `ffmpeg` script, which proved the
+  project load, the flags, the frame pipe and the output path.

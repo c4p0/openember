@@ -189,6 +189,53 @@ fn a_bad_number_names_the_flag() {
 }
 
 #[test]
+fn a_project_flag_loads_the_ember_document_and_keeps_the_run_flags() {
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/samples/campfire-night.ember");
+    let mut request = Request::defaults("mp4").expect("a format");
+    let args = vec![
+        "--project".to_string(),
+        project.display().to_string(),
+        "--out".to_string(),
+        "/tmp/openember-out/launch-clip.mp4".to_string(),
+        "--start".to_string(),
+        "0".to_string(),
+        "--end".to_string(),
+        "599".to_string(),
+        "--fps".to_string(),
+        "60".to_string(),
+        "--size".to_string(),
+        "1920x1080".to_string(),
+    ];
+    apply_flags(&mut request, &args).expect("flags");
+    assert_eq!(request.document.name, "campfire-night");
+    assert_eq!(request.settings.format, Format::Mp4);
+    assert_eq!(request.settings.frames(), 600);
+    assert_eq!(request.settings.fps, 60);
+    assert_eq!(
+        (request.settings.width, request.settings.height),
+        (1920, 1080)
+    );
+    assert_eq!(request.settings.name, "launch-clip");
+    assert_eq!(
+        request.settings.run_folder(),
+        std::path::Path::new("/tmp/openember-out/launch-clip")
+    );
+    let bad = Request::defaults("mp4").expect("a format");
+    let mut bad = bad;
+    assert!(
+        apply_flags(
+            &mut bad,
+            &[
+                "--project".to_string(),
+                "/tmp/does-not-exist.ember".to_string()
+            ]
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn an_mp4_without_ffmpeg_prints_one_plain_error() {
     let request = crate::export_run::Request::defaults("mp4").expect("mp4 defaults");
     let folder = std::env::temp_dir().join(format!("openember-mp4-{}", std::process::id()));

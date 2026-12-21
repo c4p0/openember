@@ -3,6 +3,76 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-21 — OpenEmber 0.27.0 release (wider OpenVDB, coarse-first 256³ projection, cinematic presets, usable export)
+
+### Done
+
+- **Wider OpenVDB support.** Shared `vdb` CLI/MCP command: velocity (vector)
+  grid read and write (`Tree_vec3s_5_4_3`, `Volume.velocity`), level-set grid
+  read (primary scalar when no density, or `VdbVolume.level_set` beside
+  density), Zip/Blosc write (`--compression none|zip|blosc`; Zip uses class
+  `unknown` on fog volumes per OpenVDB), writes up to 256 cells an axis /
+  256³ total. Uncompressed density/temperature ≤128³ keeps exact compact bytes.
+  Samples `examples/velocity.vdb` (1,053,365 bytes) and
+  `examples/levelset.vdb` (112,555 bytes); round-trip tests in
+  `crates/openember-io/tests/vdb_roundtrip.rs` (11 pass, 1 ignored) and
+  `crates/openember-cli/tests/vdb.rs` (5); exact remaining limits in
+  `docs/VDB.md`. Level-set write is refused clearly.
+- **Coarse-first pressure projection at 256³ and above.**
+  `encode_projection` / `encode_vcycle_from` in
+  `crates/openember-gpu/src/solver/mod.rs`: clear fine pressure, restrict RHS
+  to level 1, solve coarse chain from level 1 with no full-resolution
+  pre-sweeps, prolong, then fixed two-sweep fine Jacobi correction (default
+  full-grid fine sweeps 4 → 2). Grids below 256³ keep `encode_vcycle`; 32³ sum
+  constants, collider tests, slab tests, 64³/128³ CPU parity tests and golden
+  look hash unchanged.
+- **Measured before/after.** Cloud VM `nzbbxdksu8`, 4 vCPU Intel Xeon
+  E-2386G, 7 GB RAM, no hardware GPU, Mesa lavapipe 24.0.5 software Vulkan
+  (`llvmpipe (LLVM 17.0.6, 256 bits) | Vulkan | Cpu`), 256³, one fixed
+  substep, `openember-cli benchmark --res 256 --steps 1 --substeps 1
+  --allow-large --device --json`, v0.26.0 baseline built from tag + v0.27.0
+  release build, interleaved ABBA three blocks = six runs each: median step
+  6521.3 ms → 5736.1 ms (12.0 percent faster), minimum 3605.3 ms → 3156.4 ms
+  (12.5 percent lower), process CPU time median 52.22 s → 46.20 s (11.5
+  percent less). No hardware GPU available; no hardware number claimed.
+- **Cinematic presets.** `rolling_smoke`, `fireball`, `candle_flame` in
+  `crates/openember-graph/src/presets/library_cinematic.rs` (66 graph presets,
+  64 catalogue, 8 samples), saved cameras and looks in
+  `assets/samples/{rolling-smoke,fireball,candle-flame}.ember` (saved_by
+  0.27.0), rendered previews `assets/previews/{rolling_smoke,fireball,candle_flame}.png`
+  at 1280x720, 2 samples, 128³ on lavapipe; tests
+  `crates/openember-graph/tests/cinematic_presets.rs` and `preset_shots.rs`;
+  camera/look ranges in `docs/LOOK-SPEC.md`.
+- **Usable export.** PNG sequence with progress bar; MP4 through system
+  `ffmpeg` with a clear missing-`ffmpeg` status line and Start off; app CLI
+  path `openember --export mp4 --project ... --out ... --start 0 --end 599
+  --fps 60 --size 1920x1080`; 10-second 1080p60 recipe in `docs/RENDER-FARM.md`
+  and README. Tests: `export_sequence` (5), `export_gif` (4), app
+  `export_cli` (7), `mp4` (2). `ffmpeg` is not installed on this VM; real MP4
+  not produced, stand-in encoder tested with two frames.
+- **Screenshots and docs.** Fresh headless UI captures (`--ui-shot`, 1600x1200,
+  Mesa lavapipe software Vulkan) of the Export panel on MP4 with the
+  missing-`ffmpeg` line and Start off, in Primer dark and light:
+  `assets/screenshots/ui_primer_export_dark_1600x1200.png` and
+  `ui_primer_export_light_1600x1200.png`. Release bump 0.27.0, CHANGELOG,
+  README, ROADMAP, PERFORMANCE, SCREENSHOTS, `docs/VDB.md`,
+  `docs/releases/v0.27.0.md`; all sample `.ember` files saved_by 0.27.0.
+
+### Verification
+
+- Full non-GPU test suite: 148 suites, 983 passed, 0 failed, 3 ignored.
+- Targeted GPU solver tests on lavapipe with `OPENEMBER_GPU_TESTS=1`:
+  `options` (6, including 32³ sum constants), `collider` (6), `step_slabs`
+  (4), `gradient_slabs` (1), `multigrid` (4) and `restrict_prolong_slabs`
+  (1), all passing on lavapipe with `OPENEMBER_GPU_TESTS=1`.
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings`.
+- Golden look hash unchanged (`0x48a7b2e9b41e16c4`, 372 floats); 32³ sums and
+  collider tests unchanged.
+- Still not verified: hardware GPU timings (none here), real `ffmpeg` MP4
+  encode (not installed), opening VDB samples in Blender/Houdini, Windows and
+  macOS binaries on their platforms.
+
 ## 2026-12-20 — OpenEmber 0.26.0 release (interactive flow, device benchmark JSON, real VDB, faster 256³ solver)
 
 ### Done

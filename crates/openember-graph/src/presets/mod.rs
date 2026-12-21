@@ -6,6 +6,7 @@ mod emitters;
 mod forces;
 mod library;
 mod library_blend;
+mod library_cinematic;
 mod library_colliders;
 mod library_colour;
 mod library_emitters;
@@ -40,6 +41,7 @@ pub use colliders::smoke_wall_document;
 pub use emitters::{dust_jet_document, hot_lowjet_document};
 pub use forces::{noise_burst_document, vortex_plume_document, wind_gust_document};
 pub use library_blend::twin_plumes_document;
+pub use library_cinematic::{candle_flame_document, fireball_document, rolling_smoke_document};
 pub use library_colliders::{
     plume_around_box_document, smoke_floor_plane_document, smoke_hits_sphere_document,
     wind_past_sphere_document,
@@ -82,7 +84,7 @@ pub use samples::{SAMPLE_SCENES, SampleScene, sample, sample_document};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 63] = [
+pub const GRAPH_PRESET_NAMES: [&str; 66] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -146,6 +148,9 @@ pub const GRAPH_PRESET_NAMES: [&str; 63] = [
     "import_fire",
     "particle_veil",
     "oscillator_breath",
+    "rolling_smoke",
+    "fireball",
+    "candle_flame",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -214,6 +219,9 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "import_fire" => Some(import_fire_document()),
         "particle_veil" => Some(particle_veil_document()),
         "oscillator_breath" => Some(oscillator_breath_document()),
+        "rolling_smoke" => Some(rolling_smoke_document()),
+        "fireball" => Some(fireball_document()),
+        "candle_flame" => Some(candle_flame_document()),
         _ => None,
     }?;
     // A shipped preset opens where its effect reads, not on the first frame

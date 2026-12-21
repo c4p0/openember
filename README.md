@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.26.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.26.0)
+[![Release](https://img.shields.io/badge/release-v0.27.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.27.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,9 +15,9 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.26.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.27.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
-> large one fits, eleven render passes, 63 presets, five sample scenes, export
+> large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
 > Project manager, an editable keymap with preferences, a headless render farm
 > CLI, a Blender bridge, a turbulence and noise library, one example for every
@@ -26,7 +26,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > Octicons and a light/dark toggle, the v0.25.0 multi-emitter blend weights
 > and faster 256³ solver, and the v0.26.0 interactive scrubbing and resolution
 > setting, trustworthy device benchmark JSON, real OpenVDB read/write and
-> further 256³ solver work.
+> further 256³ solver work, and the v0.27.0 wider OpenVDB support, coarse-first
+> 256³ projection, three cinematic presets with rendered previews, and the
+> PNG sequence, MP4 and launch-clip export.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -43,10 +45,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.26.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.26.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.26.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.26.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.26.0` tag |
+| `openember-v0.27.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.27.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.27.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.27.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.27.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -96,6 +98,10 @@ cargo test --workspace
 
 ## Features
 
+- **Wider OpenVDB support, 0.27.0.** The `vdb` command (CLI and MCP) and the app's VDB Import now read and write a `velocity` vector grid, read level-set grids (primary scalar or beside density), write Zip or Blosc compressed files (`--compression none|zip|blosc`), and write grids up to 256 cells an axis and 256³ total. Uncompressed density/temperature up to 128³ keeps its old compact bytes. Samples: `examples/velocity.vdb`, `examples/levelset.vdb` and `examples/plume.vdb`; exact remaining limits are in [docs/VDB.md](docs/VDB.md).
+- **Faster 256³ solver, 0.27.0.** On grids 256³ and above the projection now solves the pressure on the coarse chain first, prolongs it and runs a two-sweep fine correction instead of the old full pre-sweep and post-sweep at the fine level. On the 4 vCPU cloud VM `nzbbxdksu8` with lavapipe software Vulkan at 256³, interleaved ABBA six runs each: median step 6521.3 ms → 5736.1 ms (12.0 percent faster), minimum 3605.3 ms → 3156.4 ms (12.5 percent lower), process CPU time median 52.22 s → 46.20 s (11.5 percent less). The 32³ sums, collider tests, 64³/128³ CPU parity tests and look hash are unchanged; no hardware GPU number is claimed. See [docs/releases/v0.27.0.md](docs/releases/v0.27.0.md).
+- **Cinematic presets with rendered previews, 0.27.0.** Three new presets each ship with a saved camera, a complete sample project and a rendered preview: **Rolling Smoke** (`assets/samples/rolling-smoke.ember`, `assets/previews/rolling_smoke.png`), **Fireball** (`assets/samples/fireball.ember`, `assets/previews/fireball.png`) and **Candle Flame** (`assets/samples/candle-flame.ember`, `assets/previews/candle_flame.png`). See [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md).
+- **PNG, MP4 and launch clip export, 0.27.0.** The Export panel writes a PNG sequence with a progress bar, or one H.264 MP4 through system `ffmpeg`; when `ffmpeg` is missing it says so before Start and keeps Start off. The CLI can run the same export without a window: `openember --export mp4 --project <file.ember> --out <file.mp4> --start 0 --end 599 --fps 60 --size 1920x1080`. The 10-second 1080p60 launch-clip recipe is in [docs/RENDER-FARM.md](docs/RENDER-FARM.md).
 - **Interactive playback, scrubbing and resolution, 0.26.0.** Play/Pause (`Space`) and Step (`Z`) work while the solver steps; timeline scrubs solve incrementally up to 12 ms per frame so the window keeps painting and the camera keeps moving. Preferences → **Interactive performance** adds **While orbiting or scrubbing** (Off, Half, Quarter; default Half): during a camera drag or scrub the viewport raymarch runs at half or quarter size and tonemaps up to the full viewport, without changing the simulation grid. The setting is saved in the user settings and the `.ember` project. See [docs/INTERACTIVITY.md](docs/INTERACTIVITY.md).
 - **Trustworthy hardware benchmark JSON, 0.26.0.** `openember benchmark --device --json` records the exact wgpu adapter name, vendor, driver, driver info, backend, device type, host and `hardware_gpu` (`false` on software devices), so a hardware run can be pasted into the docs unchanged. [docs/PERFORMANCE.md](docs/PERFORMANCE.md) says plainly that no hardware GPU number is claimed until such a run exists.
 - **Real OpenVDB read and write, 0.26.0.** The shared `vdb` command (CLI and MCP) reads real OpenVDB files through the pure-Rust OpenVDB-rs reader and writes uncompressed float 5-4-3 grids for 32-bit float `density` and `temperature`; the app's VDB Import node uses the same reader. A round-trip test proves both fields survive write and read, and `examples/plume.vdb` is a sample file. Grid coverage and limits are stated in [docs/VDB.md](docs/VDB.md).
@@ -140,9 +146,9 @@ cargo test --workspace
   Simulation node and every Turbulence Force node from dropdowns on the
   Simulation → Shredding tab and the Turbulence Force → General tab. See
   [docs/TURBULENCE.md](docs/TURBULENCE.md).
-- **Sample scenes, 0.24.0.** Five complete `.ember` projects in
+- **Sample scenes, 0.24.0, extended 0.27.0.** Eight complete `.ember` projects in
   `assets/samples/` (Campfire Night, Dusk Smoke, Explosion Breakdown, Candle
-  Study, Jet Afterburner) show up as cards in the Library window's **Sample
+  Study, Jet Afterburner, Rolling Smoke, Fireball, Candle Flame) show up as cards in the Library window's **Sample
   scenes** row and open with their camera, frame range and keys. See
   [assets/samples/README.md](assets/samples/README.md).
 - **Blender bridge, 0.24.0.** `openember blender project.ember --out package`
@@ -388,7 +394,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.26.0):** particle unfreeze threshold rows (the
+**Not in this release (0.27.0):** particle unfreeze threshold rows (the
 reference gives no names or units); static mesh collider triangle collision for
 puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
 toggles remain an open row); full EmberGen parameter lists on every node (many
@@ -397,9 +403,9 @@ rows are subsets and some rows are OpenEmber-only; see the notes column in
 Modulator and its undocumented main tab names, MIDI Import main tab name,
 Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
 volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
-world-space, black-background and normal-map options; VDB vector/velocity,
-level-set, points and compressed output, and grids larger than 128³ (see
-[docs/VDB.md](docs/VDB.md)); VDB files opened in Blender or Houdini on this
+world-space, black-background and normal-map options; VDB level-set write,
+points, staggered MAC and non-float grids, transforms other than a uniform
+scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Blender or Houdini on this
 machine; separate Scene-node looks, particle sprite drawing and a non-default
 FOV in the headless render farm (the Render node look, emitters, particles,
 bursts, masks, colliders, forces and camera orbit/zoom are used; the CPU
@@ -438,10 +444,21 @@ claim.
   pass writes density and temperature.
 - **Blender bridge:** one command writes a VDB sequence, a Blender import
   script and a manifest; see [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md).
+- **PNG sequence and MP4 video export:** the Export panel writes a PNG sequence
+  with a progress bar (frames, elapsed time, time left, Cancel) or one H.264
+  MP4 through the system `ffmpeg` when it is on the `PATH`; when `ffmpeg` is
+  missing the panel says so before a run starts and Start stays off. One
+  command makes a 10-second 1080p60 launch clip:
+  `./target/release/openember --export mp4 --project assets/samples/campfire-night.ember --out assets/exports/launch_clip.mp4 --start 0 --end 599 --fps 60 --size 1920x1080`
+  (see [docs/RENDER-FARM.md](docs/RENDER-FARM.md) and [docs/guide.md](docs/guide.md)).
 - **Export variations:** a list of rows beside the export. Each row has a name,
   a seed and the values the seed gives it: resolution, frame count, emitter
   rate and fire colour. One **Run all** button writes one folder per variation
   beside the main export and a progress line names the row it is on.
+
+![The Export panel in the Primer dark theme: MP4 selected, the clear message that ffmpeg is not on the PATH, and Start off](assets/screenshots/ui_primer_export_dark_1600x1200.png)
+
+![The same Export panel in the Primer light theme](assets/screenshots/ui_primer_export_light_1600x1200.png)
 
 ![The Import node: the OBJ mesh path, the VDB volume path, Reload and the file report](assets/screenshots/ui_node_import.png)
 
@@ -508,6 +525,10 @@ The plan to EmberGen parity is one checkbox per item in
 hardware GPU performance boxes are marked software Vulkan verified, hardware
 GPU pending). The follow-up pieces:
 
+- [x] Wider OpenVDB: velocity read/write, level-set read, Zip/Blosc write and writes up to 256³ (0.27.0; [docs/VDB.md](docs/VDB.md))
+- [x] Coarse-first pressure projection at 256³ and above (0.27.0; [docs/releases/v0.27.0.md](docs/releases/v0.27.0.md))
+- [x] Three cinematic presets with saved cameras and rendered previews (0.27.0; [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md))
+- [x] PNG sequence and MP4 video export with launch-clip recipe (0.27.0; [docs/RENDER-FARM.md](docs/RENDER-FARM.md))
 - [x] Interactive scrubbing, pause/step and interactive render scale (0.26.0; [docs/INTERACTIVITY.md](docs/INTERACTIVITY.md))
 - [x] Trustworthy `benchmark --device --json` adapter, driver and backend record (0.26.0; [docs/PERFORMANCE.md](docs/PERFORMANCE.md))
 - [x] Real OpenVDB read and write of density and temperature with a round-trip test and sample (0.26.0; [docs/VDB.md](docs/VDB.md))
@@ -539,7 +560,8 @@ GPU pending). The follow-up pieces:
 - [docs/VDB.md](docs/VDB.md): real OpenVDB read and write, covered grids and limits, and the `vdb` command.
 - [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md): real-window Primer dark and light captures under Xvfb and lavapipe.
 - [docs/TURBULENCE.md](docs/TURBULENCE.md): the nine turbulence profiles and how to apply them.
-- [assets/samples/README.md](assets/samples/README.md): the five sample scenes and how to open them.
+- [assets/samples/README.md](assets/samples/README.md): the eight sample scenes and how to open them.
+- [assets/previews/](assets/previews/): rendered preview frames for the three 0.27.0 cinematic presets.
 
 ## License
 

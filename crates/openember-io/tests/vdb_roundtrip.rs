@@ -3,10 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use OpenVDB_rs::grid::{FloatGrid, Int32Grid};
-use OpenVDB_rs::math::Coord;
+use OpenVDB_rs::grid::{AnyGrid, FloatGrid, GridClass, Int32Grid, meta_names};
+use OpenVDB_rs::io::{Compression, WriteOptions};
+use OpenVDB_rs::math::{Coord, Transform, Vec3i};
+use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
-use openember_io::{decode_vdb, encode_vdb, read_vdb, write_vdb_with_background};
+use openember_io::{
+    VdbCompression, decode_vdb, encode_vdb, encode_vdb_with_options, read_vdb, write_vdb,
+    write_vdb_with_background, write_vdb_with_options,
+};
 
 fn temp_path(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/io-test");
@@ -196,4 +201,303 @@ fn a_density_only_file_is_accepted_and_a_wrong_type_is_refused() {
 
     let error = decode_vdb(b"not a vdb file at all").expect_err("garbage");
     assert!(error.to_string().contains("decode"), "{error}");
+}
+
+fn swirl(grid: Grid) -> Volume {
+    let [nx, ny, nz] = grid.size;
+    let cells = grid.cell_count();
+    let mut volume = Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    };
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = (x + nx * (y + ny * z)) as usize;
+                let fx = x as f32 / nx as f32;
+                let fy = y as f32 / ny as f32;
+                let fz = z as f32 / nz as f32;
+                let core = (1.0 - ((fx - 0.5).powi(2) + (fz - 0.5).powi(2)).sqrt() * 3.0).max(0.0);
+                volume.density[index] = core * (1.0 - fy) * 2.0;
+                volume.temperature[index] = core * (1.0 - fy) * 5.0;
+                volume.velocity[index] = [
+                    (fz - 0.5) * core * 4.0,
+                    core * (1.0 - fy) * 2.0,
+                    (0.5 - fx) * core * 4.0,
+                ];
+            }
+        }
+    }
+    volume
+}
+
+#[test]
+fn a_velocity_vector_grid_survives_a_write_and_read() {
+    let grid = Grid {
+        size: [16, 16, 16],
+        cell_size: 0.125,
+    };
+    let volume = swirl(grid);
+    let bytes = encode_vdb(&grid, &volume, 0.0).expect("encode velocity");
+    let decoded = decode_vdb(&bytes).expect("decode velocity");
+    assert_eq!(decoded.grid.size, [16, 16, 16]);
+    assert!((decoded.grid.cell_size - 0.125).abs() < 1.0e-7);
+    assert_eq!(decoded.volume.density, volume.density);
+    assert_eq!(decoded.volume.temperature, volume.temperature);
+    assert_eq!(decoded.volume.velocity, volume.velocity, "velocity cells");
+    let velocity = decoded.velocity.expect("velocity grid info");
+    assert_eq!(velocity.name, "velocity");
+    assert_eq!(velocity.grid_type, "Tree_vec3s_5_4_3");
+    assert_eq!(velocity.grid_class, "unknown");
+    assert!(velocity.active_voxels > 0);
+    assert!(decoded.other_grids.is_empty());
+}
+
+#[test]
+fn zip_and_blosc_compression_are_real_and_round_trip() {
+    let grid = Grid {
+        size: [24, 24, 24],
+        cell_size: 0.05,
+    };
+    let volume = swirl(grid);
+    let plain =
+        encode_vdb_with_options(&grid, &volume, 0.0, VdbCompression::None).expect("plain encode");
+    for (compression, expected) in [
+        (VdbCompression::Zip, Compression::ZIP),
+        (VdbCompression::Blosc, Compression::BLOSC),
+    ] {
+        let bytes =
+            encode_vdb_with_options(&grid, &volume, 0.0, compression).expect("compressed encode");
+        let decoded = decode_vdb(&bytes).expect("compressed decode");
+        assert_eq!(decoded.volume.density, volume.density);
+        assert_eq!(decoded.volume.temperature, volume.temperature);
+        assert_eq!(decoded.volume.velocity, volume.velocity);
+        let path = temp_path(&format!("vdb-compressed-{}.vdb", compression.name()));
+        write_vdb_with_options(&path, &grid, &volume, 0.0, compression).expect("write");
+        let metadata = OpenVDB_rs::io::read_grid_metadata(&path).expect("metadata");
+        assert_eq!(metadata.len(), 3, "density, temperature and velocity");
+        for grid_meta in &metadata {
+            assert!(
+                grid_meta.compression.contains(expected),
+                "{} grid should carry {} compression, got {}",
+                grid_meta.descriptor.grid_name,
+                expected,
+                grid_meta.compression
+            );
+        }
+        let reread = read_vdb(&path).expect("reread compressed file");
+        assert_eq!(reread.volume.velocity, volume.velocity);
+        if compression == VdbCompression::Zip {
+            // OpenVDB does not apply Zip to fog volumes, so the writer uses
+            // the unknown class with Zip requested.
+            assert_eq!(reread.density.grid_class, "unknown");
+        } else {
+            assert_eq!(reread.density.grid_class, "fog volume");
+        }
+        assert!(
+            bytes.len() < plain.len(),
+            "{} should shrink the plain file: {} vs {}",
+            compression.name(),
+            bytes.len(),
+            plain.len()
+        );
+    }
+}
+
+#[test]
+fn a_grid_over_128_cells_on_an_axis_round_trips() {
+    let grid = Grid {
+        size: [160, 160, 160],
+        cell_size: 0.02,
+    };
+    let cells = grid.cell_count();
+    let mut volume = Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    };
+    for z in 150..154 {
+        for y in 150..154 {
+            for x in 150..154 {
+                let index = (x + 160 * (y + 160 * z)) as usize;
+                volume.density[index] = 1.5 + (x - 150) as f32 * 0.25;
+                volume.temperature[index] = 3.0 + (y - 150) as f32;
+            }
+        }
+    }
+    let path = temp_path("vdb-over-128.vdb");
+    write_vdb(&path, &grid, &volume).expect("write >128");
+    let decoded = read_vdb(&path).expect("read >128");
+    assert_eq!(decoded.grid.size, [160, 160, 160]);
+    assert!((decoded.grid.cell_size - 0.02).abs() < 1.0e-7);
+    assert_eq!(decoded.density.bbox_min, [0, 0, 0]);
+    assert_eq!(decoded.density.bbox_max, [159, 159, 159]);
+    for z in 150..154 {
+        for y in 150..154 {
+            for x in 150..154 {
+                let index = (x + 160 * (y + 160 * z)) as usize;
+                assert_eq!(decoded.volume.density[index], volume.density[index]);
+                assert_eq!(decoded.volume.temperature[index], volume.temperature[index]);
+            }
+        }
+    }
+    assert_eq!(decoded.volume.density[0], 0.0);
+    assert_eq!(
+        decoded.volume.density[(159 + 160 * (159 + 160 * 159)) as usize],
+        0.0
+    );
+    let too_big = Grid {
+        size: [257, 4, 4],
+        cell_size: 0.1,
+    };
+    let tiny = Volume {
+        density: vec![0.0; too_big.cell_count()],
+        temperature: vec![0.0; too_big.cell_count()],
+        velocity: vec![[0.0; 3]; too_big.cell_count()],
+    };
+    let error = encode_vdb(&too_big, &tiny, 0.0).expect_err("257 cells is refused");
+    assert!(error.to_string().contains("256"), "{error}");
+}
+
+fn level_set_grid(size: u32) -> FloatGrid {
+    let mut grid = FloatGrid::new(8.0).with_name("levelset");
+    grid.set_transform(Transform::linear(0.0625));
+    grid.set_grid_class(GridClass::LevelSet);
+    let radius = size as f32 * 0.325;
+    let center = (size as f32 - 1.0) * 0.5;
+    let mut min = Vec3i::new(i32::MAX, i32::MAX, i32::MAX);
+    let mut max = Vec3i::new(i32::MIN, i32::MIN, i32::MIN);
+    for z in 0..size as i32 {
+        for y in 0..size as i32 {
+            for x in 0..size as i32 {
+                let dx = x as f32 - center;
+                let dy = y as f32 - center;
+                let dz = z as f32 - center;
+                let distance = (dx * dx + dy * dy + dz * dz).sqrt() - radius;
+                grid.set_value(&Coord::new(x, y, z), distance);
+                min = min.min_elem(&Vec3i::new(x, y, z));
+                max = max.max_elem(&Vec3i::new(x, y, z));
+            }
+        }
+    }
+    grid.metadata_mut()
+        .insert(meta_names::FILE_BBOX_MIN, MetaValue::Vec3i(min));
+    grid.metadata_mut()
+        .insert(meta_names::FILE_BBOX_MAX, MetaValue::Vec3i(max));
+    grid
+}
+
+fn write_level_set(path: &Path, grid: FloatGrid) {
+    let options = WriteOptions {
+        compression: Compression::BLOSC,
+        write_grid_stats: false,
+    };
+    OpenVDB_rs::io::write_file_with_options(path, &[grid.into()], &MetaMap::new(), &options)
+        .expect("write level set");
+}
+
+#[test]
+fn a_level_set_file_is_decoded_as_a_scalar_field() {
+    let grid = level_set_grid(16);
+    let path = temp_path("vdb-level-set.vdb");
+    write_level_set(&path, grid.clone());
+    let decoded = read_vdb(&path).expect("read level set");
+    assert_eq!(decoded.grid.size, [16, 16, 16]);
+    assert!((decoded.grid.cell_size - 0.0625).abs() < 1.0e-7);
+    assert_eq!(decoded.density.name, "levelset");
+    assert_eq!(decoded.density.grid_class, "level set");
+    assert_eq!(decoded.density.grid_type, "Tree_float_5_4_3");
+    assert!(decoded.temperature.is_none());
+    assert!(decoded.velocity.is_none());
+    assert!(
+        decoded.level_set.is_none(),
+        "the primary grid is the level set"
+    );
+    assert!(decoded.other_grids.is_empty());
+    for z in 0..16 {
+        for y in 0..16 {
+            for x in 0..16 {
+                let index = (x + 16 * (y + 16 * z)) as usize;
+                let expected = grid.get_value(&Coord::new(x, y, z));
+                assert!(
+                    (decoded.volume.density[index] - expected).abs() < 1.0e-6,
+                    "level set at {x},{y},{z}"
+                );
+            }
+        }
+    }
+    let inside = (8 + 16 * (8 + 16 * 8)) as usize;
+    assert!(decoded.volume.density[inside] < 0.0, "inside is negative");
+}
+
+#[test]
+fn a_level_set_beside_density_is_decoded_separately() {
+    let mut density = FloatGrid::new(0.0).with_name("density");
+    density.set_transform(Transform::linear(0.0625));
+    density.set_grid_class(GridClass::FogVolume);
+    density.set_value(&Coord::new(2, 3, 4), 1.5);
+    let mut level = FloatGrid::new(4.0).with_name("surface");
+    level.set_transform(Transform::linear(0.0625));
+    level.set_grid_class(GridClass::LevelSet);
+    level.set_value(&Coord::new(2, 3, 4), -0.25);
+    let path = temp_path("vdb-density-and-level-set.vdb");
+    OpenVDB_rs::io::write_file_with_options(
+        &path,
+        &[AnyGrid::Float(density), AnyGrid::Float(level)],
+        &MetaMap::new(),
+        &WriteOptions {
+            compression: Compression::NONE,
+            write_grid_stats: true,
+        },
+    )
+    .expect("write both");
+    let decoded = read_vdb(&path).expect("read both");
+    assert_eq!(decoded.grid.size, [1, 1, 1]);
+    assert_eq!(decoded.density.name, "density");
+    assert_eq!(decoded.density.grid_class, "fog volume");
+    assert_eq!(decoded.volume.density, vec![1.5]);
+    let extra = decoded.level_set.expect("separate level set");
+    assert_eq!(extra.info.name, "surface");
+    assert_eq!(extra.info.grid_class, "level set");
+    assert_eq!(extra.values, vec![-0.25]);
+}
+
+/// Writes the two sample files in `examples/`. Run once after changing a sample:
+/// `cargo test -p openember-io --test vdb_roundtrip write_examples -- --ignored`.
+#[test]
+#[ignore]
+fn write_examples() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    std::fs::create_dir_all(&dir).expect("examples dir");
+    let velocity_grid = Grid {
+        size: [24, 24, 24],
+        cell_size: 0.09,
+    };
+    let velocity_volume = swirl(velocity_grid);
+    write_vdb(&dir.join("velocity.vdb"), &velocity_grid, &velocity_volume).expect("velocity");
+    write_level_set(&dir.join("levelset.vdb"), level_set_grid(32));
+}
+
+#[test]
+fn the_example_files_read_with_the_expected_grids() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let plume = read_vdb(&dir.join("plume.vdb")).expect("plume.vdb");
+    assert_eq!(plume.grid.size, [32, 32, 32]);
+    assert_eq!(plume.density.name, "density");
+    assert_eq!(plume.density.grid_class, "fog volume");
+    assert!(plume.temperature.is_some());
+    assert!(plume.velocity.is_none());
+
+    let velocity = read_vdb(&dir.join("velocity.vdb")).expect("velocity.vdb");
+    assert_eq!(velocity.grid.size, [24, 24, 24]);
+    assert_eq!(velocity.velocity.expect("velocity info").name, "velocity");
+    assert!(velocity.volume.velocity.iter().any(|v| v != &[0.0; 3]));
+    assert!(velocity.volume.density.iter().any(|v| *v > 0.0));
+
+    let level = read_vdb(&dir.join("levelset.vdb")).expect("levelset.vdb");
+    assert_eq!(level.grid.size, [32, 32, 32]);
+    assert_eq!(level.density.grid_class, "level set");
+    assert_eq!(level.density.name, "levelset");
+    assert!(level.volume.density.iter().any(|v| *v < 0.0));
 }

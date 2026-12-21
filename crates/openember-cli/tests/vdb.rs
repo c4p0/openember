@@ -256,3 +256,126 @@ fn vdb_errors_have_stable_codes() {
     assert_eq!(json(&out)["error"]["code"], "vdb");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn vdb_write_velocity_and_compression_round_trips() {
+    let root = temp_root("velocity-compression");
+    let size = [4u32, 4, 4];
+    let cells = 64usize;
+    let mut density = vec![0.0f32; cells];
+    let mut temperature = vec![0.0f32; cells];
+    let mut velocity = vec![[0.0f32; 3]; cells];
+    density[21] = 1.25;
+    temperature[21] = 4.0;
+    velocity[21] = [0.5, -1.5, 2.25];
+    velocity[22] = [-0.25, 0.75, 0.0];
+    let source = json!({
+        "size": size,
+        "cell_size": 0.25,
+        "density": density,
+        "temperature": temperature,
+        "velocity": velocity,
+    });
+    let input = root.join("volume.json");
+    std::fs::write(&input, serde_json::to_string(&source).unwrap()).expect("write input");
+
+    for name in ["zip", "blosc"] {
+        let out = root.join(format!("plume-{name}.vdb"));
+        let written = run(
+            &root,
+            &[
+                "vdb",
+                "write",
+                input.to_str().unwrap(),
+                "--out",
+                out.to_str().unwrap(),
+                "--compression",
+                name,
+                "--json",
+            ],
+        );
+        assert!(written.status.success(), "write {name} failed: {written:?}");
+        let value = json(&written);
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["compression"], name);
+        assert_eq!(
+            value["grids"],
+            json!(["density", "temperature", "velocity"])
+        );
+        assert_eq!(value["velocity"]["nonzero"], 2);
+        assert_eq!(value["velocity"]["cells"], 64);
+
+        let decoded_path = root.join(format!("decoded-{name}.json"));
+        let read = run(
+            &root,
+            &[
+                "vdb",
+                "read",
+                out.to_str().unwrap(),
+                "--out",
+                decoded_path.to_str().unwrap(),
+                "--json",
+            ],
+        );
+        assert!(read.status.success(), "read {name} failed: {read:?}");
+        let value = json(&read);
+        assert_eq!(value["grids"].as_array().expect("grids").len(), 3);
+        assert_eq!(value["grids"][2]["name"], "velocity");
+        assert_eq!(value["grids"][2]["type"], "Tree_vec3s_5_4_3");
+        assert_eq!(value["velocity"]["nonzero"], 2);
+        assert_eq!(value["velocity"]["min"], json!([-0.25, -1.5, 0.0]));
+        assert_eq!(value["velocity"]["max"], json!([0.5, 0.75, 2.25]));
+        assert!((value["velocity"]["max_speed"].as_f64().unwrap() - 2.75).abs() < 1.0e-3);
+        assert_eq!(value["level_set"], Value::Null);
+        let decoded: Value =
+            serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
+        assert_eq!(
+            decoded, source,
+            "density, temperature and velocity survive exactly"
+        );
+    }
+
+    let out = root.join("bad.vdb");
+    let out_arg = out.to_str().unwrap();
+    let bad = run(
+        &root,
+        &[
+            "vdb",
+            "write",
+            input.to_str().unwrap(),
+            "--out",
+            out_arg,
+            "--compression",
+            "lz4",
+            "--json",
+        ],
+    );
+    assert!(!bad.status.success());
+    assert_eq!(json(&bad)["error"]["code"], "usage");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn vdb_read_decodes_the_level_set_sample() {
+    let root = temp_root("levelset");
+    let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/levelset.vdb");
+    let out = run(&root, &["vdb", "read", sample.to_str().unwrap(), "--json"]);
+    assert!(out.status.success(), "read level set failed: {out:?}");
+    let value = json(&out);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["grid"]["size"], json!([32, 32, 32]));
+    assert_eq!(value["grids"][0]["name"], "levelset");
+    assert_eq!(value["grids"][0]["class"], "level set");
+    assert_eq!(value["temperature"], Value::Null);
+    assert_eq!(value["velocity"], Value::Null);
+    assert_eq!(value["level_set"], Value::Null);
+    assert!(value["density"]["min"].as_f64().unwrap() < 0.0);
+    assert!(value["density"]["max"].as_f64().unwrap() > 0.0);
+    assert!(value["other_grids"].as_array().unwrap().is_empty());
+
+    let text = run(&root, &["vdb", "read", sample.to_str().unwrap()]);
+    assert!(text.status.success());
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(text.contains("levelset (level set"), "{text}");
+    let _ = std::fs::remove_dir_all(&root);
+}

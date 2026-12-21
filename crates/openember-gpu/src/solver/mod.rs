@@ -2622,15 +2622,71 @@ impl GpuSolver {
                 &self.smooth_runs[0],
             );
         }
-        for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
-            encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
-        }
-        self.encode_vcycle(encoder, 0);
+        self.encode_projection(encoder);
         // The combined gradient and scalar pass clamps the face velocity it
         // writes and runs the outflow, combustion and relax rows in the same
         // cell-local dispatch. The scalar step only scales velocity, so zero
         // face values stay zero and no boundary dispatch follows it.
         self.encode_gradient_scalars(encoder);
+    }
+
+    /// Records the pressure projection for one substep.
+    ///
+    /// Small grids run the full V-cycle that every release before 0.27.0 used,
+    /// with Jacobi sweeps before and after the coarse correction, so their
+    /// numbers do not move. Grids of 256 cells and above first solve the
+    /// pressure on the coarse chain, using the restricted right-hand side as
+    /// the coarse source, then prolong that pressure into the fine level and
+    /// run a short fine correction. The coarse solve does the long-range work
+    /// at a fraction of the cells, and the fine level runs a fixed two-sweep
+    /// correction instead of a full pre- and post-sweep pair at the configured
+    /// count, which removes two full-grid sweeps from the default substep.
+    fn encode_projection(&self, encoder: &mut wgpu::CommandEncoder) {
+        let [nx, ny, nz] = self.grid.size;
+        let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
+        if !coarse_first {
+            for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+            }
+            self.encode_vcycle(encoder, 0);
+            return;
+        }
+        // Start from zero fine pressure so the first restriction is a plain
+        // average of the right-hand side into the coarse right-hand side.
+        for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
+            encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+        }
+        self.encode_restrict(encoder, 0);
+        for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
+            encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
+        }
+        // The recursive chain now starts at level 1; level 0 is not smoothed
+        // before the coarse solve.
+        self.encode_vcycle_from(encoder, 1);
+        // Interpolate the coarse pressure to the fine level, then run the
+        // fine correction: two sweeps leave the result in pressure[0], which
+        // the gradient pass reads. Two sweeps are the low-frequency answer
+        // already placed by prolongation plus one high-frequency sweep each
+        // way.
+        self.encode_prolong(encoder, 0);
+        self.encode_smooth(encoder, 0, 2);
+    }
+
+    fn encode_vcycle_from(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
+        self.encode_smooth(encoder, level, self.sweeps);
+        if level + 1 < self.buffers.levels.len() {
+            self.encode_restrict(encoder, level);
+            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(
+                    self.buffers.levels[level + 1].pressure[0].slab(index),
+                    0,
+                    None,
+                );
+            }
+            self.encode_vcycle_from(encoder, level + 1);
+            self.encode_prolong(encoder, level);
+        }
+        self.encode_smooth(encoder, level, self.sweeps);
     }
 
     fn encode_vcycle(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {

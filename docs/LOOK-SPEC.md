@@ -49,3 +49,37 @@ no preset opens on a flat sky, a beige floor or a bare box edge.
 - Curl shear twist 1.65 and cross-shear 0.72, scaled by height.
 - Detail noise runs at 2.4× base scale with strength 0.48 and interior carve
   0.70.
+
+## 0.27.0 cinematic presets
+
+Three more shipped presets carry the same camera and look contract. Each is a
+named graph preset (`GRAPH_PRESET_NAMES`, `CATALOGUE`), a complete sample
+project in `assets/samples/` and a rendered preview frame in `assets/previews/`.
+The previews are real headless renders of the saved project at 1280x720 with
+two samples on Mesa lavapipe Vulkan at 128^3.
+
+| Preset | Sample project | Preview | Shot and camera | Look notes |
+| --- | --- | --- | --- | --- |
+| `rolling_smoke` | `assets/samples/rolling-smoke.ember` (frame 85) | `assets/previews/rolling_smoke.png` | Slow, heavy billow that folds over itself on a dark stage. Saved camera yaw 32°, pitch 11°, radius 3.9 m, target `[0, -0.04, 0]`, FOV 26°. | Backlit warm 3000 K key at azimuth 138° / elevation 22°, 8200 K rim at 44% at azimuth 198°, emission 0, exposure 2.75, multiple scattering 0.30, bloom 0.05, deep blue-grey gradient backdrop and ground. |
+| `fireball` | `assets/samples/fireball.ember` (frame 30) | `assets/previews/fireball.png` | Short explosive fireball with an orange core and cool-rimmed smoke edge. Saved camera yaw 36°, pitch 14°, radius 4.8 m, target `[0, 0.12, 0]`, FOV 26°. | 3100 K key at −36° / 46°, 8400 K rim at 36% at azimuth 142°, emission 0.46 at ramp position 0.82, exposure 1.65, bloom 0.30, dark warm-charcoal gradient backdrop. |
+| `candle_flame` | `assets/samples/candle-flame.ember` (frame 55) | `assets/previews/candle_flame.png` | Small steady candle flame with a warm core and a thin blue smoke tip, framed close and low. Saved camera yaw 26°, pitch 8°, radius 2.35 m, target `[0, -0.66, 0]`, FOV 25°. | 2900 K key at −42° / 44°, 7200 K rim at 30% at azimuth 148°, compact wick source, fast cooling (3.6) and short flame, emission 1.15 at ramp position 0.85, exposure 1.85, bloom 0.20, near-black gradient backdrop. |
+
+The presets render at 128^3 (`render_resolution: 128`) so the saved project, a
+headless render and the preview agree. Reproduce a preview from the repository
+root on a machine with a Vulkan driver:
+
+```sh
+openember-cli render --project assets/samples/rolling-smoke.ember --frame 85 \
+  --resolution 1280x720 --out preview --format png --samples 2
+openember-cli render --project assets/samples/fireball.ember --frame 30 \
+  --resolution 1280x720 --out preview --format png --samples 2
+openember-cli render --project assets/samples/candle-flame.ember --frame 55 \
+  --resolution 1280x720 --out preview --format png --samples 2
+```
+
+The preview frames were judged by eye: rolling smoke shows a lit folding
+billow with a cool rim and dark stage; the fireball shows a hot orange core
+with cool blue smoke edge; the candle is a warm teardrop-like flame with its
+blue smoke tip held inside a close, dark composition. The automated checks are
+in `crates/openember-graph/tests/cinematic_presets.rs` and
+`crates/openember-graph/tests/preset_shots.rs`.

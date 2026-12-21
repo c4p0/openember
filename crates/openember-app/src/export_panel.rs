@@ -44,6 +44,8 @@ pub struct ExportPanel {
     last_frame_seconds: Option<f32>,
     /// The frame the dry run last rendered, if any.
     dry: DryRun,
+    /// Whether `ffmpeg` is on the PATH, checked when MP4 is selected.
+    ffmpeg: Option<bool>,
 }
 
 impl ExportPanel {
@@ -145,6 +147,7 @@ impl Default for ExportPanel {
             outcome: None,
             last_frame_seconds: None,
             dry: DryRun::Idle,
+            ffmpeg: None,
         }
     }
 }
@@ -185,6 +188,7 @@ impl ExportPanel {
                     changed |= self.layers_row(ui, document);
                 }
                 self.estimate_row(ui, sim_size);
+                self.ffmpeg_row(ui);
                 self.dry_row(ui, document);
                 ui.separator();
                 ui.label(RichText::new(&self.note).small());
@@ -264,11 +268,43 @@ impl ExportPanel {
         changed
     }
 
+    /// The real state of `ffmpeg`, checked once when MP4 is chosen and
+    /// rechecked on request. The row is plain text and stays visible before a
+    /// run starts, so a missing `ffmpeg` is known before any frame is solved.
+    fn ffmpeg_row(&mut self, ui: &mut Ui) {
+        if self.settings.format != Format::Mp4 {
+            self.ffmpeg = None;
+            return;
+        }
+        let ready = *self
+            .ffmpeg
+            .get_or_insert_with(openember_io::export::mp4::available);
+        ui.horizontal(|ui| {
+            if ready {
+                ui.label(
+                    RichText::new("ffmpeg: found on PATH. MP4 is encoded with ffmpeg after the frames are rendered.")
+                        .small()
+                        .color(openember_ui::theme::muted()),
+                );
+            } else {
+                ui.label(
+                    RichText::new(openember_io::export::mp4::MISSING)
+                        .small()
+                        .strong(),
+                );
+                if ui.button("Check again").clicked() {
+                    self.ffmpeg = Some(openember_io::export::mp4::available());
+                }
+            }
+        });
+    }
+
     fn buttons(&mut self, ui: &mut Ui, document: &Document) {
         let running = matches!(self.state, State::Running { .. });
+        let blocked = self.settings.format == Format::Mp4 && self.ffmpeg == Some(false);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!running, egui::Button::new("Start"))
+                .add_enabled(!running && !blocked, egui::Button::new("Start"))
                 .clicked()
             {
                 self.start(document);
@@ -295,6 +331,11 @@ impl ExportPanel {
     fn start(&mut self, document: &Document) {
         if let Err(error) = self.settings.validate() {
             self.note = error.to_string();
+            return;
+        }
+        if self.settings.format == Format::Mp4 && !openember_io::export::mp4::available() {
+            self.ffmpeg = Some(false);
+            self.note = openember_io::export::mp4::MISSING.to_string();
             return;
         }
         self.outcome = None;

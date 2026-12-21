@@ -1,13 +1,18 @@
-//! A small OpenVDB writer for two float grids.
+//! An OpenVDB writer for density, temperature and velocity grids.
 //!
-//! The file is version 224, uses the 5-4-3 tree and writes 32-bit floats with no
-//! compression. Only the root, one 32^3 node, one 16^3 node and 8^3 leaves are
-//! written, so grids up to 128^3 fit. Values are stored in the VDB leaf order
-//! `z + 8 * y + 64 * x`; the input is in the simulation's x-major order.
+//! The plain uncompressed path for a density/temperature volume up to 128^3
+//! keeps the original compact single-node writer, so its bytes stay identical
+//! to the checked fixture. Every other case (a velocity grid, Zip or Blosc
+//! compression, or any axis over 128 cells) goes through the OpenVDB-rs writer.
+//! The dense volume holds at most 256 cells on one axis, matching the reader.
 
 use std::fs;
 use std::path::Path;
 
+use OpenVDB_rs::grid::{AnyGrid, FloatGrid, Vec3SGrid, meta_names};
+use OpenVDB_rs::io::{Compression, WriteOptions};
+use OpenVDB_rs::math::{Transform, Vec3, Vec3i};
+use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
 
 use crate::ExportError;
@@ -22,8 +27,60 @@ const LIBRARY_VERSION: (u32, u32) = (11, 0);
 const UUID: &str = "00000000-0000-4000-8000-000000000000";
 /// Node value byte that means "no compression, no mask".
 const NO_COMPRESSION: u8 = 6;
-/// Largest grid this one-node writer supports.
+/// Largest grid the compact single-node writer supports.
 const MAX_SIZE: u32 = 128;
+/// Largest grid the dense input volume can write, on one axis.
+const MAX_AXIS: u32 = 256;
+/// Largest number of cells the writer accepts.
+const MAX_CELLS: u64 = 256 * 256 * 256;
+
+/// Compression of a written OpenVDB file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VdbCompression {
+    /// No compression: the compact single-node layout where it applies.
+    #[default]
+    None,
+    /// zlib compression of node buffers. OpenVDB disables Zip on fog-volume
+    /// grids, so density and temperature are written with class `unknown`
+    /// when Zip is requested; the values and names are unchanged.
+    Zip,
+    /// Blosc (byte shuffle plus LZ4) compression of node buffers.
+    Blosc,
+}
+
+impl VdbCompression {
+    /// Every compression, in menu order.
+    pub const ALL: [Self; 3] = [Self::None, Self::Zip, Self::Blosc];
+
+    /// Stable name used on the command line and in JSON.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Zip => "zip",
+            Self::Blosc => "blosc",
+        }
+    }
+
+    /// Parses [`VdbCompression::name`], ignoring case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let name = name.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|item| item.name() == name)
+    }
+
+    fn openvdb(self) -> Compression {
+        match self {
+            Self::None => Compression::NONE,
+            Self::Zip => Compression::ZIP,
+            Self::Blosc => Compression::BLOSC,
+        }
+    }
+}
+
+impl std::fmt::Display for VdbCompression {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.name())
+    }
+}
 
 /// Writes density and temperature to `path` with a zero background.
 pub fn write_vdb(path: &Path, grid: &Grid, volume: &Volume) -> Result<(), ExportError> {
@@ -40,7 +97,19 @@ pub fn write_vdb_with_background(
     volume: &Volume,
     background: f32,
 ) -> Result<(), ExportError> {
-    let bytes = encode_vdb(grid, volume, background)?;
+    write_vdb_with_options(path, grid, volume, background, VdbCompression::None)
+}
+
+/// Writes density, temperature and (when present) velocity with a chosen
+/// compression and background.
+pub fn write_vdb_with_options(
+    path: &Path,
+    grid: &Grid,
+    volume: &Volume,
+    background: f32,
+    compression: VdbCompression,
+) -> Result<(), ExportError> {
+    let bytes = encode_vdb_with_options(grid, volume, background, compression)?;
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|source| ExportError::Write {
             path: path.to_path_buf(),
@@ -55,9 +124,33 @@ pub fn write_vdb_with_background(
 
 /// Encodes a VDB file in memory. The tests use this to parse it back.
 pub fn encode_vdb(grid: &Grid, volume: &Volume, background: f32) -> Result<Vec<u8>, ExportError> {
+    encode_vdb_with_options(grid, volume, background, VdbCompression::None)
+}
+
+/// Encodes a VDB file in memory with a chosen compression.
+pub fn encode_vdb_with_options(
+    grid: &Grid,
+    volume: &Volume,
+    background: f32,
+    compression: VdbCompression,
+) -> Result<Vec<u8>, ExportError> {
     validate(grid, volume)?;
-    if grid.size.iter().any(|&n| n > MAX_SIZE) {
+    if grid.size.iter().any(|&n| n > MAX_AXIS) {
         return Err(ExportError::GridTooLarge { size: grid.size });
+    }
+    let cells = u64::from(grid.size[0]) * u64::from(grid.size[1]) * u64::from(grid.size[2]);
+    if cells > MAX_CELLS {
+        return Err(ExportError::GridTooLarge { size: grid.size });
+    }
+    let has_velocity = volume
+        .velocity
+        .iter()
+        .any(|value| value.iter().any(|axis| *axis != 0.0));
+    let compact = compression == VdbCompression::None
+        && !has_velocity
+        && grid.size.iter().all(|&n| n <= MAX_SIZE);
+    if !compact {
+        return encode_with_openvdb(grid, volume, background, compression, has_velocity);
     }
     let mut out = Bytes::default();
     out.raw(&MAGIC);
@@ -77,6 +170,115 @@ pub fn encode_vdb(grid: &Grid, volume: &Volume, background: f32) -> Result<Vec<u
         background,
     )?;
     Ok(out.bytes)
+}
+
+/// Writes the grids with OpenVDB-rs: used for velocity, compression and grids
+/// over 128 cells an axis. File-level statistics are off so the saved bounding
+/// box is the full grid even when a grid is uniform.
+fn encode_with_openvdb(
+    grid: &Grid,
+    volume: &Volume,
+    background: f32,
+    compression: VdbCompression,
+    has_velocity: bool,
+) -> Result<Vec<u8>, ExportError> {
+    let [nx, ny, nz] = grid.size;
+    let map_error = |error: OpenVDB_rs::io::Error| ExportError::VdbEncode {
+        message: error.to_string(),
+    };
+    // OpenVDB itself never applies Zip to fog-volume grids. Keep the fog-volume
+    // class for none and Blosc, and use unknown class when Zip is requested so
+    // the file really carries Zip data.
+    let scalar_class = if compression == VdbCompression::Zip {
+        OpenVDB_rs::grid::GridClass::Unknown
+    } else {
+        OpenVDB_rs::grid::GridClass::FogVolume
+    };
+    let mut density = FloatGrid::new(background).with_name("density");
+    density.set_transform(Transform::linear(f64::from(grid.cell_size)));
+    density.set_grid_class(scalar_class);
+    add_full_bbox(density.metadata_mut(), grid, compression);
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = (x + nx * (y + ny * z)) as usize;
+                let value = volume.density[index];
+                if value != background {
+                    density.set_value(
+                        &OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32),
+                        value,
+                    );
+                }
+            }
+        }
+    }
+    let mut temperature = FloatGrid::new(background).with_name("temperature");
+    temperature.set_transform(Transform::linear(f64::from(grid.cell_size)));
+    temperature.set_grid_class(scalar_class);
+    add_full_bbox(temperature.metadata_mut(), grid, compression);
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = (x + nx * (y + ny * z)) as usize;
+                let value = volume.temperature[index];
+                if value != background {
+                    temperature.set_value(
+                        &OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32),
+                        value,
+                    );
+                }
+            }
+        }
+    }
+    let mut grids: Vec<AnyGrid> = vec![density.into(), temperature.into()];
+    if has_velocity {
+        let mut velocity = Vec3SGrid::new(Vec3::new(0.0, 0.0, 0.0)).with_name("velocity");
+        velocity.set_transform(Transform::linear(f64::from(grid.cell_size)));
+        velocity.set_grid_class(OpenVDB_rs::grid::GridClass::Unknown);
+        velocity.set_vector_type(OpenVDB_rs::grid::VecType::ContravariantRelative);
+        add_full_bbox(velocity.metadata_mut(), grid, compression);
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let index = (x + nx * (y + ny * z)) as usize;
+                    let value = volume.velocity[index];
+                    if value != [0.0; 3] {
+                        velocity.set_value(
+                            &OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32),
+                            Vec3::new(value[0], value[1], value[2]),
+                        );
+                    }
+                }
+            }
+        }
+        grids.push(velocity.into());
+    }
+    let options = WriteOptions {
+        compression: compression.openvdb(),
+        write_grid_stats: false,
+    };
+    let mut bytes = Vec::new();
+    OpenVDB_rs::io::write_to(&mut bytes, &grids, &MetaMap::new(), &options).map_err(map_error)?;
+    Ok(bytes)
+}
+
+/// Adds the full grid extent and compression label to a grid's metadata, so
+/// the reader knows the shape even when every voxel equals the background.
+fn add_full_bbox(meta: &mut MetaMap, grid: &Grid, compression: VdbCompression) {
+    let [nx, ny, nz] = grid.size;
+    meta.insert(
+        meta_names::FILE_BBOX_MIN,
+        MetaValue::Vec3i(Vec3i::new(0, 0, 0)),
+    );
+    meta.insert(
+        meta_names::FILE_BBOX_MAX,
+        MetaValue::Vec3i(Vec3i::new(nx as i32 - 1, ny as i32 - 1, nz as i32 - 1)),
+    );
+    meta.insert(
+        meta_names::FILE_COMPRESSION,
+        MetaValue::String(compression.name().to_string()),
+    );
+    meta.insert(meta_names::SAVE_HALF_FLOAT, MetaValue::Bool(false));
 }
 
 fn validate(grid: &Grid, volume: &Volume) -> Result<(), ExportError> {

@@ -1,15 +1,17 @@
 //! `vdb`: read density and temperature from an OpenVDB file, or write a
 //! volume JSON file to OpenVDB.
 //!
-//! `vdb read <file.vdb> [--out volume.json]` decodes both float grids and
-//! prints their metadata and statistics. With `--out`, the decoded volume is
-//! saved as `{size, cell_size, density, temperature}`, which `vdb write` reads
-//! back. `vdb write <volume.json> --out <file.vdb>` writes an OpenVDB file.
+//! `vdb read <file.vdb> [--out volume.json]` decodes the density (or level-set)
+//! grid, the optional temperature and velocity grids and prints their metadata
+//! and statistics. With `--out`, the decoded volume is saved as
+//! `{size, cell_size, density, temperature, velocity?, level_set?}`, which
+//! `vdb write` reads back. `vdb write <volume.json> --out <file.vdb>
+//! [--compression none|zip|blosc]` writes an OpenVDB file.
 
 use std::path::{Path, PathBuf};
 
 use openember_core::{Grid, Volume};
-use openember_io::{VdbGridInfo, VdbVolume, read_vdb, write_vdb};
+use openember_io::{VdbCompression, VdbGridInfo, VdbVolume, read_vdb, write_vdb_with_options};
 use serde_json::{Value, json};
 
 use crate::CliError;
@@ -41,7 +43,7 @@ fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
     let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let out = parsed.flag("--out").map(PathBuf::from);
     if let Some(out) = &out {
-        let value = volume_json(&decoded.grid, &decoded.volume);
+        let value = volume_json(&decoded);
         let text = serde_json::to_string(&value)
             .map_err(|error| CliError::new("vdb", error.to_string()))?;
         write_text(out, &text)?;
@@ -51,11 +53,20 @@ fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         "bytes": bytes,
         "grid": { "size": decoded.grid.size, "cell_size": decoded.grid.cell_size },
         "grids": grid_list(&decoded),
-        "density": field_stats(&decoded.volume.density),
+        "density": scalar_stats(&decoded.volume.density),
         "temperature": if decoded.temperature.is_some() {
-            Value::Object(field_stats(&decoded.volume.temperature))
+            Value::Object(scalar_stats(&decoded.volume.temperature))
         } else {
             Value::Null
+        },
+        "velocity": if decoded.velocity.is_some() || has_velocity(&decoded.volume) {
+            Value::Object(velocity_stats(&decoded.volume.velocity))
+        } else {
+            Value::Null
+        },
+        "level_set": match &decoded.level_set {
+            Some(level_set) => Value::Object(scalar_stats(&level_set.values)),
+            None => Value::Null,
         },
         "other_grids": decoded.other_grids,
     });
@@ -92,24 +103,50 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
             format!("volume JSON {} is invalid: {error}", path.display()),
         )
     })?;
-    let (grid, volume) = parse_volume_json(&value)?;
-    write_vdb(&out, &grid, &volume).map_err(export_error)?;
+    let compression = match parsed.flag("--compression") {
+        Some(name) => VdbCompression::from_name(name).ok_or_else(|| {
+            CliError::usage(format!(
+                "unknown compression {name:?}; expected none, zip or blosc"
+            ))
+        })?,
+        None => VdbCompression::None,
+    };
+    let (grid, volume, wrote_level_set) = parse_volume_json(&value)?;
+    if wrote_level_set {
+        return Err(CliError::new(
+            "vdb",
+            "writing level-set grids is not supported; remove \"level_set\" from the volume JSON",
+        ));
+    }
+    write_vdb_with_options(&out, &grid, &volume, 0.0, compression).map_err(export_error)?;
     let bytes = std::fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0);
     let density = min_max(&volume.density);
     let temperature = min_max(&volume.temperature);
+    let has_velocity = has_velocity(&volume);
+    let mut grids = vec!["density".to_string(), "temperature".to_string()];
+    if has_velocity {
+        grids.push("velocity".to_string());
+    }
     let value = json!({
         "in": path,
         "out": out,
         "bytes": bytes,
+        "compression": compression.name(),
         "grid": { "size": grid.size, "cell_size": grid.cell_size },
-        "grids": ["density", "temperature"],
-        "density": field_stats(&volume.density),
-        "temperature": field_stats(&volume.temperature),
+        "grids": grids,
+        "density": scalar_stats(&volume.density),
+        "temperature": scalar_stats(&volume.temperature),
+        "velocity": if has_velocity {
+            Value::Object(velocity_stats(&volume.velocity))
+        } else {
+            Value::Null
+        },
     });
     let text = format!(
-        "wrote {} bytes to {}: {}x{}x{} cells, cell size {:.6}, density {:.4}..{:.4}, temperature {:.4}..{:.4}",
+        "wrote {} bytes to {} ({} compression): {}x{}x{} cells, cell size {:.6}, density {:.4}..{:.4}, temperature {:.4}..{:.4}{}",
         bytes,
         out.display(),
+        compression.name(),
         grid.size[0],
         grid.size[1],
         grid.size[2],
@@ -117,22 +154,37 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         density.0,
         density.1,
         temperature.0,
-        temperature.1
+        temperature.1,
+        if has_velocity {
+            let speed = speed_range(&volume.velocity);
+            format!(", velocity speed {:.4}..{:.4}", speed.0, speed.1)
+        } else {
+            String::new()
+        }
     );
     Ok(Output { text, value })
 }
 
 /// The volume JSON schema `vdb read --out` writes and `vdb write` reads.
-fn volume_json(grid: &Grid, volume: &Volume) -> Value {
-    json!({
+fn volume_json(decoded: &VdbVolume) -> Value {
+    let grid = &decoded.grid;
+    let volume = &decoded.volume;
+    let mut value = json!({
         "size": grid.size,
         "cell_size": grid.cell_size,
         "density": volume.density,
         "temperature": volume.temperature,
-    })
+    });
+    if decoded.velocity.is_some() || has_velocity(volume) {
+        value["velocity"] = json!(volume.velocity);
+    }
+    if let Some(level_set) = &decoded.level_set {
+        value["level_set"] = json!(level_set.values);
+    }
+    value
 }
 
-fn parse_volume_json(value: &Value) -> Result<(Grid, Volume), CliError> {
+fn parse_volume_json(value: &Value) -> Result<(Grid, Volume, bool), CliError> {
     let size: [u32; 3] = serde_json::from_value(
         value
             .get("size")
@@ -191,12 +243,40 @@ fn parse_volume_json(value: &Value) -> Result<(Grid, Volume), CliError> {
     };
     let density = values("density")?;
     let temperature = values("temperature")?;
+    let velocity = match value.get("velocity") {
+        None | Some(Value::Null) => vec![[0.0; 3]; cells],
+        Some(raw) => {
+            let parsed: Vec<[f32; 3]> = serde_json::from_value(raw.clone()).map_err(|_| {
+                CliError::new(
+                    "vdb",
+                    "volume JSON \"velocity\" must be an array of [x, y, z] numbers",
+                )
+            })?;
+            if parsed.len() != cells {
+                return Err(CliError::new(
+                    "vdb",
+                    format!(
+                        "volume JSON \"velocity\" has {} values; size {size:?} needs {cells}",
+                        parsed.len()
+                    ),
+                ));
+            }
+            if !parsed.iter().all(|v| v.iter().all(|axis| axis.is_finite())) {
+                return Err(CliError::new(
+                    "vdb",
+                    "volume JSON \"velocity\" holds a value that is not finite",
+                ));
+            }
+            parsed
+        }
+    };
+    let wrote_level_set = value.get("level_set").is_some_and(|v| !v.is_null());
     let volume = Volume {
         density,
         temperature,
-        velocity: vec![[0.0; 3]; cells],
+        velocity,
     };
-    Ok((grid, volume))
+    Ok((grid, volume, wrote_level_set))
 }
 
 fn grid_info(info: &VdbGridInfo) -> Value {
@@ -216,18 +296,36 @@ fn grid_list(decoded: &VdbVolume) -> Vec<Value> {
     if let Some(temperature) = &decoded.temperature {
         grids.push(grid_info(temperature));
     }
+    if let Some(velocity) = &decoded.velocity {
+        grids.push(grid_info(velocity));
+    }
+    if let Some(level_set) = &decoded.level_set {
+        grids.push(grid_info(&level_set.info));
+    }
     grids
 }
 
 fn grid_list_text(decoded: &VdbVolume) -> String {
     let mut parts = vec![format!(
-        "density ({}, {} active voxels)",
-        decoded.density.grid_class, decoded.density.active_voxels
+        "{} ({}, {} active voxels)",
+        decoded.density.name, decoded.density.grid_class, decoded.density.active_voxels
     )];
     if let Some(temperature) = &decoded.temperature {
         parts.push(format!(
             "temperature ({}, {} active voxels)",
             temperature.grid_class, temperature.active_voxels
+        ));
+    }
+    if let Some(velocity) = &decoded.velocity {
+        parts.push(format!(
+            "velocity ({}, {} active voxels)",
+            velocity.grid_class, velocity.active_voxels
+        ));
+    }
+    if let Some(level_set) = &decoded.level_set {
+        parts.push(format!(
+            "{} ({}, {} active voxels)",
+            level_set.info.name, level_set.info.grid_class, level_set.info.active_voxels
         ));
     }
     if !decoded.other_grids.is_empty() {
@@ -249,12 +347,62 @@ fn min_max(values: &[f32]) -> (f32, f32) {
     }
 }
 
-fn field_stats(values: &[f32]) -> serde_json::Map<String, Value> {
+fn scalar_stats(values: &[f32]) -> serde_json::Map<String, Value> {
     let (min, max) = min_max(values);
     let nonzero = values.iter().filter(|value| **value != 0.0).count();
     let mut map = serde_json::Map::new();
     map.insert("min".to_owned(), json!(min));
     map.insert("max".to_owned(), json!(max));
+    map.insert("nonzero".to_owned(), json!(nonzero));
+    map.insert("cells".to_owned(), json!(values.len()));
+    map
+}
+
+fn has_velocity(volume: &Volume) -> bool {
+    volume
+        .velocity
+        .iter()
+        .any(|value| value.iter().any(|axis| *axis != 0.0))
+}
+
+fn speed_range(values: &[[f32; 3]]) -> (f32, f32) {
+    let mut min = f32::INFINITY;
+    let mut max = f32::NEG_INFINITY;
+    for value in values {
+        let speed = (value[0] * value[0] + value[1] * value[1] + value[2] * value[2]).sqrt();
+        min = min.min(speed);
+        max = max.max(speed);
+    }
+    if values.is_empty() {
+        (0.0, 0.0)
+    } else {
+        (min, max)
+    }
+}
+
+fn velocity_stats(values: &[[f32; 3]]) -> serde_json::Map<String, Value> {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    let mut nonzero = 0usize;
+    for value in values {
+        if value.iter().any(|axis| *axis != 0.0) {
+            nonzero += 1;
+        }
+        for axis in 0..3 {
+            min[axis] = min[axis].min(value[axis]);
+            max[axis] = max[axis].max(value[axis]);
+        }
+    }
+    if values.is_empty() {
+        min = [0.0; 3];
+        max = [0.0; 3];
+    }
+    let (min_speed, max_speed) = speed_range(values);
+    let mut map = serde_json::Map::new();
+    map.insert("min".to_owned(), json!(min));
+    map.insert("max".to_owned(), json!(max));
+    map.insert("min_speed".to_owned(), json!(min_speed));
+    map.insert("max_speed".to_owned(), json!(max_speed));
     map.insert("nonzero".to_owned(), json!(nonzero));
     map.insert("cells".to_owned(), json!(values.len()));
     map

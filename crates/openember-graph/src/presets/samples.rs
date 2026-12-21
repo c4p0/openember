@@ -23,7 +23,7 @@ pub struct SampleScene {
 }
 
 /// Every sample scene, in card order.
-pub const SAMPLE_SCENES: [SampleScene; 5] = [
+pub const SAMPLE_SCENES: [SampleScene; 8] = [
     SampleScene {
         file: "campfire-night.ember",
         title: "Campfire Night",
@@ -58,6 +58,27 @@ pub const SAMPLE_SCENES: [SampleScene; 5] = [
         description: "A hot exhaust that shoots sideways and down.",
         preset: "jet_engine",
         frame: 60,
+    },
+    SampleScene {
+        file: "rolling-smoke.ember",
+        title: "Rolling Smoke",
+        description: "Slow, heavy smoke that folds over itself on a dark stage.",
+        preset: "rolling_smoke",
+        frame: 85,
+    },
+    SampleScene {
+        file: "fireball.ember",
+        title: "Fireball",
+        description: "A short explosive fireball that tears open into a ragged smoke shell.",
+        preset: "fireball",
+        frame: 30,
+    },
+    SampleScene {
+        file: "candle-flame.ember",
+        title: "Candle Flame",
+        description: "A small steady candle flame framed close against a dark backdrop.",
+        preset: "candle_flame",
+        frame: 55,
     },
 ];
 
@@ -120,6 +141,23 @@ pub fn sample_document(sample: &SampleScene) -> Option<Document> {
             document.timeline.set_key("sim.turbulence", 45, 0.9);
             document.timeline.set_key("sim.turbulence", 70, 1.3);
             document.timeline.set_key("sim.turbulence", 110, 1.0);
+        }
+        "rolling_smoke" => {
+            document.timeline.looping = true;
+            document.camera.yaw = 32.0_f32.to_radians();
+            document.camera.pitch = 11.0_f32.to_radians();
+            document.camera.zoom = 1.0;
+        }
+        "fireball" => {
+            document.camera.yaw = 36.0_f32.to_radians();
+            document.camera.pitch = 14.0_f32.to_radians();
+            document.camera.zoom = 1.0;
+        }
+        "candle_flame" => {
+            document.timeline.looping = true;
+            document.camera.yaw = 26.0_f32.to_radians();
+            document.camera.pitch = 8.0_f32.to_radians();
+            document.camera.zoom = 1.15;
         }
         _ => {}
     }

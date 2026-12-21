@@ -2,69 +2,76 @@
 
 ## OpenVDB
 
-`openember_io::write_vdb(path, grid, volume)` writes two 32-bit float grids:
-`density` and `temperature`. `write_vdb_with_background(..., background)` sets
-a shared background value.
+`openember_io::write_vdb(path, grid, volume)` writes 32-bit float `density`
+and `temperature` grids (plus a `velocity` vector grid when the volume has
+nonzero velocity). `write_vdb_with_background(..., background)` sets a shared
+scalar background value, and `write_vdb_with_options(..., compression)` and
+`encode_vdb_with_options(...)` choose `VdbCompression::None`, `Zip` or `Blosc`.
 
 ### What is written
 
-- File format version 224, library version tag 11.0, a fixed 36-byte UUID,
-  file metadata count 0, grid count 2, and no grid offsets.
-- Grid type `Tree_float_5_4_3`. No compression: the per-grid flag is 0 and
-  every node value block starts with byte 6 (no compression, no mask).
-- One 32^3 node at the origin, one 16^3 node, and one 8^3 leaf for each leaf
-  block that has a value different from the background. A uniform background
-  writes no leaves at all, only the root background.
-- Leaf values use VDB order `z + 8 * y + 64 * x`. Every voxel in a written leaf
-  is active. Values outside the grid are the background.
-- Grid metadata: `name`, `class = "fog volume"`, `file_compression = "none"`,
-  `is_saved_as_half_float = false`, `file_bbox_min`, `file_bbox_max` (index
-  space, `vec3i`), `world_bbox_min`, `world_bbox_max` (`vec3s`).
-- Transform: `AffineMap` with a diagonal scale equal to `grid.cell_size` and
-  no translation. VDB index (0,0,0) is the centre of the first cell, which is
-  the app's cell `(0,0,0)` at `(0,0,0) * cell_size`. The volume spans
-  -0.5 * cell to (n - 0.5) * cell, the same bounds the renderer uses.
+Two layouts are used:
 
-Limits: grids up to 128^3, one 32^3 node and one 16^3 node. Larger grids, other
-value types and compression are not supported.
+- **Compact layout** for an uncompressed density/temperature volume up to
+  128 cells an axis (unchanged from 0.26.0): file format version 224, library
+  version tag 11.0, a fixed 36-byte UUID, file metadata count 0, grid count 2,
+  no grid offsets. Grid type `Tree_float_5_4_3`, no compression (per-grid flag
+  0 and node value byte 6), one 32^3 node at the origin, one 16^3 node, and
+  one 8^3 leaf per leaf block with a value different from the background. Leaf
+  values use VDB order `z + 8 * y + 64 * x`; every voxel in a written leaf is
+  active. Grid metadata: `name`, `class = "fog volume"`,
+  `file_compression = "none"`, `is_saved_as_half_float = false`,
+  `file_bbox_min`, `file_bbox_max` (`vec3i`), `world_bbox_min`,
+  `world_bbox_max` (`vec3s`). Transform is an `AffineMap` with diagonal scale
+  equal to `grid.cell_size`.
+- **OpenVDB-rs layout** for a velocity grid, Zip/Blosc compression, or any
+  axis over 128 cells: version 224 with random-access grid offsets, density
+  and temperature as `FloatGrid` and velocity as `Vec3SGrid` (`velocity`,
+  class `unknown`, vector type `contravariant relative`). Full-grid
+  `file_bbox_min`/`file_bbox_max` metadata is written so uniform grids keep
+  their extent. Zip uses class `unknown` for density/temperature because
+  OpenVDB disables Zip on fog-volume grids; Blosc and none keep class
+  `fog volume`.
+
+Limits: grids up to 256 cells on one axis and 256^3 cells in total. Writing
+level-set grids is not supported. Details and samples are in `docs/VDB.md`.
 
 ### Reading
 
 `openember_io::read_vdb(path)` and `openember_io::decode_vdb(bytes)` decode
-`density` and `temperature` from a real OpenVDB file into a dense `Grid` and
-`Volume`. The reader is built on the pure-Rust `OpenVDB-rs` library. It reads
-the files this crate writes and other OpenVDB files in the formats that
-library handles (versions 220 to 225, float 5-4-3 trees, none, zip,
-active-mask and Blosc compression, packed half-float values, linear uniform
-scale transforms). A float `density` grid is required; `temperature` is
-optional and is zero when absent. Grids other than 32-bit float `density` and
-`temperature` are listed but not decoded, and grids over 256 cells on an axis
-or 256^3 cells in total are refused because the reader materializes a dense
-array. Full coverage and limits are in `docs/VDB.md`. The CLI and MCP command
-is `openember-cli vdb read <file.vdb> [--out volume.json]` and `vdb write
-<volume.json> --out <file.vdb>`.
+`density` (or a float level-set grid when no density grid exists),
+`temperature`, a `Vec3S` `velocity` grid and a second level-set grid beside
+density from a real OpenVDB file into a dense `Grid` and `Volume`. The reader
+is built on the pure-Rust `OpenVDB-rs` library. It reads the files this crate
+writes and other OpenVDB files in the formats that library handles (versions
+220 to 225, 5-4-3 trees, none, zip, active-mask and Blosc compression, packed
+half-float values, linear uniform scale transforms). Grids other than 32-bit
+float density/temperature/level-set and vector velocity are listed but not
+decoded, and grids over 256 cells on an axis or 256^3 cells in total are
+refused because the reader materializes a dense array. Full coverage and
+limits are in `docs/VDB.md`. The CLI and MCP command is `openember-cli vdb read
+<file.vdb> [--out volume.json]` and `vdb write <volume.json> --out <file.vdb>
+[--compression none|zip|blosc]`.
 
 ### Checks
 
-- `crates/openember-io/tests/vdb.rs` reads the bytes with its own parser. It
-  checks the magic, version, grid count, grid names, type, metadata, transform,
-  node masks, compression bytes, active value count, min/max, one sampled
-  voxel, and that the file ends exactly after the last grid.
+- `crates/openember-io/tests/vdb.rs` reads the compact bytes with its own
+  parser. It checks the magic, version, grid count, grid names, type, metadata,
+  transform, node masks, compression bytes, active value count, min/max, one
+  sampled voxel, and that the file ends exactly after the last grid.
 - `crates/openember-io/tests/openvdb.rs` reads the file with `OpenVDB-rs`, an
   independent OpenVDB implementation. It reads both grids, names them and
   reports their active voxel counts.
 - `crates/openember-io/tests/vdb_roundtrip.rs` writes a volume, reads it back
-  with `read_vdb`, and checks every density and temperature cell and the grid
-  metadata against the input. It also reads a file written by the independent
-  `OpenVDB-rs` writer, a density-only file and wrong-type grids.
+  with `read_vdb`, and checks every density, temperature and velocity cell and
+  the grid metadata against the input. It also covers real Zip and Blosc
+  compression flags and round-trip, a 160^3 write and read, level-set read
+  (primary and beside density), the sample files and wrong-type grids.
 - `crates/openember-cli/tests/vdb.rs` writes a volume JSON file to VDB, reads
   it back with `--out` and `--json`, writes the decoded JSON again and checks
-  the cells and metadata match.
-- `examples/plume.vdb` is a 32^3 sample (593,167 bytes) with both grids; see
-  `examples/README.md`.
-- A real 32^3 plume run at `out/flipbook/plume.vdb` is 571,397 bytes. The same
-  independent reader reads `density` and `temperature`, 30,208 active voxels
-  each.
+  the cells and metadata match, including velocity and compression.
+- `examples/plume.vdb` (593,167 bytes), `examples/velocity.vdb` (1,053,365
+  bytes) and `examples/levelset.vdb` (112,555 bytes); see `examples/README.md`.
 
 **Not verified: opening the file in Blender or Houdini.** No copy of either
 program is on this machine. A person must open one exported file in each before

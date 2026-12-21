@@ -1,16 +1,20 @@
-//! Reads density and temperature out of an OpenVDB file.
+//! Reads density, temperature, velocity and level-set grids out of an
+//! OpenVDB file.
 //!
 //! The decoder is built on `OpenVDB-rs`, a pure-Rust OpenVDB library. It
 //! accepts the files this crate writes and other OpenVDB files in the formats
-//! that library reads (file versions 220 to 225, 5-4-3 float trees, none, zip,
+//! that library reads (file versions 220 to 225, 5-4-3 trees, none, zip,
 //! active-mask and Blosc compression, and linear transforms). The sparse tree
 //! is made dense inside the grid's bounding box so the rest of OpenEmber can
 //! use it as a [`Volume`].
 //!
-//! Only 32-bit float grids named `density` and `temperature` are loaded. A
-//! density grid is required; a temperature grid is used when present and
-//! otherwise left at zero. Other grids are listed in [`VdbVolume::other_grids`]
-//! and not decoded.
+//! A 32-bit float grid named `density` is the usual primary field. When no
+//! density grid exists, a 32-bit float level-set grid is decoded as the
+//! primary scalar instead (a signed distance field in `density`). A float
+//! `temperature` grid and a `Vec3S` `velocity` grid are loaded when present.
+//! A second level-set grid beside a density grid is decoded into
+//! [`VdbLevelSet`]. Other grids are listed in [`VdbVolume::other_grids`] and
+//! not decoded.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -27,23 +31,32 @@ const MAX_AXIS: i64 = 256;
 /// Largest number of cells this reader will materialize.
 const MAX_CELLS: i64 = 256 * 256 * 256;
 
-/// Metadata of one loaded float grid.
+/// Metadata of one decoded grid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VdbGridInfo {
-    /// Grid name from the file (`density` or `temperature`).
+    /// Grid name from the file (`density`, `temperature`, `velocity`, ...).
     pub name: String,
-    /// OpenVDB grid class, for example `fog volume`.
+    /// OpenVDB grid class, for example `fog volume` or `level set`.
     pub grid_class: String,
     /// OpenVDB grid type, for example `Tree_float_5_4_3`.
     pub grid_type: String,
     /// Number of active voxels the tree holds.
     pub active_voxels: u64,
-    /// Background value outside the active voxels.
+    /// Background value outside the active voxels (zero for velocity grids).
     pub background: f32,
     /// First grid index that was materialized.
     pub bbox_min: [i32; 3],
     /// Last grid index that was materialized.
     pub bbox_max: [i32; 3],
+}
+
+/// A level-set grid decoded beside a density grid.
+#[derive(Clone, Debug)]
+pub struct VdbLevelSet {
+    /// Metadata of the level-set grid.
+    pub info: VdbGridInfo,
+    /// Dense signed distance values, in the same x-major order as the volume.
+    pub values: Vec<f32>,
 }
 
 /// A volume decoded from an OpenVDB file.
@@ -52,18 +65,23 @@ pub struct VdbVolume {
     /// Grid shape and cell size.
     pub grid: Grid,
     /// Dense density, temperature (zero when no temperature grid exists) and
-    /// zero velocity.
+    /// velocity (zero when no velocity grid exists).
     pub volume: Volume,
-    /// Metadata of the density grid.
+    /// Metadata of the primary scalar grid: `density`, or the level-set grid
+    /// when the file has no density grid.
     pub density: VdbGridInfo,
     /// Metadata of the temperature grid, when the file has one.
     pub temperature: Option<VdbGridInfo>,
+    /// Metadata of the velocity vector grid, when the file has one.
+    pub velocity: Option<VdbGridInfo>,
+    /// A level-set grid decoded beside a density grid, when present.
+    pub level_set: Option<VdbLevelSet>,
     /// Names of grids in the file that were not decoded.
     pub other_grids: Vec<String>,
 }
 
-/// Reads an OpenVDB file from disk and materializes its density and
-/// temperature grids.
+/// Reads an OpenVDB file from disk and materializes its density, temperature,
+/// velocity and level-set grids.
 pub fn read_vdb(path: &Path) -> Result<VdbVolume, ExportError> {
     let bytes = std::fs::read(path).map_err(|source| ExportError::Read {
         path: path.to_path_buf(),
@@ -78,7 +96,7 @@ pub fn read_vdb(path: &Path) -> Result<VdbVolume, ExportError> {
     })
 }
 
-/// Decodes OpenVDB bytes and materializes their density and temperature grids.
+/// Decodes OpenVDB bytes and materializes their grids.
 pub fn decode_vdb(bytes: &[u8]) -> Result<VdbVolume, ExportError> {
     let (_, grids) = OpenVDB_rs::io::read_stream(Cursor::new(bytes)).map_err(|error| {
         ExportError::VdbDecode {
@@ -89,27 +107,66 @@ pub fn decode_vdb(bytes: &[u8]) -> Result<VdbVolume, ExportError> {
 }
 
 fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
-    let mut density: Option<(Vec<f32>, VdbGridInfo, Grid)> = None;
+    let mut density: Option<DecodedScalar> = None;
+    let mut level_set: Option<DecodedScalar> = None;
     let mut temperature: Option<(Vec<f32>, VdbGridInfo)> = None;
+    let mut velocity: Option<(Vec<[f32; 3]>, VdbGridInfo, Grid)> = None;
     let mut other_grids = Vec::new();
+    // First pass: explicit names win over class-based level-set selection, so
+    // a file with both `density` and a level-set grid keeps both.
     for grid in grids {
         let name = grid.name().to_string();
         match name.as_str() {
             "density" if density.is_none() => {
-                let (values, info, grid_dims) = extract(grid)?;
-                density = Some((values, info, grid_dims));
+                if !matches!(grid, AnyGrid::Float(_)) {
+                    return Err(wrong_type(&name, grid, "a 32-bit float grid"));
+                }
+                density = Some(extract_scalar(grid)?);
             }
             "temperature" if temperature.is_none() => {
-                let (values, info, _) = extract(grid)?;
-                temperature = Some((values, info));
+                if !matches!(grid, AnyGrid::Float(_)) {
+                    return Err(wrong_type(&name, grid, "a 32-bit float grid"));
+                }
+                let decoded = extract_scalar(grid)?;
+                temperature = Some((decoded.values, decoded.info));
             }
-            _ => other_grids.push(name),
+            "velocity" if velocity.is_none() => {
+                if !matches!(grid, AnyGrid::Vec3S(_)) {
+                    return Err(wrong_type(&name, grid, "a 32-bit vector grid"));
+                }
+                velocity = Some(extract_velocity(grid)?);
+            }
+            _ => {
+                if grid.grid_class() == OpenVDB_rs::grid::GridClass::LevelSet
+                    && matches!(grid, AnyGrid::Float(_))
+                    && level_set.is_none()
+                {
+                    level_set = Some(extract_scalar(grid)?);
+                } else {
+                    other_grids.push(name);
+                }
+            }
         }
     }
-    let Some((density_values, density_info, grid)) = density else {
-        return Err(ExportError::VdbUnsupported {
-            message: "no float grid named \"density\" was found; OpenEmber reads float density and temperature grids".to_string(),
-        });
+    // A level-set-only file is decoded as the primary scalar field. Its grid
+    // metadata keeps the class `level set`, so callers can tell what it is.
+    let (density_values, density_info, grid, level_set) = match (density, level_set) {
+        (Some(primary), extra) => {
+            let extra = match extra {
+                Some(level_set) if level_set.info.name != primary.info.name => Some(VdbLevelSet {
+                    info: level_set.info,
+                    values: level_set.values,
+                }),
+                _ => None,
+            };
+            (primary.values, primary.info, primary.grid, extra)
+        }
+        (None, Some(primary)) => (primary.values, primary.info, primary.grid, None),
+        (None, None) => {
+            return Err(ExportError::VdbUnsupported {
+                message: "no float grid named \"density\" or float level-set grid was found; OpenEmber reads float density, level-set, temperature and vector velocity grids".to_string(),
+            });
+        }
     };
     let cells = grid.cell_count();
     let (temperature_values, temperature_info) = match temperature {
@@ -126,34 +183,145 @@ fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
         }
         None => (vec![0.0; cells], None),
     };
+    if let Some(level_set) = &level_set
+        && level_set.values.len() != cells
+    {
+        return Err(ExportError::VdbUnsupported {
+            message: format!(
+                "level-set grid has {} cells but density has {cells}; both grids must have the same extent",
+                level_set.values.len()
+            ),
+        });
+    }
+    let (velocity_values, velocity_info) = match velocity {
+        Some((values, info, shape)) => {
+            if values.len() != cells || shape.size != grid.size {
+                return Err(ExportError::VdbUnsupported {
+                    message: format!(
+                        "velocity grid has {} cells but density has {cells}; both grids must have the same extent",
+                        values.len()
+                    ),
+                });
+            }
+            (values, Some(info))
+        }
+        None => (vec![[0.0; 3]; cells], None),
+    };
     let volume = Volume {
         density: density_values,
         temperature: temperature_values,
-        velocity: vec![[0.0; 3]; cells],
+        velocity: velocity_values,
     };
     Ok(VdbVolume {
         grid,
         volume,
         density: density_info,
         temperature: temperature_info,
+        velocity: velocity_info,
+        level_set,
         other_grids,
     })
 }
 
-/// Turns one float grid into a dense array at its bounding box.
-fn extract(grid: &AnyGrid) -> Result<(Vec<f32>, VdbGridInfo, Grid), ExportError> {
+fn wrong_type(name: &str, grid: &AnyGrid, expected: &str) -> ExportError {
+    ExportError::VdbUnsupported {
+        message: format!("grid \"{name}\" is {}, not {expected}", grid.grid_type()),
+    }
+}
+
+struct DecodedScalar {
+    values: Vec<f32>,
+    info: VdbGridInfo,
+    grid: Grid,
+}
+
+/// Turns one 32-bit float grid into a dense array at its bounding box.
+fn extract_scalar(grid: &AnyGrid) -> Result<DecodedScalar, ExportError> {
     let name = grid.name().to_string();
     let AnyGrid::Float(float_grid) = grid else {
-        return Err(ExportError::VdbUnsupported {
-            message: format!(
-                "grid \"{name}\" is {}, not a 32-bit float grid",
-                grid.grid_type()
-            ),
-        });
+        return Err(wrong_type(&name, grid, "a 32-bit float grid"));
     };
-    let tree = float_grid.tree();
-    let background = *tree.background();
-    let bbox = grid_bounds(grid, float_grid);
+    let (shape, cells, min) = extract_shape(grid, &name)?;
+    let background = *float_grid.tree().background();
+    let mut values = vec![background; cells];
+    let [nx, ny, nz] = [
+        shape.size[0] as i32,
+        shape.size[1] as i32,
+        shape.size[2] as i32,
+    ];
+    let max = [min[0] + nx - 1, min[1] + ny - 1, min[2] + nz - 1];
+    for item in float_grid.tree().iter_values_on() {
+        let low = item.bbox.min.0;
+        let high = item.bbox.max.0;
+        for z in low[2].max(min[2])..=high[2].min(max[2]) {
+            for y in low[1].max(min[1])..=high[1].min(max[1]) {
+                for x in low[0].max(min[0])..=high[0].min(max[0]) {
+                    let local = [
+                        (x - min[0]).clamp(0, nx - 1),
+                        (y - min[1]).clamp(0, ny - 1),
+                        (z - min[2]).clamp(0, nz - 1),
+                    ];
+                    let index = (local[0] + nx * (local[1] + ny * local[2])) as usize;
+                    values[index] = item.value;
+                }
+            }
+        }
+    }
+    let info = grid_info(grid, &name, background, min, max);
+    Ok(DecodedScalar {
+        values: finite_scalar(values, &name)?,
+        info,
+        grid: shape,
+    })
+}
+
+/// Turns one 32-bit vector grid into a dense array at its bounding box.
+fn extract_velocity(grid: &AnyGrid) -> Result<(Vec<[f32; 3]>, VdbGridInfo, Grid), ExportError> {
+    let name = grid.name().to_string();
+    let AnyGrid::Vec3S(vector_grid) = grid else {
+        return Err(wrong_type(&name, grid, "a 32-bit vector grid"));
+    };
+    let (shape, cells, min) = extract_shape(grid, &name)?;
+    let background = *vector_grid.tree().background();
+    let mut values = vec![background.0; cells];
+    let [nx, ny, nz] = [
+        shape.size[0] as i32,
+        shape.size[1] as i32,
+        shape.size[2] as i32,
+    ];
+    let max = [min[0] + nx - 1, min[1] + ny - 1, min[2] + nz - 1];
+    for item in vector_grid.tree().iter_values_on() {
+        let low = item.bbox.min.0;
+        let high = item.bbox.max.0;
+        for z in low[2].max(min[2])..=high[2].min(max[2]) {
+            for y in low[1].max(min[1])..=high[1].min(max[1]) {
+                for x in low[0].max(min[0])..=high[0].min(max[0]) {
+                    let local = [
+                        (x - min[0]).clamp(0, nx - 1),
+                        (y - min[1]).clamp(0, ny - 1),
+                        (z - min[2]).clamp(0, nz - 1),
+                    ];
+                    let index = (local[0] + nx * (local[1] + ny * local[2])) as usize;
+                    values[index] = item.value.0;
+                }
+            }
+        }
+    }
+    if !values
+        .iter()
+        .all(|value| value.iter().all(|axis| axis.is_finite()))
+    {
+        return Err(ExportError::VdbUnsupported {
+            message: format!("grid \"{name}\" holds a value that is not a finite number"),
+        });
+    }
+    let info = grid_info(grid, &name, 0.0, min, max);
+    Ok((values, info, shape))
+}
+
+/// Shared bounding-box, extent and uniform-scale checks for one grid.
+fn extract_shape(grid: &AnyGrid, name: &str) -> Result<(Grid, usize, [i32; 3]), ExportError> {
+    let bbox = grid_bounds(grid);
     let (min, max) = (bbox.min.0, bbox.max.0);
     let mut size = [0u32; 3];
     for axis in 0..3 {
@@ -175,7 +343,7 @@ fn extract(grid: &AnyGrid) -> Result<(Vec<f32>, VdbGridInfo, Grid), ExportError>
             ),
         });
     }
-    let voxel = float_grid.transform().voxel_size();
+    let voxel = grid.transform().voxel_size();
     let [vx, vy, vz] = [voxel[0], voxel[1], voxel[2]];
     let tolerance = 1.0e-4 * vx.abs().max(vy.abs()).max(vz.abs()).max(1.0e-12);
     if !vx.is_finite() || vx <= 0.0 || (vy - vx).abs() > tolerance || (vz - vx).abs() > tolerance {
@@ -185,50 +353,43 @@ fn extract(grid: &AnyGrid) -> Result<(Vec<f32>, VdbGridInfo, Grid), ExportError>
             ),
         });
     }
-    let cell_size = vx as f32;
-    let mut values = vec![background; cells as usize];
-    let [nx, ny, nz] = [size[0] as i32, size[1] as i32, size[2] as i32];
-    for item in tree.iter_values_on() {
-        let low = item.bbox.min.0;
-        let high = item.bbox.max.0;
-        for z in low[2].max(min[2])..=high[2].min(max[2]) {
-            for y in low[1].max(min[1])..=high[1].min(max[1]) {
-                for x in low[0].max(min[0])..=high[0].min(max[0]) {
-                    let local = [
-                        (x - min[0]).clamp(0, nx - 1),
-                        (y - min[1]).clamp(0, ny - 1),
-                        (z - min[2]).clamp(0, nz - 1),
-                    ];
-                    let index = (local[0] + nx * (local[1] + ny * local[2])) as usize;
-                    values[index] = item.value;
-                }
-            }
-        }
-    }
+    let shape = Grid {
+        size,
+        cell_size: vx as f32,
+    };
+    Ok((shape, cells as usize, min))
+}
+
+fn finite_scalar(values: Vec<f32>, name: &str) -> Result<Vec<f32>, ExportError> {
     if !values.iter().all(|value| value.is_finite()) {
         return Err(ExportError::VdbUnsupported {
             message: format!("grid \"{name}\" holds a value that is not a finite number"),
         });
     }
-    let info = VdbGridInfo {
-        name,
+    Ok(values)
+}
+
+fn grid_info(
+    grid: &AnyGrid,
+    name: &str,
+    background: f32,
+    bbox_min: [i32; 3],
+    bbox_max: [i32; 3],
+) -> VdbGridInfo {
+    VdbGridInfo {
+        name: name.to_string(),
         grid_class: grid.grid_class().as_str().to_string(),
         grid_type: grid.grid_type(),
         active_voxels: grid.active_voxel_count(),
         background,
-        bbox_min: min,
-        bbox_max: max,
-    };
-    let shape = Grid {
-        size: [size[0], size[1], size[2]],
-        cell_size,
-    };
-    Ok((values, info, shape))
+        bbox_min,
+        bbox_max,
+    }
 }
 
 /// The box the grid is materialized in: the file's saved bounding box when it
 /// has one, else the box of active voxels.
-fn grid_bounds(grid: &AnyGrid, float_grid: &OpenVDB_rs::grid::FloatGrid) -> CoordBBox {
+fn grid_bounds(grid: &AnyGrid) -> CoordBBox {
     let metadata = grid.metadata();
     let saved = |key: &str| {
         metadata
@@ -244,5 +405,5 @@ fn grid_bounds(grid: &AnyGrid, float_grid: &OpenVDB_rs::grid::FloatGrid) -> Coor
             OpenVDB_rs::math::Coord::new(max[0], max[1], max[2]),
         );
     }
-    float_grid.tree().eval_active_voxel_bbox()
+    grid.eval_active_voxel_bbox()
 }

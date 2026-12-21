@@ -14,10 +14,21 @@ pub const MISSING: &str = "mp4 export needs ffmpeg; install it and try again";
 
 /// True when `ffmpeg` can be started from the `PATH`.
 pub fn available() -> bool {
-    Command::new("ffmpeg")
+    available_with_path(std::env::var_os("PATH").as_deref())
+}
+
+/// Checks a chosen `PATH`, so a test can prove the missing case without
+/// changing the process environment.
+pub(crate) fn available_with_path(path: Option<&std::ffi::OsStr>) -> bool {
+    let mut command = Command::new("ffmpeg");
+    command
         .arg("-version")
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    command
         .status()
         .map(|status| status.success())
         .unwrap_or(false)
@@ -32,11 +43,27 @@ pub fn write(
     if !available() {
         return Err(ExportFailure::Missing(MISSING.to_string()));
     }
+    write_program("ffmpeg", settings, frames, folder)
+}
+
+/// Writes the file through a chosen `ffmpeg` program name or path. The tests
+/// use a small stand-in script, so the frame pipe and output naming are
+/// checked on a machine without a real `ffmpeg`.
+pub(crate) fn write_program(
+    program: &str,
+    settings: &ExportSettings,
+    frames: &[Vec<u8>],
+    folder: &Path,
+) -> Result<PathBuf, ExportFailure> {
     if frames.is_empty() {
         return Err(ExportFailure::Settings(
             "an MP4 needs at least one frame".to_string(),
         ));
     }
+    std::fs::create_dir_all(folder).map_err(|source| ExportFailure::Write {
+        path: folder.to_path_buf(),
+        source,
+    })?;
     let first = settings.start;
     let path = folder.join(naming::file_name(
         &settings.pattern,
@@ -45,7 +72,7 @@ pub fn write(
         "mp4",
     ));
     let size = format!("{}x{}", settings.width, settings.height);
-    let mut child = Command::new("ffmpeg")
+    let mut child = Command::new(program)
         .args(["-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size])
         .args([
             "-r",
@@ -84,4 +111,59 @@ pub fn write(
         return Err(ExportFailure::Settings(format!("ffmpeg failed: {line}")));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_path_has_no_ffmpeg_and_the_message_is_one_line() {
+        let empty =
+            std::env::temp_dir().join(format!("openember-no-ffmpeg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&empty);
+        std::fs::create_dir_all(&empty).expect("temp dir");
+        assert!(!available_with_path(Some(empty.as_os_str())));
+        assert_eq!(MISSING, "mp4 export needs ffmpeg; install it and try again");
+        assert!(!MISSING.contains('\n'));
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stand_in_ffmpeg_receives_the_frames_and_names_one_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("openember-fake-ffmpeg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let script = root.join("ffmpeg");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nout=\"\"\nfor arg in \"$@\"; do out=\"$arg\"; done\ncat > /dev/null\nprintf 'fake-mp4' > \"$out\"\nexit 0\n",
+        )
+        .expect("script");
+        let mut permissions = std::fs::metadata(&script).expect("meta").permissions();
+        permissions.set_mode(0o755);
+        std::fs::set_permissions(&script, permissions).expect("chmod");
+        let settings = ExportSettings {
+            name: "clip".to_string(),
+            width: 2,
+            height: 2,
+            fps: 60,
+            pattern: "{name}.{ext}".to_string(),
+            ..ExportSettings::default()
+        };
+        let frames = vec![vec![128u8; 2 * 2 * 4], vec![64u8; 2 * 2 * 4]];
+        let path = write_program(
+            script.to_str().expect("utf8"),
+            &settings,
+            &frames,
+            &root.join("clip"),
+        )
+        .expect("stand-in ffmpeg");
+        assert_eq!(path.file_name().unwrap(), "clip.mp4");
+        assert_eq!(std::fs::read(&path).expect("output"), b"fake-mp4");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

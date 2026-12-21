@@ -251,7 +251,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "vdb",
-        summary: "Read density and temperature from an OpenVDB file, or write a volume JSON file to OpenVDB.",
+        summary: "Read density, temperature, velocity and level-set grids from an OpenVDB file, or write volume JSON to OpenVDB.",
         args: &[
             ArgSpec {
                 name: "action",
@@ -277,6 +277,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 kind: Some(ArgKind::Path),
                 default: None,
                 help: "Destination volume JSON for read, or destination VDB file for write.",
+            },
+            FlagSpec {
+                name: "--compression",
+                kind: Some(ArgKind::Text),
+                default: Some("none"),
+                help: "Write compression: none, zip or blosc (default none).",
             },
         ],
     },

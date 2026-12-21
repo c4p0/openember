@@ -40,12 +40,27 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
             None => Ok(None),
         }
     };
-    if let Some(out) = value("--out") {
-        request.aim_at(&out);
+    if let Some(path) = value("--project") {
+        let project = openember_graph::Project::load(std::path::Path::new(&path))
+            .map_err(|error| format!("cannot open project {path:?}: {error}"))?;
+        request.document = project.document;
+        request.settings.name = request
+            .document
+            .name
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("_");
+        if request.settings.name.is_empty() {
+            request.settings.name = "openember_export".to_string();
+        }
     }
     if let Some(name) = value("--preset") {
         request.document = openember_graph::presets::graph_preset(&name)
             .ok_or_else(|| format!("unknown preset {name:?}"))?;
+    }
+    if let Some(out) = value("--out") {
+        request.aim_at(&out);
     }
     if let Some(pass) = value("--pass") {
         request.settings.pass = pass;

@@ -22,8 +22,11 @@ pub use scene::{
     PRESET_NAMES, SCENE_VERSION, Scene, SceneRender, SceneSim, load_preset, load_scene,
     parse_scene, preset_path, save_scene,
 };
-pub use vdb::{VdbExporter, encode_vdb, write_vdb, write_vdb_with_background};
-pub use vdb_read::{VdbGridInfo, VdbVolume, decode_vdb, read_vdb};
+pub use vdb::{
+    VdbCompression, VdbExporter, encode_vdb, encode_vdb_with_options, write_vdb,
+    write_vdb_with_background, write_vdb_with_options,
+};
+pub use vdb_read::{VdbGridInfo, VdbLevelSet, VdbVolume, decode_vdb, read_vdb};
 
 /// A failure while writing or reading a file.
 #[derive(Debug, Error)]
@@ -74,7 +77,9 @@ pub enum ExportError {
         size: [u32; 3],
     },
     /// The grid is larger than this writer supports.
-    #[error("grid {size:?} is too large for this writer; the maximum is 128^3")]
+    #[error(
+        "grid {size:?} is too large for this writer; the maximum is 256 cells on one axis and 256^3 cells in total"
+    )]
     GridTooLarge {
         /// Grid size.
         size: [u32; 3],
@@ -114,6 +119,12 @@ pub enum ExportError {
     #[error("cannot decode OpenVDB data: {message}")]
     VdbDecode {
         /// Reader error or reason.
+        message: String,
+    },
+    /// An OpenVDB file could not be encoded.
+    #[error("cannot encode OpenVDB data: {message}")]
+    VdbEncode {
+        /// Encoder error.
         message: String,
     },
     /// An OpenVDB grid uses a type or layout this reader does not load.

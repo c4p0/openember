@@ -596,7 +596,11 @@ impl State {
     /// each off, for a shot.
     fn shot_export(&mut self) {
         self.shot_grids();
-        self.export.open_on(openember_io::export::Format::Vdb);
+        let format = std::env::var("OPENEMBER_EXPORT")
+            .ok()
+            .and_then(|name| openember_io::export::Format::from_name(&name))
+            .unwrap_or(openember_io::export::Format::Vdb);
+        self.export.open_on(format);
         // The window sits at the left of the viewport, clear of the details.
         self.library.settings.splits.graph = 0.3;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);

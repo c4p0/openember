@@ -163,3 +163,36 @@ fn the_manifest_names_the_isosurface_pass() {
     assert_eq!(manifest.pass, "isosurface");
     let _ = std::fs::remove_dir_all(folder);
 }
+
+#[test]
+fn a_png_sequence_reports_each_frame_for_the_progress_bar() {
+    let folder = scratch("progress");
+    let settings = ExportSettings {
+        end: 2,
+        format: Format::Png,
+        folder: folder.clone(),
+        ..settings(folder.clone())
+    };
+    let mut source = Gradient {
+        width: settings.width,
+        height: settings.height,
+    };
+    let cancel = AtomicBool::new(false);
+    let mut seen: Vec<(u32, u32, u32, bool)> = Vec::new();
+    let outcome = export(&settings, &mut source, &cancel, &mut |progress| {
+        seen.push((
+            progress.done,
+            progress.total,
+            progress.current,
+            progress.remaining.is_some(),
+        ));
+    })
+    .expect("export");
+    assert_eq!(seen.len(), 3, "one progress event per PNG frame");
+    assert_eq!(seen[0], (1, 3, 0, true));
+    assert_eq!(seen[1], (2, 3, 1, true));
+    assert_eq!(seen[2], (3, 3, 2, true));
+    assert_eq!(seen.last().expect("last").0, 3);
+    assert_eq!(outcome.files.len(), 3);
+    let _ = std::fs::remove_dir_all(folder);
+}

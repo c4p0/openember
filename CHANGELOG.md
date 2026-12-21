@@ -2,6 +2,80 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.27.0] — 2026-12-21
+
+OpenEmber 0.27.0 widens OpenVDB support to velocity grids, level-set read,
+Zip/Blosc compression and writes up to 256³; cuts 12 percent from the 256³
+solver step on software Vulkan with a coarse-first pressure solve; adds three
+cinematic presets with saved cameras and rendered previews; and gives the
+Export panel a working PNG sequence with a progress bar plus a single-file MP4
+through the system `ffmpeg`, with a one-command 1080p60 launch-clip recipe. The
+golden look hash is unchanged (`0x48a7b2e9b41e16c4`, 372 floats) and the 32³
+solver sums and collider tests are unchanged. No hardware GPU number is
+claimed.
+
+### Added
+
+- **Wider OpenVDB support.** Shared `vdb` CLI/MCP command and app VDB Import
+  reader: velocity (vector) grid read and write (`Tree_vec3s_5_4_3`,
+  `Volume.velocity`), level-set grid read (primary scalar when no density, or
+  `VdbVolume.level_set` beside density), Zip and Blosc write
+  (`--compression none|zip|blosc`; Zip on fog-volume grids uses class
+  `unknown` per OpenVDB's rule), and writes up to 256 cells an axis / 256³
+  total (compact bytes unchanged for uncompressed density/temperature up to
+  128³). Samples `examples/velocity.vdb` (1,053,365 bytes) and
+  `examples/levelset.vdb` (112,555 bytes) join `examples/plume.vdb`.
+  Round-trip tests in `crates/openember-io/tests/vdb_roundtrip.rs` (velocity,
+  real Zip/Blosc flags, 160³ write/read, level-set read, samples, 256 limit)
+  and `crates/openember-cli/tests/vdb.rs`. Exact remaining limits:
+  `docs/VDB.md`. Level-set write is still refused clearly.
+- **Three cinematic presets with previews.** `rolling_smoke`, `fireball` and
+  `candle_flame` in the graph preset catalogue (66 presets), full sample
+  projects `assets/samples/{rolling-smoke,fireball,candle-flame}.ember` with
+  saved camera and look, and rendered previews
+  `assets/previews/{rolling_smoke,fireball,candle_flame}.png` (1280x720, 2
+  samples, 128³, lavapipe Vulkan). Checks in
+  `crates/openember-graph/tests/cinematic_presets.rs`; camera and look ranges
+  in `docs/LOOK-SPEC.md`. The Library sample row now has eight scenes.
+- **Usable export.** PNG sequence export with a progress bar (frames, elapsed,
+  time left, Cancel), single-file H.264 MP4 through system `ffmpeg` with a
+  clear status row and missing-`ffmpeg` message that keeps Start off, shared
+  exporter tests (`crates/openember-io/tests/export_sequence.rs`,
+  `crates/openember-app` `export_cli` / `mp4`), and the app CLI path
+  `openember --export mp4 --project <file.ember> --out <mp4> --start 0 --end
+  599 --fps 60 --size 1920x1080`. The 10-second 1080p60 launch-clip recipe is
+  in `docs/RENDER-FARM.md` and `README.md`.
+- **Fresh Primer screenshots.** Headless UI captures (`--ui-shot`, 1600x1200,
+  Mesa lavapipe software Vulkan, same draw path as the window)
+  `assets/screenshots/ui_primer_export_{dark,light}_1600x1200.png` show the
+  Export panel on MP4 with the missing-`ffmpeg` line and Start off.
+
+### Changed
+
+- **Coarse-first pressure solve at 256³ and above.** `encode_projection` and
+  `encode_vcycle_from` in `crates/openember-gpu/src/solver/mod.rs` restrict
+  the right-hand side to level 1, solve the coarse chain from level 1 (no
+  full-resolution pre-sweeps), prolong the coarse pressure and run a fixed
+  two-sweep fine Jacobi correction. The default substep does two full-grid
+  sweeps instead of four. Grids below 256³ keep the old `encode_vcycle` path,
+  so the 32³ sums, collider tests, slab tests, 64³/128³ CPU parity tests and
+  look hash are unchanged.
+  Measured on cloud VM `nzbbxdksu8` (4 vCPU Xeon E-2386G, no hardware GPU),
+  Mesa lavapipe 24.0.5 software Vulkan, 256³, one fixed substep, interleaved
+  ABBA, six runs each: median step 6521.3 ms → 5736.1 ms (12.0 percent
+  faster), minimum 3605.3 ms → 3156.4 ms (12.5 percent lower), process CPU
+  time median 52.22 s → 46.20 s (11.5 percent less). Details:
+  `docs/PERFORMANCE.md` and `docs/releases/v0.27.0.md`.
+- README, ROADMAP, PROGRESS and docs updated for 0.27.0; samples saved by
+  `0.27.0`.
+
+### Verification
+
+- `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --
+  -D warnings`; full non-GPU suite and targeted GPU solver tests.
+- VDB, export and preset tests listed above; golden look hash and 32³ sums
+  unchanged.
+
 ## [0.26.0] — 2026-12-20
 
 OpenEmber 0.26.0 makes the window stay responsive while the solver works,

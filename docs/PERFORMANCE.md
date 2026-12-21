@@ -16,6 +16,63 @@ number at 128³ is 793 ms for 4 substeps and 1583 ms for 8 substeps, so the
 software device is more than 100 times over the gate. These numbers do not
 count towards it.
 
+## Solver A/B on 256³, v0.26.0 → v0.27.0 (software Vulkan)
+
+Machine: cloud VM host `nzbbxdksu8`, 4 vCPU (Intel Xeon E-2386G, 3.50 GHz
+base), 7 GB RAM, no hardware GPU. Vulkan is **software only**: `llvmpipe (LLVM
+17.0.6, 256 bits) | Vulkan | Cpu` (Mesa lavapipe 24.0.5, driver info
+`Mesa 24.0.5-1ubuntu1 (LLVM 17.0.6)`). Linux x86_64.
+
+Workload: the `openember benchmark` scene at 256³, one fixed substep per step,
+device-only step, warmup excluded:
+
+```sh
+openember-cli benchmark --res 256 --steps 1 --substeps 1 --allow-large --device --json
+```
+
+The baseline was the v0.26.0 solver built locally from tag `v0.26.0` with
+`cargo build --release -p openember-cli` (the official v0.26.0 release binary
+needs GLIBC 2.43 and does not start on this VM). The after binary was the
+v0.27.0 release build of `openember-cli`. The same command ran on the same
+machine, scene and resolution for each binary, interleaved in ABBA order for
+three blocks = six runs each, after one warmup run per binary:
+
+| Run | v0.26.0 solver, ms/step | v0.27.0 solver, ms/step |
+| --- | ---: | ---: |
+| 1 | 6438.1 | 6427.9 |
+| 2 | 6604.4 | 5666.5 |
+| 3 | 6879.3 | 5805.7 |
+| 4 | 8730.6 | 9265.8 |
+| 5 | 5935.6 | 3359.0 |
+| 6 | 3605.3 | 3156.4 |
+| **Median** | **6521.3** | **5736.1** |
+| **Minimum** | 3605.3 | 3156.4 |
+
+Median wall-clock step: 6521.3 ms → 5736.1 ms, 12.0 percent faster. The
+fastest single run was 3605.3 ms on v0.26.0 and 3156.4 ms on v0.27.0, a 12.5
+percent lower minimum. Process CPU time (user plus system over the whole
+invocation, warmup included) median 52.22 s → 46.20 s, 11.5 percent less. The
+new solver was lower in five of the six ABBA pairs; in pair 4 the shared host
+sped up between the runs and the old solver was faster, which is why the
+interleaved median and process CPU time are the numbers to read. The shared
+cloud host varied widely between runs (the last block ran about twice as fast
+as the first). No hardware GPU was available, so no hardware GPU number is
+claimed.
+
+Changes in 0.27.0: for grids of 256³ and above, `encode_projection` clears the
+fine pressure, restricts the right-hand side to level 1, runs the coarse chain
+from level 1 (`encode_vcycle_from`, no full-resolution sweeps before the coarse
+solve), prolongs the coarse pressure to the fine level and runs a fixed
+two-sweep Jacobi fine correction. The old V-cycle ran a full pre-sweep and
+post-sweep pair at the configured count at the fine level (default 2 + 2 = 4
+full-grid sweeps); the new default does 2. Grids below 256³ keep the old
+`encode_vcycle` path, so the 32³ sum constants in
+`crates/openember-gpu/tests/options.rs`, the collider tests, the slab tests
+and the golden look hash (`0x48a7b2e9b41e16c4`, 372 floats) pass unchanged.
+Grids below 256³ (including the 32³, 64³ and 128³ parity tests and the 128³
+preview scenes) keep the old path and the same numbers. Grids 256³ and up use
+a different pressure approximation; the 128³ previews are unchanged.
+
 ## Solver A/B on 256³, v0.25.0 → v0.26.0 (software Vulkan)
 
 Machine: cloud VM host `nzbbxdksu8`, 4 vCPU (Intel Xeon E-2386G, 3.50 GHz
