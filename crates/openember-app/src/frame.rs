@@ -131,7 +131,7 @@ impl State {
         if adjust != crate::stats::Adjust::Hold {
             self.apply_quality_notch();
         }
-        if self.ui.playing || accumulating {
+        if self.ui.playing || accumulating || self.seek_job.is_some() || self.is_interacting() {
             self.request_redraw();
         }
         Ok(())

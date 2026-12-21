@@ -250,6 +250,37 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "vdb",
+        summary: "Read density and temperature from an OpenVDB file, or write a volume JSON file to OpenVDB.",
+        args: &[
+            ArgSpec {
+                name: "action",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "read a VDB file, or write a VDB file from a volume JSON file.",
+            },
+            ArgSpec {
+                name: "path",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "VDB file to read, or volume JSON file to write.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Destination volume JSON for read, or destination VDB file for write.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "export flipbook",
         summary: "Simulate a scene and write one flipbook atlas, its JSON sidecar and a manifest.",
         args: &[ArgSpec {

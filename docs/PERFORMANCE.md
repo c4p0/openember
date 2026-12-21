@@ -6,10 +6,89 @@
 
 The target is one 1280 x 720 frame in 8 ms or less on a hardware GPU. This
 machine has no hardware GPU, so no hardware number is claimed or estimated.
+**No hardware GPU number is claimed in this release until a hardware run
+exists in this file.** A hardware run made with `openember benchmark --device
+--json` records the exact adapter, driver and backend and can be pasted here
+unchanged. Only the software Vulkan (Mesa lavapipe / llvmpipe) numbers below
+were measured.
 The gate must be met at **128³ cells and 6 substeps**. The best software
 number at 128³ is 793 ms for 4 substeps and 1583 ms for 8 substeps, so the
 software device is more than 100 times over the gate. These numbers do not
 count towards it.
+
+## Solver A/B on 256³, v0.25.0 → v0.26.0 (software Vulkan)
+
+Machine: cloud VM host `nzbbxdksu8`, 4 vCPU (Intel Xeon E-2386G, 3.50 GHz
+base), 7 GB RAM, no hardware GPU. Vulkan is **software only**:
+`llvmpipe (LLVM 17.0.6, 256 bits) | Vulkan | Cpu` (Mesa lavapipe 24.0.5).
+Linux x86_64.
+
+Workload: the `openember benchmark` scene at 256³, one fixed substep per step,
+device-only step, warmup excluded:
+
+```sh
+openember benchmark --res 256 --steps 1 --substeps 1 --allow-large --device --json
+```
+
+The v0.25.0 release CLI and the v0.26.0 release CLI ran in interleaved ABBA
+order on the same machine, scene and resolution, six timed runs each. Table is
+in `docs/releases/v0.26.0.md`; summary:
+
+| | v0.25.0 | v0.26.0 | Change |
+| --- | ---: | ---: | ---: |
+| median ms/step | 10984.0 | 10107.4 | 8.0% |
+| minimum ms/step | 8370.3 | 9466.0 | 13.1% |
+| median process CPU s | 84.25 | 79.10 | 6.1% |
+
+The fastest single v0.25.0 run was 8370.3 ms and the fastest v0.26.0 run was
+9466.0 ms, so the minimum did not improve: that one baseline run landed on the
+quietest moment of the host. The interleaved median and the process CPU time
+are the stable measures on this shared VM.
+
+The shared VM is noisy (single runs vary by up to 1.6×), so the interleaved
+median and process CPU time are the numbers to read. Changes in 0.26.0:
+advection ping-pong with no copy-back, divergence directly into the pressure
+right-hand side, fused non-MacCormack density/temperature and velocity/fuel
+samplers, the face boundary rule folded into clamped advection, turbulence and
+gradient passes (three full-grid boundary dispatches removed), the gradient and
+scalar step fused, and the single-buffer fast path in `smooth_all`. The 32³
+sums and golden look hash are unchanged.
+
+## Device benchmark JSON
+
+`openember benchmark --device --json` prints one JSON object. A hardware run
+can be pasted into the release unchanged; these fields are recorded from the
+wgpu adapter:
+
+```json
+{
+  "adapter": {
+    "name": "llvmpipe (LLVM 17.0.6, 256 bits)",
+    "vendor": 65541,
+    "device": 0,
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 24.0.5-1ubuntu1 (LLVM 17.0.6)",
+    "backend": "Vulkan",
+    "device_type": "Cpu"
+  },
+  "adapter_name": "llvmpipe (LLVM 17.0.6, 256 bits)",
+  "driver": "llvmpipe",
+  "driver_info": "Mesa 24.0.5-1ubuntu1 (LLVM 17.0.6)",
+  "graphics_backend": "Vulkan",
+  "device_type": "Cpu",
+  "host": "nzbbxdksu8",
+  "hardware_gpu": false,
+  "substeps": 1,
+  "adaptive_substeps": false,
+  "device_only": true
+}
+```
+
+`hardware_gpu` is `false` when the adapter's `device_type` is `Cpu`, as on
+this VM. A real GPU run sets it `true` and records the real adapter name,
+vendor, driver and backend — with no editing. To add the first hardware
+number: run the command on a machine with a hardware GPU and paste the object
+and the table here. Until then this file claims **no hardware GPU number**.
 
 ## Solver benchmark on lavapipe
 

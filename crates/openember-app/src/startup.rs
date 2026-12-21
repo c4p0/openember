@@ -60,6 +60,13 @@ impl State {
                 app.apply_preferences();
                 app.preferences_ui.open = true;
             }
+            ShotView::Interactive => {
+                app.library.settings.preferences = openember_graph::Preferences::default();
+                app.library.settings.preferences.interactive_scale =
+                    openember_graph::InteractiveScale::Quarter;
+                app.apply_preferences();
+                app.preferences_ui.open = true;
+            }
             ShotView::Tree => {
                 app.mode = ViewMode::Graph;
                 if std::env::var("OPENEMBER_PRESET").is_err()
@@ -686,8 +693,10 @@ impl State {
             frame: None,
         };
         let mut app = Self::assemble(parts)?;
-        // Only the window shows the start card; a capture shows the panels.
-        app.start_state = true;
+        // Only the window shows the start card when no project or preset was
+        // picked by the capture hooks; an opened project shows its panels.
+        app.start_state = std::env::var("OPENEMBER_PROJECT").is_err()
+            && std::env::var("OPENEMBER_PRESET").is_err();
         app.egui_winit = Some(egui_winit::State::new(
             app.egui_ctx.clone(),
             egui::ViewportId::ROOT,
@@ -816,6 +825,8 @@ impl State {
             palette: crate::palette::Palette::default(),
             tracker: crate::node_details::Tracker::default(),
             graph_rect: None,
+            seek_job: None,
+            interaction_until: None,
         };
         app.apply_preferences();
         if let Some(pass) = crate::viewport_bar::from_env() {
@@ -1148,6 +1159,16 @@ impl State {
         // A capture can hold the seeded frame still.
         if std::env::var("OPENEMBER_PAUSED").is_ok() {
             app.ui.playing = false;
+        }
+        // A capture can open the Preferences window on the interactive
+        // performance rows, and pick one of its choices.
+        if std::env::var("OPENEMBER_PREFERENCES").is_ok() {
+            app.preferences_ui.open = true;
+        }
+        if let Ok(text) = std::env::var("OPENEMBER_INTERACTIVE_SCALE")
+            && let Some(choice) = openember_graph::InteractiveScale::from_id(&text)
+        {
+            app.library.settings.preferences.interactive_scale = choice;
         }
         Ok(app)
     }

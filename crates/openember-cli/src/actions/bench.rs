@@ -50,8 +50,15 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
     let per_step = elapsed / f64::from(steps);
     let rate = 1000.0 / per_step;
+    let adapter_line = match &backend.adapter {
+        Some(adapter) => format!(
+            " | adapter {} | driver {} {} | {} {}",
+            adapter.name, adapter.driver, adapter.driver_info, adapter.backend, adapter.device_type
+        ),
+        None => String::new(),
+    };
     let text = format!(
-        "{steps} steps at {} in {elapsed:.1} ms ({per_step:.2} ms/step, {rate:.1} steps/s)",
+        "{steps} steps at {} in {elapsed:.1} ms ({per_step:.2} ms/step, {rate:.1} steps/s){adapter_line}",
         backend_text(&backend, res)
     );
     let mut value = backend_value(&backend, res);
@@ -60,6 +67,22 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     fields.insert("elapsed_ms".to_owned(), json!(elapsed));
     fields.insert("ms_per_step".to_owned(), json!(per_step));
     fields.insert("steps_per_second".to_owned(), json!(rate));
+    fields.insert("substeps".to_owned(), json!(params.substeps));
+    fields.insert(
+        "adaptive_substeps".to_owned(),
+        json!(params.adaptive_substeps),
+    );
+    fields.insert("device_only".to_owned(), json!(device_only));
+    fields.insert("host".to_owned(), json!(host_name()));
+    fields.insert(
+        "hardware_gpu".to_owned(),
+        json!(
+            backend
+                .adapter
+                .as_ref()
+                .is_some_and(|adapter| adapter.device_type != "Cpu")
+        ),
+    );
     Ok(Output { text, value })
 }
 
@@ -120,4 +143,20 @@ fn benchmark_matrix() -> Result<Output, CliError> {
         text,
         value: json!({ "rows": rows }),
     })
+}
+
+/// The machine name, from the environment or the kernel, without a new crate.
+fn host_name() -> String {
+    for key in ["HOSTNAME", "COMPUTERNAME"] {
+        if let Ok(value) = std::env::var(key)
+            && !value.trim().is_empty()
+        {
+            return value.trim().to_owned();
+        }
+    }
+    std::fs::read_to_string("/proc/sys/kernel/hostname")
+        .map(|value| value.trim().to_owned())
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "unknown".to_owned())
 }

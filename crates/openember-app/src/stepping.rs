@@ -1,10 +1,86 @@
 //! Stepping the solver, seeking, and applying keyframes to the live values.
 
+use std::time::{Duration, Instant};
+
 use openember_core::Solver;
 
 use crate::app::{AppError, State};
 use crate::graph_scene;
 use crate::preset_source;
+
+/// Time one frame may spend on solver steps during a timeline scrub. The rest
+/// of the frame goes to the egui pass and the viewport, so the window keeps
+/// painting while a scrub solves towards its target frame.
+pub(crate) const SEEK_FRAME_BUDGET: Duration = Duration::from_millis(12);
+
+/// How long the viewport stays in interactive quality after the last camera
+/// or timeline input, so a short pause between two drag motions does not
+/// flicker back to full resolution.
+pub(crate) const INTERACTION_HOLD: Duration = Duration::from_millis(180);
+
+/// One scrub that is being solved over several frames.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SeekJob {
+    /// The frame the scrub must end on.
+    pub target: u32,
+    /// When the scrub was asked for, used for `last_seek`.
+    pub started: Instant,
+    /// True while the scene still has to restart from the seed frame because
+    /// the target lies behind the current frame.
+    pub needs_reset: bool,
+    /// True after the keys of the starting frame have been written, which the
+    /// synchronous seek did once before its step loop.
+    pub keys_applied: bool,
+    /// Solver steps taken by this scrub so far.
+    pub steps: u32,
+}
+
+impl SeekJob {
+    /// Schedules a scrub from `frame` to `target`.
+    pub(crate) fn new(target: u32, frame: u64, now: Instant) -> Self {
+        Self {
+            target,
+            started: now,
+            needs_reset: crate::timeline_seek::forward_steps(frame, target).is_none(),
+            keys_applied: false,
+            steps: 0,
+        }
+    }
+
+    /// True on the first frame, when the starting keys still have to be written.
+    pub(crate) fn needs_keys(&self) -> bool {
+        !self.keys_applied
+    }
+}
+
+/// True when another solver step fits in this frame's scrub budget. The first
+/// step of a frame always runs, so a slow step cannot stall a scrub for ever.
+pub(crate) fn steps_fit_in_frame(elapsed_ms: f32, steps_this_frame: u32, budget_ms: f32) -> bool {
+    steps_this_frame == 0 || elapsed_ms < budget_ms
+}
+
+impl State {
+    /// Records camera or timeline input so the viewport can use its
+    /// interactive render resolution for a short time.
+    pub(crate) fn mark_interacting(&mut self) {
+        self.interaction_until = Some(Instant::now() + INTERACTION_HOLD);
+    }
+
+    /// True while a scrub is in flight or an interaction is still warm.
+    pub(crate) fn is_interacting(&self) -> bool {
+        self.seek_job.is_some()
+            || self
+                .interaction_until
+                .is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Stops a scrub that is in flight without changing the current frame.
+    pub(crate) fn cancel_seek(&mut self) {
+        if self.seek_job.take().is_some() {
+            self.timeline_ui.scrubbing = None;
+        }
+    }
+}
 
 impl State {
     pub(crate) fn step_once(&mut self) -> Result<(), AppError> {
@@ -191,23 +267,100 @@ impl State {
     }
 
     /// Moves to a frame, solving forward or from zero.
+    ///
+    /// A windowed app schedules an incremental scrub: [`State::advance_seek`]
+    /// takes solver steps in the following frames within a short budget, so
+    /// the window keeps painting and the simulation keeps stepping while the
+    /// timeline is dragged. A headless capture has no frames to spread over,
+    /// so it solves the scramble to the end at once, as before.
     pub(crate) fn seek(&mut self, target: u32) {
         let target = self.document.timeline.clamp(target as f32);
         self.ui.playing = false;
+        if self.window.is_none() {
+            self.seek_job = None;
+            self.timeline_ui.scrubbing = Some(target);
+            let started = Instant::now();
+            let result = match crate::timeline_seek::forward_steps(self.ui.frame, target) {
+                Some(_) => self.step_to(target),
+                None => self.reset_scene().and_then(|()| self.step_to(target)),
+            };
+            self.finish_seek(target, started);
+            if let Err(error) = result {
+                self.menu.message = Some(error.to_string());
+            }
+            return;
+        }
         self.timeline_ui.scrubbing = Some(target);
-        let started = std::time::Instant::now();
-        let result = match crate::timeline_seek::forward_steps(self.ui.frame, target) {
-            Some(_) => self.step_to(target),
-            None => self.reset_scene().and_then(|()| self.step_to(target)),
-        };
+        self.seek_job = Some(SeekJob::new(target, self.ui.frame, Instant::now()));
+        self.mark_interacting();
+        self.request_redraw();
+    }
+
+    /// Writes the end-of-scrub timing and clears the scrubbing marker.
+    fn finish_seek(&mut self, target: u32, started: Instant) {
         let seconds = started.elapsed().as_secs_f32();
         self.timeline_ui.scrubbing = None;
         self.timeline_ui.last_seek = (seconds > 1.0).then_some(seconds);
         if seconds > 1.0 {
             eprintln!("openember: scrub to frame {target} took {seconds:.2}s");
         }
-        if let Err(error) = result {
-            self.menu.message = Some(error.to_string());
+    }
+
+    /// Advances a pending scrub by up to `budget` of solver work. Returns true
+    /// when more frames are needed. The final frame and solver state are the
+    /// same as the blocking `step_to` path, because the same `step_once` calls
+    /// run in the same order; only the pauses between them differ.
+    pub(crate) fn advance_seek(&mut self, budget: Duration) -> bool {
+        let Some(mut job) = self.seek_job.take() else {
+            return false;
+        };
+        job.keys_applied = true;
+        let frame_started = Instant::now();
+        let budget_ms = budget.as_secs_f32() * 1000.0;
+        let mut result = Ok(());
+        if job.needs_reset {
+            job.needs_reset = false;
+            if let Err(error) = self.reset_scene() {
+                result = Err(error);
+            }
+        }
+        if result.is_ok() {
+            let mut steps_this_frame = 0u32;
+            while self.ui.frame < u64::from(job.target) {
+                let elapsed_ms = frame_started.elapsed().as_secs_f32() * 1000.0;
+                if !steps_fit_in_frame(elapsed_ms, steps_this_frame, budget_ms) {
+                    break;
+                }
+                match self.step_once() {
+                    Ok(()) => {
+                        job.steps += 1;
+                        steps_this_frame += 1;
+                    }
+                    Err(error) => {
+                        result = Err(error);
+                        break;
+                    }
+                }
+                if frame_started.elapsed() >= budget {
+                    break;
+                }
+            }
+        }
+        match result {
+            Err(error) => {
+                self.finish_seek(job.target, job.started);
+                self.menu.message = Some(error.to_string());
+                false
+            }
+            Ok(()) if self.ui.frame >= u64::from(job.target) => {
+                self.finish_seek(job.target, job.started);
+                false
+            }
+            Ok(()) => {
+                self.seek_job = Some(job);
+                self.mark_interacting();
+                true
+            }
         }
     }
 
@@ -225,5 +378,98 @@ impl State {
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod seek_tests {
+    use super::*;
+
+    /// Runs the same budget rule as `advance_seek` on a fake clock and a fake
+    /// solver, one call per window frame, and returns the frame after each.
+    fn scrub_in_frames(
+        start: u64,
+        target: u32,
+        step_cost_ms: f32,
+        budget_ms: f32,
+    ) -> (Vec<u64>, u32) {
+        let mut frame = start;
+        let mut frames = Vec::new();
+        let mut steps = 0u32;
+        let mut needs_reset = SeekJob::new(target, start, Instant::now()).needs_reset;
+        loop {
+            if needs_reset {
+                frame = 0;
+                needs_reset = false;
+            }
+            let mut in_frame = 0u32;
+            while frame < u64::from(target) {
+                let elapsed = in_frame as f32 * step_cost_ms;
+                if !steps_fit_in_frame(elapsed, in_frame, budget_ms) {
+                    break;
+                }
+                frame += 1;
+                steps += 1;
+                in_frame += 1;
+                if in_frame as f32 * step_cost_ms >= budget_ms {
+                    break;
+                }
+            }
+            frames.push(frame);
+            if frame >= u64::from(target) || frames.len() > 64 {
+                break;
+            }
+        }
+        (frames, steps)
+    }
+
+    #[test]
+    fn a_long_scrub_takes_a_bounded_number_of_steps_per_frame() {
+        let (frames, steps) = scrub_in_frames(0, 8, 5.0, 12.0);
+        // Three steps of 5 ms fit in 12 ms: 0 -> 3 -> 6 -> 8.
+        assert_eq!(frames, vec![3, 6, 8]);
+        assert_eq!(steps, 8);
+    }
+
+    #[test]
+    fn a_scrub_ends_on_exactly_the_target_frame() {
+        for target in [0u32, 1, 5, 17, 40] {
+            let (frames, steps) = scrub_in_frames(0, target, 3.0, 10.0);
+            assert_eq!(*frames.last().unwrap(), u64::from(target));
+            assert_eq!(steps, target);
+        }
+    }
+
+    #[test]
+    fn a_scrub_always_takes_at_least_one_step_a_frame() {
+        // A step slower than the whole budget still moves one frame per frame.
+        let (frames, steps) = scrub_in_frames(0, 4, 50.0, 12.0);
+        assert_eq!(frames, vec![1, 2, 3, 4]);
+        assert_eq!(steps, 4);
+    }
+
+    #[test]
+    fn a_backward_target_restarts_from_the_seed_frame() {
+        let now = Instant::now();
+        assert!(SeekJob::new(4, 10, now).needs_reset);
+        assert!(!SeekJob::new(10, 10, now).needs_reset);
+        assert!(!SeekJob::new(25, 10, now).needs_reset);
+        let (frames, steps) = scrub_in_frames(10, 4, 2.0, 100.0);
+        assert_eq!(frames.last().copied(), Some(4));
+        assert_eq!(steps, 4);
+    }
+
+    #[test]
+    fn a_new_target_replaces_the_pending_one() {
+        let now = Instant::now();
+        let mut job = SeekJob::new(20, 5, now);
+        assert!(!job.keys_applied);
+        job.keys_applied = true;
+        assert!(!job.needs_keys());
+        // A retarget behind the current frame asks for a reset again.
+        let second = SeekJob::new(3, 12, now);
+        assert!(second.needs_reset);
+        assert!(second.needs_keys());
+        assert_eq!(second.target, 3);
     }
 }

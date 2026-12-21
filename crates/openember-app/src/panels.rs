@@ -14,6 +14,11 @@ use openember_ui::theme;
 
 impl State {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) -> DrawOut {
+        // A capture can keep the Preferences window open even after a project
+        // load has rearranged the panels.
+        if std::env::var("OPENEMBER_PREFERENCES").is_ok() {
+            self.preferences_ui.open = true;
+        }
         let adapter_name = self.adapter_name.clone();
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
@@ -706,8 +711,19 @@ impl State {
         } else if self.ui.resolution != self.applied_resolution {
             self.resize_grid()?;
         }
-        self.apply_keys();
-        if self.ui.playing {
+        // A transport Step or a switch to Play stops a scrub that is still in
+        // flight, so the click is never swallowed by an old target.
+        if ui_output.step || self.ui.playing {
+            self.cancel_seek();
+        }
+        // A scrub writes the starting frame's keys once, like the old blocking
+        // seek did; the frames it pauses on do not re-apply keys mid-scrub.
+        if self.seek_job.as_ref().is_none_or(|job| job.needs_keys()) {
+            self.apply_keys();
+        }
+        if self.seek_job.is_some() {
+            self.advance_seek(crate::stepping::SEEK_FRAME_BUDGET);
+        } else if self.ui.playing {
             if crate::timeline_seek::next_frame(self.ui.frame, &self.document.timeline).is_some() {
                 self.step_once()?;
             } else {

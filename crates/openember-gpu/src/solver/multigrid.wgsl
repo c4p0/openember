@@ -103,6 +103,23 @@ fn smooth_all(gid: vec3<u32>) {
     let ym = select(i, i - u.nx, gid.y > 0u);
     let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
     let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    // A level held in one buffer has no halo planes, so every neighbor is a
+    // plain flat address; skip the slab mapping on all seven reads.
+    let single = u.slab_start == 0u && u.slab_depth == u.nz;
+    if (single) {
+        var yp = 0.0;
+        if (gid.y + 1u < u.ny) {
+            yp = a[i + u.nx];
+        }
+        let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
+        var value = (sum - b[i]) / 6.0;
+        if (u.relax < 1.0) {
+            let old = a[i];
+            value = old + u.relax * (value - old);
+        }
+        c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+        return;
+    }
     var yp = 0.0;
     if (gid.y + 1u < u.ny) {
         yp = a[level_address(i + u.nx)];

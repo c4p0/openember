@@ -3,6 +3,66 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-20 — OpenEmber 0.26.0 release (interactive flow, device benchmark JSON, real VDB, faster 256³ solver)
+
+### Done
+
+- **Interactive playback, scrubbing and resolution.** `InteractiveScale`
+  (`Off`, `Half`, `Quarter`, default `Half`) in `openember-graph` Preferences,
+  saved in user settings and `.ember`. Incremental seek (`SeekJob`,
+  `SEEK_FRAME_BUDGET = 12 ms`, `INTERACTION_HOLD = 180 ms`, retargeting) in
+  `crates/openember-app/src/stepping.rs`; Play/Pause (`Space`) and Step (`Z`,
+  transport) while stepping. Renderer `set_render_scale` renders the HDR chain
+  at half/quarter size during interaction and the tonemap upscales; scale 1.0
+  takes the exact old path (`scale_tests`). Preferences section **Interactive
+  performance**, capture hooks `OPENEMBER_PREFERENCES=1`,
+  `OPENEMBER_INTERACTIVE_SCALE=quarter`, `--view interactive`; docs
+  `docs/INTERACTIVITY.md`.
+- **Benchmark device record.** `benchmark --device --json` now includes
+  `adapter` (name, vendor, device, driver, driver_info, backend, device_type),
+  `adapter_name`, `driver`, `driver_info`, `graphics_backend`, `device_type`,
+  `substeps`, `adaptive_substeps`, `device_only`, `host`, `hardware_gpu`.
+  `docs/PERFORMANCE.md` states plainly that no hardware GPU number is claimed
+  until such a run exists.
+- **Real OpenVDB read and write.** Shared `vdb` CLI/MCP command:
+  `vdb read <file.vdb> [--out volume.json] [--json]` and `vdb write
+  <volume.json> --out <file.vdb> [--json]`; pure-Rust OpenVDB-rs reader
+  (`crates/openember-io/src/vdb_read.rs`), float 5-4-3 writer, app VDB Import
+  wired to the reader, round-trip tests in `openember-io` and `openember-cli`,
+  sample `examples/plume.vdb` (593,167 bytes), docs `docs/VDB.md`,
+  `examples/README.md`.
+- **Faster solver at 256³.** Advection ping-pong between field buffers (no
+  copy-back), divergence directly into `levels[0].rhs`, fused non-MacCormack
+  density/temperature and velocity/fuel samplers, face boundary rule folded
+  into clamped advection/turbulence/gradient passes (three full-grid boundary
+  dispatches removed; the post-scalar boundary pass was a no-op), gradient and
+  scalar step fused into one cell-local pass, and a single-buffer fast path in
+  `smooth_all`. 32³ sum constants and slab-split tests pass unchanged.
+- **Measured before/after.** Cloud VM `nzbbxdksu8`, 4 vCPU Intel Xeon
+  E-2386G, Mesa lavapipe 24.0.5 software Vulkan (`llvmpipe (LLVM 17.0.6, 256
+  bits)`), 256³, one fixed substep, interleaved ABBA, six runs each: median
+  step 10984.0 ms → 10107.4 ms (8.0 percent), minimum
+  8370.3 ms → 9466.0 ms, process CPU time median 84.25 s
+  → 79.10 s (6.1 percent). No hardware GPU available; no
+  hardware number claimed.
+- **Node checklist.** All 45 EmberGen node kinds already existed (closed in
+  0.19.0); none was missing, so no node kind was added.
+- **Screenshots and docs.** Fresh real-window Xvfb 1600x1200 captures
+  `assets/screenshots/ui_primer_interactive_dark_1600x1200.png` and
+  `ui_primer_interactive_light_1600x1200.png` show the Preferences Interactive
+  performance section; README, CHANGELOG, ROADMAP, PERFORMANCE, SCREENSHOTS,
+  AI, REPO-MAP and `docs/releases/v0.26.0.md` updated; version `0.26.0`.
+
+### Tests
+
+- `cargo fmt --all -- --check`: pass.
+- `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- Non-GPU suite (`OPENEMBER_GPU_TESTS=0 OPENEMBER_CPU=1 cargo test
+  --all-targets -- --test-threads=1`): 151 suites, 967 passed, 0 failed, 2 ignored, run on the final 0.26.0 code.
+- GPU tests on lavapipe (`OPENEMBER_GPU_TESTS=1`): options (6), advect_slabs
+  (4), step_slabs (4), slab_address (4), forces_vorticity_slabs, curl_slabs
+  and gradient_slabs pass; 32³ sum constants unchanged.
+
 ## 2026-12-20 — OpenEmber 0.25.0 release (blend weights, faster 256³ solver, real Primer window screenshots)
 
 ### Done

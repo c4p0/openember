@@ -83,8 +83,8 @@ pub use params::{
 pub use params::{OscillatorParams, ParticleRender, particle_step};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use project::{
-    HISTORY_LIMIT, PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION, Preferences, Project,
-    ProjectExport, ProjectHistory, ProjectRender, TimelineUnit,
+    HISTORY_LIMIT, InteractiveScale, PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION,
+    Preferences, Project, ProjectExport, ProjectHistory, ProjectRender, TimelineUnit,
 };
 pub use sample::weight as shape_weight;
 pub use sample::{EmitterFields, emitter_field, emitter_fields, emitter_fields_over};

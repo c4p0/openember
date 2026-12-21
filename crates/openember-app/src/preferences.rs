@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use openember_graph::{Preferences, TimelineUnit};
+use openember_graph::{InteractiveScale, Preferences, TimelineUnit};
 
 /// State the Preferences window keeps between frames.
 #[derive(Default)]
@@ -59,7 +59,7 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
         .order(egui::Order::Foreground)
         .frame(frame)
         .default_pos([30.0, 70.0])
-        .default_size([660.0, 450.0])
+        .default_size([680.0, 540.0])
         .min_width(640.0)
         .resizable(false)
         .show(ctx, |ui| {
@@ -180,8 +180,63 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
                     });
                     ui.end_row();
                 });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
             ui.separator();
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new("Interactive performance")
+                    .size(openember_ui::theme::FONT_LABEL)
+                    .strong()
+                    .color(openember_ui::theme::muted()),
+            );
+            ui.add_space(4.0);
+            egui::Grid::new("openember_interactive_grid")
+                .num_columns(2)
+                .spacing([18.0, 10.0])
+                .show(ui, |ui| {
+                    ui.label("While orbiting or scrubbing");
+                    ui.horizontal(|ui| {
+                        for choice in InteractiveScale::ALL {
+                            let tip = match choice {
+                                InteractiveScale::Off => {
+                                    "keep the full viewport render resolution while interacting"
+                                }
+                                InteractiveScale::Half => {
+                                    "render the viewport at half width and height while interacting"
+                                }
+                                InteractiveScale::Quarter => {
+                                    "render the viewport at quarter width and height while interacting"
+                                }
+                            };
+                            if ui
+                                .selectable_label(
+                                    prefs.interactive_scale == choice,
+                                    choice.label(),
+                                )
+                                .on_hover_text(tip)
+                                .clicked()
+                            {
+                                prefs.interactive_scale = choice;
+                                changed = true;
+                            }
+                        }
+                    });
+                    ui.end_row();
+                });
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(prefs.interactive_scale.caption())
+                    .size(openember_ui::theme::FONT_SMALL)
+                    .color(openember_ui::theme::muted()),
+            );
+            ui.label(
+                egui::RichText::new(
+                    "Only the viewport image resolution changes. The simulation grid keeps its picked size and keeps stepping during the scrub or camera move.",
+                )
+                .size(openember_ui::theme::FONT_SMALL)
+                .color(openember_ui::theme::muted()),
+            );
+            ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
                     .button("Reset to defaults")
@@ -357,5 +412,34 @@ mod tests {
             ..Preferences::default()
         };
         assert_eq!(project_folder(&empty), PathBuf::from("projects"));
+    }
+
+    #[test]
+    fn the_interactive_scale_defaults_to_half_and_keeps_every_choice() {
+        let prefs = Preferences::default();
+        assert_eq!(prefs.interactive_scale, InteractiveScale::Half);
+        assert_eq!(prefs.interactive_scale.scale(), 0.5);
+        assert_eq!(InteractiveScale::Off.scale(), 1.0);
+        assert_eq!(InteractiveScale::Quarter.scale(), 0.25);
+        for choice in InteractiveScale::ALL {
+            assert!(!choice.label().is_empty());
+            assert!(!choice.caption().is_empty());
+            assert_eq!(InteractiveScale::from_id(choice.id()), Some(choice));
+        }
+        assert_eq!(
+            InteractiveScale::from_id("quarter"),
+            Some(InteractiveScale::Quarter)
+        );
+        assert_eq!(InteractiveScale::from_id("nope"), None);
+    }
+
+    #[test]
+    fn normalization_keeps_the_interactive_scale() {
+        let prefs = Preferences {
+            interactive_scale: InteractiveScale::Quarter,
+            ..Preferences::default()
+        }
+        .normalized();
+        assert_eq!(prefs.interactive_scale, InteractiveScale::Quarter);
     }
 }

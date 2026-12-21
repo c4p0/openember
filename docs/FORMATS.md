@@ -28,6 +28,22 @@ a shared background value.
 Limits: grids up to 128^3, one 32^3 node and one 16^3 node. Larger grids, other
 value types and compression are not supported.
 
+### Reading
+
+`openember_io::read_vdb(path)` and `openember_io::decode_vdb(bytes)` decode
+`density` and `temperature` from a real OpenVDB file into a dense `Grid` and
+`Volume`. The reader is built on the pure-Rust `OpenVDB-rs` library. It reads
+the files this crate writes and other OpenVDB files in the formats that
+library handles (versions 220 to 225, float 5-4-3 trees, none, zip,
+active-mask and Blosc compression, packed half-float values, linear uniform
+scale transforms). A float `density` grid is required; `temperature` is
+optional and is zero when absent. Grids other than 32-bit float `density` and
+`temperature` are listed but not decoded, and grids over 256 cells on an axis
+or 256^3 cells in total are refused because the reader materializes a dense
+array. Full coverage and limits are in `docs/VDB.md`. The CLI and MCP command
+is `openember-cli vdb read <file.vdb> [--out volume.json]` and `vdb write
+<volume.json> --out <file.vdb>`.
+
 ### Checks
 
 - `crates/openember-io/tests/vdb.rs` reads the bytes with its own parser. It
@@ -37,6 +53,15 @@ value types and compression are not supported.
 - `crates/openember-io/tests/openvdb.rs` reads the file with `OpenVDB-rs`, an
   independent OpenVDB implementation. It reads both grids, names them and
   reports their active voxel counts.
+- `crates/openember-io/tests/vdb_roundtrip.rs` writes a volume, reads it back
+  with `read_vdb`, and checks every density and temperature cell and the grid
+  metadata against the input. It also reads a file written by the independent
+  `OpenVDB-rs` writer, a density-only file and wrong-type grids.
+- `crates/openember-cli/tests/vdb.rs` writes a volume JSON file to VDB, reads
+  it back with `--out` and `--json`, writes the decoded JSON again and checks
+  the cells and metadata match.
+- `examples/plume.vdb` is a 32^3 sample (593,167 bytes) with both grids; see
+  `examples/README.md`.
 - A real 32^3 plume run at `out/flipbook/plume.vdb` is 571,397 bytes. The same
   independent reader reads `density` and `temperature`, 30,208 active voxels
   each.

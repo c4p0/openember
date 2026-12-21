@@ -1198,9 +1198,15 @@ impl crate::app::State {
 
     pub(crate) fn run_shortcut(&mut self, command: Command) {
         match command {
-            Command::PlayPause => self.ui.playing = !self.ui.playing,
+            Command::PlayPause => {
+                self.ui.playing = !self.ui.playing;
+                if self.ui.playing {
+                    self.cancel_seek();
+                }
+            }
             Command::Reset => self.seek(0),
             Command::NextFrame => {
+                self.cancel_seek();
                 if let Err(error) = self.step_once() {
                     self.menu.message = Some(error.to_string());
                 }

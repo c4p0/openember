@@ -7,7 +7,10 @@ impl State {
     pub(crate) fn apply_timeline_actions(&mut self, actions: Vec<crate::timeline_bar::Action>) {
         for action in actions {
             match action {
-                crate::timeline_bar::Action::Play => self.ui.playing = true,
+                crate::timeline_bar::Action::Play => {
+                    self.ui.playing = true;
+                    self.cancel_seek();
+                }
                 crate::timeline_bar::Action::Pause => self.ui.playing = false,
                 crate::timeline_bar::Action::Step(delta) => {
                     let target = self.ui.frame as i64 + i64::from(delta);

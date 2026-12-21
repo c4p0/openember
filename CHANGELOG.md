@@ -2,6 +2,86 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.26.0] — 2026-12-20
+
+OpenEmber 0.26.0 makes the window stay responsive while the solver works,
+removes the remaining extra passes and buffer copies from the 256³ solver,
+records the real adapter and driver in the benchmark JSON, and adds real
+OpenVDB reading and writing of density and temperature. The golden look hash
+is unchanged (`0x48a7b2e9b41e16c4`, 372 floats) and the 32³ solver sums are
+unchanged.
+
+### Added
+
+- **Interactive playback, scrubbing and resolution.** Play/Pause (`Space`) and
+  Step (`Z` or the transport buttons) work while the solver steps. A timeline
+  scrub or Reset posts an incremental seek that solves up to 12 ms per frame
+  and returns to input and painting between frames instead of blocking the
+  window; a new click retargets a seek in flight. Preferences has a new
+  **Interactive performance** section with **While orbiting or scrubbing**
+  (Off, Half, Quarter; default Half). While a camera drag, pan, tilt, wheel or
+  scrub is active and for 180 ms after it, the viewport raymarch renders at
+  half or quarter width and height and tonemaps up to the full size; the
+  simulation grid does not change. The setting is saved in the user settings
+  and in each `.ember` project (`interactive_scale`). Details:
+  `docs/INTERACTIVITY.md`.
+- **Trustworthy hardware benchmark path.** `openember benchmark --device
+  --json` (and the same for `openember-cli`) now includes `adapter` (name,
+  vendor, device, driver, driver_info, backend, device_type), `adapter_name`,
+  `driver`, `driver_info`, `graphics_backend`, `device_type`, `substeps`,
+  `adaptive_substeps`, `device_only`, `host` and `hardware_gpu` (false when
+  the adapter is a CPU device such as llvmpipe). The values come from the wgpu
+  adapter, so a hardware run can be pasted into the docs without editing.
+  `docs/PERFORMANCE.md` states plainly that no hardware GPU number is claimed
+  until such a run exists.
+- **Real OpenVDB read and write.** Shared `vdb` command for the CLI and MCP:
+  `vdb read <file.vdb> [--out volume.json] [--json]` and `vdb write
+  <volume.json> --out <file.vdb> [--json]`. Reading uses the pure-Rust
+  `OpenVDB-rs` reader (`crates/openember-io/src/vdb_read.rs`), so files from
+  other tools load as well as OpenEmber's own files; writing keeps the
+  uncompressed float 5-4-3 writer. The app's VDB Import node uses the same
+  reader. A round-trip test proves density and temperature survive write and
+  read (`crates/openember-io/tests/vdb_roundtrip.rs`,
+  `crates/openember-cli/tests/vdb.rs'). Sample: `examples/plume.vdb`
+  (593,167 bytes). Covered grids, limits and what is not covered:
+  `docs/VDB.md`.
+
+### Changed
+
+- **Faster solver at 256³ and above.** The remaining copies and boundary
+  passes were removed from the substep:
+  - advection ping-pongs between field buffers (`std::mem::swap` in
+    `encode_advect`), so every copy-back after the advection passes is gone;
+  - divergence writes straight into the pressure solve's right-hand side;
+  - the density/temperature and velocity/fuel non-MacCormack samplers share
+    one backtrace and one set of eight corner addresses;
+  - the face velocity boundary rule is applied inside the clamped advection,
+    turbulence and gradient passes, removing three full-grid boundary
+    dispatches per substep; the boundary pass after the scalar step was a
+    no-op (zero faces stay zero) and is gone.
+  - Measured on the 4 vCPU cloud VM `nzbbxdksu8` (Intel Xeon E-2386G) with
+    Mesa lavapipe 24.0.5 software Vulkan, same seeded benchmark scene, 256³,
+    one fixed substep, interleaved ABBA runs: median step 10984.0 ms →
+    10107.4 ms (8.0 percent faster), process CPU time median 84.25 s →
+    79.10 s (6.1 percent less). The fastest single run was 8370.3 ms on
+    v0.25.0 and 9466.0 ms on v0.26.0, so the minimum did not improve; that
+    baseline run landed on the quietest moment of the host. No hardware GPU
+    was available; no hardware number is claimed. Details: `docs/releases/v0.26.0.md`.
+- **Node checklist.** Every one of the 45 EmberGen node kinds in the
+  checklist already existed before 0.26.0 (closed in 0.19.0); none was
+  missing, so no node kind was added in this release.
+
+### Verification
+
+- `crates/openember-io/tests/vdb_roundtrip.rs` and
+  `crates/openember-cli/tests/vdb.rs`: OpenVDB write/read round-trip for
+  density and temperature, including the sample file.
+- `crates/openember-render` `scale_tests` and `crates/openember-app`
+  `seek_tests`: render scale and incremental seek scheduling.
+- GPU tests on lavapipe: `options`, `advect_slabs`, `step_slabs`,
+  `slab_address`, `forces_vorticity_slabs`, `curl_slabs`, `gradient_slabs`;
+  the 32³ sum constants are unchanged.
+
 ## [0.25.0] — 2026-12-20
 
 OpenEmber 0.25.0 closes the two open follow-up items from 0.24.0 and the

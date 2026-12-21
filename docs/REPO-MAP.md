@@ -23,7 +23,7 @@ Where everything lives. Start at the top, go down when you need one file.
 | `openember-gpu` | The wgpu solver, the compute passes and `headless()` for a device without a window. |
 | `openember-render` | The raymarch, the nine passes (`pass.rs`), the look settings and the readback. |
 | `openember-graph` | Nodes, links, the document (`document.rs`), the project file (`project.rs`, with the undo history), the node parameters (`params/`, with the grid list in `params/grids.rs`), presets including the sample scenes (`presets/samples.rs`), the turbulence library (`turbulence.rs`), compile, particles and variations. |
-| `openember-io` | Scene JSON, VDB read and write, and the export loop (`export/`). |
+| `openember-io` | Scene JSON, real OpenVDB read (`vdb_read.rs`, OpenVDB-rs) and write (`vdb.rs`), and the export loop (`export/`). |
 | `openember-mesh` | Reads an OBJ file into triangles. |
 | `openember-ui` | The GitHub Primer tokens (`primer.rs`), Octicon paths and rasteriser (`icons.rs`, `icons_data.rs`), and the theme pieces that more than one crate draws. |
 | `openember-library` | The preset library and its folders, preset saving (`save.rs`), the recent list (`recent.rs`), thumbnails and the settings file (`settings.rs`). |
@@ -67,7 +67,8 @@ Where everything lives. Start at the top, go down when you need one file.
 | `export_fields.rs`, `export_estimate.rs` | The settings grid and the size and time estimate. |
 | `sprite_map.rs` | The particle puffs as sprites or points. |
 | `shortcuts.rs` | The one key map, the Shortcuts window and the command list. |
-| `ui_shot.rs`, `stats_run.rs` | The headless picture (`--ui-shot`) and the headless timing table. |
+| `stepping.rs`, `preferences.rs` | Incremental seek scheduling (`SeekJob`, 12 ms budget), play/pause/step state, and the Preferences interactive render-scale setting. |
+| `ui_shot.rs`, `stats_run.rs` | The headless picture (`--ui-shot`, `--view interactive`) and the headless timing table. |
 
 ## Tests
 
@@ -75,6 +76,7 @@ Where everything lives. Start at the top, go down when you need one file.
 | --- | --- |
 | `crates/*/tests/*.rs` | Behaviour per crate: solver steps, passes, presets, particles, import, curves. |
 | `crates/openember-app/src/*_tests.rs` and `mod tests` blocks | The panels, the export source and the picture hook. |
+| `docs/VDB.md`, `examples/plume.vdb`, `examples/README.md` | Covered OpenVDB grids and limits, the round-trip sample, and the `vdb` CLI/MCP command. |
 | `testdata/` | The files those tests read. |
 
 A test that needs a GPU adapter returns early unless `OPENEMBER_GPU_TESTS=1` is

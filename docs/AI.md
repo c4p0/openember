@@ -66,6 +66,14 @@ path as `render --format vdb`), `openember_to_blender.py` and
 `blender --python openember_to_blender.py`. Details are in
 [BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
 
+The `vdb` command reads and writes OpenVDB without simulating:
+`openember-cli vdb read <file.vdb> [--out volume.json] [--json]` decodes the
+float `density` and `temperature` grids and prints their metadata and
+statistics; `openember-cli vdb write <volume.json> --out <file.vdb> [--json]`
+writes both fields back. Volume JSON is `{size, cell_size, density,
+temperature}` in x-major order. Details and honest coverage limits are in
+[VDB.md](VDB.md).
+
 The `emitters` command lists the Emitter and Particle Emitter nodes of an
 `.ember` project and edits their blend weights: `openember-cli emitters
 project.ember Flame=0.25 Embers=0.75 [--out copy.ember] [--json]`. Several
@@ -79,6 +87,25 @@ when the device memory allows. Headless stills accumulate 8 samples by default
 linear HDR and a 5-tap edge-aware filter. The look block is 372 floats covering
 the studio stage, soot material, rim, shear and 4D detail. A voxel count above
 `MAX_VOXELS` (128³) needs `--allow-large` for the 256³/512³ render tier.
+
+## Device benchmark JSON
+
+`openember-cli benchmark --device --json` reports the exact device it timed so
+a hardware run can be pasted into docs unchanged. Extra fields beyond the base
+benchmark object:
+
+- `adapter`: `{name, vendor, device, driver, driver_info, backend, device_type}`
+  from the wgpu adapter.
+- `adapter_name`, `driver`, `driver_info`, `graphics_backend`, `device_type`:
+  the same values at the top level for easy reading.
+- `host`: the machine name, from `HOSTNAME`, `COMPUTERNAME` or
+  `/proc/sys/kernel/hostname`.
+- `substeps`, `adaptive_substeps`, `device_only`: the run configuration.
+- `hardware_gpu`: `false` for a CPU adapter such as llvmpipe, `true` for a
+  hardware GPU.
+
+`docs/PERFORMANCE.md` states plainly that no hardware GPU number is claimed
+until such a run exists.
 
 ## Output contract
 
@@ -98,7 +125,7 @@ Failure, exit 1, on **stdout** in JSON mode:
 ```
 
 Codes: `usage`, `io`, `scene`, `version`, `budget`, `unknown_preset`, `sim`,
-`export`, `gpu`. In text mode an error goes to stderr. The process never
+`export`, `vdb`, `gpu`. In text mode an error goes to stderr. The process never
 prompts and never waits for input.
 
 A voxel count above `MAX_VOXELS` fails with code `budget` unless `--allow-large`
@@ -114,6 +141,8 @@ openember-cli new scene.json --json
 openember-cli set scene.json buoyancy=2.4 vorticity=0.8 --json
 openember-cli run scene.json --frames 120 --out frames/ --json
 openember-cli export vdb scene.json --out plume.vdb --frames 120 --json
+openember-cli vdb read examples/plume.vdb --out plume-volume.json --json
+openember-cli vdb write plume-volume.json --out copy.vdb --json
 openember-cli export flipbook scene.json --range 1-120 --out flip/ --json
 openember-cli render still scene.json --frame 60 --out still.png --size 1920x1080 --json
 openember-cli blender project.ember --out package --frame 0-120 --json
@@ -131,6 +160,8 @@ openember-cli doctor --json
 - `set` edits the scene file in place and saves it. Keys are the names from
   `params`; vectors use `x,y,z`, for example `gravity=0,-9.81,0`.
 - `export vdb` writes float `density` and `temperature` grids.
+- `vdb read` and `vdb write` decode and write real OpenVDB files directly;
+  the sample `examples/plume.vdb` round-trips through them.
 - `export flipbook` uses an inclusive range.
 - The scene file stores parameters and look, not resolution; pass `--res` per
   command. The default is 32.

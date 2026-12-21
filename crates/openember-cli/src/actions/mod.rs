@@ -12,6 +12,7 @@ mod presets;
 mod render;
 mod render_farm;
 mod sim_cmds;
+mod vdb;
 
 use std::path::PathBuf;
 
@@ -41,6 +42,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "step" => sim_cmds::step(parsed),
         "set" => sim_cmds::set(parsed),
         "export vdb" => export::export_vdb(parsed),
+        "vdb" => vdb::vdb(parsed),
         "export flipbook" => export::export_flipbook(parsed),
         "render still" => render::render_still(parsed),
         "render" => render_farm::render_farm(parsed),
@@ -69,13 +71,33 @@ fn export_error(error: ExportError) -> CliError {
         ExportError::UnknownPreset { .. } => "unknown_preset",
         ExportError::Read { .. } | ExportError::Write { .. } => "io",
         ExportError::Json { .. } => "scene",
+        ExportError::VdbRead { .. }
+        | ExportError::VdbDecode { .. }
+        | ExportError::VdbUnsupported { .. } => "vdb",
         _ => "export",
     };
     CliError::new(code, error.to_string())
 }
 
+/// The adapter record every JSON result carries.
+pub(crate) fn adapter_value(backend: &Backend) -> Value {
+    match &backend.adapter {
+        Some(adapter) => json!({
+            "name": adapter.name,
+            "vendor": adapter.vendor,
+            "device": adapter.device,
+            "driver": adapter.driver,
+            "driver_info": adapter.driver_info,
+            "backend": adapter.backend,
+            "device_type": adapter.device_type,
+        }),
+        None => Value::Null,
+    }
+}
+
 /// The backend fields every JSON result carries.
 fn backend_value(backend: &Backend, res: u32) -> Value {
+    let adapter = backend.adapter.as_ref();
     json!({
         "backend": backend.name,
         "device": backend.device,
@@ -83,6 +105,12 @@ fn backend_value(backend: &Backend, res: u32) -> Value {
         "note": backend.note,
         "res": res,
         "voxels": u64::from(res).pow(3),
+        "adapter": adapter_value(backend),
+        "adapter_name": adapter.map(|a| a.name.clone()),
+        "driver": adapter.map(|a| a.driver.clone()),
+        "driver_info": adapter.map(|a| a.driver_info.clone()),
+        "graphics_backend": adapter.map(|a| a.backend.clone()),
+        "device_type": adapter.map(|a| a.device_type.clone()),
     })
 }
 

@@ -178,6 +178,12 @@ pub(crate) struct State {
     pub(crate) viewport_tab: ViewportTab,
     /// The rect the graph canvas had when it was last framed.
     pub(crate) graph_rect: Option<egui::Rect>,
+    /// The frame scrub that is being solved over several frames, when one is
+    /// in flight. None means no scrub is pending.
+    pub(crate) seek_job: Option<crate::stepping::SeekJob>,
+    /// The viewport stays in interactive quality until this instant after the
+    /// last camera or timeline input.
+    pub(crate) interaction_until: Option<std::time::Instant>,
 }
 
 /// The tabs of the node info panel.
@@ -273,6 +279,9 @@ pub(crate) enum ShotView {
     Keybindings,
     /// The Preferences window with every row.
     Preferences,
+    /// The Preferences window on the interactive performance rows, with the
+    /// quarter render scale picked so both the choice and its caption show.
+    Interactive,
     /// The viewport with the pointer over a button that has a key.
     Tip,
     /// The Scene tab with its view menu open.

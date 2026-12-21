@@ -9,6 +9,25 @@ use crate::CliError;
 /// The CPU cap used when no GPU adapter is found.
 pub const CPU_FALLBACK_RES: u32 = 32;
 
+/// The exact graphics adapter a benchmark ran on.
+#[derive(Clone, Debug, Default)]
+pub struct Adapter {
+    /// Adapter name as the driver reports it.
+    pub name: String,
+    /// PCI vendor id, or zero when unknown.
+    pub vendor: u32,
+    /// PCI device id, or zero when unknown.
+    pub device: u32,
+    /// Driver name.
+    pub driver: String,
+    /// Driver version and details.
+    pub driver_info: String,
+    /// Graphics API: Vulkan, Metal, Dx12 or Gl.
+    pub backend: String,
+    /// Discrete, integrated, virtual or CPU.
+    pub device_type: String,
+}
+
 /// Which solver runs the steps, and why.
 pub struct Backend {
     /// `gpu` or `cpu`.
@@ -19,6 +38,8 @@ pub struct Backend {
     pub fallback: bool,
     /// Extra sentence for text and JSON output.
     pub note: Option<String>,
+    /// Full adapter record for a GPU run; none for the CPU solver.
+    pub adapter: Option<Adapter>,
     gpu: Option<HeadlessGpu>,
 }
 
@@ -92,6 +113,7 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                 device: "CPU reference solver".to_owned(),
                 fallback: true,
                 note: Some(note),
+                adapter: None,
                 gpu: None,
             },
             res,
@@ -105,12 +127,22 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                 "{} | {:?} | {:?}",
                 info.name, info.backend, info.device_type
             );
+            let adapter = Adapter {
+                name: info.name.clone(),
+                vendor: info.vendor,
+                device: info.device,
+                driver: info.driver.clone(),
+                driver_info: info.driver_info.clone(),
+                backend: format!("{:?}", info.backend),
+                device_type: format!("{:?}", info.device_type),
+            };
             Ok((
                 Backend {
                     name: "gpu",
                     device,
                     fallback: false,
                     note: None,
+                    adapter: Some(adapter),
                     gpu: Some(gpu),
                 },
                 requested,
@@ -132,6 +164,7 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                     device: "CPU reference solver".to_owned(),
                     fallback: true,
                     note: Some(note),
+                    adapter: None,
                     gpu: None,
                 },
                 res,
@@ -148,6 +181,7 @@ pub fn cpu_backend(res: u32) -> (Backend, u32) {
             device: "CPU reference solver".to_owned(),
             fallback: false,
             note: None,
+            adapter: None,
             gpu: None,
         },
         res,

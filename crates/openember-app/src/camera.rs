@@ -255,6 +255,13 @@ impl crate::app::State {
         if !viewport.contains(hover) {
             return;
         }
+        // Any pointer drag or wheel motion in the viewport makes the viewport
+        // interactive for a short time, which can switch it to the picked
+        // lower render resolution.
+        let dragging = self.egui_ctx.input(|input| input.pointer.any_down());
+        if dragging || delta != egui::Vec2::ZERO || scroll != 0.0 {
+            self.mark_interacting();
+        }
         // A click on an axis dot of the camera gizmo looks down that axis, and
         // a click on an entity dot picks the node it marks.
         if self.viewport_tab == crate::app::ViewportTab::Scene {

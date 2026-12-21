@@ -8,6 +8,7 @@ pub mod export;
 mod png_export;
 mod scene;
 mod vdb;
+mod vdb_read;
 
 use std::path::PathBuf;
 
@@ -22,6 +23,7 @@ pub use scene::{
     parse_scene, preset_path, save_scene,
 };
 pub use vdb::{VdbExporter, encode_vdb, write_vdb, write_vdb_with_background};
+pub use vdb_read::{VdbGridInfo, VdbVolume, decode_vdb, read_vdb};
 
 /// A failure while writing or reading a file.
 #[derive(Debug, Error)]
@@ -99,5 +101,25 @@ pub enum ExportError {
     SheetTooManyTiles {
         /// Number of tiles provided.
         found: usize,
+    },
+    /// An OpenVDB file could not be read.
+    #[error("cannot read OpenVDB file {path}: {message}")]
+    VdbRead {
+        /// File that failed.
+        path: PathBuf,
+        /// Reader error or reason.
+        message: String,
+    },
+    /// OpenVDB bytes could not be decoded.
+    #[error("cannot decode OpenVDB data: {message}")]
+    VdbDecode {
+        /// Reader error or reason.
+        message: String,
+    },
+    /// An OpenVDB grid uses a type or layout this reader does not load.
+    #[error("unsupported OpenVDB grid: {message}")]
+    VdbUnsupported {
+        /// What is not supported.
+        message: String,
     },
 }

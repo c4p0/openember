@@ -248,6 +248,9 @@ pub struct VolumeRenderer {
     orbit_roll: f32,
     fov_degrees: f32,
     hdr: Option<HdrTarget>,
+    /// Viewport render scale: 1.0 is full resolution, 0.5 and 0.25 trade
+    /// sharpness for speed while the camera or timeline moves.
+    render_scale: f32,
     samples: u32,
     time: f32,
     look: LookSettings,
@@ -267,6 +270,24 @@ impl VolumeRenderer {
             },
             if unlit { 1.0 } else { 0.0 },
         ];
+    }
+
+    /// Sets the viewport render scale. `1.0` is full resolution; `0.5` and
+    /// `0.25` render the volume pass and its accumulation at half or quarter
+    /// width and height, then let the tonemap blit upscale to the full
+    /// viewport. Values are clamped to 0.125..=1.0. Changing the scale rebuilds
+    /// the HDR targets and starts a fresh accumulation.
+    pub fn set_render_scale(&mut self, scale: f32) {
+        self.render_scale = if scale.is_finite() {
+            scale.clamp(0.125, 1.0)
+        } else {
+            1.0
+        };
+    }
+
+    /// The current viewport render scale.
+    pub fn render_scale(&self) -> f32 {
+        self.render_scale
     }
 
     pub fn new(
@@ -849,6 +870,7 @@ impl VolumeRenderer {
             sprite_count: 0,
             sprite_ranges: [(0, 0); 3],
             hdr: None,
+            render_scale: 1.0,
             samples: 0,
             time: 0.0,
             look: LookSettings::legacy(),
@@ -1384,12 +1406,26 @@ impl VolumeRenderer {
         if self.volume_bind_group_dirty {
             self.refresh_bind_group(device);
         }
-        self.ensure_hdr(device, queue, size);
+        // A degraded viewport renders the HDR chain at a smaller size and lets
+        // the tonemap blit upscale it to the full target. Scale 1.0 keeps the
+        // exact full-resolution path.
+        let hdr_size = scaled_size(size, self.render_scale);
+        let scale_x = hdr_size[0] as f32 / size[0] as f32;
+        let scale_y = hdr_size[1] as f32 / size[1] as f32;
+        let viewport = viewport.map(|v| {
+            [
+                v[0] * scale_x,
+                v[1] * scale_y,
+                v[2] * scale_x,
+                v[3] * scale_y,
+            ]
+        });
+        self.ensure_hdr(device, queue, hdr_size);
         if reset {
             self.samples = 0;
         }
         let seed = self.samples;
-        self.write_uniform(queue, aspect, frame, settings, paused, seed, size);
+        self.write_uniform(queue, aspect, frame, settings, paused, seed, hdr_size);
         let sample = self.samples.min(SAMPLE_BUDGET - 1) as f32;
         let params = [sample, 0.0, 0.0, 0.0];
         queue.write_buffer(&self.accumulate_params, 0, bytemuck::bytes_of(&params));
@@ -1451,8 +1487,8 @@ impl VolumeRenderer {
             look.emissive_alpha as f32,
             f32::from(u8::from(look.invert_alpha > 0)),
             0.0,
-            size[0] as f32,
-            size[1] as f32,
+            hdr_size[0] as f32,
+            hdr_size[1] as f32,
             0.0,
             0.0,
         ];
@@ -1764,8 +1800,8 @@ impl VolumeRenderer {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
+                width: hdr_size[0],
+                height: hdr_size[1],
                 depth_or_array_layers: 1,
             },
         );
@@ -2575,6 +2611,26 @@ fn texture_entry(
     }
 }
 
+/// The size of the HDR viewport targets at `scale`, never below one pixel.
+/// A scale of one returns `size` unchanged.
+fn scaled_size(size: [u32; 2], scale: f32) -> [u32; 2] {
+    if size[0] == 0 || size[1] == 0 {
+        return size;
+    }
+    let scale = if scale.is_finite() {
+        scale.clamp(0.125, 1.0)
+    } else {
+        1.0
+    };
+    if scale >= 1.0 {
+        return size;
+    }
+    [
+        ((size[0] as f32 * scale).round() as u32).max(1),
+        ((size[1] as f32 * scale).round() as u32).max(1),
+    ]
+}
+
 fn hdr_texture(device: &wgpu::Device, size: [u32; 2], label: &str) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -3021,4 +3077,34 @@ fn make_sprite_bind_group_view(
         layout,
         entries: &[params_entry, density_entry, sampler_entry, look_entry],
     })
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::scaled_size;
+
+    #[test]
+    fn a_full_scale_keeps_the_exact_size() {
+        assert_eq!(scaled_size([1600, 1200], 1.0), [1600, 1200]);
+        assert_eq!(scaled_size([1600, 1200], 2.0), [1600, 1200]);
+    }
+
+    #[test]
+    fn half_and_quarter_scale_round_to_whole_pixels() {
+        assert_eq!(scaled_size([1600, 1200], 0.5), [800, 600]);
+        assert_eq!(scaled_size([1600, 1200], 0.25), [400, 300]);
+        assert_eq!(scaled_size([1001, 777], 0.5), [501, 389]);
+    }
+
+    #[test]
+    fn a_tiny_viewport_keeps_one_pixel() {
+        assert_eq!(scaled_size([1, 1], 0.25), [1, 1]);
+        assert_eq!(scaled_size([0, 10], 0.5), [0, 10]);
+    }
+
+    #[test]
+    fn a_bad_scale_falls_back_to_full() {
+        assert_eq!(scaled_size([1600, 1200], f32::NAN), [1600, 1200]);
+        assert_eq!(scaled_size([1600, 1200], 0.01), [200, 150]);
+    }
 }

@@ -57,6 +57,22 @@ impl State {
         if draw_scene {
             self.drag_colliders(points);
             self.view_controls(points);
+            // A held pointer or wheel over the viewport (orbit, pan, zoom or a
+            // gizmo drag) counts as interaction, so the renderer can use the
+            // picked interactive resolution and return to full quality when
+            // the motion stops.
+            let pointer_busy = self.egui_ctx.input(|input| {
+                let inside = input
+                    .pointer
+                    .hover_pos()
+                    .or(input.pointer.interact_pos())
+                    .is_some_and(|pos| points.contains(pos));
+                let wheel = input.smooth_scroll_delta != egui::Vec2::ZERO;
+                inside && (input.pointer.any_down() || wheel)
+            });
+            if pointer_busy {
+                self.mark_interacting();
+            }
         }
         // The Scene tab is the only tab with the view overlays; the render and
         // export tabs show the plain image.
@@ -124,6 +140,10 @@ impl State {
 
         let mut accumulated = self.renderer.samples();
         if draw_scene {
+            let interacting = self.is_interacting();
+            let choice = self.library.settings.preferences.interactive_scale;
+            self.renderer
+                .set_render_scale(if interacting { choice.scale() } else { 1.0 });
             self.renderer.set_orbit(self.ui.yaw, self.ui.pitch);
             self.renderer.set_orbit_roll(self.ui.roll);
             self.renderer.set_pass(self.pass);

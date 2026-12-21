@@ -59,6 +59,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "shortcuts" => ShotView::Shortcuts,
                     "keybindings" => ShotView::Keybindings,
                     "preferences" => ShotView::Preferences,
+                    "interactive" => ShotView::Interactive,
                     "tip" => ShotView::Tip,
                     "menu" => ShotView::Menu,
                     "overlays" => ShotView::Overlays,
@@ -92,7 +93,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
                              projects, import, particles, oscillator, render, variations, \
-                             manager, preset-card, node-tabs or fuel"
+                             manager, preset-card, node-tabs, interactive or fuel"
                         );
                         return None;
                     }
@@ -237,6 +238,16 @@ mod tests {
         assert_eq!(options.view, ShotView::Graph);
         assert_eq!(options.frame, Some(60));
         assert!(parse(&[]).is_none());
+    }
+
+    #[test]
+    fn the_interactive_view_is_read() {
+        let args: Vec<String> = ["--ui-shot", "/tmp/shot.png", "--view", "interactive"]
+            .iter()
+            .map(|value| value.to_string())
+            .collect();
+        let options = parse(&args).expect("a shot");
+        assert_eq!(options.view, ShotView::Interactive);
     }
 
     #[test]

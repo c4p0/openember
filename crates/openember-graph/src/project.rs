@@ -116,6 +116,71 @@ impl TimelineUnit {
     }
 }
 
+/// How much the viewport render resolution drops while the user is orbiting
+/// the camera or scrubbing the timeline. This changes only the cached viewport
+/// image; the simulation grid keeps its picked size and keeps stepping.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum InteractiveScale {
+    /// Keep the full viewport render resolution during interaction.
+    Off,
+    /// Render the viewport at half width and height while interacting.
+    #[default]
+    Half,
+    /// Render the viewport at quarter width and height while interacting.
+    Quarter,
+}
+
+impl InteractiveScale {
+    /// Every choice, in menu order.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Half, Self::Quarter];
+
+    /// The word shown in the Preferences window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Half => "Half",
+            Self::Quarter => "Quarter",
+        }
+    }
+
+    /// The linear render scale the viewport uses while interacting.
+    pub fn scale(self) -> f32 {
+        match self {
+            Self::Off => 1.0,
+            Self::Half => 0.5,
+            Self::Quarter => 0.25,
+        }
+    }
+
+    /// The name used in a capture hook and in saved settings.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Half => "half",
+            Self::Quarter => "quarter",
+        }
+    }
+
+    /// The choice named by `id`, if any.
+    pub fn from_id(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|item| item.id() == text)
+    }
+
+    /// One line that says what the choice does, shown under the row.
+    pub fn caption(self) -> &'static str {
+        match self {
+            Self::Off => "The viewport renders at full resolution all the time.",
+            Self::Half => {
+                "While orbiting or scrubbing, the viewport renders at half width and height, then returns to full resolution when the interaction stops."
+            }
+            Self::Quarter => {
+                "While orbiting or scrubbing, the viewport renders at quarter width and height, then returns to full resolution when the interaction stops."
+            }
+        }
+    }
+}
+
 /// The editor preferences. Each row is saved in the user settings file and
 /// in a project file; the defaults are EmberGen's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,6 +200,8 @@ pub struct Preferences {
     pub undo_depth: u32,
     /// Interface scale, from 0.75 to 2.0.
     pub ui_scale: f32,
+    /// Viewport render resolution while the camera or timeline is moving.
+    pub interactive_scale: InteractiveScale,
 }
 
 impl Preferences {
@@ -173,6 +240,7 @@ impl Preferences {
             default_project_folder: self.default_project_folder.trim().to_string(),
             undo_depth,
             ui_scale,
+            interactive_scale: self.interactive_scale,
         }
     }
 }
@@ -187,6 +255,7 @@ impl Default for Preferences {
             default_project_folder: "projects".to_string(),
             undo_depth: Self::UNDO_DEPTH,
             ui_scale: 1.0,
+            interactive_scale: InteractiveScale::Half,
         }
     }
 }

@@ -1,10 +1,11 @@
 //! Reads the files the import nodes point at, and reports what failed.
 //!
-//! The volume reader is a small container of its own, called VDB-lite in the
-//! panel: the eight bytes `VDBLITE1`, three little-endian `u32` cell counts, a
+//! The volume reader accepts real OpenVDB files through
+//! `openember_io::read_vdb` (OpenVDB version 220 to 225 files, including the
+//! uncompressed files OpenEmber writes), and the older VDB-lite container:
+//! the eight bytes `VDBLITE1`, three little-endian `u32` cell counts, a
 //! little-endian `f32` cell size in metres, then one `f32` density per cell in
-//! x-major order. A full OpenVDB file (a B+ tree of blosc-compressed blocks) is
-//! not read here; the panel says so when a file is not VDB-lite.
+//! x-major order. VDB-lite stays for projects made before real VDB reading.
 
 use std::path::{Path, PathBuf};
 
@@ -153,10 +154,21 @@ pub(crate) fn read_camera(path: &Path) -> Result<CameraShot, String> {
     })
 }
 
-/// Reads a VDB-lite volume file. The error names the file and the reason.
+/// Reads an OpenVDB or VDB-lite volume file. The error names the file and the
+/// reason.
 pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("cannot read volume {}: {error}", path.display()))?;
+    if bytes.len() >= 4 && bytes[..4] == [0x20, 0x42, 0x44, 0x56] {
+        // A real OpenVDB file starts with the magic number 0x56444220.
+        let decoded = openember_io::read_vdb(path)
+            .map_err(|error| format!("cannot read volume {}: {error}", path.display()))?;
+        return Ok(VolumeGrid {
+            size: decoded.grid.size,
+            cell_size: decoded.grid.cell_size,
+            density: decoded.volume.density,
+        });
+    }
     if bytes.len() < 24 {
         return Err(format!(
             "volume {} is too short to be a VDB-lite file",
@@ -165,8 +177,7 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
     }
     if &bytes[..8] != VDB_MAGIC {
         return Err(format!(
-            "volume {} is not a VDB-lite file (no VDBLITE1 header); \
-             full OpenVDB files are not read yet",
+            "volume {} is not an OpenVDB file and has no VDBLITE1 header",
             path.display()
         ));
     }
@@ -610,7 +621,7 @@ mod tests {
         let params = import_of(&document);
         let error = params.volume.error.expect("a broken volume is reported");
         assert!(error.contains("not_a_volume.vdb"), "{error}");
-        assert!(error.contains("VDB-lite"), "{error}");
+        assert!(error.contains("VDBLITE1"), "{error}");
         assert_eq!(params.volume.size, [0, 0, 0]);
         // The mesh still loaded, so one bad file does not stop the other.
         assert_eq!(params.triangles, 4);
@@ -661,15 +672,42 @@ mod tests {
     }
 
     #[test]
-    fn a_full_openvdb_file_is_named_and_refused() {
-        let folder = std::env::temp_dir().join("openember_vdb_refuse");
+    fn a_real_openvdb_file_is_read() {
+        let folder = std::env::temp_dir().join("openember_vdb_real");
         std::fs::create_dir_all(&folder).expect("folder");
-        let path = folder.join("real.vdb");
-        // A real OpenVDB file starts with the four bytes " VDB".
-        std::fs::write(&path, [0x20, 0x56, 0x44, 0x42, 0, 0, 0, 0, 0, 0, 0, 0]).expect("written");
+        let path = folder.join("plume.vdb");
+        let grid = openember_core::Grid {
+            size: [16, 16, 16],
+            cell_size: 0.0675,
+        };
+        let cells = grid.cell_count();
+        let mut density = vec![0.0f32; cells];
+        let mut temperature = vec![0.0f32; cells];
+        density[3 + 16 * (4 + 16 * 5)] = 1.5;
+        temperature[3 + 16 * (4 + 16 * 5)] = 4.0;
+        let volume = openember_core::Volume {
+            density,
+            temperature,
+            velocity: vec![[0.0; 3]; cells],
+        };
+        openember_io::write_vdb(&path, &grid, &volume).expect("write real VDB");
+        let read = read_volume(&path).expect("read real VDB");
+        assert_eq!(read.size, [16, 16, 16]);
+        assert!((read.cell_size - 0.0675).abs() < 1.0e-6);
+        assert!((read.minimum() - 0.0).abs() < 1.0e-6);
+        assert!((read.maximum() - 1.5).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn a_damaged_openvdb_file_names_the_file_and_reason() {
+        let folder = std::env::temp_dir().join("openember_vdb_damaged");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("broken.vdb");
+        // OpenVDB magic number, then an empty body.
+        std::fs::write(&path, [0x20, 0x42, 0x44, 0x56, 0, 0, 0, 0, 0, 0, 0, 0]).expect("written");
         let error = read_volume(&path).expect_err("refused");
-        assert!(error.contains("real.vdb"), "{error}");
-        assert!(error.contains("VDB-lite"), "{error}");
+        assert!(error.contains("broken.vdb"), "{error}");
+        assert!(error.contains("OpenVDB"), "{error}");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 # Screenshots from a real window
 
-`assets/screenshots/ui_primer_dark_1600x1200.png` and
-`assets/screenshots/ui_primer_light_1600x1200.png` are captures of the real
+`assets/screenshots/ui_primer_interactive_dark_1600x1200.png` and
+`assets/screenshots/ui_primer_interactive_light_1600x1200.png` (v0.26.0) are
+captures of the real
 OpenEmber window, not an offscreen texture. They were taken on a Linux cloud
 VM with no hardware GPU, under Xvfb and the Mesa lavapipe software Vulkan
 driver.
@@ -14,8 +15,12 @@ driver.
   `crates/openember-ui/src/icons_data.rs`.
 - The Campfire Night sample (`assets/samples/campfire-night.ember`), whose
   eight Emitter nodes feed one Simulation.
-- Emitter 1 selected with the **Emission** tab open, so the new **Blend
-  weight** row (0 to 1, here 1.000) is visible beside Fuel and Temperature.
+- The Preferences panel open on the **Interactive performance** section, with
+  **While orbiting or scrubbing** set to **Quarter** (the v0.26.0 capture
+  hook `OPENEMBER_PREFERENCES=1`, `OPENEMBER_INTERACTIVE_SCALE=quarter`).
+- The older v0.25.0 captures `ui_primer_dark_1600x1200.png` and
+  `ui_primer_light_1600x1200.png` show Emitter 1 on the Emission tab with the
+  Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
 
@@ -31,13 +36,14 @@ export VK_ICD_FILENAMES=/path/to/lvp.json   # ICD with library_path to libvulkan
 export WGPU_BACKEND=vulkan
 ```
 
-Dark theme:
+Dark theme (v0.26.0 Preferences capture):
 
 ```sh
 OPENEMBER_WINDOW=1600x1200 \
 OPENEMBER_PROJECT=assets/samples/campfire-night.ember \
-OPENEMBER_SELECT="Emitter 1" \
-OPENEMBER_NODE_TAB=2 \
+OPENEMBER_PREFERENCES=1 \
+OPENEMBER_INTERACTIVE_SCALE=quarter \
+OPENEMBER_PAUSED=1 \
 ./target/release/openember
 ```
 
@@ -46,6 +52,8 @@ Light theme: the same command with `OPENEMBER_LIGHT=1`.
 After the window has drawn its frame (about 30 to 40 s on lavapipe at
 1600x1200), the root window is read with `xwd -root -silent -out dark.xwd`
 and the XWD image is converted to PNG. The `OPENEMBER_WINDOW`,
-`OPENEMBER_NODE_TAB`, `OPENEMBER_PROJECT` and `OPENEMBER_SELECT` variables
-are capture hooks in `crates/openember-app/src/startup.rs`; the app itself
-needs no test-only rendering path.
+`OPENEMBER_PROJECT`, `OPENEMBER_PREFERENCES`, `OPENEMBER_INTERACTIVE_SCALE`,
+`OPENEMBER_PAUSED`, `OPENEMBER_NODE_TAB` and `OPENEMBER_SELECT` variables are
+capture hooks in `crates/openember-app/src/startup.rs`; the app itself needs
+no test-only rendering path. `--ui-shot out.png --size 1600x1200 --view
+interactive` draws the same Preferences section headlessly.

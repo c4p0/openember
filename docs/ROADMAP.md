@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.25.0** (20 December 2026).
+**Current version: 0.26.0** (20 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -17,6 +17,8 @@ screenshot proves it, and every tick names its proof.
 | **All** | | **50** | **50** | **100%** |
 
 ## Next three releases
+
+- **0.26.0 — interactive flow, device benchmark JSON and real VDB interchange.** Play/Pause and Step work while the solver steps; timeline scrubs solve incrementally within a 12 ms frame budget instead of blocking the window; Preferences → Interactive performance adds Off/Half/Quarter render scale while orbiting or scrubbing without changing the simulation grid. `benchmark --device --json` records the wgpu adapter name, vendor, driver, driver info, backend, device type, host and `hardware_gpu`, and [PERFORMANCE.md](PERFORMANCE.md) states that no hardware GPU number is claimed until such a run exists. Real OpenVDB files are read through OpenVDB-rs and written as float 5-4-3 `density`/`temperature` grids by the shared `vdb` CLI/MCP command, with a round-trip test and `examples/plume.vdb`. Solver 256³ work: advection ping-pong (no copy-back), divergence straight into the pressure right-hand side, fused non-MacCormack rho/temp and velocity/fuel samplers, face boundaries folded into advection/turbulence/gradient, gradient and scalar step fused, and the single-buffer smooth fast path. Measured on `nzbbxdksu8` with lavapipe: 10984.0 → 10107.4 ms median (see `docs/releases/v0.26.0.md`), 32³ sums and look hash unchanged. Screenshots: `assets/screenshots/ui_primer_interactive_{dark,light}_1600x1200.png`. (shipped)
 
 - **0.8.0 — speed.** Frame rate and step time at 256³ and above, with the slab
   solver, measured on one machine and written into the README.
@@ -81,6 +83,14 @@ screenshot proves it, and every tick names its proof.
 - **0.25.0 — blend weights, faster 256³ solver, real Primer window shots.** Every Emitter and Particle Emitter carries a Blend weight (0..1, keyable, saved in `.ember` as `weight`, default 1.0) so several emitters on one Simulation mix in proportion to their weights; the shared `emitters` command covers the CLI and MCP. The solver does less work at 256³: single-buffer address fast path, one trilinear corner set shared by the velocity components, fused velocity and fuel advection, fused vorticity and confinement, one field-to-texture dispatch and a boundary early-out. Measured on the 4 vCPU cloud VM `nzbbxdksu8` with lavapipe: 256³ one-substep step median 5900.3 ms → 5251.4 ms (11.0 percent faster, CPU time 10.3 percent less), 32³ sums and look hash unchanged. Real window captures under Xvfb and lavapipe show Primer dark and light (`assets/screenshots/ui_primer_{dark,light}_1600x1200.png`). (shipped)
 
 - **0.24.0 — Primer interface, undo history, Blender bridge, noise library and samples.** The desktop window now uses GitHub Primer (`@primer/primitives` colour roles, 4 px spacing, type scale, radii, borders and control heights) in the native Rust/egui theme, with real `@primer/octicons` SVG paths for every icon (no typed glyphs or emoji) and a sun/moon light/dark toggle in the top bar and File menu. The `.ember` project file keeps its undo and redo stacks (format version 5; version 4 files load with empty history). `openember blender <project> --out <folder>` writes a VDB sequence, a Blender 4.x import script and a manifest. Nine turbulence profiles write the real solver fields from the Simulation and Turbulence Force panels. Five complete sample scenes live in `assets/samples/` and open from the Library window. (shipped)
+
+## Open items after 0.25.0 (closed in 0.26.0)
+
+- [x] Interactive responsiveness — closed in 0.26.0: Play/Pause (`Space`), Step (`Z` and transport buttons), incremental seek with `SEEK_FRAME_BUDGET = 12 ms` and retargeting (`crates/openember-app/src/stepping.rs`, `seek_tests`), Preferences **Interactive performance** with Off/Half/Quarter (`InteractiveScale` in `openember-graph`, saved in settings and `.ember`), viewport raymarch scale in `openember-render` (`set_render_scale`, `scale_tests`), real-window captures `assets/screenshots/ui_primer_interactive_{dark,light}_1600x1200.png`, docs `docs/INTERACTIVITY.md`.
+- [x] Trustworthy hardware benchmark path — closed in 0.26.0: `benchmark --device --json` includes `adapter` (name, vendor, device, driver, driver_info, backend, device_type), `adapter_name`, `driver`, `driver_info`, `graphics_backend`, `device_type`, `substeps`, `adaptive_substeps`, `device_only`, `host`, `hardware_gpu`; paste-ready fields and the plain no-hardware-number statement are in `docs/PERFORMANCE.md`.
+- [x] Real OpenVDB density and temperature read/write — closed in 0.26.0: shared `vdb read`/`vdb write` CLI and MCP command, OpenVDB-rs reader (`crates/openember-io/src/vdb_read.rs`), float writer (`vdb.rs`), app VDB Import wired to the reader, round-trip tests (`crates/openember-io/tests/vdb_roundtrip.rs`, `crates/openember-cli/tests/vdb.rs`), sample `examples/plume.vdb`, coverage and limits in `docs/VDB.md`.
+- [x] Faster solver at 256³ and above — closed in 0.26.0 on software Vulkan (cloud VM `nzbbxdksu8`, lavapipe 24.0.5): advection ping-pong, divergence into the pressure RHS, fused non-MacCormack samplers, clamped boundary fusion, fused gradient+scalar step and single-buffer smooth fast path; 32³ sums and look hash unchanged; numbers in `docs/releases/v0.26.0.md` and `docs/PERFORMANCE.md`.
+- [x] EmberGen checklist node kinds — checked against the 45-kind checklist: all 45 already exist (closed in 0.19.0); none was missing in 0.26.0, so no node kind was added.
 
 ## Open items after 0.24.0 (closed in 0.25.0)
 

@@ -191,6 +191,22 @@ fn in_slab(z: u32) -> bool {
     return z >= u.slab_start_z && z < u.slab_start_z + depth;
 }
 
+// The velocity boundary rule, shared by the passes that write velocity so
+// the step does not need a separate full-grid boundary dispatch after them.
+fn clamp_velocity_edges(gid: vec3<u32>, v: vec3<f32>) -> vec3<f32> {
+    var out = v;
+    if (gid.x == 0u || gid.x + 1u == u.nx) {
+        out.x = 0.0;
+    }
+    if (gid.y == 0u || (gid.y + 1u == u.ny && out.y < 0.0)) {
+        out.y = 0.0;
+    }
+    if (gid.z == 0u || gid.z + 1u == u.nz) {
+        out.z = 0.0;
+    }
+    return out;
+}
+
 fn min8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
     return min(min(min(a, b), min(c, d)), min(min(e, f), min(g, h)));
 }
@@ -338,6 +354,68 @@ fn sample_temp(p: vec3<f32>) -> f32 {
 fn sample_fuel(p: vec3<f32>) -> f32 {
     let c = cell_coordinates(p);
     return interp_fuel(base_index(c), offset_x(c), offset_y(c), offset_z(c), c.t);
+}
+
+// Density and temperature share one backtrace and the same eight corner
+// addresses, so one sampler reads both fields where two separate samplers
+// would repeat the address work.
+fn sample_rho_temp(p: vec3<f32>) -> vec2<f32> {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    let density = trilerp(
+        rho_src[a000], rho_src[a010], rho_src[a001], rho_src[a011],
+        rho_src[a100], rho_src[a110], rho_src[a101], rho_src[a111], c.t,
+    );
+    let heat = trilerp(
+        temp_src[a000], temp_src[a010], temp_src[a001], temp_src[a011],
+        temp_src[a100], temp_src[a110], temp_src[a101], temp_src[a111], c.t,
+    );
+    return vec2<f32>(density, heat);
+}
+
+// The same idea for velocity and fuel in the velocity pass.
+fn sample_velocity_fuel(p: vec3<f32>) -> vec4<f32> {
+    let c = cell_coordinates(p);
+    let b = base_index(c);
+    let x = offset_x(c);
+    let y = offset_y(c);
+    let z = offset_z(c);
+    let a000 = slab_address(b);
+    let a010 = slab_address(b + y);
+    let a001 = slab_address(b + z);
+    let a011 = slab_address(b + z + y);
+    let a100 = slab_address(b + x);
+    let a110 = slab_address(b + y + x);
+    let a101 = slab_address(b + z + x);
+    let a111 = slab_address(b + z + y + x);
+    let vx = trilerp(
+        vx_src[a000], vx_src[a010], vx_src[a001], vx_src[a011],
+        vx_src[a100], vx_src[a110], vx_src[a101], vx_src[a111], c.t,
+    );
+    let vy = trilerp(
+        vy_src[a000], vy_src[a010], vy_src[a001], vy_src[a011],
+        vy_src[a100], vy_src[a110], vy_src[a101], vy_src[a111], c.t,
+    );
+    let vz = trilerp(
+        vz_src[a000], vz_src[a010], vz_src[a001], vz_src[a011],
+        vz_src[a100], vz_src[a110], vz_src[a101], vz_src[a111], c.t,
+    );
+    let fuel = trilerp(
+        fuel_src[a000], fuel_src[a010], fuel_src[a001], fuel_src[a011],
+        fuel_src[a100], fuel_src[a110], fuel_src[a101], fuel_src[a111], c.t,
+    );
+    return vec4<f32>(vx, vy, vz, fuel);
 }
 
 fn sample_velocity(p: vec3<f32>) -> vec3<f32> {
@@ -521,9 +599,45 @@ fn advect_velocity_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
             fuel_first.high,
         );
     } else {
-        result = sample_velocity(back);
-        fuel_dst[out] = sample_fuel(back);
+        let sampled = sample_velocity_fuel(back);
+        result = sampled.xyz;
+        fuel_dst[out] = sampled.w;
     }
+    vx_dst[out] = result.x;
+    vy_dst[out] = result.y;
+    vz_dst[out] = result.z;
+}
+
+// The same pass as `advect_velocity_fuel`, with the face velocity boundary
+// rule applied to the written velocity so no separate boundary pass is needed.
+@compute @workgroup_size(8, 8, 2)
+fn advect_velocity_fuel_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let out = slab_address(i);
+    let v = vec3<f32>(vx_src[out], vy_src[out], vz_src[out]);
+    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    var result = vec3<f32>(0.0);
+    if (u.mac != 0u) {
+        let first = sample_velocity_limited(back);
+        let rewind = back + first.value * u.k;
+        let second = sample_velocity(rewind);
+        result = clamp(first.value + 0.5 * (v - second), first.low, first.high);
+        let fuel_first = sample_fuel_limited(back);
+        let fuel_second = sample_fuel(rewind);
+        fuel_dst[out] = clamp(
+            fuel_first.value + 0.5 * (fuel_src[out] - fuel_second),
+            fuel_first.low,
+            fuel_first.high,
+        );
+    } else {
+        let sampled = sample_velocity_fuel(back);
+        result = sampled.xyz;
+        fuel_dst[out] = sampled.w;
+    }
+    result = clamp_velocity_edges(gid, result);
     vx_dst[out] = result.x;
     vy_dst[out] = result.y;
     vz_dst[out] = result.z;
@@ -548,8 +662,9 @@ fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
         temp_dst[slab_address(i)] =
             clamp(heat.value + 0.5 * (temp_src[slab_address(i)] - heat_second), heat.low, heat.high);
     } else {
-        rho_dst[slab_address(i)] = sample_rho(back);
-        temp_dst[slab_address(i)] = sample_temp(back);
+        let sampled = sample_rho_temp(back);
+        rho_dst[slab_address(i)] = sampled.x;
+        temp_dst[slab_address(i)] = sampled.y;
     }
 }
 
@@ -841,6 +956,36 @@ fn turbulence(@builtin(global_invocation_id) gid: vec3<u32>) {
     vz[slab_address(i)] = vz[slab_address(i)] + sz * gain;
 }
 
+// The turbulence pass with the face boundary rule applied to its writes.
+@compute @workgroup_size(8, 8, 2)
+fn turbulence_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let gain = u.turbulence * u.dt;
+    let x = f32(gid.x);
+    let y = f32(gid.y);
+    let z = f32(gid.z);
+    let h = (y + 0.5) / max(f32(u.ny), 1.0);
+    let twist = 1.65 * h * sin(u.time * 0.55 + h * 4.2 + x * 0.04 + z * 0.04);
+    let c = cos(twist);
+    let s = sin(twist);
+    let cross = 0.72 * h * sin(u.time * 0.34 + y * 0.11);
+    let nx0 = noise_x[slab_address(i)];
+    let ny0 = noise_y[slab_address(i)];
+    let nz0 = noise_z[slab_address(i)];
+    let sx = nx0 * c - nz0 * s + cross * ny0;
+    let sy = ny0 + 0.25 * h * s * nx0;
+    let sz = nx0 * s + nz0 * c - cross * ny0;
+    let a = slab_address(i);
+    let moved = vec3<f32>(vx[a], vy[a], vz[a]) + vec3<f32>(sx, sy, sz) * gain;
+    let clamped = clamp_velocity_edges(gid, moved);
+    vx[a] = clamped.x;
+    vy[a] = clamped.y;
+    vz[a] = clamped.z;
+}
+
 @compute @workgroup_size(8, 8, 2)
 fn divergence_pass(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
@@ -943,6 +1088,138 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
         vy[slab_address(i)] = corrected.y;
         vz[slab_address(i)] = corrected.z;
     }
+}
+
+// The gradient pass with the face boundary rule applied to the corrected
+// velocity, so the step needs no boundary dispatch between gradient and the
+// scalar step.
+@compute @workgroup_size(8, 8, 2)
+fn gradient_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    var yp = 0.0;
+    var yd = 1.0;
+    if (gid.y + 1u < u.ny) {
+        yp = pressure_final[slab_address(i + u.nx)];
+        yd = select(1.0, 0.5, gid.y > 0u);
+    }
+
+    let gradient = vec3<f32>(
+        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
+        (yp - pressure_final[slab_address(ym)]) * yd,
+        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
+    );
+    let inverse = 1.0 / u.k;
+    let scaled = vec3<f32>(vx[slab_address(i)], vy[slab_address(i)], vz[slab_address(i)]) * u.k;
+    let corrected = (scaled - gradient) * inverse;
+    let a = slab_address(i);
+    if (!is_finite_value(corrected.x) || !is_finite_value(corrected.y)
+        || !is_finite_value(corrected.z)) {
+        vx[a] = 0.0;
+        vy[a] = 0.0;
+        vz[a] = 0.0;
+    } else {
+        let clamped = clamp_velocity_edges(gid, corrected);
+        vx[a] = clamped.x;
+        vy[a] = clamped.y;
+        vz[a] = clamped.z;
+    }
+}
+
+// The gradient pass followed by the scalar step in one cell-local dispatch.
+// The gradient writes the corrected, boundary-clamped velocity; the scalar
+// step reads only that cell's velocity and scalars, so doing both here gives
+// the same numbers while saving one full-grid read and write of every field.
+fn gradient_scalars_impl(gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let a = slab_address(i);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+
+    var yp = 0.0;
+    var yd = 1.0;
+    if (gid.y + 1u < u.ny) {
+        yp = pressure_final[slab_address(i + u.nx)];
+        yd = select(1.0, 0.5, gid.y > 0u);
+    }
+
+    let gradient = vec3<f32>(
+        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
+        (yp - pressure_final[slab_address(ym)]) * yd,
+        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
+    );
+    let inverse = 1.0 / u.k;
+    let scaled = vec3<f32>(vx[a], vy[a], vz[a]) * u.k;
+    let corrected = (scaled - gradient) * inverse;
+    var velocity = vec3<f32>(0.0);
+    if (is_finite_value(corrected.x) && is_finite_value(corrected.y)
+        && is_finite_value(corrected.z)) {
+        velocity = clamp_velocity_edges(gid, corrected);
+    }
+
+    var density = rho[a];
+    var heat = temp[a];
+    var smoke_fuel = fuel[a];
+    // Outflow: the top plane keeps less of what it holds as the flow leaves.
+    if (gid.y + 1u == u.ny) {
+        let out = clamp(velocity.y * u.k, 0.0, 1.0);
+        if (out > 0.0) {
+            let keep = 1.0 - out;
+            density = density * keep;
+            heat = heat * keep;
+            smoke_fuel = smoke_fuel * keep;
+        }
+    }
+    // Combustion: fuel above the ignition point burns into heat and smoke.
+    let burn = min(3.0 * u.dt, 1.0);
+    if (smoke_fuel > 0.0 && heat >= u.ignition) {
+        let burned = smoke_fuel * burn;
+        smoke_fuel = smoke_fuel - burned;
+        heat = heat + burned * 4.0;
+        density = density + burned * 0.5;
+    }
+    // Relax: cooling, density dissipation and velocity damping.
+    let cooling = clamp(1.0 - u.cooling * u.dt, 0.0, 1.0);
+    let dissipation = clamp(1.0 - u.density_dissipation * u.dt, 0.0, 1.0);
+    let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
+    if (cooling < 1.0) {
+        heat = u.ambient + (heat - u.ambient) * cooling;
+    }
+    if (dissipation < 1.0) {
+        density = density * dissipation;
+    }
+    if (damping < 1.0) {
+        velocity = velocity * damping;
+    }
+    vx[a] = velocity.x;
+    vy[a] = velocity.y;
+    vz[a] = velocity.z;
+    rho[a] = density;
+    temp[a] = heat;
+    fuel[a] = smoke_fuel;
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn gradient_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
+    gradient_scalars_impl(gid);
 }
 
 // The three in-place scalar passes, in the order the step runs them: the top

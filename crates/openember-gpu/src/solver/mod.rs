@@ -112,6 +112,8 @@ struct Scratch {
     c: FieldList,
     d: FieldList,
     e: FieldList,
+    f: FieldList,
+    g: FieldList,
 }
 
 struct VelocityBuffers {
@@ -143,7 +145,6 @@ struct Buffers {
     /// first of those on their own pass.
     scratch: Scratch,
     levels: Vec<Level>,
-    divergence: FieldList,
     curl: [FieldList; 3],
     curl_magnitude: FieldList,
     noise: [FieldList; 3],
@@ -162,13 +163,13 @@ struct Layouts {
     multigrid: wgpu::BindGroupLayout,
     multigrid_uniform: wgpu::BindGroupLayout,
     gradient: wgpu::BindGroupLayout,
-    scalars_step: wgpu::BindGroupLayout,
+    gradient_scalars: wgpu::BindGroupLayout,
     sanitize: wgpu::BindGroupLayout,
 }
 
 struct Pipelines {
     advect_scalars: wgpu::ComputePipeline,
-    advect_velocity_fuel: wgpu::ComputePipeline,
+    advect_velocity_fuel_clamped: wgpu::ComputePipeline,
     advect_age: wgpu::ComputePipeline,
     boundaries: wgpu::ComputePipeline,
     subgrid: wgpu::ComputePipeline,
@@ -178,12 +179,13 @@ struct Pipelines {
     vorticity_confinement: wgpu::ComputePipeline,
     confinement: wgpu::ComputePipeline,
     turbulence: wgpu::ComputePipeline,
+    turbulence_clamped: wgpu::ComputePipeline,
     divergence: wgpu::ComputePipeline,
     smooth: wgpu::ComputePipeline,
     restrict: wgpu::ComputePipeline,
     prolong: wgpu::ComputePipeline,
-    gradient: wgpu::ComputePipeline,
-    scalars_step: wgpu::ComputePipeline,
+    gradient_clamped: wgpu::ComputePipeline,
+    gradient_scalars: wgpu::ComputePipeline,
     sanitize: wgpu::ComputePipeline,
     emit: wgpu::ComputePipeline,
     field_to_texture: wgpu::ComputePipeline,
@@ -248,7 +250,7 @@ pub struct GpuSolver {
     /// The layouts the per-slab turbulence, outflow, combustion, relax,
     /// sanitize, emit, field copy and CFL groups are built from.
     turbulence_layout: wgpu::BindGroupLayout,
-    scalars_step_layout: wgpu::BindGroupLayout,
+    gradient_scalars_layout: wgpu::BindGroupLayout,
     sanitize_layout: wgpu::BindGroupLayout,
     emit_layout: wgpu::BindGroupLayout,
     field_layout: wgpu::BindGroupLayout,
@@ -473,6 +475,22 @@ impl GpuSolver {
                 field_limit,
                 field_plane,
             ),
+            f: FieldList::new(
+                &device,
+                "advect scratch f",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
+            g: FieldList::new(
+                &device,
+                "advect scratch g",
+                cells as u64,
+                4,
+                field_limit,
+                field_plane,
+            ),
         };
         // Each level is cut at a depth that lines its slabs up with the level
         // below, so a coarse slab holds the coarse planes of one fine slab.
@@ -501,14 +519,6 @@ impl GpuSolver {
             temperature_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let fuel_view = fuel_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let divergence = FieldList::new(
-            &device,
-            "divergence",
-            cells as u64,
-            4,
-            field_limit,
-            field_plane,
-        );
         let max_speed_buffer = storage_buffer(&device, "max speed", 4);
         let max_speed_readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("max speed readback"),
@@ -560,7 +570,6 @@ impl GpuSolver {
             scalars,
             scratch,
             levels,
-            divergence,
             curl,
             curl_magnitude,
             noise: noise_buffers,
@@ -662,13 +671,11 @@ impl GpuSolver {
                 "gradient layout",
                 &[(32, true), (12, false), (13, false), (14, false)],
             ),
-            // The outflow, combustion and relax passes read and write the same
-            // cells, so one dispatch does all three and the layout holds the
-            // union of what they touch.
-            scalars_step: storage_layout(
+            gradient_scalars: storage_layout(
                 &device,
-                "scalars step layout",
+                "gradient and scalars layout",
                 &[
+                    (32, true),
                     (12, false),
                     (13, false),
                     (14, false),
@@ -793,12 +800,12 @@ impl GpuSolver {
                 &layouts.advect_scalars,
                 "advect_scalars",
             ),
-            advect_velocity_fuel: pipeline(
+            advect_velocity_fuel_clamped: pipeline(
                 &device,
                 &shader,
                 &uniform_layout,
                 &layouts.velocity_fuel,
-                "advect_velocity_fuel",
+                "advect_velocity_fuel_clamped",
             ),
             advect_age: pipeline(
                 &device,
@@ -851,6 +858,13 @@ impl GpuSolver {
                 &layouts.turbulence,
                 "turbulence",
             ),
+            turbulence_clamped: pipeline(
+                &device,
+                &shader,
+                &uniform_layout,
+                &layouts.turbulence,
+                "turbulence_clamped",
+            ),
             divergence: pipeline(
                 &device,
                 &shader,
@@ -879,19 +893,19 @@ impl GpuSolver {
                 &layouts.multigrid,
                 "prolong_add",
             ),
-            gradient: pipeline(
+            gradient_clamped: pipeline(
                 &device,
                 &shader,
                 &uniform_layout,
                 &layouts.gradient,
-                "gradient",
+                "gradient_clamped",
             ),
-            scalars_step: pipeline(
+            gradient_scalars: pipeline(
                 &device,
                 &shader,
                 &uniform_layout,
-                &layouts.scalars_step,
-                "scalars_step",
+                &layouts.gradient_scalars,
+                "gradient_scalars",
             ),
             sanitize: pipeline(
                 &device,
@@ -933,11 +947,11 @@ impl GpuSolver {
         let boundaries_layout = layouts.boundaries.clone();
         let subgrid_layout = layouts.subgrid.clone();
         let gradient_layout = layouts.gradient.clone();
+        let gradient_scalars_layout = layouts.gradient_scalars.clone();
         let forces_layout = layouts.forces.clone();
         // The passes that run once a slab too keep their layouts, so a bind
         // group can be made for each slab of a cut field.
         let turbulence_layout = layouts.turbulence.clone();
-        let scalars_step_layout = layouts.scalars_step.clone();
         let sanitize_layout = layouts.sanitize.clone();
         // Jacobi runs once a slab at every level. Each slab owns a grid uniform
         // with its first plane and its depth, and a uniform group over it; the
@@ -1101,7 +1115,7 @@ impl GpuSolver {
             gradient_layout,
             forces_layout,
             turbulence_layout,
-            scalars_step_layout,
+            gradient_scalars_layout,
             sanitize_layout,
             emit_layout,
             field_layout,
@@ -1567,11 +1581,12 @@ impl GpuSolver {
             + field(&scratch.b)
             + field(&scratch.c)
             + field(&scratch.d)
-            + field(&scratch.e);
+            + field(&scratch.e)
+            + field(&scratch.f)
+            + field(&scratch.g);
         for level in &self.buffers.levels {
             total += field(&level.pressure[0]) + field(&level.pressure[1]) + field(&level.rhs);
         }
-        total += field(&self.buffers.divergence);
         for curl in &self.buffers.curl {
             total += field(curl);
         }
@@ -1804,12 +1819,11 @@ impl GpuSolver {
     /// Each slab is advected with its own uniform, its own bind groups and the
     /// two halo planes it reads across a seam, so a field cut into slabs is
     /// advected slab by slab instead of as one buffer.
-    fn encode_advect(&self, encoder: &mut wgpu::CommandEncoder) {
-        // The scratch holds one field per output, not one per field of the
-        // state: velocity takes x, y and z, density and temperature take x and
-        // y, fuel and age take x on their own pass. Each pass fills the scratch
-        // for every slab before its copy back runs, so no slab ever reads a
-        // source that another slab has replaced.
+    fn encode_advect(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        // Every output lands in its own scratch field, then the state and the
+        // scratch swap: the next substep reads the new state and writes the
+        // old buffers. No field is copied back after its pass. All three
+        // passes run before the swap, so each reads the old state of the step.
         for run in &self.advect_runs {
             self.encode_advect_halo(encoder, run);
         }
@@ -1818,23 +1832,12 @@ impl GpuSolver {
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(encoder, &self.pipelines.advect_scalars, uniform, &group);
         }
-        copy_same_shape(
-            encoder,
-            &self.buffers.scratch.d,
-            &self.buffers.scalars.density,
-        );
-        copy_same_shape(
-            encoder,
-            &self.buffers.scratch.e,
-            &self.buffers.scalars.temperature,
-        );
         // Age is a passive scalar that needs the old velocity too.
         for run in &self.advect_runs {
             let group = self.advect_bind_group(3, run.index);
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(encoder, &self.pipelines.advect_age, uniform, &group);
         }
-        copy_same_shape(encoder, &self.buffers.scratch.d, &self.buffers.scalars.age);
         // Last, so the passes above advect with the velocity of the step and
         // not with the one this step just made. Velocity and fuel share one
         // backtrace and one dispatch.
@@ -1843,15 +1846,24 @@ impl GpuSolver {
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(
                 encoder,
-                &self.pipelines.advect_velocity_fuel,
+                &self.pipelines.advect_velocity_fuel_clamped,
                 uniform,
                 &group,
             );
         }
-        copy_same_shape(encoder, &self.buffers.scratch.a, &self.buffers.velocity.x);
-        copy_same_shape(encoder, &self.buffers.scratch.b, &self.buffers.velocity.y);
-        copy_same_shape(encoder, &self.buffers.scratch.c, &self.buffers.velocity.z);
-        copy_same_shape(encoder, &self.buffers.scratch.d, &self.buffers.scalars.fuel);
+        let Buffers {
+            velocity,
+            scalars,
+            scratch,
+            ..
+        } = &mut self.buffers;
+        std::mem::swap(&mut velocity.x, &mut scratch.a);
+        std::mem::swap(&mut velocity.y, &mut scratch.b);
+        std::mem::swap(&mut velocity.z, &mut scratch.c);
+        std::mem::swap(&mut scalars.density, &mut scratch.d);
+        std::mem::swap(&mut scalars.temperature, &mut scratch.e);
+        std::mem::swap(&mut scalars.fuel, &mut scratch.f);
+        std::mem::swap(&mut scalars.age, &mut scratch.g);
     }
 
     /// The bind groups of one slab, built from the layouts kept for this pass.
@@ -1886,7 +1898,7 @@ impl GpuSolver {
                     (4, velocity_dst.b.slab(slab)),
                     (5, velocity_dst.c.slab(slab)),
                     (10, scalars_src.fuel.slab(slab)),
-                    (11, scalars_dst.d.slab(slab)),
+                    (11, scalars_dst.f.slab(slab)),
                 ],
             ),
             _ => make(
@@ -1897,7 +1909,7 @@ impl GpuSolver {
                     (2, velocity_src.z.slab(slab)),
                     (36, scalars_src.density.slab(slab)),
                     (34, scalars_src.age.slab(slab)),
-                    (35, scalars_dst.d.slab(slab)),
+                    (35, scalars_dst.g.slab(slab)),
                 ],
             ),
         }
@@ -2028,7 +2040,7 @@ impl GpuSolver {
                     (12, velocity.x.slab(slab)),
                     (13, velocity.y.slab(slab)),
                     (14, velocity.z.slab(slab)),
-                    (29, self.buffers.divergence.slab(slab)),
+                    (29, self.buffers.levels[0].rhs.slab(slab)),
                 ],
             );
             let uniform = &self.advect_groups[slab as usize];
@@ -2132,7 +2144,7 @@ impl GpuSolver {
             );
             self.run_with(
                 encoder,
-                &self.pipelines.gradient,
+                &self.pipelines.gradient_clamped,
                 &self.advect_groups[slab as usize],
                 &group,
             );
@@ -2147,6 +2159,40 @@ impl GpuSolver {
     /// The pass reads no neighbour and only sets edge cells, so it needs no
     /// halo copies before its dispatch. Its halo planes are refreshed from the
     /// written bodies after every slab has run.
+    /// Records the gradient and the scalar step as one cell-local pass.
+    ///
+    /// The gradient clamps the face velocity it writes; the scalar step then
+    /// reads only the same cell, so one dispatch does both and keeps the exact
+    /// arithmetic order of the two passes.
+    fn encode_gradient_scalars(&self, encoder: &mut wgpu::CommandEncoder) {
+        let pressure = &self.buffers.levels[0].pressure[0];
+        let velocity = &self.buffers.velocity;
+        let scalars = &self.buffers.scalars;
+        for run in &self.advect_runs {
+            self.encode_field_halo(encoder, pressure, run, &self.advect_runs);
+            let slab = run.index;
+            let group = bind_group(
+                &self.device,
+                &self.gradient_scalars_layout,
+                &[
+                    (32, pressure.slab(slab)),
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                    (15, scalars.density.slab(slab)),
+                    (16, scalars.temperature.slab(slab)),
+                    (17, scalars.fuel.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.gradient_scalars,
+                &self.advect_groups[slab as usize],
+                &group,
+            );
+        }
+    }
+
     fn encode_boundaries(&self, encoder: &mut wgpu::CommandEncoder) {
         let velocity = &self.buffers.velocity;
         for run in &self.advect_runs {
@@ -2288,7 +2334,7 @@ impl GpuSolver {
 
     /// The divergence field, in grid order, for the tests.
     pub fn divergence_values(&self) -> Result<Vec<f32>, GpuError> {
-        self.read_field(&self.buffers.divergence)
+        self.read_field(&self.buffers.levels[0].rhs)
     }
 
     /// The curl magnitude field, in grid order, for the tests.
@@ -2501,7 +2547,7 @@ impl GpuSolver {
     ///
     /// The pass adds the noise of the same cell to the velocity, so it reads no
     /// neighbour and needs no halo planes.
-    fn encode_turbulence(&self, encoder: &mut wgpu::CommandEncoder) {
+    fn encode_turbulence(&self, encoder: &mut wgpu::CommandEncoder, clamped: bool) {
         let velocity = &self.buffers.velocity;
         for run in &self.advect_runs {
             let slab = run.index;
@@ -2517,9 +2563,14 @@ impl GpuSolver {
                     (25, self.buffers.noise[2].slab(slab)),
                 ],
             );
+            let pipeline = if clamped {
+                &self.pipelines.turbulence_clamped
+            } else {
+                &self.pipelines.turbulence
+            };
             self.run_with(
                 encoder,
-                &self.pipelines.turbulence,
+                pipeline,
                 &self.advect_groups[slab as usize],
                 &group,
             );
@@ -2531,57 +2582,34 @@ impl GpuSolver {
     /// The three passes read and write only the cell they are handed, so one
     /// dispatch runs all three in the order the step needs: the top plane
     /// loses what leaves, the fuel burns, then the flow cools and damps.
-    fn encode_scalars_step(&self, encoder: &mut wgpu::CommandEncoder) {
-        let velocity = &self.buffers.velocity;
-        let scalars = &self.buffers.scalars;
-        for run in &self.advect_runs {
-            let slab = run.index;
-            let group = bind_group(
-                &self.device,
-                &self.scalars_step_layout,
-                &[
-                    (12, velocity.x.slab(slab)),
-                    (13, velocity.y.slab(slab)),
-                    (14, velocity.z.slab(slab)),
-                    (15, scalars.density.slab(slab)),
-                    (16, scalars.temperature.slab(slab)),
-                    (17, scalars.fuel.slab(slab)),
-                ],
-            );
-            self.run_with(
-                encoder,
-                &self.pipelines.scalars_step,
-                &self.advect_groups[slab as usize],
-                &group,
-            );
-        }
-    }
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
         self.encode_advect(encoder);
 
         // Sub-grid turbulence sits right after advection, so the flow it makes
-        // travels with the smoke of this substep. Strength zero skips it.
+        // travels with the smoke of this substep. Strength zero skips it. The
+        // advection pass already applied the face boundary rule; sub-grid
+        // turbulence writes velocity again, so that case re-clamps after it.
         if p.subgrid_strength != 0.0 {
             self.encode_subgrid(encoder);
+            self.encode_boundaries(encoder);
         }
 
-        self.encode_boundaries(encoder);
         self.encode_force_pass(encoder);
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             self.encode_curl(encoder);
             self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
         }
         if p.turbulence != 0.0 {
-            self.encode_turbulence(encoder);
+            // The clamped turbulence pass applies the face rule, so no
+            // separate boundary dispatch follows it.
+            self.encode_turbulence(encoder, true);
+        } else {
+            self.encode_boundaries(encoder);
         }
-        self.encode_boundaries(encoder);
 
+        // The divergence pass writes straight into the level 0 right-hand
+        // side, so the Jacobi sweeps read it without a copy.
         self.encode_divergence(encoder);
-        self.copy_field(
-            encoder,
-            &self.buffers.divergence,
-            &self.buffers.levels[0].rhs,
-        );
         for run in &self.smooth_runs[0] {
             self.encode_field_halo(
                 encoder,
@@ -2594,11 +2622,11 @@ impl GpuSolver {
             encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
         }
         self.encode_vcycle(encoder, 0);
-        self.encode_gradient(encoder);
-        self.encode_boundaries(encoder);
-
-        self.encode_scalars_step(encoder);
-        self.encode_boundaries(encoder);
+        // The combined gradient and scalar pass clamps the face velocity it
+        // writes and runs the outflow, combustion and relax rows in the same
+        // cell-local dispatch. The scalar step only scales velocity, so zero
+        // face values stay zero and no boundary dispatch follows it.
+        self.encode_gradient_scalars(encoder);
     }
 
     fn encode_vcycle(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
@@ -2713,40 +2741,6 @@ impl GpuSolver {
             layout: &self.smooth_uniform_layout,
             entries: &group,
         })
-    }
-
-    /// Copies one field into another, slab by slab.
-    ///
-    /// The two plans may differ, so one slab of the destination takes as many
-    /// pieces as it needs from the slabs of the source.
-    fn copy_field(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        from: &field_list::FieldList,
-        to: &field_list::FieldList,
-    ) {
-        let cells = u64::from(self.cells);
-        let source = from.slabs();
-        let target = to.slabs();
-        let per_slab = source.cells_per_slab.max(1);
-        for index in 0..target.count {
-            let (start, length) = target.range(index, cells);
-            let mut done = 0;
-            while done < length {
-                let global = start + done;
-                let slab = (global / per_slab) as u32;
-                let offset = global - u64::from(slab) * per_slab;
-                let piece = (length - done).min(per_slab - offset);
-                encoder.copy_buffer_to_buffer(
-                    from.slab(slab),
-                    offset * 4,
-                    to.slab(index),
-                    done * 4,
-                    piece * 4,
-                );
-                done += piece;
-            }
-        }
     }
 
     /// Records the Jacobi sweeps once for each slab of a level.
@@ -3104,18 +3098,6 @@ fn storage_layout(
         label: Some(label),
         entries: &entries,
     })
-}
-
-/// Copies one field into another with the same slabs, halo planes and all.
-fn copy_same_shape(
-    encoder: &mut wgpu::CommandEncoder,
-    from: &field_list::FieldList,
-    to: &field_list::FieldList,
-) {
-    for index in 0..from.slabs().count {
-        let source = from.slab(index);
-        encoder.copy_buffer_to_buffer(source, 0, to.slab(index), 0, source.size());
-    }
 }
 
 /// Writes one host field into every slab of a field list.
