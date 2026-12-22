@@ -21,9 +21,7 @@ pub fn export_flipbook(parsed: &Parsed) -> Result<Output, CliError> {
     let (start_frame, end_frame) = parse_range(range_text)
         .ok_or_else(|| CliError::usage(format!("invalid --range {range_text:?}")))?;
     let size = parsed.number("--size");
-    if size == 0 {
-        return Err(CliError::usage("--size must be at least 1"));
-    }
+    super::check_side(size)?;
     let out = PathBuf::from(parsed.flag("--out").unwrap_or("flip"));
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);

@@ -51,12 +51,9 @@ pub fn parse_named(text: &str, name: &str) -> Result<Vec<[[f32; 3]; 3]>, MeshErr
                 let corners: Vec<usize> = parts
                     .map(|token| vertex_index(token, vertices.len(), name, number))
                     .collect::<Result<_, _>>()?;
-                for corner in corners.windows(3) {
-                    triangles.push([
-                        vertices[corner[0]],
-                        vertices[corner[1]],
-                        vertices[corner[2]],
-                    ]);
+                // A fan around the first corner covers a convex face once.
+                for pair in corners.windows(2).skip(1) {
+                    triangles.push([vertices[corners[0]], vertices[pair[0]], vertices[pair[1]]]);
                     if triangles.len() > MAX_TRIANGLES {
                         return Err(MeshError::new(
                             name,
@@ -86,9 +83,13 @@ fn number_at<'a>(
     line: usize,
 ) -> Result<f32, MeshError> {
     match parts.next() {
-        Some(text) => text.parse::<f32>().map_err(|_| {
-            MeshError::new(name, format!("line {}: `{text}` is not a number", line + 1))
-        }),
+        Some(text) => text
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .ok_or_else(|| {
+                MeshError::new(name, format!("line {}: `{text}` is not a number", line + 1))
+            }),
         None => Ok(0.0),
     }
 }
@@ -117,4 +118,37 @@ fn vertex_index(token: &str, vertices: usize, name: &str, line: usize) -> Result
         ));
     }
     Ok(index as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area(triangle: &[[f32; 3]; 3]) -> f32 {
+        let [a, b, c] = triangle;
+        ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) * 0.5
+    }
+
+    #[test]
+    fn a_face_with_more_corners_is_covered_once() {
+        let quad = parse("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n").expect("quad");
+        assert_eq!(quad.len(), 2);
+        // The same winding for both, and no overlap: the areas add to one.
+        assert!(
+            quad.iter().all(|triangle| area(triangle) == 0.5),
+            "{quad:?}"
+        );
+        assert!(quad.iter().all(|triangle| triangle[0] == [0.0; 3]));
+        let six = "v 1 0 0\nv 2 0 0\nv 3 1 0\nv 2 2 0\nv 1 2 0\nv 0 1 0\nf 1 2 3 4 5 6\n";
+        let six = parse(six).expect("hexagon");
+        assert_eq!(six.iter().map(area).sum::<f32>(), 4.0);
+    }
+
+    #[test]
+    fn a_vertex_that_is_not_finite_is_refused() {
+        for value in ["nan", "inf", "1e60"] {
+            let text = format!("v {value} 0 0\nv 1 0 0\nv 1 1 0\nf 1 2 3\n");
+            assert!(parse(&text).is_err(), "{value}");
+        }
+    }
 }
