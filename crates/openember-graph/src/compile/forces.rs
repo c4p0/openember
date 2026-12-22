@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::params::{ChannelMask, ForceFalloff, ForceKind, ShapeKind};
+use crate::params::{ChannelMask, ForceFalloff, ForceKind, ForceMode, ShapeKind};
 use crate::pin::{Pin, PinKind};
 use crate::{Graph, NodeId, NodeKind, PinRef};
 
@@ -15,6 +15,8 @@ pub struct CompiledForce {
     pub name: String,
     /// Force kind.
     pub kind: ForceKind,
+    /// What the force moves: the smoke, the particles, or both.
+    pub mode: ForceMode,
     /// Strength in metres per second squared.
     pub strength: f32,
     /// Spatial scale of the noise, in metres.
@@ -191,6 +193,7 @@ pub(super) fn forces_into(graph: &Graph, node: NodeId) -> Vec<CompiledForce> {
                 node: id,
                 name: node.name.clone(),
                 kind: params.kind,
+                mode: params.mode,
                 strength: params.strength,
                 scale: params.scale,
                 speed: params.speed,

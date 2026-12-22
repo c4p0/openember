@@ -85,6 +85,48 @@ impl ForceKind {
     ];
 }
 
+/// What a force moves: the smoke volume, the particle puffs, or both.
+///
+/// This is the EmberGen **Mode** row of every Force node. A force that is set
+/// to `volume` runs only in the solver, a force set to `particles` runs only
+/// on the particle flight, and `both` (the default, and what older files
+/// read as) runs in both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForceMode {
+    /// The smoke volume only.
+    Volume,
+    /// The particle puffs only.
+    Particles,
+    /// The smoke volume and the particle puffs.
+    #[default]
+    Both,
+}
+
+impl ForceMode {
+    /// Word used in the UI and in the kind chip.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Volume => "volume",
+            Self::Particles => "particles",
+            Self::Both => "volume and particles",
+        }
+    }
+
+    /// Every mode, in menu order.
+    pub const ALL: [ForceMode; 3] = [Self::Volume, Self::Particles, Self::Both];
+
+    /// True when the solver applies this force to the smoke.
+    pub fn hits_volume(self) -> bool {
+        matches!(self, Self::Volume | Self::Both)
+    }
+
+    /// True when the particle flight applies this force to the puffs.
+    pub fn hits_particles(self) -> bool {
+        matches!(self, Self::Particles | Self::Both)
+    }
+}
+
 /// How a force fades with distance from its centre.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -130,6 +172,9 @@ impl ForceFalloff {
 pub struct ForceParams {
     /// Force kind.
     pub kind: ForceKind,
+    /// What the force moves: the smoke, the particles, or both.
+    #[serde(default)]
+    pub mode: ForceMode,
     /// Overall strength. Metres per second squared for wind, vortex and
     /// turbulence; a damping rate per second for drag.
     pub strength: f32,
@@ -181,6 +226,7 @@ impl Default for ForceParams {
     fn default() -> Self {
         Self {
             kind: ForceKind::default(),
+            mode: ForceMode::default(),
             strength: 1.0,
             position: [0.0; 3],
             size: [1.0, 1.0, 1.0],
@@ -231,9 +277,10 @@ impl ForceParams {
     /// One line for the read-only panel.
     pub fn summary(&self) -> String {
         format!(
-            "{} strength {:.2}, mask {}",
+            "{} strength {:.2}, {}, mask {}",
             self.kind.label(),
             self.strength,
+            self.mode.label(),
             self.mask.label()
         )
     }

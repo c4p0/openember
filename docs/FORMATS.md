@@ -233,7 +233,10 @@ Three shape presets ship as graph documents: `box_jet`, `hollow_torus` and
 
 ### Forces
 
-A Force node has a kind and a mask. Only the fields of its kind are read:
+A Force node has a kind, a mode and a mask. `mode` is `volume`, `particles` or
+`both` (the default, and what files without the field read as): `volume` runs
+only in the solver, `particles` runs only on the particle flight, and `both`
+runs in both. Only the fields of its kind are read:
 
 | kind | fields |
 | --- | --- |

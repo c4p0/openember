@@ -51,6 +51,10 @@ Scale as a multiplier of the spawn shape.
 
 ## Active forces and collisions
 
+Each Force node also has a **Mode** row: **volume** (solver only), **particles**
+(puffs only) or **volume and particles** (the default, and what older files
+read as).
+
 - **Velocity damping**: s⁻¹. Drag that slows puffs over time.
 - **Gravity multiplier**: multiplier of the simulation gravity.
 - **Particles bounciness**: 0 to 1. Restitution at a boundary.
@@ -70,8 +74,24 @@ Force nodes linked to the Simulation also move puffs, with EmberGen names:
 | Drag | s⁻¹ | Box, falloff. |
 | Turbulence | m/s² | Scale (m), Speed (cycles/s), Octaves, Seed. |
 | Point | m/s² | Position, box, falloff. Falloff modes: linear, smooth, inverse square. |
+| Line | m/s² | Direction, Segment length, Radius, falloff. |
+| Toroidal | m/s² | Axis, Radius, Swirl, Pull. |
+| Vector Field | m/s² | Size (scale), Seed; fixed seeded trilinear noise direction, same every frame. |
+| Vorticles | m/s² | Vorticles count, Seed, Size, Spin, box. |
+
+All force kinds share the solver's falloff curves and box/region weights, and
+honour the Force **Mode** row. A **volume** only force leaves puffs untouched;
+a **particles** only force is skipped by the smoke solver.
 
 ## Shape
+
+When a Shape node is wired into the emitter's Shape pin, the puffs are born on
+that shape itself: its primitive kind (Box, Sphere, Cylinder, Cone, Torus,
+Plane or Capsule) or resolved mesh surface samples, with the shape's position,
+rotation and scale. **Spawn on surface** picks the surface or the volume. The
+Shape tab shows `Linked Shape: <node name>` and hides the fallback rows below.
+
+Without a linked Shape:
 
 - **Spawn shape**: Point, Box, Sphere or Mesh surface.
 - **Size X/Y/Z**, **Radius**: metres. **Position** and **Rotation** move and

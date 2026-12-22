@@ -3,6 +3,60 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-22 — OpenEmber 0.28.0 release (linked Shape puffs, Force Mode and full particle force math, live channel preview)
+
+### Done
+
+- **Particle Emitter spawns from the linked Shape pin.** `ParticleParams`
+  gained `#[serde(skip)] linked_shape: bool`; `collect_emitters` sets it when a
+  Shape node feeds the emitter's Shape pin. `spawn_point` in
+  `crates/openember-graph/src/sample/flight.rs` samples the linked primitive
+  (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh
+  samples, surface or volume per `spawn_on_surface`, with the shape's
+  position, rotation and scale; the old Spawn shape fallback stays for
+  unlinked emitters. The Particle Emitter Shape tab shows `Linked Shape: <name>`
+  and hides the unused Spawn shape and shape size rows.
+- **Force Mode and full particle force math.** New `ForceMode` enum (`Volume`,
+  `Particles`, `Both`; default `Both`) in `params/force.rs`, saved as `mode`,
+  carried on `CompiledForce.mode`. `graph_scene.rs` skips Particles-only forces
+  for the solver (`solver_forces`), `flight.rs` skips Volume-only forces for
+  puffs. Line, Toroidal, Vector Field (fixed seeded trilinear value noise,
+  the solver's `noise_direction`) and Vorticles (hashed seeded points, axes,
+  spin, up to 32, `1/sqrt(count)`) now match `force.wgsl` on puffs with the
+  solver's falloff curves. Force panel has a **Mode** dropdown beside **Type**
+  on every kind.
+- **Preview tab live channel tiles.** New `crates/openember-app/src/preview_channels.rs`
+  builds front max projections along z for density (greyscale), temperature
+  (`blackbody_color` 700–5000 K) and velocity (direction RGB, speed
+  brightness), with maxima; `PreviewState` holds tiles, textures and toggles;
+  `State::refresh_preview` reads the solver volume on frame/grid change; the
+  Preview panel shows export size, frame, aspect, toggles and maxima, and the
+  three tiles draw along the bottom of the view. `ShotView::Preview` and
+  `--view preview` add a capture hook.
+- **Fresh screenshots, showcase renders and docs.** Headless captures
+  `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and
+  `ui_primer_preview_light_1600x1200.png` on Mesa lavapipe 25.2.8 software
+  Vulkan on cloud VM `zyurhpzrsc`; fresh 640x360 renders of the eight sample
+  scenes under `assets/showcase/v0.28.0/` (one software-Vulkan look render for
+  `explosion-breakdown` frame 40, seven 32³ CPU fallback proof frames) from the
+  release build. Version bump 0.28.0, CHANGELOG, README, ROADMAP, PARTICLES,
+  SCREENSHOTS, `docs/releases/v0.28.0.md`; all sample `.ember` files saved_by
+  0.28.0.
+
+### Verification
+
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- Full non-GPU run `OPENEMBER_GPU_TESTS=0 cargo test --workspace --all-targets`:
+  152 test binaries reported `test result: ok`, 997 passed, 3 ignored, 0 failed. New tests:
+  `particle_controls` 42 (was 33), `preview_channels` 6, `graph_scene` 1.
+- Defaults unchanged: golden look hash `0x48a7b2e9b41e16c4`, 32³ sums
+  `2392.1367 / -44307.55`, existing particle tests pass.
+- No speed number claimed (no new timing measured). Still open: particle
+  Lighting/Cast Shadows toggles, mesh collider triangle collision for puffs,
+  unfreeze thresholds; hardware GPU timings, real `ffmpeg` MP4, Windows/macOS
+  binary runs on their platforms.
+
 ## 2026-12-21 — OpenEmber 0.27.0 release (wider OpenVDB, coarse-first 256³ projection, cinematic presets, usable export)
 
 ### Done

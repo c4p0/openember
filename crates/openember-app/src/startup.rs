@@ -152,6 +152,10 @@ impl State {
                     )
                 });
             }
+            ShotView::Preview => {
+                app.viewport_tab = crate::app::ViewportTab::Preview;
+                app.ui.playing = false;
+            }
             ShotView::Render => {
                 app.viewport_tab = crate::app::ViewportTab::Render;
                 let view = &mut app.library.settings.view;
@@ -816,6 +820,7 @@ impl State {
             layout,
             info_tab: crate::app::InfoTab::Properties,
             viewport_tab: crate::app::ViewportTab::Scene,
+            preview: crate::preview_channels::PreviewState::default(),
             view_menu_open: false,
             graph_search: String::new(),
             graph_tree_open: true,

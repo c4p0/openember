@@ -580,6 +580,25 @@ OPENEMBER_CPU=1 cargo run --release -p openember-cli -- benchmark --matrix
 With no adapter at all, the matrix uses the 32³ CPU fallback for every row.
 With `OPENEMBER_CPU=1` it runs the CPU solver at all three sizes.
 
+## Linked Shape particles, Force Mode and Preview channels (0.28.0)
+
+A Particle Emitter wired to a Shape node now births its puffs on that shape:
+any primitive (box, sphere, cylinder, cone, torus, plane, capsule) or resolved
+mesh surface, placed by the shape's position, rotation and scale, on the
+surface or in the volume per **Spawn on surface**. Without a linked Shape the
+old Spawn shape row is used. The Shape tab shows the linked Shape's name and
+hides the fallback rows.
+
+Every Force node has a **Mode** row: **volume** (solver only), **particles**
+(puffs only) or **volume and particles** (the default). Linked forces move
+puffs with the solver's math and falloff curves for every kind, including
+Line, Toroidal, Vector Field and Vorticles.
+
+The **Preview** tab shows the export size card beside live **Density**,
+**Temperature** and **Velocity** tiles, front max projections along z from the
+solver volume, with a checkbox per channel and the measured maximum of each
+channel. `--view preview` captures the same tab headlessly.
+
 ## Render farm and node examples
 
 `openember render` (and `openember-cli render`) writes an `.ember` project to

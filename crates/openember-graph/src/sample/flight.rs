@@ -229,7 +229,16 @@ fn hash_unit(seed: u64, index: u32, salt: u64) -> f32 {
 }
 
 /// The birth position of one puff on the spawn shape.
+///
+/// When a Shape node is linked to the emitter, the puffs are born on that
+/// shape itself: its primitive kind (box, sphere, cylinder, cone, torus, plane,
+/// capsule or mesh), its placement, rotation and scale stand in for the Spawn
+/// shape row, the EmberGen way. Without a linked shape the node's own Spawn
+/// shape fallback is used, exactly as before.
 fn spawn_point(params: &ParticleParams, index: u32, samples: &[[f32; 3]], burst: bool) -> [f32; 3] {
+    if params.linked_shape {
+        return linked_spawn_point(params, index, samples, burst);
+    }
     let origin = params.shape.position;
     let scale = if params.shape.scale.is_finite() && params.shape.scale > 1.0e-4 {
         params.shape.scale
@@ -284,6 +293,16 @@ fn spawn_point(params: &ParticleParams, index: u32, samples: &[[f32; 3]], burst:
     if params.spawn_shape != ParticleSpawnShape::MeshSurface || samples.is_empty() {
         local = rotate_shape(params.shape.rotation, local);
     }
+    let jitter = scattering(params, index, burst);
+    [
+        origin[0] + local[0] + jitter[0],
+        origin[1] + local[1] + jitter[1],
+        origin[2] + local[2] + jitter[2],
+    ]
+}
+
+/// The deterministic emission-style scatter around the spawn point, in metres.
+fn scattering(params: &ParticleParams, index: u32, burst: bool) -> [f32; 3] {
     let jitter: [f32; 3] = match params.emission_style {
         ParticleEmissionStyle::Regular => scatter(params.seed, index),
         ParticleEmissionStyle::Entangled => {
@@ -318,10 +337,192 @@ fn spawn_point(params: &ParticleParams, index: u32, samples: &[[f32; 3]], burst:
     } else {
         [0.0; 3]
     };
+    let spread = params.spread.max(0.0) * 0.35;
     [
-        origin[0] + local[0] + jitter[0] * params.spread.max(0.0) * 0.35 + burst_jitter[0],
-        origin[1] + local[1] + jitter[1] * params.spread.max(0.0) * 0.35 + burst_jitter[1],
-        origin[2] + local[2] + jitter[2] * params.spread.max(0.0) * 0.35 + burst_jitter[2],
+        jitter[0] * spread + burst_jitter[0],
+        jitter[1] * spread + burst_jitter[1],
+        jitter[2] * spread + burst_jitter[2],
+    ]
+}
+
+/// The birth position on the linked Shape node, in world metres.
+///
+/// The point is drawn in the shape's own local space, on its surface when
+/// `spawn_on_surface` is set or inside its volume otherwise, then turned by the
+/// shape rotation, scaled and moved to the shape position. A mesh shape draws
+/// from the surface samples the compiler resolved, and falls back to its
+/// primitive when the samples are missing.
+fn linked_spawn_point(
+    params: &ParticleParams,
+    index: u32,
+    samples: &[[f32; 3]],
+    burst: bool,
+) -> [f32; 3] {
+    let shape = &params.shape;
+    let scale = if shape.scale.is_finite() && shape.scale > 1.0e-4 {
+        shape.scale
+    } else {
+        1.0
+    };
+    let surface = params.spawn_on_surface;
+    let mut local = if shape.mesh.active() && !samples.is_empty() {
+        let n = samples.len() as u32;
+        let pick = ((hash_unit(params.seed, index, 71) * n as f32) as u32).min(n - 1);
+        samples[pick as usize]
+    } else {
+        match shape.kind {
+            ShapeKind::Box => {
+                let mut p = [
+                    hash_unit(params.seed, index, 72) - 0.5,
+                    hash_unit(params.seed, index, 73) - 0.5,
+                    hash_unit(params.seed, index, 74) - 0.5,
+                ];
+                if surface {
+                    let axis = (hash_unit(params.seed, index, 75) * 3.0).floor().min(2.0) as usize;
+                    p[axis] = if hash_unit(params.seed, index, 76) < 0.5 {
+                        -0.5
+                    } else {
+                        0.5
+                    };
+                }
+                [
+                    p[0] * shape.size[0],
+                    p[1] * shape.size[1],
+                    p[2] * shape.size[2],
+                ]
+            }
+            ShapeKind::Sphere => {
+                let dir = random_unit_sphere(params.seed, index);
+                let radius = shape.radius.max(0.0);
+                let r = if surface {
+                    radius
+                } else {
+                    radius * hash_unit(params.seed, index, 77).cbrt()
+                };
+                [dir[0] * r, dir[1] * r, dir[2] * r]
+            }
+            ShapeKind::Cylinder => {
+                let radius = shape.radius.max(0.0);
+                let half = shape.height * 0.5;
+                let angle = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
+                let (y, r) = if surface {
+                    // Pick the wall or a cap by area so the surface is even.
+                    let wall = std::f32::consts::TAU * radius * (shape.height * 2.0).max(0.0);
+                    let caps = std::f32::consts::PI * radius * radius * 2.0;
+                    let total = wall + caps;
+                    let pick = hash_unit(params.seed, index, 79) * total.max(1.0e-6);
+                    if pick < wall {
+                        (
+                            (hash_unit(params.seed, index, 80) - 0.5) * shape.height,
+                            radius,
+                        )
+                    } else {
+                        (
+                            if hash_unit(params.seed, index, 81) < 0.5 {
+                                -half
+                            } else {
+                                half
+                            },
+                            radius * hash_unit(params.seed, index, 82).sqrt(),
+                        )
+                    }
+                } else {
+                    (
+                        (hash_unit(params.seed, index, 80) - 0.5) * shape.height,
+                        radius * hash_unit(params.seed, index, 82).sqrt(),
+                    )
+                };
+                [r * angle.cos(), y, r * angle.sin()]
+            }
+            ShapeKind::Cone => {
+                let half = shape.height * 0.5;
+                let t = hash_unit(params.seed, index, 78);
+                let y = -half + t * shape.height;
+                let ring = shape.radius.max(0.0) * (1.0 - t);
+                let r = if surface {
+                    ring
+                } else {
+                    ring * hash_unit(params.seed, index, 82).sqrt()
+                };
+                let angle = hash_unit(params.seed, index, 79) * std::f32::consts::TAU;
+                [r * angle.cos(), y, r * angle.sin()]
+            }
+            ShapeKind::Torus => {
+                let theta = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
+                let phi = hash_unit(params.seed, index, 79) * std::f32::consts::TAU;
+                let minor = shape.minor_radius.max(0.0);
+                let tube = if surface {
+                    minor
+                } else {
+                    minor * hash_unit(params.seed, index, 82).cbrt()
+                };
+                let r = shape.major_radius + tube * phi.cos();
+                [r * theta.cos(), tube * phi.sin(), r * theta.sin()]
+            }
+            ShapeKind::Plane => {
+                let thickness = shape.shell.max(0.01);
+                let y = if surface {
+                    if hash_unit(params.seed, index, 76) < 0.5 {
+                        -0.5
+                    } else {
+                        0.5
+                    }
+                } else {
+                    hash_unit(params.seed, index, 73) - 0.5
+                };
+                [
+                    (hash_unit(params.seed, index, 72) - 0.5) * shape.size[0],
+                    y * thickness,
+                    (hash_unit(params.seed, index, 74) - 0.5) * shape.size[2],
+                ]
+            }
+            ShapeKind::Capsule => {
+                let radius = shape.radius.max(0.0);
+                let half = shape.height * 0.5;
+                let dir = random_unit_sphere(params.seed, index);
+                if surface {
+                    let shaft = std::f32::consts::TAU * radius * (shape.height * 2.0).max(0.0);
+                    let caps = 4.0 * std::f32::consts::PI * radius * radius;
+                    if hash_unit(params.seed, index, 79) * (shaft + caps).max(1.0e-6) < shaft {
+                        let angle = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
+                        let y = (hash_unit(params.seed, index, 80) - 0.5) * shape.height;
+                        [radius * angle.cos(), y, radius * angle.sin()]
+                    } else {
+                        let cap_y = if hash_unit(params.seed, index, 81) < 0.5 {
+                            -half
+                        } else {
+                            half
+                        };
+                        [dir[0] * radius, cap_y + dir[1] * radius, dir[2] * radius]
+                    }
+                } else {
+                    let shaft_share = shape.height.max(0.0)
+                        / (shape.height.max(0.0) + 4.0 / 3.0 * radius).max(1.0e-6);
+                    if hash_unit(params.seed, index, 79) < shaft_share {
+                        let angle = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
+                        let r = radius * hash_unit(params.seed, index, 82).sqrt();
+                        let y = (hash_unit(params.seed, index, 80) - 0.5) * shape.height;
+                        [r * angle.cos(), y, r * angle.sin()]
+                    } else {
+                        let cap_y = if hash_unit(params.seed, index, 81) < 0.5 {
+                            -half
+                        } else {
+                            half
+                        };
+                        let r = radius * hash_unit(params.seed, index, 82).cbrt();
+                        [dir[0] * r, cap_y + dir[1] * r, dir[2] * r]
+                    }
+                }
+            }
+        }
+    };
+    local = [local[0] * scale, local[1] * scale, local[2] * scale];
+    let local = rotate_shape(shape.rotation, local);
+    let jitter = scattering(params, index, burst);
+    [
+        shape.position[0] + local[0] + jitter[0],
+        shape.position[1] + local[1] + jitter[1],
+        shape.position[2] + local[2] + jitter[2],
     ]
 }
 
@@ -399,7 +600,10 @@ fn apply_forces(
         return;
     }
     for force in forces {
-        if force.strength == 0.0 || force.mask.velocity.iter().all(|&on| !on) {
+        if force.strength == 0.0
+            || !force.mode.hits_particles()
+            || force.mask.velocity.iter().all(|&on| !on)
+        {
             continue;
         }
         let weight = force_weight(force, *at);
@@ -475,22 +679,241 @@ fn apply_forces(
                     delta[axis_i] += rel[axis_i] / distance * amount;
                 }
             }
-            ForceKind::Line
-            | ForceKind::Toroidal
-            | ForceKind::VectorField
-            | ForceKind::Vorticles => {
+            ForceKind::Line => {
+                // A push along the axis, strongest on the line itself. The
+                // same math the solver's force pass runs.
                 let axis = unit(force.axis);
-                delta = [
-                    axis[0] * strength * 0.5,
-                    axis[1] * strength * 0.5,
-                    axis[2] * strength * 0.5,
+                let rel = [
+                    at[0] - force.centre[0],
+                    at[1] - force.centre[1],
+                    at[2] - force.centre[2],
                 ];
+                let along = rel[0] * axis[0] + rel[1] * axis[1] + rel[2] * axis[2];
+                if along.abs() <= force.length.max(1.0e-4) {
+                    let radial = [
+                        rel[0] - axis[0] * along,
+                        rel[1] - axis[1] * along,
+                        rel[2] - axis[2] * along,
+                    ];
+                    let distance =
+                        (radial[0] * radial[0] + radial[1] * radial[1] + radial[2] * radial[2])
+                            .sqrt();
+                    let t = (distance / force.radius.max(1.0e-4)).clamp(0.0, 1.0);
+                    let w = falloff_amount(force.falloff_mode, t) * weight;
+                    delta = [
+                        axis[0] * strength * w,
+                        axis[1] * strength * w,
+                        axis[2] * strength * w,
+                    ];
+                }
+            }
+            ForceKind::Toroidal => {
+                // A swirl around a ring, with a pull towards the ring.
+                let axis = unit(force.axis);
+                let rel = [
+                    at[0] - force.centre[0],
+                    at[1] - force.centre[1],
+                    at[2] - force.centre[2],
+                ];
+                let along = rel[0] * axis[0] + rel[1] * axis[1] + rel[2] * axis[2];
+                let radial = [
+                    rel[0] - axis[0] * along,
+                    rel[1] - axis[1] * along,
+                    rel[2] - axis[2] * along,
+                ];
+                let ring = safe_normal(radial);
+                let nearest = [
+                    force.centre[0] + ring[0] * force.radius,
+                    force.centre[1] + ring[1] * force.radius,
+                    force.centre[2] + ring[2] * force.radius,
+                ];
+                let to_ring = [nearest[0] - at[0], nearest[1] - at[1], nearest[2] - at[2]];
+                let tube = (force.radius * 0.5).max(1.0e-4);
+                let distance =
+                    (to_ring[0] * to_ring[0] + to_ring[1] * to_ring[1] + to_ring[2] * to_ring[2])
+                        .sqrt();
+                let t = (distance / tube).clamp(0.0, 1.0);
+                let w = falloff_amount(force.falloff_mode, t) * weight;
+                let tangent = safe_normal(cross(axis, ring));
+                let pull = safe_normal(to_ring);
+                for axis_i in 0..3 {
+                    delta[axis_i] += tangent[axis_i] * strength * force.swirl * w;
+                    delta[axis_i] += pull[axis_i] * strength * force.pull * w;
+                }
+            }
+            ForceKind::VectorField => {
+                // A fixed field of directions, the same every frame.
+                let field = noise_direction(*at, force.scale, force.octaves, 0.0, 0.0, force.seed);
+                delta = [
+                    field[0] * strength,
+                    field[1] * strength,
+                    field[2] * strength,
+                ];
+            }
+            ForceKind::Vorticles => {
+                // A seeded set of small vortices, the same every frame.
+                let count = force.vorticles.min(32);
+                if count > 0 {
+                    let mut sum = [0.0f32; 3];
+                    for i in 0..count {
+                        let centre = [
+                            force.centre[0] + hash_signed(force.seed, i * 3 + 1) * force.size[0],
+                            force.centre[1] + hash_signed(force.seed, i * 3 + 2) * force.size[1],
+                            force.centre[2] + hash_signed(force.seed, i * 3 + 3) * force.size[2],
+                        ];
+                        let axis = safe_normal([
+                            hash_signed(force.seed, i * 3 + 11) * 2.0,
+                            hash_signed(force.seed, i * 3 + 12) * 2.0 + 0.001,
+                            hash_signed(force.seed, i * 3 + 13) * 2.0,
+                        ]);
+                        let rel = [at[0] - centre[0], at[1] - centre[1], at[2] - centre[2]];
+                        let along = rel[0] * axis[0] + rel[1] * axis[1] + rel[2] * axis[2];
+                        let radial = [
+                            rel[0] - axis[0] * along,
+                            rel[1] - axis[1] * along,
+                            rel[2] - axis[2] * along,
+                        ];
+                        let distance =
+                            (radial[0] * radial[0] + radial[1] * radial[1] + radial[2] * radial[2])
+                                .sqrt();
+                        let t = (distance / force.vorticle_size.max(1.0e-4)).clamp(0.0, 1.0);
+                        let w = falloff_amount(force.falloff_mode, t);
+                        let swirl = safe_normal(cross(axis, radial));
+                        for axis_i in 0..3 {
+                            sum[axis_i] += swirl[axis_i] * w * force.spin;
+                        }
+                    }
+                    let gain = strength / (count as f32).sqrt();
+                    delta = [sum[0] * gain, sum[1] * gain, sum[2] * gain];
+                }
             }
         }
         for axis_i in 0..3 {
             velocity[axis_i] += delta[axis_i] * dt;
         }
     }
+}
+
+/// How a force fades with distance from its line, ring or centre: 1 at the
+/// centre and 0 at the radius, using the same three curves as the solver.
+fn falloff_amount(mode: ForceFalloff, t: f32) -> f32 {
+    let left = (1.0 - t).clamp(0.0, 1.0);
+    match mode {
+        ForceFalloff::Linear => left,
+        ForceFalloff::Smooth => left * left,
+        ForceFalloff::InverseSquare => {
+            let near = left * left;
+            let far = t * t * 0.25;
+            near / (near + far + 1.0e-6)
+        }
+    }
+}
+
+/// Unit vector, or zero when the input is too short.
+fn safe_normal(v: [f32; 3]) -> [f32; 3] {
+    let len = v[0].hypot(v[1]).hypot(v[2]);
+    if len < 1.0e-6 || !len.is_finite() {
+        return [0.0; 3];
+    }
+    [v[0] / len, v[1] / len, v[2] / len]
+}
+
+/// A repeatable number in 0..1 from a seed and an index, the same hash the
+/// solver's vorticle pass uses.
+fn hash_force(seed: u32, index: u32) -> f32 {
+    let mut h = seed
+        .wrapping_mul(747_796_405)
+        .wrapping_add(index.wrapping_mul(2_891_336_453));
+    h = (h ^ (h >> 16)).wrapping_mul(2_246_822_519);
+    h = (h ^ (h >> 13)).wrapping_mul(3_266_489_917);
+    h ^= h >> 16;
+    h as f32 / 4_294_967_295.0
+}
+
+/// A repeatable number in -0.5..0.5 from a seed and an index.
+fn hash_signed(seed: u32, index: u32) -> f32 {
+    hash_force(seed, index) - 0.5
+}
+
+/// Trilinear value at one lattice cell, the solver's hash.
+fn hash_value(p: [i32; 3], seed: u32) -> f32 {
+    let mut h = (p[0] as u32)
+        .wrapping_mul(374_761_393)
+        .wrapping_add((p[1] as u32).wrapping_mul(668_265_263))
+        .wrapping_add((p[2] as u32).wrapping_mul(2_147_483_647))
+        .wrapping_add(seed.wrapping_mul(97_463_448));
+    h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
+    h ^= h >> 16;
+    (h & 0x00ff_ffff) as f32 / 16_777_215.0
+}
+
+/// Trilinear value noise in 0..1, the solver's `value_noise`.
+fn value_noise(p: [f32; 3], seed: u32) -> f32 {
+    let base = [
+        p[0].floor() as i32,
+        p[1].floor() as i32,
+        p[2].floor() as i32,
+    ];
+    let f = [
+        p[0] - p[0].floor(),
+        p[1] - p[1].floor(),
+        p[2] - p[2].floor(),
+    ];
+    let w = [
+        f[0] * f[0] * (3.0 - 2.0 * f[0]),
+        f[1] * f[1] * (3.0 - 2.0 * f[1]),
+        f[2] * f[2] * (3.0 - 2.0 * f[2]),
+    ];
+    let at =
+        |dx: i32, dy: i32, dz: i32| hash_value([base[0] + dx, base[1] + dy, base[2] + dz], seed);
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let x00 = mix(at(0, 0, 0), at(1, 0, 0), w[0]);
+    let x10 = mix(at(0, 1, 0), at(1, 1, 0), w[0]);
+    let x01 = mix(at(0, 0, 1), at(1, 0, 1), w[0]);
+    let x11 = mix(at(0, 1, 1), at(1, 1, 1), w[0]);
+    mix(mix(x00, x10, w[1]), mix(x01, x11, w[1]), w[2])
+}
+
+/// A three-channel noise vector in -1..1, a unit direction, the solver's
+/// `noise_direction` used by turbulence and vector fields.
+fn noise_direction(
+    point: [f32; 3],
+    scale: f32,
+    octaves_in: u32,
+    time: f32,
+    speed: f32,
+    seed: u32,
+) -> [f32; 3] {
+    let span = scale.max(1.0e-4);
+    let octaves = octaves_in.clamp(1, 4);
+    let mut sum = [0.0f32; 3];
+    let mut amplitude = 1.0f32;
+    let mut frequency = 1.0f32;
+    let mut total = 0.0f32;
+    for o in 0..octaves {
+        let shift = time * speed;
+        let p = [
+            point[0] * (frequency / span) + shift,
+            point[1] * (frequency / span) + shift,
+            point[2] * (frequency / span) + shift,
+        ];
+        let channel = [
+            value_noise(p, seed),
+            value_noise([p[0] + 31.7, p[1], p[2]], seed.wrapping_add(7)),
+            value_noise([p[0], p[1] + 57.3, p[2]], seed.wrapping_add(13)),
+        ];
+        for axis in 0..3 {
+            sum[axis] += (channel[axis] * 2.0 - 1.0) * amplitude;
+        }
+        total += amplitude;
+        amplitude *= 0.5;
+        frequency *= 2.0;
+        let _ = o;
+    }
+    if total <= 0.0 {
+        return [0.0; 3];
+    }
+    safe_normal([sum[0] / total, sum[1] / total, sum[2] / total])
 }
 
 /// How strongly a force acts at `at`, from its box falloff and region.

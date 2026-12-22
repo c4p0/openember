@@ -35,7 +35,7 @@ pub use colour::{
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use export_particles::{ExportParticlesParams, ParticleFileFormat, ParticleStreamType};
 pub use falloff::{Falloff, FalloffMode};
-pub use force::{ForceFalloff, ForceKind, ForceParams};
+pub use force::{ForceFalloff, ForceKind, ForceMode, ForceParams};
 pub use grids::{GridRow, GridSettings, role_index};
 pub use hole::{Hole, HoleKind};
 pub use import::{

@@ -329,6 +329,12 @@ pub struct ParticleParams {
     /// the emitter from the mix.
     #[serde(default = "one")]
     pub weight: f32,
+    /// True when a Shape node is wired into this emitter's Shape pin. The
+    /// compiler sets this on its own copy so the puff birth points follow that
+    /// shape (its primitive, placement and surface) the EmberGen way. It is
+    /// not saved in `.ember`; compile rebuilds it from the links.
+    #[serde(skip)]
+    pub linked_shape: bool,
 }
 
 /// Default blend weight of a particle emitter, for files written before weights.
@@ -396,6 +402,7 @@ impl Default for ParticleParams {
             render_particles: true,
             emit_frozen: false,
             weight: 1.0,
+            linked_shape: false,
         }
     }
 }

@@ -7,6 +7,46 @@ use openember_ui::{ScenePreset, UiOutput};
 use crate::app::{AppError, RenderKey, State, ViewMode, needs_reset};
 
 impl State {
+    /// Reads the solver volume and rebuilds the Preview tab's channel tiles
+    /// when the Preview tab is up and the frame or grid changed.
+    pub(crate) fn refresh_preview(&mut self) {
+        if self.preview.tiles.is_some()
+            && self.preview.frame == Some(self.ui.frame)
+            && self.preview.resolution == Some(self.grid.size[0])
+        {
+            return;
+        }
+        let Ok(volume) = self.solver.read_volume() else {
+            return;
+        };
+        let tiles = crate::preview_channels::ChannelTiles::from_volume(&volume, self.grid.size);
+        if tiles.width == 0 {
+            return;
+        }
+        let [density, temperature, velocity] = tiles.images();
+        let options = egui::TextureOptions::NEAREST;
+        let ctx = self.egui_ctx.clone();
+        let set = |slot: &mut Option<egui::TextureHandle>, name: &str, image: egui::ColorImage| {
+            match slot {
+                Some(handle) => handle.set(image, options),
+                None => *slot = Some(ctx.load_texture(name, image, options)),
+            }
+        };
+        let preview = &mut self.preview;
+        set(&mut preview.density_tex, "preview_density", density);
+        set(
+            &mut preview.temperature_tex,
+            "preview_temperature",
+            temperature,
+        );
+        set(&mut preview.velocity_tex, "preview_velocity", velocity);
+        preview.tiles = Some(tiles);
+        preview.frame = Some(self.ui.frame);
+        preview.resolution = Some(self.grid.size[0]);
+        // The new textures upload on the next egui frame, so ask for one.
+        self.request_redraw();
+    }
+
     pub(crate) fn paint(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -14,6 +54,10 @@ impl State {
         ui_output: &UiOutput,
         paint_jobs: &[egui::ClippedPrimitive],
     ) -> Result<(Vec<wgpu::CommandBuffer>, bool), AppError> {
+        if self.viewport_tab == crate::app::ViewportTab::Preview && self.mode == ViewMode::Viewport
+        {
+            self.refresh_preview();
+        }
         // The colour nodes wired into the Render node colour this frame, so a
         // ramp edit shows without reloading the scene.
         let mut look = self.ui.look;

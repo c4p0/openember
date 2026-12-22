@@ -91,6 +91,7 @@ impl State {
         let layout = &mut self.layout;
         let info_tab = &mut self.info_tab;
         let viewport_tab = &mut self.viewport_tab;
+        let preview = &mut self.preview;
         let mut layout_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
         let graph_rect = &mut self.graph_rect;
@@ -483,6 +484,7 @@ impl State {
                         document,
                         ui_state.frame,
                         export.size(),
+                        preview,
                     );
                 }
             }
@@ -1072,7 +1074,9 @@ fn view_row(ui: &mut Ui, row: &crate::scene_view::Row, key: &str) -> egui::Respo
     response
 }
 
-/// The small panel the Camera and Preview tabs draw over the view.
+/// The small panel the Camera and Preview tabs draw over the view. The Preview
+/// panel also draws the channel tiles along the bottom of the view.
+#[allow(clippy::too_many_arguments)]
 fn tab_panel(
     ui: &mut Ui,
     rect: Rect,
@@ -1080,15 +1084,20 @@ fn tab_panel(
     document: &openember_graph::Document,
     frame: u64,
     export_size: [u32; 2],
+    preview: &mut crate::preview_channels::PreviewState,
 ) {
     let body = Rect::from_min_size(
         rect.min + vec2(10.0, 34.0),
         vec2(
-            252.0,
+            if *tab == ViewportTab::Camera {
+                252.0
+            } else {
+                300.0
+            },
             if *tab == ViewportTab::Camera {
                 152.0
             } else {
-                132.0
+                324.0
             },
         ),
     );
@@ -1191,13 +1200,137 @@ fn tab_panel(
                 format!("{:.2}", width as f32 / height.max(1) as f32),
             );
             child.add_space(4.0);
-            child.label(
-                RichText::new("the view shows this size when it is exported")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
-            );
+            child.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Channels")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                );
+            });
+            child.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.checkbox(&mut preview.show_density, "Density");
+                ui.checkbox(&mut preview.show_temperature, "Temperature");
+                ui.checkbox(&mut preview.show_velocity, "Velocity");
+            });
+            child.add_space(2.0);
+            match &preview.tiles {
+                Some(tiles) => {
+                    row(
+                        &mut child,
+                        "max density",
+                        format!("{:.3}", tiles.max_density),
+                    );
+                    row(
+                        &mut child,
+                        "max temperature",
+                        format!("{:.1}", tiles.max_temperature),
+                    );
+                    row(
+                        &mut child,
+                        "max speed",
+                        format!("{:.2} m/s", tiles.max_speed),
+                    );
+                    row(
+                        &mut child,
+                        "projection",
+                        format!("front max along z · {} × {}", tiles.width, tiles.height),
+                    );
+                }
+                None => {
+                    child.label(
+                        RichText::new("waiting for a volume read back from the solver")
+                            .size(theme::FONT_SMALL)
+                            .color(theme::faint()),
+                    );
+                }
+            }
+            preview_tiles(ui, rect, preview);
         }
         _ => {}
+    }
+}
+
+/// The live Density, Temperature and Velocity tiles along the bottom of the
+/// Preview view. Each tile is a front max projection with its name above and
+/// its largest value below.
+fn preview_tiles(ui: &mut Ui, rect: Rect, preview: &crate::preview_channels::PreviewState) {
+    let Some(tiles) = &preview.tiles else {
+        return;
+    };
+    let entries: [(&str, String, &Option<egui::TextureHandle>, bool); 3] = [
+        (
+            "Density",
+            format!("max {:.3}", tiles.max_density),
+            &preview.density_tex,
+            preview.show_density,
+        ),
+        (
+            "Temperature",
+            format!("max {:.1}", tiles.max_temperature),
+            &preview.temperature_tex,
+            preview.show_temperature,
+        ),
+        (
+            "Velocity",
+            format!("max {:.2} m/s", tiles.max_speed),
+            &preview.velocity_tex,
+            preview.show_velocity,
+        ),
+    ];
+    let shown: Vec<_> = entries
+        .into_iter()
+        .filter(|(_, _, texture, on)| *on && texture.is_some())
+        .collect();
+    let count = shown.len();
+    if count == 0 || rect.width() < 240.0 || rect.height() < 120.0 {
+        return;
+    }
+    let gap = 8.0;
+    let margin = 12.0;
+    let tile_w = ((rect.width() - margin * 2.0 - gap * (count as f32 - 1.0)) / count as f32)
+        .clamp(60.0, 210.0);
+    let tile_h = tile_w.min((rect.height() * 0.32).max(90.0));
+    let strip = 18.0;
+    let y0 = rect.max.y - tile_h - margin;
+    let painter = ui.painter();
+    for (index, (title, stat, texture, _)) in shown.into_iter().enumerate() {
+        let x0 = rect.min.x + margin + index as f32 * (tile_w + gap);
+        let tile = Rect::from_min_size(pos2(x0, y0), vec2(tile_w, tile_h));
+        painter.rect_filled(tile, 4.0, theme::surface());
+        if let Some(texture) = texture {
+            painter.image(
+                texture.id(),
+                tile.shrink(1.0),
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                egui::Color32::WHITE,
+            );
+        }
+        let header = Rect::from_min_size(tile.min, vec2(tile_w, strip));
+        painter.rect_filled(header, 0.0, theme::surface());
+        painter.text(
+            header.left_center() + vec2(6.0, 0.0),
+            egui::Align2::LEFT_CENTER,
+            title,
+            egui::FontId::proportional(theme::FONT_SMALL),
+            theme::text(),
+        );
+        let footer = Rect::from_min_max(pos2(tile.min.x, tile.max.y - strip), tile.max);
+        painter.rect_filled(footer, 0.0, theme::surface());
+        painter.text(
+            footer.right_center() - vec2(6.0, 0.0),
+            egui::Align2::RIGHT_CENTER,
+            stat,
+            egui::FontId::proportional(theme::FONT_SMALL),
+            theme::muted(),
+        );
+        painter.rect_stroke(
+            tile,
+            4.0,
+            egui::Stroke::new(1.0, theme::line()),
+            egui::StrokeKind::Inside,
+        );
     }
 }
 

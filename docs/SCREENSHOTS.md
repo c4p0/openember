@@ -1,11 +1,15 @@
 # Screenshots from a real window
 
-`assets/screenshots/ui_primer_export_dark_1600x1200.png` and
-`assets/screenshots/ui_primer_export_light_1600x1200.png` (v0.27.0) are
+`assets/screenshots/ui_primer_preview_dark_1600x1200.png` and
+`assets/screenshots/ui_primer_preview_light_1600x1200.png` (v0.28.0) are
 headless UI captures taken with `--ui-shot`: one egui frame drawn with wgpu
 into an offscreen texture through the same `State::draw_ui` path as the
 window, at 1600x1200 on Mesa lavapipe software Vulkan (no window or display
-server). `assets/screenshots/ui_primer_interactive_dark_1600x1200.png` and
+server). They show the Preview tab with the live Density, Temperature and
+Velocity channel tiles on the Explosion Breakdown sample at frame 40.
+`assets/screenshots/ui_primer_export_dark_1600x1200.png` and
+`assets/screenshots/ui_primer_export_light_1600x1200.png` (v0.27.0) are the
+same kind of headless captures for the Export tab. `assets/screenshots/ui_primer_interactive_dark_1600x1200.png` and
 `assets/screenshots/ui_primer_interactive_light_1600x1200.png` (v0.26.0) are
 captures of the real OpenEmber window, not an offscreen texture. All were
 taken on a Linux cloud VM with no hardware GPU.
@@ -16,6 +20,12 @@ taken on a Linux cloud VM with no hardware GPU.
   (`OPENEMBER_LIGHT=1`), both styled from `@primer/primitives` tokens in
   `crates/openember-ui/src/primer.rs` with the real Octicons in
   `crates/openember-ui/src/icons_data.rs`.
+- **v0.28.0 Preview captures:** the Explosion Breakdown sample at frame 40,
+  the Preview tab open with the export size card (512 × 288, aspect 1.78),
+  channel checkboxes and the measured maxima (max density 1.729, max
+  temperature 1.7, max speed 3.12 m/s, front max along z · 128 × 128), and the
+  three live tiles (Density, Temperature, Velocity) along the bottom of the
+  view.
 - **v0.27.0 Export captures:** the showcase `vortex_plume` scene, the Export
   panel open on the MP4 format (`OPENEMBER_EXPORT=mp4`), showing the ffmpeg
   status row and the clear missing-`ffmpeg` line on this VM with Start off.
@@ -29,6 +39,19 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.28.0 Preview captures (headless, no display server):
+
+```sh
+LD_LIBRARY_PATH=/path/to/lavapipe/libs \
+VK_ICD_FILENAMES=/path/to/lvp.json \
+WGPU_BACKEND=vulkan \
+OPENEMBER_PROJECT=assets/samples/explosion-breakdown.ember \
+./target/release/openember --ui-shot assets/screenshots/ui_primer_preview_dark_1600x1200.png --size 1600x1200 --view preview --frame 40
+```
+
+Add `OPENEMBER_LIGHT=1` for the light theme. `--view preview` switches the
+viewport to the Preview tab and the frame is solved before the capture.
 
 v0.27.0 Export captures (headless, no display server):
 

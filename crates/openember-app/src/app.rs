@@ -176,6 +176,8 @@ pub(crate) struct State {
     pub(crate) info_tab: InfoTab,
     /// The tab of the viewport.
     pub(crate) viewport_tab: ViewportTab,
+    /// The Preview tab's live density, temperature and velocity tiles.
+    pub(crate) preview: crate::preview_channels::PreviewState,
     /// The rect the graph canvas had when it was last framed.
     pub(crate) graph_rect: Option<egui::Rect>,
     /// The frame scrub that is being solved over several frames, when one is
@@ -343,6 +345,9 @@ pub(crate) enum ShotView {
     NodeTabs,
     /// The 0.18.0 Fuel tab open with the Six Point pass in the viewport.
     Fuel,
+    /// The 0.28.0 Preview tab with its live density, temperature and velocity
+    /// channel tiles.
+    Preview,
 }
 
 /// What one drawn frame asked the app to do.

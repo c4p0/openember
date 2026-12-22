@@ -9,7 +9,7 @@ use openember_graph::params::{
     ParticleBlend, ParticleBounds, ParticleEmissionStyle, ParticleParams, ParticleRender,
     ParticleSpawnShape, ParticleSpeedType,
 };
-use openember_graph::{Graph, NodeId, NodeKind, Timeline};
+use openember_graph::{Graph, NodeId, NodeKind, Pin, PinKind, PinRef, Timeline};
 use openember_ui::theme;
 
 /// Draws the particle rows. True when something changed.
@@ -21,6 +21,14 @@ pub fn panel(
     timeline: &mut Timeline,
     frame: u32,
 ) -> bool {
+    // A Shape node wired into the Shape pin sets where the puffs are born. The
+    // compiler reads that link; the panel shows its name and hides the unused
+    // fallback rows so nothing on screen pretends to do something.
+    let linked_shape = graph
+        .links_into(PinRef::new(id, Pin::input(PinKind::Shape)))
+        .first()
+        .and_then(|link| graph.node(link.from.node))
+        .map(|node| node.name.clone());
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -365,50 +373,63 @@ pub fn panel(
         }
         7 => {
             section(ui, "Shape", "the spawn shape, size and edge of a puff");
-            changed |= choice(
-                ui,
-                timeline,
-                frame,
-                "particle.spawn_shape",
-                "Spawn shape",
-                &mut params.spawn_shape,
-                |p| p.spawn_shape,
-                |p, v| p.spawn_shape = v,
-                ParticleSpawnShape::ALL,
-                |v| v.label(),
-                |v| v as u8 as f32,
-            );
-            if params.spawn_shape == ParticleSpawnShape::MeshSurface {
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Mesh path")
-                            .size(theme::FONT_LABEL)
-                            .color(theme::muted()),
+            if let Some(name) = &linked_shape {
+                ui.label(
+                    RichText::new(format!("Linked Shape: {name}"))
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.label(
+                    RichText::new("Puffs are born on the linked shape's primitive and placement; spawn on surface picks its surface or its volume.")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::faint()),
+                );
+            } else {
+                changed |= choice(
+                    ui,
+                    timeline,
+                    frame,
+                    "particle.spawn_shape",
+                    "Spawn shape",
+                    &mut params.spawn_shape,
+                    |p| p.spawn_shape,
+                    |p, v| p.spawn_shape = v,
+                    ParticleSpawnShape::ALL,
+                    |v| v.label(),
+                    |v| v as u8 as f32,
+                );
+                if params.spawn_shape == ParticleSpawnShape::MeshSurface {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Mesh path")
+                                .size(theme::FONT_LABEL)
+                                .color(theme::muted()),
+                        );
+                        ui.add_space(theme::SPACE_8);
+                        changed |= ui
+                            .text_edit_singleline(&mut params.shape.mesh.path)
+                            .changed();
+                    });
+                }
+                for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                    changed |= key_row(
+                        ui,
+                        timeline,
+                        frame,
+                        &format!("particle.shape_size.{axis}"),
+                        &format!("Size {axis_name}"),
+                        &mut params.shape.size[axis],
                     );
-                    ui.add_space(theme::SPACE_8);
-                    changed |= ui
-                        .text_edit_singleline(&mut params.shape.mesh.path)
-                        .changed();
-                });
-            }
-            for (axis, axis_name) in ["X", "Y", "Z"].iter().enumerate() {
+                }
                 changed |= key_row(
                     ui,
                     timeline,
                     frame,
-                    &format!("particle.shape_size.{axis}"),
-                    &format!("Size {axis_name}"),
-                    &mut params.shape.size[axis],
+                    "particle.shape_radius",
+                    "Radius",
+                    &mut params.shape.radius,
                 );
             }
-            changed |= key_row(
-                ui,
-                timeline,
-                frame,
-                "particle.shape_radius",
-                "Radius",
-                &mut params.shape.radius,
-            );
             changed |= key_row(
                 ui,
                 timeline,

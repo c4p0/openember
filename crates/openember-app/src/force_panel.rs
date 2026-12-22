@@ -6,7 +6,7 @@
 //! falloff are shared by every kind.
 
 use egui::{RichText, Ui};
-use openember_graph::{ForceFalloff, ForceKind, Graph, NodeId, NodeKind};
+use openember_graph::{ForceFalloff, ForceKind, ForceMode, Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
 /// Draws the selected Force node's settings. True when one was edited.
@@ -45,6 +45,7 @@ pub(crate) fn force_panel(
             0 => {
                 section(ui, "Main", "vorticle count and seed");
                 changed |= kind_row(ui, id, params);
+                changed |= mode_row(ui, id, params);
                 changed |= count(ui, "Vorticles count", &mut params.vorticles);
                 changed |= count(ui, "Vorticles seed", &mut params.seed);
             }
@@ -92,6 +93,7 @@ pub(crate) fn force_panel(
             0 => {
                 section(ui, "General", "direction, length and strength");
                 changed |= kind_row(ui, id, params);
+                changed |= mode_row(ui, id, params);
                 changed |= axes(ui, "Direction", &mut params.direction);
                 changed |= number(ui, "Segment length", &mut params.length);
                 changed |= number(ui, "Radius", &mut params.radius);
@@ -113,6 +115,7 @@ pub(crate) fn force_panel(
     }
     section(ui, "General", "the force and its region");
     changed |= kind_row(ui, id, params);
+    changed |= mode_row(ui, id, params);
     match params.kind {
         ForceKind::Wind => {
             changed |= axes(ui, "Direction", &mut params.direction);
@@ -224,7 +227,7 @@ fn kind_row(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ForceParams) 
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Mode")
+            RichText::new("Type")
                 .size(theme::FONT_SMALL)
                 .color(theme::muted()),
         );
@@ -237,6 +240,32 @@ fn kind_row(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ForceParams) 
                         .clicked()
                     {
                         params.kind = kind;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// What the force moves: the volume, the particles, or both.
+fn mode_row(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ForceParams) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Mode")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        egui::ComboBox::from_id_salt(("force_mode", id.to_string()))
+            .selected_text(params.mode.label())
+            .show_ui(ui, |ui| {
+                for mode in ForceMode::ALL {
+                    if ui
+                        .selectable_label(params.mode == mode, mode.label())
+                        .clicked()
+                    {
+                        params.mode = mode;
                         changed = true;
                     }
                 }

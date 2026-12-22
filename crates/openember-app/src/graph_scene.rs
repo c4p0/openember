@@ -89,6 +89,12 @@ fn kind_code(kind: ForceKind) -> u32 {
     }
 }
 
+/// The forces that act on the smoke volume. A force set to particle mode only
+/// stays out of the solver, the EmberGen Mode row.
+fn solver_forces(forces: &[CompiledForce]) -> impl Iterator<Item = &CompiledForce> {
+    forces.iter().filter(|force| force.mode.hits_volume())
+}
+
 /// One compiled force as the solver takes it. The solver fills `dt` and
 /// `cell` itself.
 fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
@@ -183,9 +189,7 @@ pub(crate) fn step(
     solver
         .apply_colliders(&solid)
         .map_err(|error| error.to_string())?;
-    let mut specs: Vec<ForceSpec> = scene
-        .forces
-        .iter()
+    let mut specs: Vec<ForceSpec> = solver_forces(scene.forces)
         .map(|force| spec(force, time, scene.force_scale))
         .collect();
     // An emitter's own forces run over that emitter's region only, so the same
@@ -197,7 +201,7 @@ pub(crate) fn step(
     {
         let (min, max) = openember_graph::sample::bounds(&emitter.shape);
         let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
-        for force in &emitter.forces {
+        for force in solver_forces(&emitter.forces) {
             let mut regional = force.clone();
             regional.centre = emitter.shape.position;
             regional.size = size;
@@ -229,4 +233,45 @@ pub(crate) fn seed(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openember_graph::{
+        Document, ForceKind, ForceMode, ForceParams, Graph, NodeKind, Pin, PinKind, PinRef,
+    };
+
+    #[test]
+    fn the_solver_sees_only_volume_and_both_mode_forces() {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("sim");
+        for (mode, seed) in [
+            (ForceMode::Volume, 1u32),
+            (ForceMode::Particles, 2u32),
+            (ForceMode::Both, 3u32),
+        ] {
+            let force = graph
+                .add_node(NodeKind::Force(ForceParams {
+                    kind: ForceKind::Wind,
+                    mode,
+                    seed,
+                    ..ForceParams::default()
+                }))
+                .expect("force");
+            graph
+                .add_link(
+                    PinRef::new(force, Pin::output(PinKind::Force)),
+                    PinRef::new(sim, Pin::input(PinKind::Force)),
+                )
+                .expect("link");
+        }
+        let compiled = Document::new("modes", graph).compile().expect("compiles");
+        let seen: Vec<ForceMode> = solver_forces(&compiled.forces)
+            .map(|force| force.mode)
+            .collect();
+        assert_eq!(seen, vec![ForceMode::Volume, ForceMode::Both]);
+    }
 }

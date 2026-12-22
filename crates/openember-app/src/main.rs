@@ -60,6 +60,7 @@ mod particle_panel;
 mod pass_kind;
 mod preferences;
 mod preset_source;
+mod preview_channels;
 mod project_file;
 mod project_manager;
 mod render_sync;

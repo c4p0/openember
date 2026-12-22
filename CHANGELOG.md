@@ -2,6 +2,78 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.28.0] — 2026-12-22
+
+OpenEmber 0.28.0 closes the three biggest gaps v0.27.0 left against
+EmberGen's node set and workflow: a Particle Emitter now spawns its puffs from
+the Shape node wired into its Shape pin, every Force node has the EmberGen
+**Mode** (Volume, Particles or Both) with full Line, Toroidal, Vector Field and
+Vorticles math on the particle flight, and the Preview tab shows live Density,
+Temperature and Velocity channel tiles. The golden look hash is unchanged
+(`0x48a7b2e9b41e16c4`, 372 floats), the 32³ sums (`2392.1367 / -44307.55`) and
+collider tests are unchanged, and no speed number is claimed (no performance
+change was measured).
+
+### Added
+
+- **Particle Emitter spawns from the linked Shape pin.**
+  `ParticleParams.linked_shape` is a `#[serde(skip)]` flag the compiler sets
+  when a Shape node (or Shape Transform/Blend/Modifier/Noise, Import mesh or
+  Mesh Import) feeds the emitter's Shape pin. `spawn_point` samples that shape's
+  primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved
+  mesh samples, on the surface or in the volume per `spawn_on_surface`, with
+  the shape's position, rotation and scale. The old Spawn shape fallback stays
+  for emitters with no linked Shape, so older scenes and tests are unchanged.
+  The Shape tab shows `Linked Shape: <name>` and hides the unused Spawn shape
+  and shape size rows while a Shape is linked. Tests in
+  `crates/openember-graph/tests/particle_controls.rs` (3 new linked-shape
+  tests).
+- **Force Mode (Volume / Particles / Both).** New `ForceMode` enum in
+  `crates/openember-graph/src/params/force.rs` (default `Both`, so old files
+  read as before), saved as `mode` in `ForceParams` and carried on
+  `CompiledForce.mode`; all Force kinds and all modes round-trip through
+  `.ember`. `graph_scene.rs` skips `Particles`-only forces for the solver and
+  the particle flight skips `Volume`-only forces. The Force panel gains a
+  **Mode** dropdown beside the **Type** dropdown, including Line and Vorticles.
+- **Full particle force math.** Line (segment half-length plus radial
+  falloff), Toroidal (ring swirl and pull), Vector Field (fixed seeded
+  trilinear value-noise direction, the solver's `noise_direction`) and
+  Vorticles (seeded hashed points, axes, sizes and spin, up to 32, scaled by
+  `1/sqrt(count)`) now match `crates/openember-gpu/src/solver/force.wgsl` on
+  puffs, using the same linear/smooth/inverse-square falloff curves. Tests in
+  `particle_controls.rs` (5 new force tests) and the app test
+  `graph_scene::tests::the_solver_sees_only_volume_and_both_mode_forces`.
+- **Preview tab live channel tiles.** New `crates/openember-app/src/preview_channels.rs`
+  builds front max-intensity projections along z for density (greyscale),
+  temperature (`blackbody_color` 700–5000 K) and velocity (direction RGB,
+  speed brightness) from the solver volume, with maxima. `PreviewState` keeps
+  the tiles, egui textures and Density/Temperature/Velocity toggles; the
+  Preview panel shows export size, frame, aspect, toggles and figures, and the
+  three tiles draw along the bottom of the view with Primer surface strips.
+  `ShotView::Preview` and `--view preview` add a capture hook. 5 unit tests in
+  `preview_channels.rs`.
+- **Fresh Primer screenshots and showcase renders.** Headless captures
+  `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and
+  `ui_primer_preview_light_1600x1200.png`; fresh 640x360 renders of the eight
+  sample scenes under `assets/showcase/v0.28.0/` from the release build with
+  `OPENEMBER_CPU=1`.
+
+### Changed
+
+- Version 0.28.0; README, ROADMAP, PROGRESS, PARTICLES, SCREENSHOTS and
+  `docs/releases/v0.28.0.md` updated; sample `.ember` files saved_by `0.28.0`.
+- No performance claim: no new timing was measured. UI captures and showcase
+  renders ran on Mesa lavapipe 25.2.8 software Vulkan on the 4 vCPU cloud VM
+  `zyurhpzrsc`.
+
+### Verification
+
+- `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --
+  -D warnings`; `OPENEMBER_GPU_TESTS=0 cargo test --workspace --all-targets`
+  (152 test binaries, 997 passed, 3 ignored, 0 failed).
+- Golden look hash `0x48a7b2e9b41e16c4`, 32³ sums and existing particle tests
+  unchanged.
+
 ## [0.27.0] — 2026-12-21
 
 OpenEmber 0.27.0 widens OpenVDB support to velocity grids, level-set read,

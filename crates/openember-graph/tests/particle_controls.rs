@@ -3,8 +3,9 @@
 //! gives the same cloud, and the new rows survive a `.ember` save.
 
 use openember_graph::params::{
-    ColliderParams, ColourStop, ForceKind, ForceParams, ParticleBlend, ParticleBounds,
-    ParticleEmissionStyle, ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeParams,
+    ColliderParams, ColourStop, ForceKind, ForceMode, ForceParams, ParticleBlend, ParticleBounds,
+    ParticleEmissionStyle, ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeKind,
+    ShapeParams,
 };
 use openember_graph::sample::{sprite_puffs, sprite_puffs_with_env};
 use openember_graph::{Document, Graph, NodeKind, Pin, PinKind, PinRef, Project};
@@ -790,4 +791,322 @@ fn new_particle_rows_round_trip_through_an_ember_project() {
     assert_eq!(read, &params);
     assert_eq!(back.timeline().value("particle.rate", 10.0), Some(350.0));
     assert_eq!(back.version, openember_graph::PROJECT_VERSION);
+}
+
+/// Compiles a particle emitter with one Shape node wired into its Shape pin,
+/// and returns the compiled emitter's puffs at `time`.
+fn cloud_on_linked_shape(
+    shape: ShapeParams,
+    params: ParticleParams,
+    time: f32,
+) -> (Vec<[f32; 3]>, ParticleParams) {
+    let mut graph = Graph::default();
+    let sim = graph
+        .add_node(NodeKind::Simulation(Default::default()))
+        .expect("sim");
+    let emitter = graph
+        .add_node(NodeKind::ParticleEmitter(params))
+        .expect("emitter");
+    link(&mut graph, emitter, PinKind::Emitter, sim);
+    let shape_node = graph.add_node(NodeKind::Shape(shape)).expect("shape");
+    link(&mut graph, shape_node, PinKind::Shape, emitter);
+    let compiled = Document::new("linked", graph).compile().expect("compiles");
+    let source = &compiled.emitters[0];
+    let particle = source.particles.clone().expect("particles");
+    let puffs = sprite_puffs_with_env(
+        &particle,
+        time,
+        &source.samples,
+        &compiled.forces,
+        &compiled.colliders,
+        None,
+    );
+    (puffs.iter().map(|puff| puff.at).collect(), particle)
+}
+
+#[test]
+fn linked_shape_cylinder_sets_where_puffs_are_born() {
+    let shape = ShapeParams {
+        kind: ShapeKind::Cylinder,
+        radius: 0.3,
+        height: 0.8,
+        position: [0.5, 0.0, 0.0],
+        ..ShapeParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.spawn_shape = ParticleSpawnShape::Point;
+    params.spawn_on_surface = true;
+    let (points, particle) = cloud_on_linked_shape(shape, params, 0.4);
+    assert!(particle.linked_shape, "the compiler marks the linked shape");
+    assert_eq!(points.len(), 20);
+    for point in &points {
+        let dx = point[0] - 0.5;
+        let radial = dx.hypot(point[2]);
+        assert!(
+            (dx.abs() - 0.3).abs() < 0.02 || radial <= 0.301,
+            "on the cylinder: {point:?}"
+        );
+        assert!(point[1].abs() <= 0.401, "within its height: {point:?}");
+        assert!(
+            point[0] > 0.19 && point[0] < 0.81,
+            "placed at the shape: {point:?}"
+        );
+    }
+    assert!(
+        points
+            .iter()
+            .any(|point| ((point[0] - 0.5).hypot(point[2]) - 0.3).abs() < 0.01),
+        "some puffs sit on the wall"
+    );
+}
+
+#[test]
+fn linked_shape_box_volume_stays_inside_and_surface_sits_on_a_face() {
+    let shape = ShapeParams::boxed([0.6, 0.6, 0.6], [0.2, -0.1, 0.0]);
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.spawn_shape = ParticleSpawnShape::Point;
+    params.spawn_on_surface = false;
+    let (inside, _) = cloud_on_linked_shape(shape.clone(), params.clone(), 0.3);
+    for point in &inside {
+        assert!((point[0] - 0.2).abs() <= 0.301);
+        assert!((point[1] + 0.1).abs() <= 0.301);
+        assert!(point[2].abs() <= 0.301);
+    }
+    let mut surface = params;
+    surface.spawn_on_surface = true;
+    let (faces, _) = cloud_on_linked_shape(shape, surface, 0.3);
+    for point in &faces {
+        let local = [point[0] - 0.2, point[1] + 0.1, point[2]];
+        assert!(
+            local.iter().any(|axis| (axis.abs() - 0.3).abs() < 1.0e-4),
+            "on one face of the box: {point:?}"
+        );
+    }
+}
+
+#[test]
+fn linked_shape_rotation_and_scale_move_and_turn_the_birth_points() {
+    let mut flat = ShapeParams::boxed([0.8, 0.1, 0.1], [0.0, 0.0, 0.0]);
+    flat.rotation = [0.0, 0.0, 90.0];
+    flat.scale = 2.0;
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.spawn_on_surface = true;
+    let (turned, _) = cloud_on_linked_shape(flat, params, 0.3);
+    assert!(
+        turned
+            .iter()
+            .all(|point| point[1].abs() <= 0.801 && point[0].abs() <= 0.101),
+        "a 90 degree turn makes the long box stand up and the scale doubles it"
+    );
+    assert!(turned.iter().any(|point| point[1].abs() > 0.75));
+}
+
+#[test]
+fn force_mode_volume_leaves_puffs_alone_and_particles_moves_them() {
+    let wind = ForceParams {
+        kind: ForceKind::Wind,
+        direction: [1.0, 0.0, 0.0],
+        strength: 4.0,
+        position: [0.0; 3],
+        size: [10.0; 3],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    let free = positions(&params, 0.5);
+    let mut volume = wind;
+    volume.mode = ForceMode::Volume;
+    let volume_cloud = cloud_with(params.clone(), &[volume], &[], None, 0.5);
+    assert!(same(
+        &free,
+        &volume_cloud.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+    let mut particles = wind;
+    particles.mode = ForceMode::Particles;
+    let particle_cloud = cloud_with(params.clone(), &[particles], &[], None, 0.5);
+    let particle_mean = mean(&particle_cloud.iter().map(|p| p.at).collect::<Vec<_>>());
+    assert!(
+        particle_mean[0] > 0.05,
+        "particles mode pushes: {}",
+        particle_mean[0]
+    );
+    let mut both = wind;
+    both.mode = ForceMode::Both;
+    let both_cloud = cloud_with(params, &[both], &[], None, 0.5);
+    assert!(same(
+        &particle_cloud.iter().map(|p| p.at).collect::<Vec<_>>(),
+        &both_cloud.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+    assert_eq!(wind.mode, ForceMode::Both, "default mode is both");
+    assert!(ForceMode::Both.hits_volume() && ForceMode::Both.hits_particles());
+    assert!(ForceMode::Volume.hits_volume() && !ForceMode::Volume.hits_particles());
+    assert!(!ForceMode::Particles.hits_volume() && ForceMode::Particles.hits_particles());
+}
+
+#[test]
+fn line_force_pushes_only_near_its_line() {
+    let line = ForceParams {
+        kind: ForceKind::Line,
+        direction: [1.0, 0.0, 0.0],
+        length: 0.5,
+        radius: 0.2,
+        strength: 6.0,
+        position: [0.0; 3],
+        size: [10.0; 3],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.shape = ShapeParams::sphere(0.01, [0.0, 0.0, 0.0]);
+    let on_line = cloud_with(params.clone(), &[line], &[], None, 0.5);
+    let pushed = mean(&on_line.iter().map(|p| p.at).collect::<Vec<_>>());
+    assert!(pushed[0] > 0.05, "the line pushes along +x: {}", pushed[0]);
+    let mut far = params;
+    far.shape = ShapeParams::sphere(0.01, [0.0, 3.0, 0.0]);
+    let off_line = cloud_with(far.clone(), &[line], &[], None, 0.5);
+    assert!(same(
+        &positions(&far, 0.5),
+        &off_line.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+}
+
+#[test]
+fn toroidal_force_swirls_around_its_ring() {
+    let torus = ForceParams {
+        kind: ForceKind::Toroidal,
+        axis: [0.0, 1.0, 0.0],
+        radius: 0.6,
+        swirl: 1.0,
+        pull: 0.0,
+        strength: 6.0,
+        position: [0.0; 3],
+        size: [10.0; 3],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.shape = ShapeParams::sphere(0.01, [0.6, 0.0, 0.0]);
+    let cloud = cloud_with(params.clone(), &[torus], &[], None, 0.5);
+    let moved = mean(&cloud.iter().map(|p| p.at).collect::<Vec<_>>());
+    assert!(moved[2].abs() > 0.02, "the ring swirls around y: {moved:?}");
+    let mut pull = torus;
+    pull.pull = 1.0;
+    let pulled = cloud_with(params, &[pull], &[], None, 0.5);
+    assert!(differ(
+        &cloud.iter().map(|p| p.at).collect::<Vec<_>>(),
+        &pulled.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+}
+
+#[test]
+fn vector_field_is_fixed_in_time_and_seed_dependent() {
+    let field = ForceParams {
+        kind: ForceKind::VectorField,
+        strength: 5.0,
+        scale: 0.3,
+        seed: 3,
+        position: [0.0; 3],
+        size: [10.0; 3],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    let early = cloud_with(params.clone(), &[field], &[], None, 0.2);
+    let late = cloud_with(params.clone(), &[field], &[], None, 0.7);
+    let early_at: Vec<_> = early.iter().map(|p| p.at).collect();
+    let late_at: Vec<_> = late.iter().map(|p| p.at).collect();
+    assert!(
+        differ(&positions(&params, 0.2), &early_at),
+        "the field pushes"
+    );
+    // A particle of the same age sees the same field at any wall time: the
+    // single puff is age 0.4 at both t = 0.4 and t = 1.4 (life 1.0).
+    let mut age_only = params.clone();
+    age_only.count = 1;
+    let a = cloud_with(age_only.clone(), &[field], &[], None, 0.4);
+    let b = cloud_with(age_only, &[field], &[], None, 1.4);
+    let drift = |cloud: &[openember_graph::sample::SpritePuff]| cloud[0].velocity;
+    assert!((drift(&a)[0] - drift(&b)[0]).abs() < 1.0e-4);
+    let other = ForceParams { seed: 9, ..field };
+    let c = cloud_with(params, &[other], &[], None, 0.2);
+    assert!(differ(
+        &early_at,
+        &c.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+    let _ = late_at;
+}
+
+#[test]
+fn vorticles_spin_puffs_and_seed_sets_the_pattern() {
+    let vorticles = ForceParams {
+        kind: ForceKind::Vorticles,
+        vorticles: 8,
+        vorticle_size: 0.5,
+        spin: 1.0,
+        seed: 4,
+        strength: 6.0,
+        position: [0.0; 3],
+        size: [1.0; 3],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    let cloud = cloud_with(params.clone(), &[vorticles], &[], None, 0.5);
+    let moved = cloud.iter().map(|p| p.at).collect::<Vec<_>>();
+    assert!(differ(&positions(&params, 0.5), &moved));
+    let other = cloud_with(
+        params,
+        &[ForceParams {
+            seed: 12,
+            ..vorticles
+        }],
+        &[],
+        None,
+        0.5,
+    );
+    assert!(differ(
+        &moved,
+        &other.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+}
+
+#[test]
+fn force_mode_round_trips_and_old_files_read_as_both() {
+    let mut params = ForceParams {
+        kind: ForceKind::Wind,
+        mode: ForceMode::Particles,
+        ..ForceParams::default()
+    };
+    let text = serde_json::to_string(&params).expect("json");
+    let back: ForceParams = serde_json::from_str(&text).expect("reads");
+    assert_eq!(back.mode, ForceMode::Particles);
+    assert_eq!(back, params);
+    let old: ForceParams =
+        serde_json::from_str(r#"{"kind":"wind","strength":2.0}"#).expect("old json");
+    assert_eq!(old.mode, ForceMode::Both);
+    params.mode = ForceMode::Volume;
+    let mut graph = Graph::default();
+    let sim = graph
+        .add_node(NodeKind::Simulation(Default::default()))
+        .expect("sim");
+    let force = graph.add_node(NodeKind::Force(params)).expect("force");
+    link(&mut graph, force, PinKind::Force, sim);
+    let project = Project::new(Document::new("modes", graph));
+    let text = project.to_json().expect("project json");
+    let read = Project::parse_json(&text).expect("project reads");
+    let node = read.document.graph.node(force).expect("force");
+    let NodeKind::Force(read_force) = &node.kind else {
+        panic!("not a force");
+    };
+    assert_eq!(read_force.mode, ForceMode::Volume);
+    let compiled = read.document.compile().expect("compiles");
+    assert_eq!(compiled.forces[0].mode, ForceMode::Volume);
 }
