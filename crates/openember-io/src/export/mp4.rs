@@ -73,6 +73,7 @@ pub(crate) fn write_program(
     ));
     let size = format!("{}x{}", settings.width, settings.height);
     let mut child = Command::new(program)
+        .args(["-loglevel", "error", "-nostats"])
         .args(["-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size])
         .args([
             "-r",
@@ -81,6 +82,9 @@ pub(crate) fn write_program(
             "-",
             "-c:v",
             "libx264",
+            // 4:2:0 video needs even sides, so an odd frame gets one more line.
+            "-vf",
+            "pad=ceil(iw/2)*2:ceil(ih/2)*2",
             "-pix_fmt",
             "yuv420p",
         ])
@@ -95,20 +99,35 @@ pub(crate) fn write_program(
         .stdin
         .take()
         .ok_or_else(|| ExportFailure::Settings("ffmpeg took no input".to_string()))?;
-    for frame in frames {
-        use std::io::Write;
-        stdin
-            .write_all(frame)
-            .map_err(|error| ExportFailure::Settings(format!("ffmpeg stopped reading: {error}")))?;
-    }
-    drop(stdin);
-    let output = child
-        .wait_with_output()
-        .map_err(|error| ExportFailure::Settings(format!("ffmpeg failed: {error}")))?;
+    // The messages are read while the frames are written: a full message pipe
+    // would stop ffmpeg, and then this loop with it.
+    let (written, output) = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || {
+            use std::io::Write;
+            frames.iter().try_for_each(|frame| stdin.write_all(frame))
+        });
+        let output = child.wait_with_output();
+        (writer.join(), output)
+    });
+    let output =
+        output.map_err(|error| ExportFailure::Settings(format!("ffmpeg failed: {error}")))?;
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
         let line = text.lines().last().unwrap_or("no output").to_string();
         return Err(ExportFailure::Settings(format!("ffmpeg failed: {line}")));
+    }
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            return Err(ExportFailure::Settings(format!(
+                "ffmpeg stopped reading: {error}"
+            )));
+        }
+        Err(_) => {
+            return Err(ExportFailure::Settings(
+                "the ffmpeg writer stopped".to_string(),
+            ));
+        }
     }
     Ok(path)
 }
@@ -164,6 +183,42 @@ mod tests {
         .expect("stand-in ffmpeg");
         assert_eq!(path.file_name().unwrap(), "clip.mp4");
         assert_eq!(std::fs::read(&path).expect("output"), b"fake-mp4");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_fills_its_message_pipe_does_not_stop_the_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("openember-loud-ffmpeg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("temp dir");
+        let script = root.join("ffmpeg");
+        // More messages than a pipe holds, before the first frame is read.
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nhead -c 300000 /dev/zero | tr '\\0' 'x' >&2\ncat > /dev/null\necho >&2\necho 'the reason' >&2\nexit 1\n",
+        )
+        .expect("script");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let settings = ExportSettings {
+            width: 256,
+            height: 256,
+            ..ExportSettings::default()
+        };
+        let frames = vec![vec![0u8; 256 * 256 * 4]; 2];
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let folder = root.join("clip");
+        std::thread::spawn(move || {
+            let result = write_program(script.to_str().expect("utf8"), &settings, &frames, &folder);
+            let _ = sender.send(result.map_err(|error| error.to_string()));
+        });
+        let result = receiver
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the run stopped on a full message pipe");
+        let error = result.expect_err("the program failed");
+        assert!(error.contains("the reason"), "{error}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

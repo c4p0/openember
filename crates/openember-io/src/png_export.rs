@@ -5,7 +5,7 @@
 //! alpha from density.
 
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use openember_core::{Grid, Volume};
@@ -39,14 +39,19 @@ pub fn write_rgba_png(
         path: path.to_path_buf(),
         source,
     })?;
-    let writer = BufWriter::new(file);
-    let mut encoder = png::Encoder::new(writer, width, height);
+    let mut file = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(&mut file, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
     let mut writer = encoder.write_header().map_err(ExportError::Png)?;
     writer.write_image_data(rgba).map_err(ExportError::Png)?;
-    Ok(())
+    // A drop would hide a full disk, so the end of the file is written here.
+    writer.finish().map_err(ExportError::Png)?;
+    file.flush().map_err(|source| ExportError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 /// Builds a front RGBA view of density with an alpha channel.

@@ -5,6 +5,11 @@ use std::path::PathBuf;
 use super::frames::ExportFailure;
 use super::naming;
 
+/// Longest side the GIF format can store.
+const MAX_GIF_SIDE: u32 = 65_535;
+/// Longest side of a flipbook atlas, in pixels.
+const MAX_ATLAS_SIDE: u64 = 65_536;
+
 /// What a run writes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Format {
@@ -169,6 +174,15 @@ impl ExportSettings {
         if self.pattern.trim().is_empty() {
             return Err(ExportFailure::Settings("the file pattern is empty".into()));
         }
+        // A project file from someone else carries these two, so they must not
+        // point the run at another folder.
+        let file = naming::file_name(&self.pattern, &self.name, self.start, "");
+        if !naming::stays_inside(&self.name) || !naming::stays_inside(&file) {
+            return Err(ExportFailure::Settings(format!(
+                "the name {:?} with the pattern {:?} leaves the output folder",
+                self.name, self.pattern
+            )));
+        }
         if self.end < self.start {
             return Err(ExportFailure::Settings(format!(
                 "the end frame {} is before the start frame {}",
@@ -198,7 +212,21 @@ impl ExportSettings {
                 "a flipbook needs at least one column and one row".into(),
             ));
         }
-        if self.format == Format::Flipbook && self.columns * self.rows < self.frames() {
+        if self.format == Format::Gif && self.width.max(self.height) > MAX_GIF_SIDE {
+            return Err(ExportFailure::Settings(format!(
+                "a GIF side holds at most {MAX_GIF_SIDE} pixels"
+            )));
+        }
+        let atlas = u64::from(self.width) * u64::from(self.columns);
+        let atlas = atlas.max(u64::from(self.height) * u64::from(self.rows));
+        if self.format == Format::Flipbook && atlas > MAX_ATLAS_SIDE {
+            return Err(ExportFailure::Settings(format!(
+                "the flipbook atlas would be {atlas} pixels on one side; the limit is {MAX_ATLAS_SIDE}"
+            )));
+        }
+        if self.format == Format::Flipbook
+            && u64::from(self.columns) * u64::from(self.rows) < u64::from(self.frames())
+        {
             return Err(ExportFailure::Settings(format!(
                 "{} frames do not fit a {}x{} flipbook",
                 self.frames(),
@@ -212,5 +240,48 @@ impl ExportSettings {
     /// The run folder: the output folder plus the scene name.
     pub fn run_folder(&self) -> PathBuf {
         self.folder.join(&self.name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_or_a_pattern_cannot_leave_the_folder() {
+        assert!(ExportSettings::default().validate().is_ok());
+        for (name, pattern) in [
+            ("../up", "{name}.{ext}"),
+            ("plume", "../{name}.{ext}"),
+            ("plume", "/tmp/{name}.{ext}"),
+        ] {
+            let settings = ExportSettings {
+                name: name.to_string(),
+                pattern: pattern.to_string(),
+                ..ExportSettings::default()
+            };
+            let error = settings.validate().expect_err("refused").to_string();
+            assert!(error.contains("leaves the output folder"), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_size_the_format_cannot_hold_is_refused() {
+        let gif = ExportSettings {
+            format: Format::Gif,
+            width: 65_536,
+            ..ExportSettings::default()
+        };
+        assert!(gif.validate().is_err());
+        // 65536 x 65536 cells is zero in 32 bits.
+        let flipbook = ExportSettings {
+            format: Format::Flipbook,
+            width: 1,
+            height: 1,
+            columns: 65_537,
+            rows: 65_536,
+            ..ExportSettings::default()
+        };
+        assert!(flipbook.validate().is_err());
     }
 }
