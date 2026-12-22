@@ -2,6 +2,78 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- **The Draft projection did nothing on the GPU.** One sweep a level left the
+  pressure in a buffer nothing read, so the flow kept all of its divergence.
+- **EXR files open in other programs.** Each scanline chunk now has its packed
+  size after the `y` coordinate, as the OpenEXR layout asks. This covers 16-bit,
+  32-bit and multi-layer files. OpenEmber's own reader had the same mistake, so
+  the round-trip tests did not see it, and it no longer reads the old broken
+  files; render them again.
+  ([#2](https://github.com/opencodepers/openember/issues/2))
+- **The start card goes away.** The cross, both buttons and the recent projects
+  close it, and so does opening any document. The card also keeps its 330 point
+  width. ([#1](https://github.com/opencodepers/openember/issues/1))
+- **`openember` forwards every CLI command.** `vdb` and `emitters` opened the
+  window; the list now comes from the command table. `--help`, `-h` and `help`
+  print the usage. With `--json` the app binary now prints errors as JSON on
+  stdout and the full command name, the same as `openember-cli`.
+  ([#5](https://github.com/opencodepers/openember/issues/5))
+- **A VDB render over 256³ fails before the simulation** and names the setting
+  to change. ([#3](https://github.com/opencodepers/openember/issues/3))
+- **EXR output averages every sample.** It held only the last one, so `--samples`
+  did not make an EXR cleaner. The alpha of an opaque frame is now 1.
+- **The MCP server keeps `render` inside the working folder.** A `name`, a
+  `pattern` or the paths in a job file could write outside it. An output name
+  that leaves the output folder is now refused in the CLI too.
+- **A save no longer risks the old file.** Projects, documents, settings and the
+  recent list go to a file beside the old one, then replace it.
+- **A damaged project is an error, not a crash.** A graph with a loop overflowed
+  the stack; a step takes at most 1024 substeps.
+- **Closing the window during background work does not crash.** Thumbnails,
+  exports and variations stop before the process ends.
+- **The Blender bridge imports one animated Volume.** The script passed
+  arguments that Blender does not have, so it always made one object per frame.
+  A frame list with gaps now shows each file on its own frame.
+- OBJ faces with more than three corners are split without overlap, and a vertex
+  that is not finite is refused.
+- A PNG or GIF that does not fit on the disk is an error. MP4 pads odd sizes,
+  does not stop on a long `ffmpeg` log, and says that `ffmpeg` is missing before
+  it simulates.
+- 16-bit EXR rounds small values correctly, and the EXR reader refuses damaged
+  and compressed files instead of failing on them.
+- `--size` takes at most 16384, and a very wide `{frame:0N}` is cut to 32 digits.
+
+### Changed
+
+- **Faster GPU solver.** A substep does the same work in fewer passes and
+  without copying fields back. On an RTX 5070 a 1280 x 720 frame at 128³ and 6
+  substeps went from 13.4 to 7.2 ms, which meets the 8 ms gate, and a 256³
+  adaptive step from 91 to 53 ms. The fields are the same within rounding.
+  ([#7](https://github.com/opencodepers/openember/issues/7))
+
+### Added
+
+- **`render --transparent`** writes the volume with no sky or ground and with
+  its coverage as alpha: premultiplied in EXR, straight in PNG. Job and sequence
+  files take `"transparent": true`.
+  ([#2](https://github.com/opencodepers/openember/issues/2))
+- **`benchmark --frame <W>x<H>`** times whole frames on the GPU: a solver step
+  and one rendered sample.
+  ([#7](https://github.com/opencodepers/openember/issues/7))
+- `render --res <n>` sets the simulation and VDB grid, and `render --name
+  <text>` sets the output file name.
+  ([#3](https://github.com/opencodepers/openember/issues/3),
+  [#6](https://github.com/opencodepers/openember/issues/6))
+- `docs/VDB.md` states the unit, the up axis and the Unreal import transform.
+  ([#4](https://github.com/opencodepers/openember/issues/4))
+- `docs/PERFORMANCE.md` has the first hardware GPU timings, for the solver and
+  for whole frames.
+  ([#7](https://github.com/opencodepers/openember/issues/7))
+
 ## [0.28.0] — 2026-12-22
 
 OpenEmber 0.28.0 closes the three biggest gaps v0.27.0 left against
