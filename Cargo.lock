@@ -1900,6 +1900,7 @@ version = "0.28.0"
 dependencies = [
  "openember-cli",
  "openember-core",
+ "openember-graph",
  "openember-io",
  "serde_json",
 ]

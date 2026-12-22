@@ -131,6 +131,12 @@ pub fn call(server: &mut Server, params: &Value) -> Result<Value, RpcError> {
         }
     }
 
+    if let Some(job) = arguments.get("job").and_then(Value::as_str)
+        && let Err(message) = check_job(&server.root, job)
+    {
+        return Ok(tool_error(name, &Fault::forbidden(message)));
+    }
+
     let result = openember_cli::execute(&tokens);
     match result {
         Ok(output) => {
@@ -217,10 +223,10 @@ fn tokens(
                 other => vec![other.clone()],
             };
             for value in values {
-                tokens.push(scalar(&value, arg.kind, arg.name)?);
+                tokens.push(positional(&value, arg.kind, arg.name)?);
             }
         } else {
-            tokens.push(scalar(value, arg.kind, arg.name)?);
+            tokens.push(positional(value, arg.kind, arg.name)?);
         }
     }
 
@@ -258,6 +264,16 @@ fn tokens(
         }
     }
     Ok(tokens)
+}
+
+/// A positional value. One that starts with `--` would be read as a flag, and a
+/// flag given that way skips the folder check.
+fn positional(value: &Value, kind: ArgKind, name: &str) -> Result<String, Fault> {
+    let text = scalar(value, kind, name)?;
+    if text.starts_with("--") {
+        return Err(Fault::usage(format!("{name} cannot start with --")));
+    }
+    Ok(text)
 }
 
 fn scalar(value: &Value, kind: ArgKind, name: &str) -> Result<String, Fault> {
@@ -302,6 +318,25 @@ fn collect_paths(spec: &'static CommandSpec, arguments: &Map<String, Value>) -> 
         }
     }
     paths
+}
+
+/// Refuses a job file that names a path outside the working folder. A job that
+/// does not read as JSON passes: the command reports it with its own message.
+fn check_job(root: &Path, job: &str) -> Result<(), String> {
+    let path = root.join(job);
+    let Some(Value::Object(fields)) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+    else {
+        return Ok(());
+    };
+    let folder = path.parent().unwrap_or(root);
+    for key in ["project", "sequence", "out"] {
+        if let Some(text) = fields.get(key).and_then(Value::as_str) {
+            check_path(root, &folder.join(text).to_string_lossy())?;
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a path outside the working folder, including a symlink escape.

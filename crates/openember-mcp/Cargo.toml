@@ -19,3 +19,6 @@ openember-cli = { path = "../openember-cli" }
 openember-core = { path = "../openember-core" }
 openember-io = { path = "../openember-io" }
 serde_json = "1"
+
+[dev-dependencies]
+openember-graph = { path = "../openember-graph" }
