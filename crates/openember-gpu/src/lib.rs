@@ -10,7 +10,7 @@ use winit::window::Window;
 
 mod solver;
 
-pub use solver::{ColliderField, FieldSource, ForceSpec, GpuSolver, MaskField};
+pub use solver::{ColliderField, FieldSource, ForceSpec, GpuSolver, MaskField, SolverState};
 
 /// A failure while bringing up the GPU.
 #[derive(Debug, Error)]
@@ -45,6 +45,9 @@ pub enum GpuError {
     /// The grid is wider than the device's 3D texture along an axis.
     #[error("the grid is {axis} cells along an axis, above the device texture limit of {limit}")]
     TextureTooLarge { axis: u32, limit: u32 },
+    /// The device has no room left for a grid this size.
+    #[error("not enough GPU memory for a grid of {} x {} x {} cells", size[0], size[1], size[2])]
+    OutOfMemory { size: [u32; 3] },
 }
 
 /// A device and queue with no window, for tests and batch work.
@@ -191,7 +194,7 @@ pub fn headless() -> Result<HeadlessGpu, GpuError> {
         required_features: render_features(&adapter),
         required_limits: solver_limits(&adapter),
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
-        memory_hints: wgpu::MemoryHints::default(),
+        memory_hints: MEMORY_HINTS,
         trace: wgpu::Trace::Off,
     }))?;
     let adapter_info = adapter.get_info();
@@ -214,6 +217,11 @@ fn solver_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
         );
     limits
 }
+
+/// Keeps the driver from reserving memory in large blocks. The fields are few and
+/// large, so big blocks leave a third of the memory they take empty, and the
+/// step runs at the same speed either way.
+const MEMORY_HINTS: wgpu::MemoryHints = wgpu::MemoryHints::MemoryUsage;
 
 /// Features the volume renderer needs when the adapter supports them.
 fn render_features(adapter: &wgpu::Adapter) -> wgpu::Features {
@@ -266,7 +274,7 @@ impl Gpu {
                 required_features: render_features(&adapter),
                 required_limits: solver_limits(&adapter),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
-                memory_hints: wgpu::MemoryHints::default(),
+                memory_hints: MEMORY_HINTS,
                 trace: wgpu::Trace::Off,
             }))?;
 

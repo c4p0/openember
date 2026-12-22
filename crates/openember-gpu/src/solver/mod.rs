@@ -21,6 +21,7 @@ mod force;
 mod force_layout;
 mod force_step;
 mod fused;
+mod host_copy;
 mod inject;
 mod inject_layout;
 mod mask;
@@ -28,12 +29,14 @@ mod mask_layout;
 mod noise;
 mod slab_pass;
 pub mod slabs;
+mod state;
 
 pub use collider::ColliderField;
 pub use force::ForceSpec;
 pub use fused::STORAGE_BUFFERS;
 pub use inject::FieldSource;
 pub use mask::MaskField;
+pub use state::SolverState;
 
 use std::sync::mpsc;
 
@@ -186,7 +189,8 @@ struct Buffers {
     /// first of those on their own pass.
     scratch: Scratch,
     levels: Vec<Level>,
-    curl: [FieldList; 3],
+    /// Only the slab path writes the curl vector, so it is made on first use.
+    curl: std::sync::OnceLock<[FieldList; 3]>,
     curl_magnitude: FieldList,
     noise: [FieldList; 3],
 }
@@ -335,6 +339,29 @@ pub struct GpuSolver {
     host_noise: [Vec<f32>; 3],
 }
 
+/// Runs `make`, which creates device memory, and turns a device that is full
+/// into an error. Without this wgpu ends the program.
+///
+/// A buffer that found no room is invalid, and so is all that binds it, so the
+/// errors that follow from the first are dropped with it.
+pub(crate) fn within_memory<T>(
+    device: &wgpu::Device,
+    size: [u32; 3],
+    make: impl FnOnce() -> T,
+) -> Result<T, GpuError> {
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    let invalid = pollster::block_on(validation.pop());
+    if pollster::block_on(memory.pop()).is_some() {
+        return Err(GpuError::OutOfMemory { size });
+    }
+    match invalid {
+        Some(error) => Err(GpuError::Shader(error.to_string())),
+        None => Ok(made),
+    }
+}
+
 /// The `true` entry means a read-only storage binding.
 type StorageEntry = (u32, bool);
 
@@ -368,9 +395,22 @@ impl GpuSolver {
         Self::build(device, queue, grid, None, Some(field_limit))
     }
 
+    /// Builds the solver, or says that the device has no room for it.
+    fn build(
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        grid: Grid,
+        limit: Option<u64>,
+        field_limit: Option<u64>,
+    ) -> Result<Self, GpuError> {
+        within_memory(&device.clone(), grid.size, || {
+            Self::build_fields(device, queue, grid, limit, field_limit)
+        })?
+    }
+
     /// Builds the solver. `limit` sizes the inject, mask and collider buffers;
     /// `field_limit` sizes the slabs of the fields themselves.
-    fn build(
+    fn build_fields(
         device: wgpu::Device,
         queue: wgpu::Queue,
         grid: Grid,
@@ -561,11 +601,6 @@ impl GpuSolver {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let curl = [
-            FieldList::new(&device, "curl x", cells as u64, 4, field_limit, field_plane),
-            FieldList::new(&device, "curl y", cells as u64, 4, field_limit, field_plane),
-            FieldList::new(&device, "curl z", cells as u64, 4, field_limit, field_plane),
-        ];
         let curl_magnitude = FieldList::new(
             &device,
             "curl magnitude",
@@ -605,7 +640,7 @@ impl GpuSolver {
             scalars,
             scratch,
             levels,
-            curl,
+            curl: std::sync::OnceLock::new(),
             curl_magnitude,
             noise: noise_buffers,
         };
@@ -1098,28 +1133,12 @@ impl GpuSolver {
             fields::GridFields::new(grid.size[0], grid.size[1], grid.size[2], buffer_limit);
         let inject = inject::InjectPass::new(
             &device,
-            &buffers.velocity,
-            &buffers.scalars,
-            bytes,
             inject_plan.bytes(24).min(bytes * 6),
             &uniform_layout,
         );
-        let collider = collider::ColliderPass::new(
-            &device,
-            &buffers.velocity,
-            &buffers.scalars,
-            grid.size,
-            buffer_limit,
-            &uniform_layout,
-        );
-        let mask = mask::MaskPass::new(
-            &device,
-            &buffers.velocity,
-            &buffers.scalars,
-            grid.size,
-            buffer_limit,
-            &uniform_layout,
-        );
+        let collider =
+            collider::ColliderPass::new(&device, grid.size, buffer_limit, &uniform_layout);
+        let mask = mask::MaskPass::new(&device, grid.size, buffer_limit, &uniform_layout);
         let zero = Vec::new();
         Ok(Self {
             device,
@@ -1293,6 +1312,7 @@ impl GpuSolver {
     /// back. Use [`GpuSolver::read_volume`] only for export, stills or tests.
     pub fn step_device(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.validate_params(p)?;
+        self.make_room(p)?;
         self.last_substeps = if p.adaptive_substeps {
             self.device_substeps(p)?
         } else {
@@ -1482,8 +1502,13 @@ impl GpuSolver {
         self.sanitized = false;
         let cells = self.cells as u64;
         write_field(&self.queue, &self.buffers.scalars.fuel, cells, fuel);
-        // Keep the live fuel texture in step with the uploaded field, so a
-        // paused frame shows the new fuel before the next solver step. The
+        self.show_fields()
+    }
+
+    /// Copies fields the host wrote into the textures of the renderer.
+    fn show_fields(&self) -> Result<(), SimError> {
+        // Keep the live textures in step with the uploaded fields, so a paused
+        // frame shows them before the next solver step. The
         // field-copy pass reads its grid bounds from the advect uniforms, so
         // make sure they hold the grid even before the first step.
         let mut base = Uniforms::zeroed();
@@ -1502,7 +1527,7 @@ impl GpuSolver {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fuel upload copy"),
+                label: Some("host fields to textures"),
             });
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
@@ -1521,6 +1546,7 @@ impl GpuSolver {
     /// example to time one frame.
     pub fn step_retained(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.validate_params(p)?;
+        self.make_room(p)?;
         self.last_substeps = p.substeps.max(1);
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
@@ -1639,18 +1665,24 @@ impl GpuSolver {
         for level in &self.buffers.levels {
             total += field(&level.pressure[0]) + field(&level.pressure[1]) + field(&level.rhs);
         }
-        for curl in &self.buffers.curl {
+        for curl in self.buffers.curl.get().into_iter().flatten() {
             total += field(curl);
         }
         total += field(&self.buffers.curl_magnitude);
         for noise in &self.buffers.noise {
             total += field(noise);
         }
-        let textures = u64::from(self.grid.size[0])
-            * u64::from(self.grid.size[1])
-            * u64::from(self.grid.size[2])
-            * 4
-            * 3;
+        for slot in &self.collider.parts.slots {
+            total += slot.solids.iter().map(|b| b.size()).sum::<u64>();
+        }
+        for slot in &self.mask.parts.slots {
+            total += slot.factors.iter().map(|b| b.size()).sum::<u64>();
+        }
+        if let Some((source, _)) = &self.inject.parts.source {
+            total += source.size();
+        }
+        // Density, temperature, fuel and age, for the renderer.
+        let textures = u64::from(self.cells) * 4 * 4;
         total + textures
     }
 
@@ -1807,7 +1839,21 @@ impl GpuSolver {
                 found: vol.velocity.len(),
             });
         }
-        self.validate_params(p)
+        self.validate_params(p)?;
+        self.make_room(p)
+    }
+
+    /// Makes the fields only the slab path uses, if this step takes it. Doing it
+    /// here gives a device that is full an error to report.
+    fn make_room(&self, p: &SimParams) -> Result<(), SimError> {
+        let curls = p.vorticity != 0.0 || p.confinement != 0.0;
+        if self.runs_fused(p) || !curls || self.buffers.curl.get().is_some() {
+            return Ok(());
+        }
+        within_memory(&self.device, self.grid.size, || {
+            self.curl();
+        })
+        .map_err(|error| SimError::Backend(error.to_string()))
     }
 
     fn validate_params(&self, p: &SimParams) -> Result<(), SimError> {
@@ -1971,6 +2017,17 @@ impl GpuSolver {
         }
     }
 
+    /// The curl vector, cut like the curl magnitude. Made on first use.
+    fn curl(&self) -> &[FieldList; 3] {
+        self.buffers.curl.get_or_init(|| {
+            ["curl x", "curl y", "curl z"].map(|label| {
+                self.buffers
+                    .curl_magnitude
+                    .like(&self.device, label, u64::from(self.cells), 4)
+            })
+        })
+    }
+
     /// Records the curl pass once for each slab.
     ///
     /// Curl reads the velocity at its six neighbours, so each slab gets the two
@@ -1989,9 +2046,9 @@ impl GpuSolver {
                     (12, velocity.x.slab(slab)),
                     (13, velocity.y.slab(slab)),
                     (14, velocity.z.slab(slab)),
-                    (19, self.buffers.curl[0].slab(slab)),
-                    (20, self.buffers.curl[1].slab(slab)),
-                    (21, self.buffers.curl[2].slab(slab)),
+                    (19, self.curl()[0].slab(slab)),
+                    (20, self.curl()[1].slab(slab)),
+                    (21, self.curl()[2].slab(slab)),
                     (22, self.buffers.curl_magnitude.slab(slab)),
                 ],
             );
@@ -2033,9 +2090,9 @@ impl GpuSolver {
     /// Copies the curl and curl magnitude halo planes into one slab.
     fn encode_curl_halo(&self, encoder: &mut wgpu::CommandEncoder, run: &slab_pass::SlabRun) {
         for field in [
-            &self.buffers.curl[0],
-            &self.buffers.curl[1],
-            &self.buffers.curl[2],
+            &self.curl()[0],
+            &self.curl()[1],
+            &self.curl()[2],
             &self.buffers.curl_magnitude,
         ] {
             self.encode_field_halo(encoder, field, run, &self.advect_runs);
@@ -2064,9 +2121,9 @@ impl GpuSolver {
                     (12, velocity.x.slab(slab)),
                     (13, velocity.y.slab(slab)),
                     (14, velocity.z.slab(slab)),
-                    (19, self.buffers.curl[0].slab(slab)),
-                    (20, self.buffers.curl[1].slab(slab)),
-                    (21, self.buffers.curl[2].slab(slab)),
+                    (19, self.curl()[0].slab(slab)),
+                    (20, self.curl()[1].slab(slab)),
+                    (21, self.curl()[2].slab(slab)),
                     (22, self.buffers.curl_magnitude.slab(slab)),
                 ],
             );

@@ -9,6 +9,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use super::host_copy::HostCopy;
 use super::slabs::SlabPlan;
 use super::{ScalarBuffers, VelocityBuffers};
 
@@ -37,14 +38,72 @@ pub(crate) struct ColliderParts {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) uniforms: Vec<wgpu::Buffer>,
     pub(crate) uniform_groups: Vec<wgpu::BindGroup>,
-    /// Per slot, one solid buffer per z slab. Each holds a low halo plane, the
-    /// slab's own planes, then a high halo plane.
-    pub(crate) solids: Vec<Vec<wgpu::Buffer>>,
-    /// Per slot, per slab, the two parity bind groups. Each binds its own
-    /// solid slab.
-    pub(crate) groups: Vec<Vec<[wgpu::BindGroup; 2]>>,
+    layout: wgpu::BindGroupLayout,
+    /// The slots a scene has used so far. A slot is a value a cell, so a scene
+    /// without colliders makes none.
+    pub(crate) slots: Vec<SolidSlot>,
     /// How one collider's solid mask is cut along z.
     pub(crate) plan: SlabPlan,
+}
+
+/// The device memory of one collider.
+pub(crate) struct SolidSlot {
+    /// One solid buffer per z slab. Each holds a low halo plane, the slab's own
+    /// planes, then a high halo plane.
+    pub(crate) solids: Vec<wgpu::Buffer>,
+    /// One bind group per slab, over its own solid buffer.
+    pub(crate) groups: Vec<wgpu::BindGroup>,
+    /// The mask those buffers hold.
+    pub(crate) sent: HostCopy,
+}
+
+impl ColliderParts {
+    /// Makes the slots up to `count`.
+    pub(crate) fn ensure_slots(
+        &mut self,
+        device: &wgpu::Device,
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
+        grid: [u32; 3],
+        count: usize,
+    ) {
+        let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
+        for index in self.slots.len()..count.min(MAX_COLLIDERS) {
+            let solids: Vec<wgpu::Buffer> = (0..self.plan.count)
+                .map(|slab| {
+                    let (_, depth) = self.plan.range(slab, grid[2] as u64);
+                    device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some(&format!("collider solid {index} slab {slab}")),
+                        size: ((depth + 2) * plane_bytes).max(4),
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                })
+                .collect();
+            let groups = solids
+                .iter()
+                .map(|solid| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("collider group"),
+                        layout: &self.layout,
+                        entries: &[
+                            entry(12, &velocity.x),
+                            entry(13, &velocity.y),
+                            entry(14, &velocity.z),
+                            entry(15, &scalars.density),
+                            entry(16, &scalars.temperature),
+                            entry(37, solid),
+                        ],
+                    })
+                })
+                .collect();
+            self.slots.push(SolidSlot {
+                solids,
+                groups,
+                sent: HostCopy::default(),
+            });
+        }
+    }
 }
 
 /// The plan for one solid mask: one value a cell, cut along z so no slab goes
@@ -57,11 +116,9 @@ pub(crate) fn solid_plan(grid: [u32; 3], limit: u64) -> SlabPlan {
     SlabPlan::new(grid[2] as u64, plane, body)
 }
 
-/// Builds the shader, the pipeline, the slots and the groups.
+/// Builds the shader and the pipeline. The slots wait for a collider.
 pub(crate) fn build(
     device: &wgpu::Device,
-    velocity: &VelocityBuffers,
-    scalars: &ScalarBuffers,
     grid: [u32; 3],
     limit: u64,
     uniform_layout: &wgpu::BindGroupLayout,
@@ -106,46 +163,12 @@ pub(crate) fn build(
         })
         .collect();
     let plan = solid_plan(grid, limit);
-    let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
-    let mut solids: Vec<Vec<wgpu::Buffer>> = Vec::with_capacity(MAX_COLLIDERS);
-    let mut groups: Vec<Vec<[wgpu::BindGroup; 2]>> = Vec::with_capacity(MAX_COLLIDERS);
-    for index in 0..MAX_COLLIDERS {
-        let mut slots = Vec::with_capacity(plan.count as usize);
-        let mut pairs = Vec::with_capacity(plan.count as usize);
-        for slab in 0..plan.count {
-            let (_, depth) = plan.range(slab, grid[2] as u64);
-            let solid = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("collider solid {index} slab {slab}")),
-                size: ((depth + 2) * plane_bytes).max(4),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let pair = [(); 2].map(|()| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("collider group"),
-                    layout: &layout,
-                    entries: &[
-                        entry(12, &velocity.x),
-                        entry(13, &velocity.y),
-                        entry(14, &velocity.z),
-                        entry(15, &scalars.density),
-                        entry(16, &scalars.temperature),
-                        entry(37, &solid),
-                    ],
-                })
-            });
-            slots.push(solid);
-            pairs.push(pair);
-        }
-        solids.push(slots);
-        groups.push(pairs);
-    }
     ColliderParts {
         pipeline,
         uniforms,
         uniform_groups,
-        solids,
-        groups,
+        layout,
+        slots: Vec::new(),
         plan,
     }
 }

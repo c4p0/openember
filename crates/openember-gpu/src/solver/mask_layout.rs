@@ -5,6 +5,7 @@
 
 use bytemuck::{Pod, Zeroable};
 
+use super::host_copy::HostCopy;
 use super::slabs::SlabPlan;
 use super::{ScalarBuffers, VelocityBuffers};
 
@@ -30,13 +31,71 @@ pub(crate) struct MaskParts {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) uniforms: Vec<wgpu::Buffer>,
     pub(crate) uniform_groups: Vec<wgpu::BindGroup>,
-    /// Per slot, one factor buffer per z slab.
-    pub(crate) factors: Vec<Vec<wgpu::Buffer>>,
-    /// Per slot, per slab, the two parity bind groups. Each binds its own
-    /// factor slab.
-    pub(crate) groups: Vec<Vec<[wgpu::BindGroup; 2]>>,
+    layout: wgpu::BindGroupLayout,
+    /// The slots a scene has used so far. A slot is a value a cell, so a scene
+    /// without masks makes none.
+    pub(crate) slots: Vec<FactorSlot>,
     /// How one mask's factor is cut along z.
     pub(crate) plan: SlabPlan,
+}
+
+/// The device memory of one mask.
+pub(crate) struct FactorSlot {
+    /// One factor buffer per z slab.
+    pub(crate) factors: Vec<wgpu::Buffer>,
+    /// One bind group per slab, over its own factor buffer.
+    pub(crate) groups: Vec<wgpu::BindGroup>,
+    /// The factors those buffers hold.
+    pub(crate) sent: HostCopy,
+}
+
+impl MaskParts {
+    /// Makes the slots up to `count`.
+    pub(crate) fn ensure_slots(
+        &mut self,
+        device: &wgpu::Device,
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
+        grid: [u32; 3],
+        count: usize,
+    ) {
+        let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
+        for index in self.slots.len()..count.min(MAX_MASKS) {
+            let factors: Vec<wgpu::Buffer> = (0..self.plan.count)
+                .map(|slab| {
+                    let (_, depth) = self.plan.range(slab, grid[2] as u64);
+                    device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some(&format!("mask factor {index} slab {slab}")),
+                        size: (depth * plane_bytes).max(4),
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    })
+                })
+                .collect();
+            let groups = factors
+                .iter()
+                .map(|factor| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("mask group"),
+                        layout: &self.layout,
+                        entries: &[
+                            entry(12, &velocity.x),
+                            entry(13, &velocity.y),
+                            entry(14, &velocity.z),
+                            entry(15, &scalars.density),
+                            entry(16, &scalars.temperature),
+                            entry(38, factor),
+                        ],
+                    })
+                })
+                .collect();
+            self.slots.push(FactorSlot {
+                factors,
+                groups,
+                sent: HostCopy::default(),
+            });
+        }
+    }
 }
 
 /// The plan for one factor buffer: one value a cell, cut along z so no slab
@@ -46,11 +105,9 @@ pub(crate) fn factor_plan(grid: [u32; 3], limit: u64) -> SlabPlan {
     SlabPlan::new(grid[2] as u64, (plane * 4).max(4), limit)
 }
 
-/// Builds the shader, the pipeline, the slots and the groups.
+/// Builds the shader and the pipeline. The slots wait for a mask.
 pub(crate) fn build(
     device: &wgpu::Device,
-    velocity: &VelocityBuffers,
-    scalars: &ScalarBuffers,
     grid: [u32; 3],
     limit: u64,
     uniform_layout: &wgpu::BindGroupLayout,
@@ -95,46 +152,12 @@ pub(crate) fn build(
         })
         .collect();
     let plan = factor_plan(grid, limit);
-    let plane_bytes = (grid[0] as u64 * grid[1] as u64 * 4).max(4);
-    let mut factors: Vec<Vec<wgpu::Buffer>> = Vec::with_capacity(MAX_MASKS);
-    let mut groups: Vec<Vec<[wgpu::BindGroup; 2]>> = Vec::with_capacity(MAX_MASKS);
-    for index in 0..MAX_MASKS {
-        let mut slots = Vec::with_capacity(plan.count as usize);
-        let mut pairs = Vec::with_capacity(plan.count as usize);
-        for slab in 0..plan.count {
-            let (_, depth) = plan.range(slab, grid[2] as u64);
-            let factor = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(&format!("mask factor {index} slab {slab}")),
-                size: (depth * plane_bytes).max(4),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            let pair = [(); 2].map(|()| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("mask group"),
-                    layout: &layout,
-                    entries: &[
-                        entry(12, &velocity.x),
-                        entry(13, &velocity.y),
-                        entry(14, &velocity.z),
-                        entry(15, &scalars.density),
-                        entry(16, &scalars.temperature),
-                        entry(38, &factor),
-                    ],
-                })
-            });
-            slots.push(factor);
-            pairs.push(pair);
-        }
-        factors.push(slots);
-        groups.push(pairs);
-    }
     MaskParts {
         pipeline,
         uniforms,
         uniform_groups,
-        factors,
-        groups,
+        layout,
+        slots: Vec::new(),
         plan,
     }
 }

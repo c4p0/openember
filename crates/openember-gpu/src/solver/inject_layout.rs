@@ -27,23 +27,68 @@ pub(crate) struct InjectParts {
     pub(crate) pipeline: wgpu::ComputePipeline,
     pub(crate) uniform: wgpu::Buffer,
     pub(crate) uniform_group: wgpu::BindGroup,
-    pub(crate) groups: [wgpu::BindGroup; 2],
-    /// Six values per cell: density, temperature, velocity x, y, z, weight.
-    pub(crate) source: wgpu::Buffer,
-    /// Cells the source buffer holds, one slab's worth.
+    layout: wgpu::BindGroupLayout,
+    /// The source buffer, sized to the largest box so far, and its bind group.
+    /// None before the first injection.
+    pub(crate) source: Option<(wgpu::Buffer, wgpu::BindGroup)>,
+    /// Cells one slab of the source may hold.
     pub(crate) slab_cells: u64,
+    /// The packed source of one slab, kept so its memory is used again.
+    pub(crate) packed: Vec<f32>,
 }
 
-/// Builds the shader, the pipeline, the uniform and the groups.
+/// Bytes a cell of the source takes: density, temperature, velocity x, y, z
+/// and weight.
+const CELL_BYTES: u64 = 24;
+
+impl InjectParts {
+    /// Makes the source buffer hold `cells` cells, up to one slab.
+    pub(crate) fn ensure_source(
+        &mut self,
+        device: &wgpu::Device,
+        velocity: &VelocityBuffers,
+        scalars: &ScalarBuffers,
+        cells: u64,
+    ) {
+        let needed = cells.min(self.slab_cells).max(1) * CELL_BYTES;
+        if self
+            .source
+            .as_ref()
+            .is_some_and(|(buffer, _)| buffer.size() >= needed)
+        {
+            return;
+        }
+        // Some room to grow, so a source that swells does not make a new buffer
+        // every frame.
+        let size = (needed / CELL_BYTES * 3 / 2).min(self.slab_cells).max(1) * CELL_BYTES;
+        let source = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("inject source"),
+            size: size.max(needed),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("inject group"),
+            layout: &self.layout,
+            entries: &[
+                entry(12, &velocity.x),
+                entry(13, &velocity.y),
+                entry(14, &velocity.z),
+                entry(15, &scalars.density),
+                entry(16, &scalars.temperature),
+                entry(36, &source),
+            ],
+        });
+        self.source = Some((source, group));
+    }
+}
+
+/// Builds the shader, the pipeline and the uniform.
 pub(crate) fn build(
     device: &wgpu::Device,
-    velocity: &VelocityBuffers,
-    scalars: &ScalarBuffers,
-    bytes: u64,
     source_bytes: u64,
     uniform_layout: &wgpu::BindGroupLayout,
 ) -> InjectParts {
-    let _ = bytes;
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("inject pass"),
         source: wgpu::ShaderSource::Wgsl(include_str!("inject.wgsl").into()),
@@ -74,33 +119,14 @@ pub(crate) fn build(
             resource: uniform.as_entire_binding(),
         }],
     });
-    let source = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("inject source"),
-        size: source_bytes.max(24),
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let groups = [(); 2].map(|()| {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("inject group"),
-            layout: &layout,
-            entries: &[
-                entry(12, &velocity.x),
-                entry(13, &velocity.y),
-                entry(14, &velocity.z),
-                entry(15, &scalars.density),
-                entry(16, &scalars.temperature),
-                entry(36, &source),
-            ],
-        })
-    });
     InjectParts {
         pipeline,
         uniform,
         uniform_group,
-        groups,
-        source,
-        slab_cells: (source_bytes.max(24) / 24).max(1),
+        layout,
+        source: None,
+        slab_cells: (source_bytes / CELL_BYTES).max(1),
+        packed: Vec::new(),
     }
 }
 

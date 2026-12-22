@@ -7,7 +7,7 @@
 use openember_core::SimError;
 
 use super::collider_layout::{ColliderParts, ColliderUniforms, MAX_COLLIDERS};
-use super::{GpuSolver, ScalarBuffers, VelocityBuffers, WORKGROUP};
+use super::{GpuSolver, WORKGROUP};
 
 /// One collider, as a solid mask over the whole grid.
 pub struct ColliderField<'a> {
@@ -64,21 +64,12 @@ impl ColliderPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &VelocityBuffers,
-        scalars: &ScalarBuffers,
         grid: [u32; 3],
         limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
-            parts: super::collider_layout::build(
-                device,
-                velocity,
-                scalars,
-                grid,
-                limit,
-                uniform_layout,
-            ),
+            parts: super::collider_layout::build(device, grid, limit, uniform_layout),
         }
     }
 }
@@ -126,28 +117,43 @@ impl GpuSolver {
         let [nx, ny, nz] = self.grid.size;
         let plane = (nx * ny) as usize;
         let plan = self.collider.parts.plan;
+        let parts = &mut self.collider.parts;
+        if parts.slots.len() < count {
+            super::within_memory(&self.device, self.grid.size, || {
+                parts.ensure_slots(
+                    &self.device,
+                    &self.buffers.velocity,
+                    &self.buffers.scalars,
+                    self.grid.size,
+                    count,
+                );
+            })
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        }
         for (slot, field) in colliders.iter().take(count).enumerate() {
+            let changed = self.collider.parts.slots[slot].sent.replace(field.solid);
             let axis = match field.one_way {
                 Some(normal) => unit(normal),
                 None => None,
             };
-            // One slab at a time: write the slab and its halo planes, then
-            // dispatch the slab's planes and wait, so the next slab reads its
-            // own cells.
+            // One submit a slab: the queue runs the writes, then the dispatch,
+            // so each slab reads its own uniform. The step that follows waits.
             for slab in 0..plan.count {
                 let (start, depth) = plan.range(slab, nz as u64);
-                let data = slab_with_halo(
-                    field.solid,
-                    plane,
-                    start as usize,
-                    depth as usize,
-                    nz as usize,
-                );
-                self.queue.write_buffer(
-                    &self.collider.parts.solids[slot][slab as usize],
-                    0,
-                    bytemuck::cast_slice(&data),
-                );
+                if changed {
+                    let data = slab_with_halo(
+                        field.solid,
+                        plane,
+                        start as usize,
+                        depth as usize,
+                        nz as usize,
+                    );
+                    self.queue.write_buffer(
+                        &self.collider.parts.slots[slot].solids[slab as usize],
+                        0,
+                        bytemuck::cast_slice(&data),
+                    );
+                }
                 let uniforms = ColliderUniforms {
                     nx,
                     ny,
@@ -184,7 +190,7 @@ impl GpuSolver {
                     pass.set_bind_group(0, &self.collider.parts.uniform_groups[slot], &[]);
                     pass.set_bind_group(
                         1,
-                        &self.collider.parts.groups[slot][slab as usize][0],
+                        &self.collider.parts.slots[slot].groups[slab as usize],
                         &[],
                     );
                     pass.dispatch_workgroups(
@@ -193,9 +199,7 @@ impl GpuSolver {
                         (depth as u32).div_ceil(WORKGROUP.2),
                     );
                 }
-                let index = self.queue.submit(Some(encoder.finish()));
-                self.wait(index)
-                    .map_err(|error| SimError::Backend(error.to_string()))?;
+                self.queue.submit(Some(encoder.finish()));
             }
         }
         Ok(())

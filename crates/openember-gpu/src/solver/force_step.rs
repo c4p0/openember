@@ -19,6 +19,7 @@ impl GpuSolver {
         forces: &[ForceSpec],
     ) -> Result<(), SimError> {
         self.validate_params(p)?;
+        self.make_room(p)?;
         let last_substeps = if p.adaptive_substeps {
             self.device_substeps(p)?
         } else {

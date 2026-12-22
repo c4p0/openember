@@ -7,7 +7,7 @@
 use openember_core::SimError;
 
 use super::mask_layout::{MAX_MASKS, MaskParts, MaskUniforms};
-use super::{GpuSolver, ScalarBuffers, VelocityBuffers, WORKGROUP};
+use super::{GpuSolver, WORKGROUP};
 
 /// One per-cell mask applied to the live fields.
 pub struct MaskField<'a> {
@@ -28,21 +28,12 @@ impl MaskPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &VelocityBuffers,
-        scalars: &ScalarBuffers,
         grid: [u32; 3],
         limit: u64,
         uniform_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
-            parts: super::mask_layout::build(
-                device,
-                velocity,
-                scalars,
-                grid,
-                limit,
-                uniform_layout,
-            ),
+            parts: super::mask_layout::build(device, grid, limit, uniform_layout),
         }
     }
 }
@@ -76,17 +67,33 @@ impl GpuSolver {
             if field.channels == 0 {
                 continue;
             }
-            // One slab at a time: write the slab's factor, then dispatch the
-            // slab's planes and wait, so the next slab reads its own cells.
+            let parts = &mut self.mask.parts;
+            if parts.slots.len() < ran + 1 {
+                super::within_memory(&self.device, self.grid.size, || {
+                    parts.ensure_slots(
+                        &self.device,
+                        &self.buffers.velocity,
+                        &self.buffers.scalars,
+                        self.grid.size,
+                        ran + 1,
+                    );
+                })
+                .map_err(|error| SimError::Backend(error.to_string()))?;
+            }
+            let changed = self.mask.parts.slots[ran].sent.replace(field.factor);
+            // One submit a slab: the queue runs the writes, then the dispatch,
+            // so each slab reads its own uniform. The step that follows waits.
             for slab in 0..plan.count {
                 let (start, depth) = plan.range(slab, nz as u64);
-                let first = start as usize * plane;
-                let take = depth as usize * plane;
-                self.queue.write_buffer(
-                    &self.mask.parts.factors[ran][slab as usize],
-                    0,
-                    bytemuck::cast_slice(&field.factor[first..first + take]),
-                );
+                if changed {
+                    let first = start as usize * plane;
+                    let take = depth as usize * plane;
+                    self.queue.write_buffer(
+                        &self.mask.parts.slots[ran].factors[slab as usize],
+                        0,
+                        bytemuck::cast_slice(&field.factor[first..first + take]),
+                    );
+                }
                 let uniforms = MaskUniforms {
                     nx,
                     ny,
@@ -114,16 +121,14 @@ impl GpuSolver {
                     });
                     pass.set_pipeline(&self.mask.parts.pipeline);
                     pass.set_bind_group(0, &self.mask.parts.uniform_groups[ran], &[]);
-                    pass.set_bind_group(1, &self.mask.parts.groups[ran][slab as usize][0], &[]);
+                    pass.set_bind_group(1, &self.mask.parts.slots[ran].groups[slab as usize], &[]);
                     pass.dispatch_workgroups(
                         nx.div_ceil(WORKGROUP.0),
                         ny.div_ceil(WORKGROUP.1),
                         (depth as u32).div_ceil(WORKGROUP.2),
                     );
                 }
-                let index = self.queue.submit(Some(encoder.finish()));
-                self.wait(index)
-                    .map_err(|error| SimError::Backend(error.to_string()))?;
+                self.queue.submit(Some(encoder.finish()));
             }
             ran += 1;
         }

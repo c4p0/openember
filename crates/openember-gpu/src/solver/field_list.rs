@@ -95,6 +95,11 @@ impl FieldList {
         Self::from_plan(device, label, cells, bytes_per_cell, plan, plane_cells)
     }
 
+    /// Creates another field of `cells` cells cut the same way as this one.
+    pub fn like(&self, device: &wgpu::Device, label: &str, cells: u64, bytes: u64) -> Self {
+        Self::from_plan(device, label, cells, bytes, self.plan, self.plane)
+    }
+
     /// Creates one buffer for each slab of `plan`.
     fn from_plan(
         device: &wgpu::Device,

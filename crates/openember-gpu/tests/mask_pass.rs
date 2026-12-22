@@ -198,3 +198,36 @@ fn a_wrong_factor_length_is_an_error() {
         "{error}"
     );
 }
+
+/// The device keeps the factors between calls, so a call must notice when the
+/// caller changed them, and a slot must not keep those of another mask.
+#[test]
+fn a_mask_that_changed_is_sent_again() {
+    if !has_gpu() {
+        return;
+    }
+    let mut solver = seeded(&block()).expect("seeded solver");
+    let i = index(15, 15, 15);
+    let mut density = solver.read_volume().expect("read before").density[i];
+    let (half, mut changing) = (flat(0.5), flat(0.5));
+    let mut apply = |factors: &[&[f32]], scale: f32| {
+        let masks: Vec<MaskField<'_>> = factors
+            .iter()
+            .map(|factor| MaskField {
+                factor,
+                channels: 1,
+            })
+            .collect();
+        solver.apply_masks(&masks).expect("mask");
+        density *= scale;
+        let after = solver.read_volume().expect("read after").density[i];
+        assert!(close(after, density), "density {after}, not {density}");
+    };
+    apply(&[&half], 0.5);
+    apply(&[&half], 0.5);
+    changing[i] = 0.75;
+    apply(&[&changing], 0.75);
+    // The first slot takes another mask and a second slot is made.
+    apply(&[&half, &changing], 0.375);
+    apply(&[&changing, &half], 0.375);
+}

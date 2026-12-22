@@ -6,9 +6,10 @@
 //! plumbing lives in `inject_layout.rs`.
 
 use openember_core::SimError;
+use openember_core::threads::{rows_per_thread, run_all};
 
 use super::inject_layout::{InjectParts, InjectUniforms};
-use super::{GpuSolver, ScalarBuffers, VelocityBuffers, WORKGROUP};
+use super::{GpuSolver, WORKGROUP};
 
 /// One box of cells to inject into the live fields.
 pub struct FieldSource<'a> {
@@ -35,21 +36,11 @@ impl InjectPass {
     /// Builds the pipeline once per solver.
     pub(crate) fn new(
         device: &wgpu::Device,
-        velocity: &VelocityBuffers,
-        scalars: &ScalarBuffers,
-        bytes: u64,
         source_bytes: u64,
         uniform_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
-            parts: super::inject_layout::build(
-                device,
-                velocity,
-                scalars,
-                bytes,
-                source_bytes,
-                uniform_layout,
-            ),
+            parts: super::inject_layout::build(device, source_bytes, uniform_layout),
         }
     }
 }
@@ -98,26 +89,25 @@ impl GpuSolver {
         let slab_cells = self.inject.parts.slab_cells.max(1);
         let plane = (size[0] * size[1]) as u64;
         let per_slab = (slab_cells / plane.max(1)).max(1) as u32;
+        self.inject.parts.ensure_source(
+            &self.device,
+            &self.buffers.velocity,
+            &self.buffers.scalars,
+            plane * u64::from(per_slab.min(size[2])),
+        );
+        let mut packed = std::mem::take(&mut self.inject.parts.packed);
+        let Some((buffer, group)) = &self.inject.parts.source else {
+            return Ok(());
+        };
         let mut z = 0u32;
-        let mut index = None;
         while z < size[2] {
             let depth = per_slab.min(size[2] - z);
             let first = z as usize * plane as usize;
             let take = (size[0] * size[1] * depth) as usize;
-            let mut packed = Vec::with_capacity(take * 6);
-            for index in first..first + take {
-                let v = source.velocity[index];
-                packed.extend_from_slice(&[
-                    source.density[index],
-                    source.temperature[index],
-                    v[0],
-                    v[1],
-                    v[2],
-                    source.weight[index],
-                ]);
-            }
+            packed.resize(take * 6, 0.0);
+            pack(source, first, &mut packed);
             self.queue
-                .write_buffer(&self.inject.parts.source, 0, bytemuck::cast_slice(&packed));
+                .write_buffer(buffer, 0, bytemuck::cast_slice(&packed));
             let uniforms = InjectUniforms {
                 nx: grid[0],
                 ny: grid[1],
@@ -146,20 +136,40 @@ impl GpuSolver {
                 });
                 pass.set_pipeline(&self.inject.parts.pipeline);
                 pass.set_bind_group(0, &self.inject.parts.uniform_group, &[]);
-                pass.set_bind_group(1, &self.inject.parts.groups[0], &[]);
+                pass.set_bind_group(1, group, &[]);
                 pass.dispatch_workgroups(
                     size[0].div_ceil(WORKGROUP.0),
                     size[1].div_ceil(WORKGROUP.1),
                     depth.div_ceil(WORKGROUP.2),
                 );
             }
-            index = Some(self.queue.submit(Some(encoder.finish())));
+            self.queue.submit(Some(encoder.finish()));
             z += depth;
         }
-        match index {
-            Some(index) => self.wait(index),
-            None => Ok(()),
-        }
-        .map_err(|error| SimError::Backend(error.to_string()))
+        self.inject.parts.packed = packed;
+        Ok(())
     }
+}
+
+/// Lays the cells of `source` from `first` on out as the shader reads them, six
+/// values a cell.
+fn pack(source: &FieldSource<'_>, first: usize, packed: &mut [f32]) {
+    let cells = rows_per_thread(packed.len() / 6, 1, 1 << 15);
+    run_all(packed.chunks_mut(cells * 6).enumerate(), |(part, out)| {
+        let from = first + part * cells;
+        let to = from + out.len() / 6;
+        let values = source.density[from..to]
+            .iter()
+            .zip(&source.temperature[from..to])
+            .zip(&source.velocity[from..to])
+            .zip(&source.weight[from..to]);
+        for (cell, (((density, temperature), velocity), weight)) in
+            out.as_chunks_mut::<6>().0.iter_mut().zip(values)
+        {
+            cell[0] = *density;
+            cell[1] = *temperature;
+            cell[2..5].copy_from_slice(velocity);
+            cell[5] = *weight;
+        }
+    });
 }
