@@ -6,11 +6,14 @@
 //! batch, so a cold cache costs one device start, not one per preset.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
 use openember_graph::Document;
 use openember_library::ThumbnailRenderer;
+
+use crate::background::Background;
 
 /// Width of a card thumbnail in pixels.
 const THUMB_WIDTH: u32 = 320;
@@ -31,6 +34,8 @@ pub struct Thumb {
 pub struct Worker {
     jobs: Sender<(String, Document)>,
     done: Receiver<Thumb>,
+    /// Last, so the job channel closes first and the thread wakes up.
+    _thread: Background,
 }
 
 impl Worker {
@@ -38,12 +43,12 @@ impl Worker {
     pub fn spawn() -> Self {
         let (jobs, incoming) = channel::<(String, Document)>();
         let (done, finished) = channel::<Thumb>();
-        std::thread::spawn(move || {
+        let thread = Background::spawn(move |stop| {
             let mut renderer: Option<ThumbnailRenderer> = None;
             let mut pending: Option<(String, Document)> = None;
             let mut batch_start: Option<Instant> = None;
             let mut batch_count = 0usize;
-            loop {
+            while !stop.load(Ordering::Relaxed) {
                 let (key, document) = match pending.take() {
                     Some(job) => job,
                     None => match incoming.recv() {
@@ -101,6 +106,7 @@ impl Worker {
         Self {
             jobs,
             done: finished,
+            _thread: thread,
         }
     }
 
