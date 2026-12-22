@@ -159,8 +159,9 @@ impl Document {
             });
         }
         document.version = DOCUMENT_VERSION;
-        document.graph.reindex();
+        // First the check: the layout walks the links and needs them loop free.
         document.graph.validate()?;
+        document.graph.reindex();
         Ok(document)
     }
 
@@ -172,7 +173,7 @@ impl Document {
                 source,
             })?;
         }
-        fs::write(path, self.to_json()?).map_err(|source| GraphError::Write {
+        crate::file::write_whole(path, &self.to_json()?).map_err(|source| GraphError::Write {
             path: path.display().to_string(),
             source,
         })
@@ -204,6 +205,15 @@ mod tests {
         let back = Document::parse_json(&text).expect("read back");
         assert_eq!(back.variations, document.variations);
         assert_eq!(back, document, "the whole document round-trips");
+    }
+
+    #[test]
+    fn a_file_with_a_loop_is_an_error() {
+        let mut value = serde_json::to_value(presets::plume_document()).expect("json");
+        // The layout follows links upstream, so it must not see this one.
+        let link = &mut value["graph"]["links"][0];
+        link["from"]["node"] = link["to"]["node"].clone();
+        assert!(Document::parse_json(&value.to_string()).is_err());
     }
 
     #[test]

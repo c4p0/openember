@@ -17,6 +17,7 @@
 pub mod camera;
 pub mod colliders;
 mod compile;
+pub mod file;
 mod graph;
 pub mod layout;
 pub mod mask_keys;

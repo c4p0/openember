@@ -465,7 +465,7 @@ impl Project {
                 source,
             })?;
         }
-        fs::write(path, self.to_json()?).map_err(|source| GraphError::Write {
+        crate::file::write_whole(path, &self.to_json()?).map_err(|source| GraphError::Write {
             path: path.display().to_string(),
             source,
         })

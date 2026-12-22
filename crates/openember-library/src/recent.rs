@@ -76,7 +76,7 @@ impl Recents {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         }
         let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
-        fs::write(path, text).map_err(|error| error.to_string())
+        openember_graph::file::write_whole(path, &text).map_err(|error| error.to_string())
     }
 
     /// Puts one open at the top, without a repeat, and keeps the last
