@@ -410,8 +410,7 @@ Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
 volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
 world-space, black-background and normal-map options; VDB level-set write,
 points, staggered MAC and non-float grids, transforms other than a uniform
-scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Blender or Houdini on this
-machine; separate Scene-node looks, particle sprite drawing and a non-default
+scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Houdini; separate Scene-node looks, particle sprite drawing and a non-default
 FOV in the headless render farm (the Render node look, emitters, particles,
 bursts, masks, colliders, forces and camera orbit/zoom are used; the CPU
 fallback is capped at 32³); hardware GPU numbers, 512³ claims or a 60 fps

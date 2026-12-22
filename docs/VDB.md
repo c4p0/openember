@@ -190,8 +190,8 @@ scale the volume is 2.16 cm wide.
   with its own parser; `vdb_bytes.rs` checks the 32^3 compact bytes match the
   stored fixture.
 
-**Not verified: opening the files in Blender or Houdini.** No copy of either
-program is on this machine, so "opens in Blender/Houdini" is not claimed. The
-writer's bytes and the reader's output are checked with the crate's own parser
+**Blender 4.3.2 opens the files:** the script of `openember blender` imported a
+sequence and each frame gave `density`, `temperature` and `velocity`. **Not
+verified: Houdini.** The writer's bytes and the reader's output are checked with the crate's own parser
 and the independent OpenVDB-rs reader and writer. The binary layout the
 compact writer produces is described in `docs/FORMATS.md`.

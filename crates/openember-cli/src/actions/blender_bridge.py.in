@@ -19,8 +19,10 @@ from mathutils import Vector
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 VDB_DIR = os.path.join(SCRIPT_DIR, "vdb")
 VDB_FILES = __VDB_FILES__
-FRAME_START = __FRAME_START__
-FRAME_END = __FRAME_END__
+# The frame of each file, in the same order.
+VDB_FRAMES = __VDB_FRAMES__
+FRAME_START = VDB_FRAMES[0]
+FRAME_END = VDB_FRAMES[-1]
 FRAME_RATE = __FRAME_RATE__
 GRID_SIZE = __GRID_SIZE__
 # Starting look values. Edit them after running the script.
@@ -98,25 +100,31 @@ def import_volume_sequence(collection, material):
     """Imports the VDB frames as one animated Volume, or one Volume per frame."""
     first = os.path.join(VDB_DIR, VDB_FILES[0])
     objects = []
+    # Blender counts a sequence one frame at a time, so a list with gaps goes in
+    # as one Volume per frame instead.
+    whole = FRAME_END - FRAME_START + 1 == len(VDB_FILES)
     try:
+        if not whole:
+            raise RuntimeError("the frame list has gaps")
         files = [{"name": name} for name in VDB_FILES]
         bpy.ops.object.volume_import(
             filepath=first,
             directory=VDB_DIR,
             files=files,
-            use_sequence=True,
-            frame_start=FRAME_START,
-            frame_end=FRAME_END,
-            frame_step=1,
+            use_sequence_detection=True,
         )
         objects = [obj for obj in bpy.context.selected_objects if obj.type == "VOLUME"]
+        for obj in objects:
+            # Scene frame N shows the file of frame N.
+            obj.data.frame_start = FRAME_START
+            obj.data.frame_duration = len(VDB_FILES)
+            obj.data.frame_offset = FRAME_START - 1
     except (RuntimeError, TypeError, AttributeError):
         objects = []
 
     if not objects:
         # Fallback for Blender builds without a VDB sequence operator.
-        for index, name in enumerate(VDB_FILES):
-            frame = FRAME_START + index
+        for frame, name in zip(VDB_FRAMES, VDB_FILES):
             bpy.ops.object.volume_import(
                 filepath=os.path.join(VDB_DIR, name),
                 directory=VDB_DIR,

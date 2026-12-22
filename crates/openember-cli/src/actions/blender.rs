@@ -134,8 +134,9 @@ pub fn blender(parsed: &Parsed) -> Result<Output, CliError> {
         })
         .collect();
 
+    let frames: Vec<u32> = entries.iter().map(|entry| entry.frame).collect();
     std::fs::create_dir_all(&out).map_err(|error| CliError::io(&out, error))?;
-    let script = blender_script(&file_names, frame_start, frame_end, frame_rate, grid_size);
+    let script = blender_script(&file_names, &frames, frame_rate, grid_size);
     let script_path = out.join(SCRIPT_NAME);
     std::fs::write(&script_path, script.as_bytes())
         .map_err(|error| CliError::io(&script_path, error))?;
@@ -255,19 +256,12 @@ fn project_frame_rate(project: &Project) -> u32 {
 
 /// Builds the Blender Python script text. The script is text only: OpenEmber
 /// writes it, Blender runs it.
-fn blender_script(
-    files: &[String],
-    frame_start: u32,
-    frame_end: u32,
-    frame_rate: u32,
-    grid_size: u32,
-) -> String {
+fn blender_script(files: &[String], frames: &[u32], frame_rate: u32, grid_size: u32) -> String {
     let files_literal = serde_json::to_string(files).unwrap_or_else(|_| "[]".to_string());
     let template = include_str!("blender_bridge.py.in");
     template
         .replace("__VDB_FILES__", &files_literal)
-        .replace("__FRAME_START__", &frame_start.to_string())
-        .replace("__FRAME_END__", &frame_end.to_string())
+        .replace("__VDB_FRAMES__", &format!("{frames:?}"))
         .replace("__FRAME_RATE__", &frame_rate.to_string())
         .replace("__GRID_SIZE__", &grid_size.to_string())
 }

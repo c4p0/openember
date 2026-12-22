@@ -612,9 +612,9 @@ loadable example under `assets/examples/nodes/` with a row in
 
 ## What it does not do yet
 
-- No one has opened an exported VDB in Blender or Houdini. The format passes an
-  independent reader, not those programs.
-- No hardware GPU was measured. All GPU numbers come from software Vulkan.
+- Exported VDB files open in Blender 4.3.2. No one has opened one in Houdini.
+- Only solver steps and headless frames at 128³ and 256³ were measured on
+  hardware GPUs. All other GPU numbers come from software Vulkan.
 - The MCP server is local stdio only: no HTTP transport, auth or multi-client
   support.
 - No image import and no multiple lights. The render farm does not apply
