@@ -11,6 +11,7 @@
 //! mix and a weight of zero removes the emitter from the mix.
 
 use openember_core::Grid;
+use openember_core::threads::{rows_per_thread, run_all};
 
 use crate::EmitterSource;
 use crate::params::ParticleParams;
@@ -115,30 +116,90 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         weight: vec![0.0; cells],
     };
 
-    for z in 0..span[2] {
-        let pz = (min[2] + z) as f32 - half[2];
-        for y in 0..span[1] {
-            let py = (min[1] + y) as f32 - half[1];
-            for x in 0..span[0] {
-                let px = (min[0] + x) as f32 - half[0];
-                let point = [px * cell, py * cell, pz * cell];
-                let index =
-                    x as usize + span[0] as usize * (y as usize + span[1] as usize * z as usize);
-                let cell_index = [min[0] + x, min[1] + y, min[2] + z];
-                if let Some((density, heat, target, weight)) =
-                    cell_source(&active, &sample_cells, point, cell_index, size, time)
-                {
-                    out.density[index] = density;
-                    out.temperature[index] = heat;
-                    out.velocity[index] = target;
-                    out.weight[index] = weight;
+    // Each thread fills whole z planes, so no two write the same cell and the
+    // numbers do not depend on how many there are.
+    run_all(out.slabs(), |mut slab| {
+        for z in slab.z.clone() {
+            let pz = (min[2] + z) as f32 - half[2];
+            for y in 0..span[1] {
+                let py = (min[1] + y) as f32 - half[1];
+                for x in 0..span[0] {
+                    let px = (min[0] + x) as f32 - half[0];
+                    let point = [px * cell, py * cell, pz * cell];
+                    let cell_index = [min[0] + x, min[1] + y, min[2] + z];
+                    if let Some((density, heat, target, weight)) =
+                        cell_source(&active, &sample_cells, point, cell_index, size, time)
+                    {
+                        let index = slab.index(x, y, z);
+                        slab.density[index] = density;
+                        slab.temperature[index] = heat;
+                        slab.velocity[index] = target;
+                        slab.weight[index] = weight;
+                    }
                 }
             }
         }
+        splat_clouds(&mut slab, grid, &active, &clouds);
+    });
+    out
+}
+
+/// A run of whole z planes of the box, written by one thread.
+struct Slab<'a> {
+    /// First cell of the whole box, and its size.
+    min: [u32; 3],
+    size: [u32; 3],
+    /// The planes this slab holds, counted from the start of the box.
+    z: std::ops::Range<u32>,
+    density: &'a mut [f32],
+    temperature: &'a mut [f32],
+    velocity: &'a mut [[f32; 3]],
+    weight: &'a mut [f32],
+}
+
+impl Slab<'_> {
+    /// Where a cell of the box is in this slab.
+    fn index(&self, x: u32, y: u32, z: u32) -> usize {
+        x as usize
+            + self.size[0] as usize
+                * (y as usize + self.size[1] as usize * (z - self.z.start) as usize)
     }
-    // Puffs are splatted after the cell loop, so a cloud that rises above its
-    // shape still lands in the block.
-    for (emitter, cloud) in active.iter().zip(&clouds) {
+}
+
+impl EmitterFields {
+    /// Cuts the box along z, a slab for each thread worth starting.
+    fn slabs(&mut self) -> impl Iterator<Item = Slab<'_>> {
+        let (min, size) = (self.min, self.size);
+        let plane = (size[0] as usize * size[1] as usize).max(1);
+        // Around 0.1 ms of work, which is a few times what a thread costs.
+        let rows = rows_per_thread(size[2] as usize, plane, 4096);
+        self.density
+            .chunks_mut(rows * plane)
+            .zip(self.temperature.chunks_mut(rows * plane))
+            .zip(self.velocity.chunks_mut(rows * plane))
+            .zip(self.weight.chunks_mut(rows * plane))
+            .enumerate()
+            .map(
+                move |(index, (((density, temperature), velocity), weight))| {
+                    let start = (index * rows) as u32;
+                    Slab {
+                        min,
+                        size,
+                        z: start..(start + rows as u32).min(size[2]),
+                        density,
+                        temperature,
+                        velocity,
+                        weight,
+                    }
+                },
+            )
+    }
+}
+
+/// Adds the puffs of every emitter to one slab. It runs after the cell loop, so
+/// a cloud that rises above its shape still lands in the block.
+fn splat_clouds(out: &mut Slab<'_>, grid: Grid, active: &[&EmitterSource], clouds: &[Vec<Puff>]) {
+    for (emitter, cloud) in active.iter().zip(clouds) {
         if cloud.is_empty() {
             continue;
         }
@@ -153,7 +214,7 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
             };
             let blend = emitter.weight.clamp(0.0, 1.0);
             if blend > 0.0 {
-                splat(&mut out, grid, cloud, &params, blend);
+                splat(out, grid, cloud, &params, blend);
             }
             continue;
         }
@@ -162,10 +223,9 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         };
         let blend = emitter.weight.clamp(0.0, 1.0);
         if blend > 0.0 {
-            splat(&mut out, grid, cloud, params, blend);
+            splat(out, grid, cloud, params, blend);
         }
     }
-    out
 }
 
 /// Every particle of a burst at `time`, as puffs for the splat.
@@ -183,7 +243,7 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
 
 /// Adds one cloud of puffs into the field block, scaled by the emitter's
 /// blend weight.
-fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleParams, blend: f32) {
+fn splat(out: &mut Slab<'_>, grid: Grid, cloud: &[Puff], params: &ParticleParams, blend: f32) {
     let cell = grid.cell_size;
     let half = [
         grid.size[0] as f32 * 0.5,
@@ -206,7 +266,8 @@ fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleP
             ((puff.at[1] + radius) / cell + half[1]).ceil() as i64,
             ((puff.at[2] + radius) / cell + half[2]).ceil() as i64,
         ];
-        for z in low[2].max(out.min[2] as i64)..=high[2].min((out.min[2] + out.size[2]) as i64 - 1)
+        for z in low[2].max((out.min[2] + out.z.start) as i64)
+            ..=high[2].min((out.min[2] + out.z.end) as i64 - 1)
         {
             for y in
                 low[1].max(out.min[1] as i64)..=high[1].min((out.min[1] + out.size[1]) as i64 - 1)
@@ -234,10 +295,11 @@ fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleP
                     }
                     let mut w = 1.0 - distance;
                     w = w.powf(1.0 + sharpness * 3.0);
-                    let index = (x - out.min[0] as i64) as usize
-                        + out.size[0] as usize
-                            * ((y - out.min[1] as i64) as usize
-                                + out.size[1] as usize * (z - out.min[2] as i64) as usize);
+                    let index = out.index(
+                        (x - out.min[0] as i64) as u32,
+                        (y - out.min[1] as i64) as u32,
+                        (z - out.min[2] as i64) as u32,
+                    );
                     let w = w * blend;
                     out.density[index] += params.fuel.max(0.0) * w;
                     out.temperature[index] += heat * w;

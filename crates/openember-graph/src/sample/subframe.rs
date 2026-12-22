@@ -26,6 +26,11 @@ pub fn emitter_fields_over(
     time: f32,
 ) -> EmitterFields {
     let steps = substeps.clamp(1, MAX_STEPS);
+    // A shape without keys stays where it is, so every moment gives the same
+    // cells and one sample stands for all of them.
+    if !crate::shape_keys::has_keys(timeline) {
+        return emitter_fields(grid, emitters, time);
+    }
     let mut merged = EmitterFields::default();
     for step in 0..steps {
         let at = frame + step as f32 / steps as f32;

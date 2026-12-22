@@ -15,6 +15,7 @@ mod params;
 mod pressure_grid;
 mod projection;
 mod solver;
+pub mod threads;
 mod volume;
 
 pub use collider::ColliderSolid;
