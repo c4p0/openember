@@ -5,6 +5,7 @@ mod burst_panel;
 mod camera;
 mod camera_bar;
 mod capture;
+mod checkpoints;
 mod collider_gizmo;
 mod collider_panel;
 mod colour_map;

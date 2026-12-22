@@ -183,6 +183,11 @@ pub(crate) struct State {
     /// The frame scrub that is being solved over several frames, when one is
     /// in flight. None means no scrub is pending.
     pub(crate) seek_job: Option<crate::stepping::SeekJob>,
+    /// True for a scene whose emitters come from its graph, false for the
+    /// built-in ones, which the solver feeds itself.
+    pub(crate) runs_graph: bool,
+    /// Frames of this run kept in main memory, for scrubbing back.
+    pub(crate) checkpoints: crate::checkpoints::Checkpoints,
     /// The viewport stays in interactive quality until this instant after the
     /// last camera or timeline input.
     pub(crate) interaction_until: Option<std::time::Instant>,

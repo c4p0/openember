@@ -9,6 +9,7 @@ use crate::preset_source;
 
 impl State {
     pub(crate) fn seed(&mut self) -> Result<u64, AppError> {
+        self.checkpoints = Default::default();
         if self.graph_emitters.is_empty() {
             return preset_source::seed(
                 &mut self.solver,
@@ -46,13 +47,16 @@ impl State {
     }
 
     pub(crate) fn rebuild(&mut self) -> Result<(), AppError> {
+        self.runs_graph = false;
         self.graph_emitters.clear();
         self.ui.sim = self.ui.preset.params();
         self.ui.render = self.ui.preset.render();
         self.ui.look = LookSettings::legacy();
-        self.grid = self.ui.resolution.grid();
-        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
+        // The grid changes with the solver, or not at all when it does not fit.
+        let grid = self.ui.resolution.grid();
+        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.grid = grid;
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();
@@ -114,9 +118,11 @@ impl State {
     }
 
     pub(crate) fn resize_grid(&mut self) -> Result<(), AppError> {
-        self.grid = self.ui.resolution.grid();
-        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
+        // The grid changes with the solver, or not at all when it does not fit.
+        let grid = self.ui.resolution.grid();
+        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.grid = grid;
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();

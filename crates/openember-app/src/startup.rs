@@ -835,6 +835,8 @@ impl State {
             tracker: crate::node_details::Tracker::default(),
             graph_rect: None,
             seek_job: None,
+            runs_graph: false,
+            checkpoints: Default::default(),
             interaction_until: None,
         };
         app.apply_preferences();

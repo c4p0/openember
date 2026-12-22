@@ -84,6 +84,7 @@ impl State {
 
 impl State {
     pub(crate) fn step_once(&mut self) -> Result<(), AppError> {
+        self.check_checkpoints();
         let started = std::time::Instant::now();
         if self.graph_emitters.is_empty() {
             preset_source::inject(
@@ -146,8 +147,9 @@ impl State {
             submission_index: None,
             timeout: None,
         });
-        self.timing
-            .record_step(started.elapsed().as_secs_f32() * 1000.0);
+        let step_ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.timing.record_step(step_ms);
+        self.save_checkpoint(step_ms);
         Ok(())
     }
 
@@ -280,10 +282,7 @@ impl State {
             self.seek_job = None;
             self.timeline_ui.scrubbing = Some(target);
             let started = Instant::now();
-            let result = match crate::timeline_seek::forward_steps(self.ui.frame, target) {
-                Some(_) => self.step_to(target),
-                None => self.reset_scene().and_then(|()| self.step_to(target)),
-            };
+            let result = self.go_near(target).and_then(|()| self.step_to(target));
             self.finish_seek(target, started);
             if let Err(error) = result {
                 self.menu.message = Some(error.to_string());
@@ -314,13 +313,13 @@ impl State {
         let Some(mut job) = self.seek_job.take() else {
             return false;
         };
-        job.keys_applied = true;
+        let first = !std::mem::replace(&mut job.keys_applied, true);
         let frame_started = Instant::now();
         let budget_ms = budget.as_secs_f32() * 1000.0;
         let mut result = Ok(());
-        if job.needs_reset {
+        if first || job.needs_reset {
             job.needs_reset = false;
-            if let Err(error) = self.reset_scene() {
+            if let Err(error) = self.go_near(job.target) {
                 result = Err(error);
             }
         }
@@ -373,10 +372,8 @@ impl State {
 
     /// Rebuilds the scene from the document, so a backwards scrub starts at 0.
     pub(crate) fn reset_scene(&mut self) -> Result<(), AppError> {
+        // This makes a new solver, seeds it and sets the clock.
         self.apply_graph().map_err(AppError::Simulation)?;
-        let steps = self.seed()?;
-        self.ui.frame = steps;
-        self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         Ok(())
     }
 }

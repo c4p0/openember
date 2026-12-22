@@ -711,7 +711,15 @@ impl State {
         if self.ui.preset != self.applied_preset {
             self.rebuild()?;
         } else if self.ui.resolution != self.applied_resolution {
-            self.resize_grid()?;
+            let before = self.grid;
+            if let Err(error) = self.resize_grid() {
+                if self.grid != before {
+                    return Err(error);
+                }
+                // The new grid did not fit the device: the old one still runs.
+                self.ui.resolution = self.applied_resolution;
+                self.menu.message = Some(error.to_string());
+            }
         }
         // A transport Step or a switch to Play stops a scrub that is still in
         // flight, so the click is never swallowed by an old target.

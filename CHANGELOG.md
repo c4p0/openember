@@ -6,6 +6,11 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ### Fixed
 
+- **A scrub backwards keeps the scene.** It dropped the emitters and forces of
+  the graph and ran the built-in plume instead, and so did an edit in the graph
+  view. It also ran the three seed frames twice.
+- **A grid too large for the GPU is an error, not a crash.** The app stays on the
+  grid it had and shows the message.
 - **The pressure solve removes the divergence it should.** The coarse levels got
   a quarter of the source, with the wrong sign on the part already solved, and
   put the open top in the wrong place. In a 32³ test Normal left 84% of the
@@ -58,6 +63,17 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ### Changed
 
+- **A frame of a graph scene takes about half the time.** The mean over the 66
+  library presets at 128³ on an RTX 5070 fell from 14 to 7.3 ms, and the slowest
+  from 60 to 12 ms, with the same fields to the last bit. Emitters are sampled
+  once a frame unless a shape has keys, on several cores, and colliders and masks
+  are sent to the GPU only when they change.
+- **The solver takes less than half the GPU memory.** 256³ went from about 4.9 to
+  2.2 GB, and 384³ now fits a 12 GB card. Buffers for colliders, masks, sources
+  and the curl vector are made when a scene first uses them.
+- **Scrubbing back no longer solves the scene again from the start.** The app
+  keeps some frames in main memory and goes on from the nearest one. See
+  `docs/INTERACTIVITY.md`.
 - **Faster GPU solver.** A substep does the same work in fewer passes and
   without copying fields back. On an RTX 5070 a 1280 x 720 frame at 128³ and 6
   substeps went from 13.4 to 7.2 ms, and a 256³ adaptive step from 91 to 53 ms.

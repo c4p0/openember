@@ -67,7 +67,10 @@ impl State {
             }
             // The plume preset ships as a graph, so it is compiled, not read
             // from the scene file. Both paths give the same numbers.
-            MenuAction::LoadPreset("plume") => self.apply_graph(),
+            MenuAction::LoadPreset("plume") => {
+                self.runs_graph = false;
+                self.apply_graph()
+            }
             MenuAction::LoadGraphPreset(name) => self.apply_graph_preset(name),
             MenuAction::LoadPreset(name) => {
                 let scene = load_preset(name).map_err(|error| error.to_string())?;
@@ -116,6 +119,10 @@ impl State {
         self.graph_colliders =
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
+        if self.runs_graph {
+            self.graph_emitters = compiled.emitters;
+            self.graph_forces = compiled.forces;
+        }
         self.resize_grid().map_err(|error| error.to_string())?;
         let compiled =
             crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;
@@ -177,6 +184,7 @@ impl State {
         // restores the saved history after this call.
         self.canvas.clear_history();
         self.canvas.edited = false;
+        self.runs_graph = true;
         self.graph_emitters = compiled.emitters;
         self.graph_forces = compiled.forces;
         self.ui.scene_label = Some(self.document.name.clone());
@@ -217,6 +225,7 @@ impl State {
     }
 
     pub(crate) fn apply_scene(&mut self, scene: Scene) -> Result<(), String> {
+        self.runs_graph = false;
         self.graph_emitters.clear();
         self.graph_forces.clear();
         self.graph_masks.clear();

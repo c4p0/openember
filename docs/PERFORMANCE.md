@@ -74,6 +74,44 @@ The slab path still runs for grids cut into several buffers, for sub-grid
 turbulence, and on a device that binds fewer than 10
 storage buffers in a stage.
 
+### Graph scenes
+
+The benchmark above feeds the solver itself. A scene from the graph also samples
+its emitters on the processor and sends them, its masks and its colliders to the
+GPU. Mean time a frame over the 66 library presets, 24 frames each, RTX 5070:
+
+| Phase at 128³ | Before | Now |
+| --- | ---: | ---: |
+| Sample the emitters | 7.4 ms | 0.7 ms |
+| Send them | 0.5 ms | 0.2 ms |
+| Masks and colliders | 0.1 ms | 0.05 ms |
+| Solver step | 6.4 ms | 6.3 ms |
+
+At 64³ the whole frame went from 2.3 to 1.3 ms. The fields of every preset are
+equal to the last bit before and after.
+
+### GPU memory
+
+Measured with `nvidia-smi` during `benchmark --frame 1280x720 --substeps 1`:
+
+| Grid | Before | Now | Solver step |
+| --- | ---: | ---: | ---: |
+| 128³ | 798 MiB | 370 MiB | 1.1 ms |
+| 256³ | 4876 MiB | 2156 MiB | 8.6 ms |
+| 320³ | 10291 MiB | 4245 MiB | 16.9 ms |
+| 384³ | out of memory | 8051 MiB | 52 ms |
+
+384³ runs the slab path, so a cell costs more there. 448³ only fits when nothing
+else uses the card, and 512³ does not fit.
+
+Main memory is no substitute for GPU memory while a step runs. A copy between the
+two moved 35 GB/s against 289 GB/s inside the card, and every pass of a substep
+reads whole fields. It does help for what would be solved again: see the saved
+frames in `INTERACTIVITY.md`.
+
+Tried and left out: link-time optimisation with one codegen unit made the CPU
+solver 2 to 3% faster and the GPU step no faster.
+
 The other sections are software Vulkan (Mesa lavapipe / llvmpipe) unless they
 say otherwise. Software numbers do not count towards the gate.
 
