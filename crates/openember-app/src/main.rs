@@ -1,4 +1,5 @@
 mod app;
+mod background;
 mod blend_map;
 mod burst_panel;
 mod camera;

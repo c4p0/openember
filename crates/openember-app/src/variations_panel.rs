@@ -5,8 +5,8 @@
 //! export, and the rows live in the document, so a saved scene opens with the
 //! same list.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::background::Background;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
@@ -45,7 +45,7 @@ enum State {
     Idle,
     Running {
         receiver: Receiver<Message>,
-        cancel: Arc<AtomicBool>,
+        thread: Background,
         line: String,
         fraction: f32,
         started: Instant,
@@ -230,9 +230,9 @@ impl VariationsPanel {
             if ui
                 .add_enabled(running, egui::Button::new("Cancel"))
                 .clicked()
-                && let State::Running { cancel, .. } = &self.state
+                && let State::Running { thread, .. } = &self.state
             {
-                cancel.store(true, Ordering::Relaxed);
+                thread.cancel();
             }
             ui.label(
                 RichText::new(format!(
@@ -260,10 +260,8 @@ impl VariationsPanel {
         }
         let document = document.clone();
         let base = base.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&cancel);
         let (sender, receiver) = channel();
-        std::thread::spawn(move || {
+        let thread = Background::spawn(move |flag| {
             let started = Instant::now();
             let total = variations.len();
             let mut folders = 0usize;
@@ -307,7 +305,7 @@ impl VariationsPanel {
         self.note = "Running every variation…".to_string();
         self.state = State::Running {
             receiver,
-            cancel,
+            thread,
             line: "starting".to_string(),
             fraction: 0.0,
             started: Instant::now(),

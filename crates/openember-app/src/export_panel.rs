@@ -4,8 +4,7 @@
 //! are solved and written. It uses the same simulation and renderer as the
 //! viewport, through [`crate::export_source::SceneSource`].
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::background::Background;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
@@ -26,7 +25,7 @@ enum State {
     Idle,
     Running {
         receiver: Receiver<Message>,
-        cancel: Arc<AtomicBool>,
+        thread: Background,
         progress: Progress,
         started: Instant,
     },
@@ -81,7 +80,10 @@ enum DryRun {
     /// Nothing rendered yet.
     Idle,
     /// One frame is being rendered on a thread.
-    Running(Receiver<Result<Previewed, String>>),
+    Running(
+        Receiver<Result<Previewed, String>>,
+        #[allow(dead_code)] Background,
+    ),
     /// One frame is in memory, as a thumbnail.
     Ready {
         texture: TextureHandle,
@@ -312,8 +314,8 @@ impl ExportPanel {
             let cancelled = ui
                 .add_enabled(running, egui::Button::new("Cancel"))
                 .clicked();
-            if cancelled && let State::Running { cancel, .. } = &self.state {
-                cancel.store(true, Ordering::Relaxed);
+            if cancelled && let State::Running { thread, .. } = &self.state {
+                thread.cancel();
             }
             if let Some(outcome) = &self.outcome {
                 ui.label(
@@ -350,10 +352,8 @@ impl ExportPanel {
             settings.name = format!("{}_{}", settings.name, kind.tag());
         }
         let document = document.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&cancel);
         let (sender, receiver) = channel();
-        std::thread::spawn(move || {
+        let thread = Background::spawn(move |flag| {
             let mut source = match SceneSource::new(&document, &settings) {
                 Ok(source) => source,
                 Err(error) => {
@@ -373,7 +373,7 @@ impl ExportPanel {
         });
         self.state = State::Running {
             receiver,
-            cancel,
+            thread,
             progress: Progress::default(),
             started: Instant::now(),
         };
@@ -513,7 +513,7 @@ impl ExportPanel {
         self.poll_dry(ui);
         ui.horizontal(|ui| {
             let running = matches!(self.state, State::Running { .. })
-                || matches!(self.dry, DryRun::Running(_));
+                || matches!(self.dry, DryRun::Running(..));
             if ui
                 .add_enabled(!running, egui::Button::new("Dry run"))
                 .on_hover_text("render one frame to memory and look at it")
@@ -521,7 +521,7 @@ impl ExportPanel {
             {
                 self.start_dry_run(document);
             }
-            if matches!(self.dry, DryRun::Running(_)) {
+            if matches!(self.dry, DryRun::Running(..)) {
                 ui.label(RichText::new("rendering one frame…").small());
             }
         });
@@ -548,7 +548,7 @@ impl ExportPanel {
             DryRun::Failed(error) => {
                 ui.label(RichText::new(format!("Dry run failed: {error}")).small());
             }
-            DryRun::Idle | DryRun::Running(_) => {}
+            DryRun::Idle | DryRun::Running(..) => {}
         }
     }
 
@@ -557,7 +557,7 @@ impl ExportPanel {
         let settings = self.settings.clone();
         let document = document.clone();
         let (sender, receiver) = channel();
-        std::thread::spawn(move || {
+        let thread = Background::spawn(move |_| {
             let started = Instant::now();
             let result = SceneSource::new(&document, &settings)
                 .and_then(|mut source| source.frame(settings.start).map_err(|e| e.to_string()))
@@ -569,12 +569,12 @@ impl ExportPanel {
                 });
             let _ = sender.send(result);
         });
-        self.dry = DryRun::Running(receiver);
+        self.dry = DryRun::Running(receiver, thread);
     }
 
     /// Turns a finished dry run into a thumbnail.
     fn poll_dry(&mut self, ui: &Ui) {
-        let DryRun::Running(receiver) = &self.dry else {
+        let DryRun::Running(receiver, _) = &self.dry else {
             return;
         };
         let Ok(result) = receiver.try_recv() else {
