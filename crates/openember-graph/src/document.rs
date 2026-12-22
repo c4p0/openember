@@ -205,9 +205,10 @@ impl Document {
             });
         }
         document.version = DOCUMENT_VERSION;
+        // First the check: the layout walks the links and needs them loop free.
+        document.graph.validate()?;
         document.graph.reindex();
         document.graph.ensure_domains();
-        document.graph.validate()?;
         Ok(document)
     }
 
@@ -219,7 +220,7 @@ impl Document {
                 source,
             })?;
         }
-        fs::write(path, self.to_json()?).map_err(|source| GraphError::Write {
+        crate::file::write_whole(path, &self.to_json()?).map_err(|source| GraphError::Write {
             path: path.display().to_string(),
             source,
         })
@@ -272,6 +273,15 @@ mod tests {
         // An older file with neither field loads with empty maps.
         let old = Document::parse_json(&presets::plume_document().to_json().unwrap()).unwrap();
         assert!(old.overrides.is_empty() && old.pinned_values.is_empty());
+    }
+
+    #[test]
+    fn a_file_with_a_loop_is_an_error() {
+        let mut value = serde_json::to_value(presets::plume_document()).expect("json");
+        // The layout follows links upstream, so it must not see this one.
+        let link = &mut value["graph"]["links"][0];
+        link["from"]["node"] = link["to"]["node"].clone();
+        assert!(Document::parse_json(&value.to_string()).is_err());
     }
 
     #[test]
