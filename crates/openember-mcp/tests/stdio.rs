@@ -367,6 +367,42 @@ fn graph_tree_tool_returns_the_same_tree_as_the_cli() {
     assert!(!filtered_nodes.is_empty());
     assert!(filtered_nodes.len() <= nodes.len());
     assert_eq!(client.close(), 0);
+}
+
+#[test]
+fn no_argument_reaches_outside_the_working_folder() {
+    let root = temp_root("inside");
+    let inner = root.join("work");
+    std::fs::create_dir_all(&inner).unwrap();
+    let project = openember_graph::Project::new_empty("plume");
+    project.save(&inner.join("p.ember")).unwrap();
+    std::fs::write(
+        inner.join("job.json"),
+        json!({"project": "p.ember", "out": "../job", "frames": [0]}).to_string(),
+    )
+    .unwrap();
+    let mut client = Client::start(&inner);
+    let flag = format!("--out={}", root.join("flag.ember").display());
+    for (tool, arguments, code) in [
+        ("render", json!({"job": "job.json"}), "forbidden"),
+        (
+            "render",
+            json!({"project": "p.ember", "out": "o", "frame": "0", "name": "../../name"}),
+            "usage",
+        ),
+        (
+            "emitters",
+            json!({"project": "p.ember", "assignments": ["Emitter=0.5", flag]}),
+            "usage",
+        ),
+    ] {
+        let result = client.tool(tool, arguments);
+        assert_eq!(result["isError"], true, "{tool}: {result}");
+        assert_eq!(result["structuredContent"]["error"]["code"], code);
+    }
+    assert_eq!(client.close(), 0);
+    let left: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().collect();
+    assert_eq!(left.len(), 1, "only the working folder: {left:?}");
     let _ = std::fs::remove_dir_all(&root);
 }
 
