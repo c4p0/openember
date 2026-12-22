@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{empty, has_gpu, index, params, run, seeded, wind};
+use common::{empty, has_gpu, index, params, run, run_unprojected, seeded, wind};
 
 #[test]
 fn density_only_mask_leaves_velocity_alone() {
@@ -51,9 +51,9 @@ fn two_forces_add_up() {
     }
     let x = wind([1.0, 0.0, 0.0], 4.0, 4);
     let y = wind([0.0, 1.0, 0.0], 3.0, 8);
-    let only_x = run(&[x]).expect("x step");
-    let only_y = run(&[y]).expect("y step");
-    let both = run(&[x, y]).expect("both step");
+    let only_x = run_unprojected(&[x]).expect("x step");
+    let only_y = run_unprojected(&[y]).expect("y step");
+    let both = run_unprojected(&[x, y]).expect("both step");
     let i = index(16, 16, 16);
     assert!((both.velocity[i][0] - only_x.velocity[i][0]).abs() < 1.0e-4);
     assert!((both.velocity[i][1] - only_y.velocity[i][1]).abs() < 1.0e-4);

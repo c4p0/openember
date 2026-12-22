@@ -6,6 +6,15 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ### Fixed
 
+- **The pressure solve removes the divergence it should.** The coarse levels got
+  a quarter of the source, with the wrong sign on the part already solved, and
+  put the open top in the wrong place. In a 32³ test Normal left 84% of the
+  divergence and now leaves 23%; High went from 76% to 14%. **Every scene looks
+  different:** smoke rolls more, plumes rise a little slower and settling smoke
+  is no longer lost at the floor. The side walls are closed, so a wind that is
+  the same everywhere now moves the gas much less.
+- **The CPU solver follows the projection preset.** It used the same sweeps for
+  Normal and High, and at 1 or 2 iterations it lost its coarse correction.
 - **The Draft projection did nothing on the GPU.** One sweep a level left the
   pressure in a buffer nothing read, so the flow kept all of its divergence.
 - **EXR files open in other programs.** Each scanline chunk now has its packed
@@ -51,8 +60,9 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 - **Faster GPU solver.** A substep does the same work in fewer passes and
   without copying fields back. On an RTX 5070 a 1280 x 720 frame at 128³ and 6
-  substeps went from 13.4 to 7.2 ms, which meets the 8 ms gate, and a 256³
-  adaptive step from 91 to 53 ms. The fields are the same within rounding.
+  substeps went from 13.4 to 7.2 ms, and a 256³ adaptive step from 91 to 53 ms.
+  With the corrected pressure solve the 128³ frame takes 10.9 ms, over the 8 ms
+  gate: the solver costs the same, and there is more smoke to draw. The fields are the same within rounding.
   ([#7](https://github.com/opencodepers/openember/issues/7))
 
 ### Added

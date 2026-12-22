@@ -353,13 +353,14 @@ fn mass_changes_only_through_emitter_and_open_top() {
         "emitter mass was not kept: {injected} -> {after}"
     );
 
-    // Upward flow leaves only through the open top.
+    // Hot gas rises and leaves only through the open top.
     let mut solver = CpuSolver::new(grid).expect("solver builds");
     let mut volume = make_volume(&grid);
-    seed_block(&mut volume, &grid, 4..12, 4..12, 4..12, 1.0, 0.0);
-    for velocity in &mut volume.velocity {
-        velocity[1] = 0.5;
-    }
+    seed_block(&mut volume, &grid, 4..12, 4..12, 4..12, 1.0, 1.0);
+    let params = SimParams {
+        buoyancy: 2.0,
+        ..params
+    };
     let before = total(&volume.density);
     for _ in 0..100 {
         solver.step(&mut volume, &params).expect("step succeeds");

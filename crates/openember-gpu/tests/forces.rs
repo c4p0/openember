@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{has_gpu, index, run, wind};
+use common::{has_gpu, index, run, run_unprojected, wind};
 use openember_gpu::ForceSpec;
 
 #[test]
@@ -13,7 +13,7 @@ fn wind_adds_strength_times_dt_on_one_channel() {
     if !has_gpu() {
         return;
     }
-    let volume = run(&[wind([1.0, 0.0, 0.0], 4.0, 4)]).expect("wind step");
+    let volume = run_unprojected(&[wind([1.0, 0.0, 0.0], 4.0, 4)]).expect("wind step");
     let i = index(16, 16, 16);
     let expected = 4.0 / 60.0;
     assert!(
@@ -21,7 +21,6 @@ fn wind_adds_strength_times_dt_on_one_channel() {
         "vx {} is not {expected}",
         volume.velocity[i][0]
     );
-    // The pressure solve leaves a few 1e-8 behind on the other channels.
     assert!(
         volume.velocity[i][1].abs() < 1.0e-5,
         "vy {}",
@@ -107,7 +106,7 @@ fn wind_adds_strength_times_dt() {
         axis: [0.0, 1.0, 0.0, 0.0],
         ..ForceSpec::default()
     };
-    let volume = run(&[force]).expect("wind step");
+    let volume = run_unprojected(&[force]).expect("wind step");
     let i = index(16, 16, 16);
     assert!(
         (volume.velocity[i][1] - 3.0 / 60.0).abs() < 2.0e-3,

@@ -72,20 +72,6 @@ impl Dims {
     pub(crate) fn cells(&self) -> usize {
         self.nx * self.ny * self.nz
     }
-
-    /// Half-resolution grid used by the coarse pressure solve.
-    pub(crate) fn coarse(&self) -> Self {
-        let nx = self.nx.div_ceil(2).max(1);
-        let ny = self.ny.div_ceil(2).max(1);
-        let nz = self.nz.div_ceil(2).max(1);
-        Self {
-            nx,
-            ny,
-            nz,
-            sy: nx,
-            sz: nx * ny,
-        }
-    }
 }
 
 /// Reusable work space. Every vector has one entry per grid cell.

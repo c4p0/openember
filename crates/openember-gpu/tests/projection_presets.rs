@@ -1,7 +1,4 @@
 //! Every projection preset has to remove divergence from the flow.
-//!
-//! The limit is loose: it catches a solve whose result is dropped, which left
-//! all of the divergence with one sweep a level.
 
 use openember_core::{CpuSolver, Grid, ProjectionPreset, SimParams, Solver, Volume};
 use openember_gpu::{GpuSolver, headless};
@@ -70,17 +67,16 @@ fn divergence(volume: &Volume) -> f32 {
 #[test]
 fn every_preset_removes_divergence_on_the_cpu() {
     let start = divergence(&burst());
-    for iterations in ProjectionPreset::ALL.map(ProjectionPreset::iterations) {
+    // Draft, Normal and High leave 0.38, 0.23 and 0.14.
+    let limits = [0.45, 0.3, 0.2];
+    for (preset, limit) in ProjectionPreset::ALL.into_iter().zip(limits) {
         let mut volume = burst();
-        let params = SimParams {
-            pressure_iterations: iterations,
-            ..params(ProjectionPreset::Normal)
-        };
+        let params = params(preset);
         let mut solver = CpuSolver::new(grid()).expect("solver");
         solver.step(&mut volume, &params).expect("step");
         let left = divergence(&volume) / start;
-        println!("cpu, {iterations} iterations: {left:.3} of the divergence is left");
-        assert!(left < 0.92, "{iterations} iterations leave {left}");
+        println!("cpu, {preset:?}: {left:.3} of the divergence is left");
+        assert!(left < limit, "{preset:?} leaves {left}");
     }
 }
 
@@ -91,8 +87,10 @@ fn every_preset_removes_divergence_on_the_gpu() {
     }
     let Ok(gpu) = headless() else { return };
     let start = divergence(&burst());
+    // Draft, Normal and High leave 0.38, 0.23 and 0.14.
+    let limits = [0.45, 0.3, 0.2];
     for fused in [false, true] {
-        for preset in ProjectionPreset::ALL {
+        for (preset, limit) in ProjectionPreset::ALL.into_iter().zip(limits) {
             let params = params(preset);
             let mut solver =
                 GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid()).expect("solver");
@@ -101,7 +99,7 @@ fn every_preset_removes_divergence_on_the_gpu() {
             solver.step(&mut volume, &params).expect("step");
             let left = divergence(&volume) / start;
             println!("gpu, fused {fused}, {preset:?}: {left:.3} of the divergence is left");
-            assert!(left < 0.92, "{preset:?} leaves {left}, fused {fused}");
+            assert!(left < limit, "{preset:?} leaves {left}, fused {fused}");
         }
     }
 }

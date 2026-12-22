@@ -63,9 +63,24 @@ pub fn seeded(volume: &Volume) -> Result<GpuSolver, String> {
 }
 
 pub fn run(forces: &[ForceSpec]) -> Result<Volume, String> {
+    run_with(&params(), forces)
+}
+
+/// The velocity as the forces leave it: a relaxation of zero keeps the pressure
+/// at zero. The side walls are closed, so the projection takes most of a push
+/// that is the same everywhere.
+pub fn run_unprojected(forces: &[ForceSpec]) -> Result<Volume, String> {
+    let params = SimParams {
+        projection_relax: 0.0,
+        ..params()
+    };
+    run_with(&params, forces)
+}
+
+fn run_with(params: &SimParams, forces: &[ForceSpec]) -> Result<Volume, String> {
     let mut solver = seeded(&empty())?;
     solver
-        .step_with_forces(&params(), forces)
+        .step_with_forces(params, forces)
         .map_err(|error| error.to_string())?;
     solver.read_volume().map_err(|error| error.to_string())
 }

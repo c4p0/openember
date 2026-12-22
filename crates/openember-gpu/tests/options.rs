@@ -1,7 +1,7 @@
 //! The solver options of 0.11.0, one test each.
 //!
 //! Every option is off by default: the run of the seeded 32³ box still gives
-//! the sums of every release since the slab helper was introduced. Each option
+//! the sums recorded when the pressure solve was corrected. Each option
 //! then runs on its own, and on a field cut into slabs, and the fields stay
 //! finite. The three projection presets each complete.
 
@@ -9,9 +9,9 @@ use openember_core::{Grid, ProjectionPreset, SimParams, Solver, Volume};
 use openember_gpu::{GpuSolver, headless};
 
 /// The density sum of the seeded run at 32³ over twelve steps.
-const BASE_DENSITY: f32 = 2392.1367;
+const BASE_DENSITY: f32 = 2302.98;
 /// The velocity sum of the same run.
-const BASE_VELOCITY: f32 = -44307.55;
+const BASE_VELOCITY: f32 = -12914.14;
 
 fn grid(size: u32) -> Grid {
     Grid {

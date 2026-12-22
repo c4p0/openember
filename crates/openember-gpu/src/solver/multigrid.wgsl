@@ -6,7 +6,8 @@ struct Grid {
     nx: u32,
     ny: u32,
     nz: u32,
-    pad: u32,
+    // Stencil diagonal of the top row; six on the fine level.
+    top: f32,
     // The level's slab: where it starts and how many planes it holds. A level
     // that fits in one buffer keeps 0 and the whole height, which is identity.
     slab_start: u32,
@@ -79,6 +80,15 @@ fn in_coarse_slab(z: u32) -> bool {
     return z >= coarse.slab_start && z < coarse.slab_start + depth;
 }
 
+// Weight of one fine residual in its coarse cell: the mean of eight, times four
+// for a cell twice as wide. Mirrors `RESTRICT_WEIGHT` in the CPU solver.
+const RESTRICT_WEIGHT: f32 = 0.5;
+
+// Stencil diagonal of a row of the fine level of the pair.
+fn diagonal(y: u32) -> f32 {
+    return select(u.top, 6.0, y + 1u < u.ny);
+}
+
 fn finite(value: f32) -> bool {
     return value == value && abs(value) < 3.402823e38;
 }
@@ -112,7 +122,7 @@ fn smooth_all(gid: vec3<u32>) {
             yp = a[i + u.nx];
         }
         let sum = a[xm] + a[xp] + a[ym] + yp + a[zm] + a[zp];
-        var value = (sum - b[i]) / 6.0;
+        var value = (sum - b[i]) / diagonal(gid.y);
         if (u.relax < 1.0) {
             let old = a[i];
             value = old + u.relax * (value - old);
@@ -126,7 +136,7 @@ fn smooth_all(gid: vec3<u32>) {
     }
     let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
         + a[level_address(zm)] + a[level_address(zp)];
-    var value = (sum - b[level_address(i)]) / 6.0;
+    var value = (sum - b[level_address(i)]) / diagonal(gid.y);
     if (u.relax < 1.0) {
         let old = a[level_address(i)];
         value = old + u.relax * (value - old);
@@ -139,44 +149,6 @@ fn jacobi_smooth(@builtin(global_invocation_id) gid: vec3<u32>) {
     smooth_all(gid);
 }
 
-fn smooth_color(color: u32, gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
-        return;
-    }
-    let start = (color ^ ((gid.y + gid.z) & 1u)) & 1u;
-    if (gid.x & 1u) != start {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let xm = select(i, i - 1u, gid.x > 0u);
-    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
-    let ym = select(i, i - u.nx, gid.y > 0u);
-    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
-    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
-    var yp = 0.0;
-    if (gid.y + 1u < u.ny) {
-        yp = a[level_address(i + u.nx)];
-    }
-    let sum = a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
-        + a[level_address(zm)] + a[level_address(zp)];
-    var value = (sum - b[level_address(i)]) / 6.0;
-    if (u.relax < 1.0) {
-        let old = a[level_address(i)];
-        value = old + u.relax * (value - old);
-    }
-    c[level_address(i)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn smooth_red(@builtin(global_invocation_id) gid: vec3<u32>) {
-    smooth_color(0u, gid);
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn smooth_black(@builtin(global_invocation_id) gid: vec3<u32>) {
-    smooth_color(1u, gid);
-}
-
 @compute @workgroup_size(8, 8, 2)
 fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
     let range = coarse_range();
@@ -186,7 +158,6 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let ci = gid.x + coarse.nx * (gid.y + coarse.ny * gid.z);
     var sum = 0.0;
-    var count = 0.0;
     for (var dz = 0u; dz < 2u; dz += 1u) {
         let z = gid.z * 2u + dz;
         if (z >= u.nz) { continue; }
@@ -206,15 +177,16 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 let zm = select(i, i - u.nx * u.ny, z > 0u);
                 let zp = select(i, i + u.nx * u.ny, z + 1u < u.nz);
-                let applied = 6.0 * a[level_address(i)]
+                let applied = diagonal(y) * a[level_address(i)]
                     - (a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
                         + a[level_address(zm)] + a[level_address(zp)]);
-                sum += b[level_address(i)] - applied;
-                count += 1.0;
+                // Jacobi solves `neighbours - 6 p = rhs`, and `applied` is that
+                // left side negated.
+                sum += b[level_address(i)] + applied;
             }
         }
     }
-    let value = sum / count;
+    let value = RESTRICT_WEIGHT * sum;
     c[coarse_address(ci)] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
@@ -240,14 +212,17 @@ fn prolonged(gid: vec3<u32>) -> vec2<f32> {
     let x1 = u32(wx.y);
     let y0 = u32(wy.x);
     let y1 = u32(wy.y);
+    // Over the last coarse row the pressure runs through zero at the open top,
+    // as the stencil there does.
+    let ty = select(wy.z, wy.z * (6.0 - coarse.top), y0 == y1 && gid.y > 0u);
     let z0 = u32(wz.x);
     let z1 = u32(wz.y);
     let c00 = sample(x0, y0, z0) * (1.0 - wx.z) + sample(x1, y0, z0) * wx.z;
     let c10 = sample(x0, y1, z0) * (1.0 - wx.z) + sample(x1, y1, z0) * wx.z;
     let c01 = sample(x0, y0, z1) * (1.0 - wx.z) + sample(x1, y0, z1) * wx.z;
     let c11 = sample(x0, y1, z1) * (1.0 - wx.z) + sample(x1, y1, z1) * wx.z;
-    let c0 = c00 * (1.0 - wy.z) + c10 * wy.z;
-    let c1 = c01 * (1.0 - wy.z) + c11 * wy.z;
+    let c0 = c00 * (1.0 - wy.z) + c10 * ty;
+    let c1 = c01 * (1.0 - wy.z) + c11 * ty;
     return vec2<f32>(c0 * (1.0 - wz.z), c1 * wz.z);
 }
 
@@ -272,29 +247,27 @@ fn smooth_from_zero(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    var value = (0.0 - b[i]) / 6.0;
+    var value = (0.0 - b[i]) / diagonal(gid.y);
     if (u.relax < 1.0) {
         value = u.relax * value;
     }
     c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }
 
-// `restrict_residual` from zero pressure: the mean of the right-hand side.
+// `restrict_residual` from zero pressure: the weighted right-hand side.
 @compute @workgroup_size(8, 8, 2)
 fn restrict_source(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= coarse.nx || gid.y >= coarse.ny || gid.z >= coarse.nz) {
         return;
     }
     var sum = 0.0;
-    var count = 0.0;
     for (var corner = 0u; corner < 8u; corner += 1u) {
         let at = gid * 2u + vec3<u32>(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
         if (at.x < u.nx && at.y < u.ny && at.z < u.nz) {
             sum += b[at.x + u.nx * (at.y + u.ny * at.z)];
-            count += 1.0;
         }
     }
-    let value = sum / count;
+    let value = RESTRICT_WEIGHT * sum;
     c[gid.x + coarse.nx * (gid.y + coarse.ny * gid.z)] =
         select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
 }

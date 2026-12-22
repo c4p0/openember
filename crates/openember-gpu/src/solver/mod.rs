@@ -102,7 +102,8 @@ struct GridUniform {
     nx: u32,
     ny: u32,
     nz: u32,
-    _pad: u32,
+    /// Stencil diagonal of the top row; six on the fine level.
+    top: f32,
     /// Where the level's slab starts, and how many planes it holds. A level
     /// that fits in one buffer keeps 0 and the whole height.
     slab_start: u32,
@@ -213,6 +214,8 @@ pub struct GpuSolver {
     cells: u32,
     uniform: wgpu::Buffer,
     level_dims: Vec<[u32; 3]>,
+    /// Stencil diagonal of the top row of each level.
+    level_tops: Vec<f32>,
     density_texture: wgpu::Texture,
     temperature_texture: wgpu::Texture,
     fuel_texture: wgpu::Texture,
@@ -401,22 +404,12 @@ impl GpuSolver {
                 count: None,
             }],
         });
-        let mut level_dims = vec![grid.size];
-        loop {
-            let current = *level_dims.last().expect("level");
-            if current.iter().all(|&n| n <= 4) {
-                break;
-            }
-            let next = [
-                current[0].div_ceil(2).max(1),
-                current[1].div_ceil(2).max(1),
-                current[2].div_ceil(2).max(1),
-            ];
-            if next == current {
-                break;
-            }
-            level_dims.push(next);
-        }
+        let pressure_grids = openember_core::pressure_grids(grid.size);
+        let level_dims: Vec<[u32; 3]> = pressure_grids.iter().map(|level| level.size).collect();
+        let level_tops = pressure_grids
+            .iter()
+            .map(|level| level.top_diagonal)
+            .collect::<Vec<_>>();
         let multigrid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("multigrid uniform layout"),
             entries: &[
@@ -973,7 +966,7 @@ impl GpuSolver {
         let mut smooth_runs = Vec::with_capacity(buffers.levels.len());
         let mut smooth_uniforms = Vec::with_capacity(buffers.levels.len());
         let mut smooth_groups = Vec::with_capacity(buffers.levels.len());
-        for (level, dims) in buffers.levels.iter().zip(&level_dims) {
+        for ((level, dims), &top) in buffers.levels.iter().zip(&level_dims).zip(&level_tops) {
             let level_cells = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]);
             let runs = slab_pass::plane_runs(&level.pressure[0].slabs(), *dims, level_cells);
             let mut uniforms = Vec::with_capacity(runs.len());
@@ -992,7 +985,7 @@ impl GpuSolver {
                         nx: dims[0],
                         ny: dims[1],
                         nz: dims[2],
-                        _pad: 0,
+                        top,
                         slab_start: run.z_start,
                         slab_depth: run.depth,
                         _pad2: 0,
@@ -1113,6 +1106,7 @@ impl GpuSolver {
             cells: cells_u32,
             uniform,
             level_dims,
+            level_tops,
             density_texture,
             temperature_texture,
             fuel_texture,
@@ -2479,9 +2473,10 @@ impl GpuSolver {
             self.queue
                 .write_buffer(buffer, 0, bytemuck::bytes_of(&slab));
         }
-        for ((dims, runs), buffers) in self
+        for (((dims, &top), runs), buffers) in self
             .level_dims
             .iter()
+            .zip(&self.level_tops)
             .zip(&self.smooth_runs)
             .zip(&self.smooth_uniforms)
         {
@@ -2493,7 +2488,7 @@ impl GpuSolver {
                         nx: dims[0],
                         ny: dims[1],
                         nz: dims[2],
-                        _pad: 0,
+                        top,
                         slab_start: run.z_start,
                         slab_depth: run.depth,
                         _pad2: 0,

@@ -2,7 +2,10 @@
 
 ## The 8 ms hardware gate
 
-**Status: MET on an RTX 5070, 7.14 to 7.19 ms.** Other cards are not measured.
+**Status: OPEN. An RTX 5070 takes 10.80 to 10.89 ms.** The fused substep met it at
+7.14 to 7.19 ms, until the pressure solve was corrected. The solver still takes
+5.9 ms; the render went from 1.5 to 4.9 ms, because the scene now keeps its smoke
+and there is more of it to march. Other cards are not measured.
 
 The target is one 1280 x 720 frame in 8 ms or less on a hardware GPU, at
 **128³ cells and 6 substeps**. `benchmark --frame` times it: one solver step on
@@ -13,19 +16,39 @@ with a wait for the GPU after each.
 openember-cli benchmark --frame 1280x720 --res 128 --substeps 6 --steps 300 --json
 ```
 
-RTX 5070, v0.28.0 source build, Linux, driver 620.70.10, Vulkan. "Before" is
-the same tree without the fused substep below. Three runs each, before and after
-in turn; mean milliseconds a frame, lowest to highest run:
+RTX 5070, v0.28.0 source build, Linux, driver 620.70.10, Vulkan. Three runs
+each; mean milliseconds a frame, lowest to highest run. "Slab path" is the tree
+before the fused substep, "fused" with it, and "now" also has the corrected
+pressure solve below:
 
-| Grid and substeps | Frames | Before | After | Solver after | Render after | Target |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| 128³, 6 fixed | 300 | 13.41-13.46 | 7.14-7.19 | 5.65-5.66 | 1.49-1.52 | 8 ms: met |
-| 256³, 1 fixed | 100 | 15.58-15.70 | 10.64-10.71 | 8.54-8.59 | 2.10-2.13 | 33.3 ms (30 fps): met |
-| 256³, adaptive (8) | 30 | 93.45-94.10 | 55.38-55.44 | 52.72-52.75 | 2.66-2.69 | 33.3 ms (30 fps): not met |
+| Grid and substeps | Frames | Slab path | Fused | Now | Solver now | Render now | Target |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 128³, 6 fixed | 300 | 13.41-13.46 | 7.14-7.19 | 10.80-10.89 | 5.89-5.93 | 4.91-4.96 | 8 ms: not met |
+| 256³, 1 fixed | 100 | 15.58-15.70 | 10.64-10.71 | 10.79-10.81 | 8.60-8.62 | 2.19-2.21 | 33.3 ms (30 fps): met |
+| 256³, adaptive (8) | 30 | 93.45-94.10 | 55.38-55.44 | 49.89-49.93 | 47.67-47.72 | 2.22-2.23 | 33.3 ms (30 fps): not met |
 
-- These are means. The slowest single frames at 128³ were 9.0 to 9.4 ms.
+- These are means. The slowest single frames at 128³ now take 15.2 to 15.6 ms.
+- The render cost follows the smoke in the scene: the same 128³ run takes 7.6 to
+  7.8 ms a frame over its first 60 frames.
 - The window, its interface and the wait for the screen are not in the numbers.
 - The desktop used the same card during the runs.
+
+### The corrected pressure solve
+
+The multigrid solve removed little divergence, for three reasons: a coarse level
+got a quarter of the source its wider cells need, the residual had the wrong
+sign on the part already solved, and every coarse level put the open top further
+away than it is. `crates/openember-core/src/pressure_grid.rs` now gives both
+solvers the same levels, with the open top in its place.
+
+| Divergence left in a 32³ test | Before | Now |
+| --- | ---: | ---: |
+| Draft | 100% (0.28.0 dropped the result) | 38% |
+| Normal | 84% | 23% |
+| High | 76% | 14% |
+
+A unit test repeats the cycle on 18 grid shapes and four settings, and the
+pressure settles on all of them. The cost of a pass did not change.
 
 ### The fused substep
 
@@ -279,13 +302,15 @@ is the requested one, which the benchmark matrix uses.
 The reference is the same recursive V-cycle in `openember-core`, threaded and
 red-black, with Jacobi as the only smoother. Tolerance: 1e-3 absolute.
 
-- 32³, 40 steps: density 1.907e-6, temperature 5.126e-6, velocity 3.219e-5.
-- 32³ MacCormack, 12 steps: 2.384e-7, 4.768e-7, 2.771e-5.
-- 32³ fuel and combustion, 16 steps: 2.384e-7, 2.623e-6, 1.192e-6.
-- 64³, 16 steps: 4.172e-7, 9.537e-7, 2.083e-4.
-- 128³, 2 steps: 4.172e-7, 1.252e-6, 2.122e-5.
+- 32³, 40 steps: density 9.239e-7, temperature 2.503e-6, velocity 3.329e-5.
+- 32³ MacCormack, 12 steps: 3.576e-7, 1.073e-6, 2.643e-5.
+- 32³ fuel and combustion, 16 steps: 1.103e-6, 1.860e-5, 3.047e-6.
+- 64³, 16 steps: 1.073e-6, 2.861e-6, 1.085e-4.
+- 128³, 2 steps: 1.073e-6, 2.980e-6, 2.438e-5.
 
-The 64³ velocity difference is 2.1e-4, five times under the tolerance. No
+Measured on the RTX 5070.
+
+The 64³ velocity difference is 1.1e-4, nine times under the tolerance. No
 assertion was loosened.
 
 ## Stills
@@ -438,8 +463,8 @@ hardware GPU numbers.
 
 | Box | Software Vulkan check | Hardware target |
 | --- | --- | --- |
-| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Solver step measured on two cards: under 33.3 ms with one substep, 72-91 ms with the default adaptive substeps. Whole frame on an RTX 5070 with the fused substep: 10.6-10.7 ms with one substep, 55.4 ms adaptive |
-| Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Headless 1280 x 720 frame on an RTX 5070: 10.6-10.7 ms with one substep; the window is not measured |
+| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Solver step measured on two cards: under 33.3 ms with one substep, 72-91 ms with the default adaptive substeps. Whole frame on an RTX 5070 now: 10.8 ms with one substep, 49.9 ms adaptive |
+| Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Headless 1280 x 720 frame on an RTX 5070: 10.8 ms with one substep; the window is not measured |
 | 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; 108.7 bytes/cell puts 512³ at about 13.6 GB and 768³ at 45.9 GB, above this VM's 7 GB RAM | Pending 16 GB / 48 GB card with the memory |
 
 All three boxes are ticked in `docs/ROADMAP.md` as **software Vulkan verified;

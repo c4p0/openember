@@ -133,7 +133,7 @@ fn a_grid_steps_the_same_in_slabs_as_in_one_piece() {
 /// The sums the ping-pong solver gave on this box: the fields hold one copy
 /// now, and the numbers must not move.
 #[test]
-fn one_copy_of_the_fields_gives_the_sums_ping_pong_gave() {
+fn one_copy_of_the_fields_gives_the_recorded_sums() {
     if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
@@ -161,16 +161,16 @@ fn one_copy_of_the_fields_gives_the_sums_ping_pong_gave() {
     let (cut_density, cut_velocity) = sums(&many);
     println!("one copy: density {density} velocity {velocity}");
     println!("cut:      density {cut_density} velocity {cut_velocity}");
-    // The twelve-step sums the ping-pong solver recorded before 0.9.0, on this
-    // same seeded box and these same parameters.
-    let (ping_pong_density, ping_pong_velocity) = (2384.1301f32, -44626.453f32);
+    // The twelve-step sums of this same seeded box and these same parameters,
+    // recorded when the pressure solve was corrected.
+    let (recorded_density, recorded_velocity) = (2293.6605f32, -12985.8f32);
     assert!(
-        (density - ping_pong_density).abs() < 1.0e-2,
-        "the density sum moved from {ping_pong_density} to {density}"
+        (density - recorded_density).abs() < 1.0e-2,
+        "the density sum moved from {recorded_density} to {density}"
     );
     assert!(
-        (velocity - ping_pong_velocity).abs() < 1.0e-1,
-        "the velocity sum moved from {ping_pong_velocity} to {velocity}"
+        (velocity - recorded_velocity).abs() < 1.0e-1,
+        "the velocity sum moved from {recorded_velocity} to {velocity}"
     );
     assert_eq!(
         cut_density, density,

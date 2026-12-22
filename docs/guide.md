@@ -551,7 +551,7 @@ layout is in [docs/FORMATS.md](docs/FORMATS.md).
 
 Times are milliseconds per full step on **lavapipe**, a software Vulkan device.
 Do not read them as hardware results. The 8 ms hardware frame gate is
-**met** on an RTX 5070, at 7.1 to 7.2 ms. Hardware numbers, full table and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+**open**: an RTX 5070 takes 10.8 to 10.9 ms. Hardware numbers, full table and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 | Resolution | 1 substep | 4 substeps | 8 substeps |
 | --- | --- | --- | --- |
