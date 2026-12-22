@@ -102,6 +102,10 @@ struct Scratch {
     potential: Vec<[f32; 3]>,
 }
 
+/// Most substeps a step takes. A damaged file can ask for billions, and that is
+/// a run that never ends.
+pub const MAX_SUBSTEPS: u32 = 1024;
+
 /// The CPU Eulerian solver.
 ///
 /// Build one solver per grid and call [`Solver::step`] for each frame. The
@@ -222,7 +226,7 @@ impl CpuSolver {
         if !p.dt.is_finite() || p.dt <= 0.0 {
             return Err(SimError::InvalidParameter { field: "dt" });
         }
-        if p.substeps == 0 {
+        if p.substeps == 0 || p.substeps > MAX_SUBSTEPS {
             return Err(SimError::InvalidParameter { field: "substeps" });
         }
         if p.pressure_iterations == 0 {

@@ -57,3 +57,6 @@ unsafe_code = "warn"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+# Loops over the axes and channels of a vector read several arrays at one index,
+# and an iterator hides that. Clippy 1.99 reports them; older versions do not.
+needless_range_loop = "allow"

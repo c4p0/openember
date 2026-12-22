@@ -1762,7 +1762,7 @@ impl GpuSolver {
         if !p.dt.is_finite() || p.dt <= 0.0 {
             return Err(SimError::InvalidParameter { field: "dt" });
         }
-        if p.substeps == 0 {
+        if p.substeps == 0 || p.substeps > openember_core::MAX_SUBSTEPS {
             return Err(SimError::InvalidParameter { field: "substeps" });
         }
         if p.pressure_iterations == 0 {

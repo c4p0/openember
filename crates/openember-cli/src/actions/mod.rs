@@ -20,7 +20,7 @@ use openember_io::{ExportError, Scene};
 use serde_json::{Value, json};
 
 use crate::CliError;
-use crate::parse::Parsed;
+use crate::parse::{MAX_IMAGE_SIDE, Parsed};
 use crate::sim::Backend;
 
 pub use presets::preset_scene;
@@ -53,6 +53,17 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "preset apply" => presets::preset_apply(parsed),
         "benchmark" => bench::benchmark(parsed),
         other => Err(CliError::usage(format!("command {other} has no handler"))),
+    }
+}
+
+/// Checks the side of a square image from `--size`.
+fn check_side(size: u32) -> Result<(), CliError> {
+    if (1..=MAX_IMAGE_SIDE).contains(&size) {
+        Ok(())
+    } else {
+        Err(CliError::usage(format!(
+            "--size must be between 1 and {MAX_IMAGE_SIDE}"
+        )))
     }
 }
 

@@ -21,7 +21,7 @@ pub use commands::{
     ArgKind, ArgSpec, COMMANDS, CommandSpec, FlagSpec, MAX_VOXELS, PARAMETERS, ParamSpec, command,
     help_text,
 };
-pub use cpu::CpuSolver;
+pub use cpu::{CpuSolver, MAX_SUBSTEPS};
 pub use error::{IoError, SimError};
 pub use exporter::Exporter;
 pub use grid::Grid;

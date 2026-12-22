@@ -170,12 +170,16 @@ fn check(kind: ArgKind, value: &str, name: &str) -> Result<(), CliError> {
     }
 }
 
+/// Longest side of an image, in pixels.
+pub const MAX_IMAGE_SIDE: u32 = 16_384;
+
 /// Parses `WIDTHxHEIGHT`.
 pub fn parse_size(value: &str) -> Option<(u32, u32)> {
     let (width, height) = value.split_once('x')?;
     let width: u32 = width.parse().ok()?;
     let height: u32 = height.parse().ok()?;
-    (width > 0 && height > 0 && width <= 16_384 && height <= 16_384).then_some((width, height))
+    let sides = 1..=MAX_IMAGE_SIDE;
+    (sides.contains(&width) && sides.contains(&height)).then_some((width, height))
 }
 
 /// Parses an inclusive `START-END` frame range.

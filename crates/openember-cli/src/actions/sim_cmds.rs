@@ -22,9 +22,7 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     if frames == 0 {
         return Err(CliError::usage("--frames must be at least 1"));
     }
-    if size == 0 {
-        return Err(CliError::usage("--size must be at least 1"));
-    }
+    super::check_side(size)?;
     let out = PathBuf::from(parsed.flag("--out").unwrap_or("frames"));
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);
