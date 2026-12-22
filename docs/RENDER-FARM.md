@@ -6,8 +6,9 @@ fixed `1 / frame_rate` step, and writes one file per requested frame. It uses a
 headless GPU device when one exists and falls back to a CPU path when no
 adapter is found.
 
-The command is in `openember-cli` and is also forwarded by the app binary, so
-both forms below work after install:
+The command is in `openember-cli`. The app binary forwards every
+`openember-cli` command and prints the same help with `--help`, so both forms
+below work after install:
 
 ```sh
 openember render --project x.ember --frame 0..120 --out frames --format png
