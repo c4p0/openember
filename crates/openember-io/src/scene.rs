@@ -78,6 +78,9 @@ pub struct SceneSim {
     /// Sub-grid turbulence wavelength, in cells.
     #[serde(default = "default_subgrid_scale")]
     pub subgrid_scale: f32,
+    /// Opens the four side walls.
+    #[serde(default)]
+    pub open_sides: bool,
 }
 
 fn default_relax() -> f32 {
@@ -120,6 +123,7 @@ impl From<&SimParams> for SceneSim {
             projection_relax: params.projection_relax,
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
+            open_sides: params.open_sides,
         }
     }
 }
@@ -150,6 +154,7 @@ impl SceneSim {
             projection_relax: self.projection_relax,
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
+            open_sides: self.open_sides,
         }
     }
 }

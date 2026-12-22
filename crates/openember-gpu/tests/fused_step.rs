@@ -178,6 +178,13 @@ fn the_fused_step_gives_the_fields_of_the_slab_path() {
     // Three substeps leave the age in its scratch field unless it is put back.
     check("busy", gaps(&gpu, [32, 32, 32], &busy, 4));
     check("odd sides", gaps(&gpu, [29, 41, 22], &busy, 4));
+    let open = SimParams {
+        open_sides: true,
+        wind: [1.4, 0.0, -0.6],
+        ..busy
+    };
+    check("open sides", gaps(&gpu, [32, 32, 32], &open, 4));
+    check("open odd sides", gaps(&gpu, [29, 41, 22], &open, 4));
     let linear = SimParams {
         mac_cormack: false,
         projection_relax: 0.8,
@@ -199,6 +206,12 @@ fn the_fused_step_gives_the_fields_of_the_slab_path() {
         ..busy
     };
     check("no curl and no noise", gaps(&gpu, [32, 32, 32], &calm, 4));
+    // Without noise the slab path clamps the walls in a pass of its own.
+    let calm = SimParams {
+        open_sides: true,
+        ..calm
+    };
+    check("open and calm", gaps(&gpu, [32, 32, 32], &calm, 4));
 }
 
 /// Sides of 256 and more solve the coarse levels first.
@@ -209,6 +222,11 @@ fn the_fused_step_gives_the_same_fields_with_the_coarse_levels_first() {
         return;
     }
     check("256", gaps(&gpu, [256, 256, 256], &busy(), 1));
+    let open = SimParams {
+        open_sides: true,
+        ..busy()
+    };
+    check("256 open", gaps(&gpu, [256, 256, 256], &open, 1));
 }
 
 #[test]

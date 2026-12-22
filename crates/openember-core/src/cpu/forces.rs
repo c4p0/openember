@@ -16,7 +16,22 @@ fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
     (h & 0xffff) as f32 / 65535.0
 }
 
-/// Adds the temperature-driven upward force and the gravity vector.
+/// How fast the wind takes the gas along between open sides, per second.
+const WIND_PULL: f32 = 1.0;
+
+/// The change of a velocity between open sides: along the wind, towards its
+/// speed. The air outside carries its own weight, so gravity is in balance.
+fn open_side_push(velocity: [f32; 3], wind: [f32; 3], dt: f32) -> [f32; 3] {
+    let speed = (wind[0] * wind[0] + wind[1] * wind[1] + wind[2] * wind[2]).sqrt();
+    if speed <= 0.0 {
+        return [0.0; 3];
+    }
+    let along = (velocity[0] * wind[0] + velocity[1] * wind[1] + velocity[2] * wind[2]) / speed;
+    let gain = (speed - along) / speed * (WIND_PULL * dt).min(1.0);
+    wind.map(|axis| axis * gain)
+}
+
+/// Adds the temperature-driven upward force, the gravity vector and the wind.
 pub(crate) fn buoyancy_and_gravity(
     velocity: &mut [[f32; 3]],
     temperature: &[f32],
@@ -24,7 +39,7 @@ pub(crate) fn buoyancy_and_gravity(
     p: &SimParams,
     dt: f32,
 ) {
-    let gravity = [
+    let closed = [
         (p.gravity[0] + p.wind[0]) * dt,
         (p.gravity[1] + p.wind[1]) * dt,
         (p.gravity[2] + p.wind[2]) * dt,
@@ -39,6 +54,11 @@ pub(crate) fn buoyancy_and_gravity(
                 let ragged = hash01(x as u32 / 2, y as u32 / 2, z as u32 / 2, p.turbulence_seed);
                 let lift = p.buoyancy * (temperature[i] - p.ambient_temperature) * dt
                     + p.buoyancy * 0.18 * (ragged - 0.5) * heat.min(4.0) * dt;
+                let gravity = if p.open_sides {
+                    open_side_push(velocity[i], p.wind, dt)
+                } else {
+                    closed
+                };
                 velocity[i][0] += gravity[0];
                 velocity[i][1] += gravity[1] + lift;
                 velocity[i][2] += gravity[2];

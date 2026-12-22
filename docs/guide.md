@@ -466,6 +466,25 @@ no network calls and collects no data. `OPENEMBER_CPU=1` is optional.
   format. See [docs/FORMATS.md](FORMATS.md) and
   [docs/RENDER-FARM.md](RENDER-FARM.md).
 
+## Wind and open sides
+
+The box has a floor, an open top and four side walls. The walls are closed by
+default: a wind that blows the same everywhere pushes the gas against them and
+moves it very little. Turn on **Open sides** (Advection in the panel, or the
+Domain tab of the Simulation node) to let air through:
+
+```sh
+openember-cli set scene.json open_sides=true wind=1.5,0,0
+```
+
+- `wind` is then the speed of the air outside, in metres per second. The gas
+  inside is drawn towards it, about 63% of the way in the first second. With
+  closed sides the same three numbers are a constant push instead.
+- Air that comes in is clean and has the ambient temperature. Smoke that reaches
+  a side leaves the box.
+- `gravity` has no effect with open sides, because the air outside weighs the
+  same. Hot gas still rises through `buoyancy`.
+
 ## Resolution and quality
 
 The Simulation node owns two numbers: the cells on the longest axis and the

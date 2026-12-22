@@ -2,7 +2,7 @@ use egui::{RawInput, Rect, pos2, vec2};
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_ui::{UiState, show};
 
-const FIELDS: [&str; 39] = [
+const FIELDS: [&str; 40] = [
     "dt",
     "substeps",
     "buoyancy",
@@ -24,6 +24,7 @@ const FIELDS: [&str; 39] = [
     "projection_relax",
     "subgrid_strength",
     "subgrid_scale",
+    "open_sides",
     // Render settings, the EmberGen parity rows.
     "tone_map",
     "gamma",
@@ -227,6 +228,7 @@ fn buoyancy_change_alters_density_within_one_step() {
         projection_relax: 1.0,
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
+        open_sides: false,
     };
     for _ in 0..10 {
         unchanged_solver

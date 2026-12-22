@@ -41,7 +41,7 @@ fn advect_velocity_forces(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ragged = hash01(gid.x / 2u, gid.y / 2u, gid.z / 2u, u.seed);
     let lift = u.buoyancy * (temp_ro[i] - u.ambient) * u.dt
         + u.buoyancy * 0.18 * (ragged - 0.5) * min(heat, 4.0) * u.dt;
-    let gravity = (u.gravity + vec3<f32>(u.wind_x, u.wind_y, u.wind_z)) * u.dt;
+    let gravity = uniform_push(result);
     vx_dst[i] = result.x + gravity.x;
     vy_dst[i] = result.y + (gravity.y + lift);
     vz_dst[i] = result.z + gravity.z;

@@ -12,7 +12,7 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
   divergence and now leaves 23%; High went from 76% to 14%. **Every scene looks
   different:** smoke rolls more, plumes rise a little slower and settling smoke
   is no longer lost at the floor. The side walls are closed, so a wind that is
-  the same everywhere now moves the gas much less.
+  the same everywhere now moves the gas much less; turn on `open_sides` for one.
 - **The CPU solver follows the projection preset.** It used the same sweeps for
   Normal and High, and at 1 or 2 iterations it lost its coarse correction.
 - **The Draft projection did nothing on the GPU.** One sweep a level left the
@@ -67,6 +67,11 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ### Added
 
+- **Open side walls.** `open_sides` (Open sides in the app, `set <scene>
+  open_sides=true` in the CLI) lets air move in and out of the four side walls.
+  The air outside is clean, has the ambient temperature and moves at `wind`, so
+  the wind carries the smoke through the box and out. It is off by default, and
+  scenes without it give the same numbers within rounding.
 - **`render --transparent`** writes the volume with no sky or ground and with
   its coverage as alpha: premultiplied in EXR, straight in PNG. Job and sequence
   files take `"transparent": true`.

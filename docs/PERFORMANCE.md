@@ -2,7 +2,7 @@
 
 ## The 8 ms hardware gate
 
-**Status: OPEN. An RTX 5070 takes 10.80 to 10.89 ms.** The fused substep met it at
+**Status: OPEN. An RTX 5070 takes 10.77 to 10.84 ms.** The fused substep met it at
 7.14 to 7.19 ms, until the pressure solve was corrected. The solver still takes
 5.9 ms; the render went from 1.5 to 4.9 ms, because the scene now keeps its smoke
 and there is more of it to march. Other cards are not measured.
@@ -23,9 +23,9 @@ pressure solve below:
 
 | Grid and substeps | Frames | Slab path | Fused | Now | Solver now | Render now | Target |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 128³, 6 fixed | 300 | 13.41-13.46 | 7.14-7.19 | 10.80-10.89 | 5.89-5.93 | 4.91-4.96 | 8 ms: not met |
-| 256³, 1 fixed | 100 | 15.58-15.70 | 10.64-10.71 | 10.79-10.81 | 8.60-8.62 | 2.19-2.21 | 33.3 ms (30 fps): met |
-| 256³, adaptive (8) | 30 | 93.45-94.10 | 55.38-55.44 | 49.89-49.93 | 47.67-47.72 | 2.22-2.23 | 33.3 ms (30 fps): not met |
+| 128³, 6 fixed | 300 | 13.41-13.46 | 7.14-7.19 | 10.77-10.84 | 5.91-5.96 | 4.86-4.87 | 8 ms: not met |
+| 256³, 1 fixed | 100 | 15.58-15.70 | 10.64-10.71 | 10.82-10.87 | 8.69-8.70 | 2.14-2.17 | 33.3 ms (30 fps): met |
+| 256³, adaptive (8) | 30 | 93.45-94.10 | 55.38-55.44 | 50.62-50.72 | 48.39-48.50 | 2.20-2.23 | 33.3 ms (30 fps): not met |
 
 - These are means. The slowest single frames at 128³ now take 15.2 to 15.6 ms.
 - The render cost follows the smoke in the scene: the same 128³ run takes 7.6 to
@@ -463,7 +463,7 @@ hardware GPU numbers.
 
 | Box | Software Vulkan check | Hardware target |
 | --- | --- | --- |
-| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Solver step measured on two cards: under 33.3 ms with one substep, 72-91 ms with the default adaptive substeps. Whole frame on an RTX 5070 now: 10.8 ms with one substep, 49.9 ms adaptive |
+| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Solver step measured on two cards: under 33.3 ms with one substep, 72-91 ms with the default adaptive substeps. Whole frame on an RTX 5070 now: 10.8 ms with one substep, 50.7 ms adaptive |
 | Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Headless 1280 x 720 frame on an RTX 5070: 10.8 ms with one substep; the window is not measured |
 | 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; 108.7 bytes/cell puts 512³ at about 13.6 GB and 768³ at 45.9 GB, above this VM's 7 GB RAM | Pending 16 GB / 48 GB card with the memory |
 

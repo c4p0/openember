@@ -6,6 +6,10 @@
 //! the rows below keep their own distance to it. Without that, each coarse
 //! level solves a taller box than the one below it and the correction
 //! overshoots until the pressure grows without limit.
+//!
+//! Side walls are closed or open, and a scene can switch, so the level sizes do
+//! not depend on it. With open sides a coarse cell on or over the zero pressure
+//! plane stays in the grid and holds zero.
 
 /// Coarsest grid size; the levels stop at or below this on every axis.
 const COARSEST: u32 = 4;
@@ -19,6 +23,43 @@ pub struct PressureGrid {
     /// distance to the open top in cells of this level. Six on the fine grid,
     /// the same as every other row.
     pub top_diagonal: f32,
+    /// The x and z axes when the side walls are open.
+    pub open_x: OpenAxis,
+    /// See [`Self::open_x`].
+    pub open_z: OpenAxis,
+}
+
+/// One horizontal axis of a level between two open walls. The zero pressure
+/// planes are one fine cell outside the grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OpenAxis {
+    /// The last cell with a pressure of its own; one over the plane holds zero.
+    pub last: u32,
+    /// What the first cell adds to its stencil diagonal: one over its distance
+    /// to the plane, less the one that is there already.
+    pub low: f32,
+    /// The same for cell `last`.
+    pub high: f32,
+}
+
+impl OpenAxis {
+    fn new(fine: u32, cells: u32, width: f64) -> Self {
+        let distance = |cell: u32| {
+            let centre = width * f64::from(cell) + (width - 1.0) * 0.5;
+            (f64::from(fine) - centre) / width
+        };
+        let mut last = cells - 1;
+        if last > 0 && distance(last) <= 0.0 {
+            last -= 1;
+        }
+        // The low side mirrors a last cell that ends where the grid does.
+        let low = ((width - 1.0) * 0.5 + 1.0) / width;
+        Self {
+            last,
+            low: (1.0 / low - 1.0) as f32,
+            high: (1.0 / distance(last) - 1.0) as f32,
+        }
+    }
 }
 
 /// The levels for a grid, the fine one first.
@@ -26,6 +67,8 @@ pub fn pressure_grids(size: [u32; 3]) -> Vec<PressureGrid> {
     let mut grids = vec![PressureGrid {
         size,
         top_diagonal: 6.0,
+        open_x: OpenAxis::new(size[0], size[0], 1.0),
+        open_z: OpenAxis::new(size[2], size[2], 1.0),
     }];
     let mut current = size;
     let mut width = 1.0f64;
@@ -43,6 +86,8 @@ pub fn pressure_grids(size: [u32; 3]) -> Vec<PressureGrid> {
         grids.push(PressureGrid {
             size: current,
             top_diagonal: (5.0 + 1.0 / distance(current[1])) as f32,
+            open_x: OpenAxis::new(size[0], current[0], width),
+            open_z: OpenAxis::new(size[2], current[2], width),
         });
     }
     grids
@@ -58,6 +103,10 @@ mod tests {
             for grid in pressure_grids([side; 3]) {
                 let top = 1.0 / (grid.top_diagonal - 5.0);
                 assert!(top > 0.0 && top <= 1.0, "{side}: {grid:?}");
+                for axis in [grid.open_x, grid.open_z] {
+                    assert!(axis.low >= 0.0 && axis.high >= 0.0, "{side}: {grid:?}");
+                    assert!(axis.high.is_finite(), "{side}: {grid:?}");
+                }
             }
         }
     }

@@ -624,7 +624,7 @@ pub const PARAMETERS: &[ParamSpec] = &[
         name: "wind",
         kind: "[f32; 3]",
         default: "0,0,0",
-        help: "Constant wind in metres per second.",
+        help: "Air speed with open sides; a constant push with closed ones.",
     },
     ParamSpec {
         name: "ignition_temperature",
@@ -655,6 +655,12 @@ pub const PARAMETERS: &[ParamSpec] = &[
         kind: "bool",
         default: "false",
         help: "Second-order advection correction.",
+    },
+    ParamSpec {
+        name: "open_sides",
+        kind: "bool",
+        default: "false",
+        help: "Open the four side walls; the air outside is clean and moves at wind.",
     },
     ParamSpec {
         name: "turbulence_seed",

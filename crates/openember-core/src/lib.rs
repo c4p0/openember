@@ -28,7 +28,7 @@ pub use exporter::Exporter;
 pub use grid::Grid;
 pub use multigrid::{GridPlan, GridRole, GridSpec, MAX_DIVISOR, MIN_AXIS};
 pub use params::SimParams;
-pub use pressure_grid::{PressureGrid, pressure_grids};
+pub use pressure_grid::{OpenAxis, PressureGrid, pressure_grids};
 pub use projection::{ProjectionPreset, level_sweeps};
 pub use solver::Solver;
 pub use volume::Volume;

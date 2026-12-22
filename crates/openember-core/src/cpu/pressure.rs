@@ -1,14 +1,15 @@
 //! Recursive multigrid pressure projection.
 //!
 //! Each level smooths with red-black Jacobi before and after the coarse
-//! correction, as often as [`level_sweeps`] says, restricts the residual, solves the next level recursively and prolongs the error back.
+//! correction, as often as [`level_sweeps`] says, restricts the residual, solves
+//! the next level recursively and prolongs the error back.
 //! Red-black passes touch one colour at a time, so a slab split is safe and
 //! deterministic: every cell writes only its own output.
 
 use std::sync::OnceLock;
 
 use super::Dims;
-use crate::pressure_grid::pressure_grids;
+use crate::pressure_grid::{OpenAxis, PressureGrid, pressure_grids};
 use crate::projection::level_sweeps;
 
 /// Largest divergence, in grid units, that the solver accepts.
@@ -31,8 +32,96 @@ pub(crate) struct PressureLevel {
     pub(crate) next: Vec<f32>,
     /// Restricted right-hand side (unused at level 0).
     pub(crate) rhs: Vec<f32>,
-    /// Stencil diagonal of the top row, six on the fine level.
-    top: f32,
+    /// Where the walls of this level are.
+    walls: Walls,
+}
+
+/// The walls of one level: closed or open sides, and the open top.
+#[derive(Clone, Copy)]
+struct Walls {
+    grid: PressureGrid,
+    open: bool,
+}
+
+impl Walls {
+    /// False for a cell on or over an open side, which holds zero pressure.
+    #[inline(always)]
+    fn live(&self, x: usize, z: usize) -> bool {
+        !self.open || (x as u32 <= self.grid.open_x.last && z as u32 <= self.grid.open_z.last)
+    }
+
+    /// The stencil diagonal of a cell.
+    #[inline(always)]
+    fn diagonal(&self, x: usize, y: usize, z: usize, d: &Dims) -> f32 {
+        let base = if y + 1 < d.ny {
+            6.0
+        } else {
+            self.grid.top_diagonal
+        };
+        if !self.open {
+            return base;
+        }
+        let side = |axis: OpenAxis, at: usize| {
+            let low = if at == 0 { axis.low } else { 0.0 };
+            let high = if at as u32 == axis.last {
+                axis.high
+            } else {
+                0.0
+            };
+            low + high
+        };
+        base + side(self.grid.open_x, x) + side(self.grid.open_z, z)
+    }
+
+    /// The sum of the six neighbours. A closed wall repeats the cell, and an
+    /// open one holds zero.
+    #[inline(always)]
+    fn neighbours(&self, pressure: &[f32], x: usize, y: usize, z: usize, d: &Dims) -> f32 {
+        let i = d.index(x, y, z);
+        let wall = if self.open { 0.0 } else { pressure[i] };
+        let xm = if x > 0 { pressure[i - 1] } else { wall };
+        let xp = if x + 1 < d.nx { pressure[i + 1] } else { wall };
+        let ym = if y > 0 {
+            pressure[i - d.sy]
+        } else {
+            pressure[i]
+        };
+        let yp = if y + 1 < d.ny {
+            pressure[i + d.sy]
+        } else {
+            0.0
+        };
+        let zm = if z > 0 { pressure[i - d.sz] } else { wall };
+        let zp = if z + 1 < d.nz {
+            pressure[i + d.sz]
+        } else {
+            wall
+        };
+        xm + xp + ym + yp + zm + zp
+    }
+
+    /// The two coarse cells a fine position lies between, and their weights.
+    /// Past an open side the pressure runs through zero at the plane.
+    #[inline(always)]
+    fn weights(&self, position: usize, count: usize, axis: OpenAxis) -> (usize, usize, f32, f32) {
+        let g = position as f32 * 0.5 - 0.25;
+        let low = g.floor();
+        let t = g - low;
+        let last = if self.open {
+            axis.last as usize
+        } else {
+            count - 1
+        };
+        let high = ((low + 1.0) as usize).min(last);
+        let (mut near, mut far) = (1.0 - t, t);
+        if self.open && low < 0.0 {
+            near *= -axis.low;
+        }
+        if self.open && low as usize == last && low >= 0.0 {
+            far *= -axis.high;
+        }
+        ((low.max(0.0) as usize).min(last), high, near, far)
+    }
 }
 
 impl PressureLevel {
@@ -49,7 +138,10 @@ impl PressureLevel {
                     pressure: vec![0.0; cells],
                     next: vec![0.0; cells],
                     rhs: vec![0.0; cells],
-                    top: grid.top_diagonal,
+                    walls: Walls {
+                        grid: *grid,
+                        open: false,
+                    },
                 }
             })
             .collect()
@@ -60,9 +152,8 @@ impl PressureLevel {
 ///
 /// Grid units are used inside the solve: `k` is `dt / cell_size`, so the
 /// velocity becomes a displacement of cells per substep. Solid walls use a
-/// zero normal velocity and a zero normal pressure gradient. The top uses a
-/// zero pressure and an open outflow.
-/// Makes `velocity` divergence free, with a relaxation per Jacobi sweep.
+/// zero normal velocity and a zero normal pressure gradient. The top, and the
+/// sides when they are open, use a zero pressure.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn project_with_relax(
     velocity: &mut [[f32; 3]],
@@ -72,13 +163,25 @@ pub(crate) fn project_with_relax(
     d: &Dims,
     iterations: u32,
     relax: f32,
+    open_sides: bool,
     k: f32,
 ) {
+    for level in levels.iter_mut() {
+        level.walls.open = open_sides;
+    }
+    let walls = levels[0].walls;
     let sweeps = level_sweeps(iterations, relax);
     compute_divergence(velocity, grid_velocity, divergence, d, k);
     levels[0].pressure.fill(0.0);
     vcycle(levels, 0, divergence, sweeps, relax);
-    subtract_gradient(velocity, grid_velocity, &levels[0].pressure, d, 1.0 / k);
+    subtract_gradient(
+        velocity,
+        grid_velocity,
+        &levels[0].pressure,
+        d,
+        walls,
+        1.0 / k,
+    );
 }
 
 fn vcycle(levels: &mut [PressureLevel], level: usize, divergence: &[f32], sweeps: u32, relax: f32) {
@@ -88,19 +191,19 @@ fn vcycle(levels: &mut [PressureLevel], level: usize, divergence: &[f32], sweeps
             dims,
             pressure,
             next,
-            top,
+            walls,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, *top, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, *walls, sweeps, relax);
     } else {
         let PressureLevel {
             dims,
             pressure,
             next,
             rhs,
-            top,
+            walls,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, *top, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, *walls, sweeps, relax);
     }
 
     if level < last {
@@ -114,7 +217,7 @@ fn vcycle(levels: &mut [PressureLevel], level: usize, divergence: &[f32], sweeps
                 &mut rest[0].rhs,
                 &fine.dims,
                 &rest[0].dims,
-                fine.top,
+                fine.walls,
             );
         }
         levels[level + 1].pressure.fill(0.0);
@@ -128,7 +231,8 @@ fn vcycle(levels: &mut [PressureLevel], level: usize, divergence: &[f32], sweeps
                 &coarse.pressure,
                 &fine.dims,
                 &coarse.dims,
-                coarse.top,
+                fine.walls,
+                coarse.walls,
             );
         }
     }
@@ -138,19 +242,19 @@ fn vcycle(levels: &mut [PressureLevel], level: usize, divergence: &[f32], sweeps
             dims,
             pressure,
             next,
-            top,
+            walls,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, *top, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, *walls, sweeps, relax);
     } else {
         let PressureLevel {
             dims,
             pressure,
             next,
             rhs,
-            top,
+            walls,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, *top, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, *walls, sweeps, relax);
     }
 }
 
@@ -160,15 +264,15 @@ fn smooth(
     next: &mut [f32],
     rhs: &[f32],
     d: Dims,
-    top: f32,
+    walls: Walls,
     sweeps: u32,
     relax: f32,
 ) {
     for sweep in 0..sweeps {
         if sweep.is_multiple_of(2) {
-            jacobi(pressure, next, rhs, &d, top, relax);
+            jacobi(pressure, next, rhs, &d, walls, relax);
         } else {
-            jacobi(next, pressure, rhs, &d, top, relax);
+            jacobi(next, pressure, rhs, &d, walls, relax);
         }
     }
     if !sweeps.is_multiple_of(2) {
@@ -228,7 +332,7 @@ fn compute_divergence(
 
 /// Red-black Jacobi: each colour writes only its own cells and reads the old
 /// pressure, so two colours fill the next buffer without a race.
-fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, top: f32, relax: f32) {
+fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, walls: Walls, relax: f32) {
     for color in 0..2u32 {
         parallel_rows(d, next, |z_start, out| {
             let rows = out.len() / d.sz;
@@ -238,36 +342,22 @@ fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, top: f32, r
                     let start = ((color as usize) ^ ((y + z) & 1)) & 1;
                     for x in (start..d.nx).step_by(2) {
                         let i = d.index(x, y, z);
-                        let xm = if x > 0 { i - 1 } else { i };
-                        let xp = if x + 1 < d.nx { i + 1 } else { i };
-                        let ym = if y > 0 { i - d.sy } else { i };
-                        let yp = if y + 1 < d.ny {
-                            pressure[i + d.sy]
-                        } else {
-                            0.0
-                        };
-                        let zm = if z > 0 { i - d.sz } else { i };
-                        let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                        let sum = pressure[xm]
-                            + pressure[xp]
-                            + pressure[ym]
-                            + yp
-                            + pressure[zm]
-                            + pressure[zp];
+                        let sum = walls.neighbours(pressure, x, y, z, d);
                         // A relaxation below one keeps the sweep from
                         // overshooting; one is the plain sweep, and the
                         // expression is unchanged then.
-                        let diagonal = if y + 1 < d.ny { 6.0 } else { top };
+                        let diagonal = walls.diagonal(x, y, z, d);
                         let mut value = (sum - rhs[i]) / diagonal;
                         if relax < 1.0 {
                             let old = pressure[i];
                             value = old + relax * (value - old);
                         }
-                        out[(z - z_start) * d.sz + y * d.sy + x] = if value.is_finite() {
-                            value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
-                        } else {
-                            0.0
-                        };
+                        out[(z - z_start) * d.sz + y * d.sy + x] =
+                            if value.is_finite() && walls.live(x, z) {
+                                value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
+                            } else {
+                                0.0
+                            };
                     }
                 }
             }
@@ -281,7 +371,7 @@ fn restrict_residual(
     coarse: &mut [f32],
     d: &Dims,
     c: &Dims,
-    top: f32,
+    walls: Walls,
 ) {
     parallel_rows(c, coarse, |z_start, out| {
         let rows = out.len() / c.sz;
@@ -302,28 +392,12 @@ fn restrict_residual(
                             }
                             for dx in 0..2 {
                                 let x = cx * 2 + dx;
-                                if x >= d.nx {
+                                if x >= d.nx || !walls.live(x, z) {
                                     continue;
                                 }
                                 let i = d.index(x, y, z);
-                                let xm = if x > 0 { i - 1 } else { i };
-                                let xp = if x + 1 < d.nx { i + 1 } else { i };
-                                let ym = if y > 0 { i - d.sy } else { i };
-                                let yp = if y + 1 < d.ny {
-                                    pressure[i + d.sy]
-                                } else {
-                                    0.0
-                                };
-                                let zm = if z > 0 { i - d.sz } else { i };
-                                let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                                let diagonal = if y + 1 < d.ny { 6.0 } else { top };
-                                let applied = diagonal * pressure[i]
-                                    - (pressure[xm]
-                                        + pressure[xp]
-                                        + pressure[ym]
-                                        + yp
-                                        + pressure[zm]
-                                        + pressure[zp]);
+                                let applied = walls.diagonal(x, y, z, d) * pressure[i]
+                                    - walls.neighbours(pressure, x, y, z, d);
                                 // Jacobi solves `neighbours - 6 p = rhs`, and
                                 // `applied` is that left side negated.
                                 sum += rhs[i] + applied;
@@ -337,42 +411,50 @@ fn restrict_residual(
     });
 }
 
-/// Adds the coarse pressure, interpolated. Over the last coarse row it runs
+/// Adds the coarse pressure, interpolated. Past the last coarse row it runs
 /// through zero at the open top, as the stencil there does.
-fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims, top: f32) {
+fn prolong_add(
+    pressure: &mut [f32],
+    coarse: &[f32],
+    d: &Dims,
+    c: &Dims,
+    fine: Walls,
+    walls: Walls,
+) {
+    let PressureGrid {
+        top_diagonal,
+        open_x,
+        open_z,
+        ..
+    } = walls.grid;
     parallel_rows(d, pressure, |z_start, out| {
         let rows = out.len() / d.sz;
-        let weights = |position: usize, count: usize| {
-            let g = position as f32 * 0.5 - 0.25;
-            let low = g.floor();
-            let high = low + 1.0;
-            let t = (g - low).clamp(0.0, 1.0);
-            let low = (low.max(0.0) as usize).min(count - 1);
-            let high = (high.max(0.0) as usize).min(count - 1);
-            (low, high, t)
-        };
         for local in 0..rows {
             let z = z_start + local;
+            let (z0, z1, z_near, z_far) = walls.weights(z, c.nz, open_z);
             for y in 0..d.ny {
+                let g = y as f32 * 0.5 - 0.25;
+                let ty = g - g.floor();
+                let y0 = (g.max(0.0) as usize).min(c.ny - 1);
+                let y1 = ((g.floor() + 1.0) as usize).min(c.ny - 1);
+                let ty_high = if y0 == y1 && y > 0 {
+                    ty * (6.0 - top_diagonal)
+                } else {
+                    ty
+                };
                 for x in 0..d.nx {
-                    let sample = |x: usize, y: usize, z: usize| {
-                        coarse[c.index(x.min(c.nx - 1), y.min(c.ny - 1), z.min(c.nz - 1))]
-                    };
-                    let (x0, x1, tx) = weights(x, c.nx);
-                    let (y0, y1, ty) = weights(y, c.ny);
-                    let ty_high = if y0 == y1 && y > 0 {
-                        ty * (6.0 - top)
-                    } else {
-                        ty
-                    };
-                    let (z0, z1, tz) = weights(z, c.nz);
-                    let c00 = sample(x0, y0, z0) * (1.0 - tx) + sample(x1, y0, z0) * tx;
-                    let c10 = sample(x0, y1, z0) * (1.0 - tx) + sample(x1, y1, z0) * tx;
-                    let c01 = sample(x0, y0, z1) * (1.0 - tx) + sample(x1, y0, z1) * tx;
-                    let c11 = sample(x0, y1, z1) * (1.0 - tx) + sample(x1, y1, z1) * tx;
+                    if !fine.live(x, z) {
+                        continue;
+                    }
+                    let sample = |x: usize, y: usize, z: usize| coarse[c.index(x, y, z)];
+                    let (x0, x1, x_near, x_far) = walls.weights(x, c.nx, open_x);
+                    let c00 = sample(x0, y0, z0) * x_near + sample(x1, y0, z0) * x_far;
+                    let c10 = sample(x0, y1, z0) * x_near + sample(x1, y1, z0) * x_far;
+                    let c01 = sample(x0, y0, z1) * x_near + sample(x1, y0, z1) * x_far;
+                    let c11 = sample(x0, y1, z1) * x_near + sample(x1, y1, z1) * x_far;
                     let c0 = c00 * (1.0 - ty) + c10 * ty_high;
                     let c1 = c01 * (1.0 - ty) + c11 * ty_high;
-                    out[(z - z_start) * d.sz + y * d.sy + x] += c0 * (1.0 - tz) + c1 * tz;
+                    out[(z - z_start) * d.sz + y * d.sy + x] += c0 * z_near + c1 * z_far;
                 }
             }
         }
@@ -384,6 +466,7 @@ fn subtract_gradient(
     w: &[[f32; 3]],
     pressure: &[f32],
     d: &Dims,
+    walls: Walls,
     inverse: f32,
 ) {
     parallel_rows(d, velocity, |z_start, out| {
@@ -393,22 +476,29 @@ fn subtract_gradient(
             for y in 0..d.ny {
                 for x in 0..d.nx {
                     let i = d.index(x, y, z);
-                    let xm = if x > 0 { i - 1 } else { i };
-                    let xp = if x + 1 < d.nx { i + 1 } else { i };
-                    let xd = if x > 0 && x + 1 < d.nx { 0.5 } else { 1.0 };
+                    // A closed wall takes the one-sided difference. An open one
+                    // holds zero a cell outside, so the difference is central.
+                    let side = |low: bool, high: bool, step: usize| {
+                        let wall = if walls.open { 0.0 } else { pressure[i] };
+                        let before = if low { pressure[i - step] } else { wall };
+                        let after = if high { pressure[i + step] } else { wall };
+                        let scale = if walls.open || (low && high) {
+                            0.5
+                        } else {
+                            1.0
+                        };
+                        (after - before) * scale
+                    };
                     let ym = if y > 0 { i - d.sy } else { i };
                     let (yp, yd) = if y + 1 == d.ny {
                         (0.0, 1.0)
                     } else {
                         (pressure[i + d.sy], if y > 0 { 0.5 } else { 1.0 })
                     };
-                    let zm = if z > 0 { i - d.sz } else { i };
-                    let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                    let zd = if z > 0 && z + 1 < d.nz { 0.5 } else { 1.0 };
                     let gradient = [
-                        (pressure[xp] - pressure[xm]) * xd,
+                        side(x > 0, x + 1 < d.nx, 1),
                         (yp - pressure[ym]) * yd,
-                        (pressure[zp] - pressure[zm]) * zd,
+                        side(z > 0, z + 1 < d.nz, d.sz),
                     ];
                     let corrected = [
                         (w[i][0] - gradient[0]) * inverse,
@@ -490,8 +580,12 @@ mod tests {
 
     /// What is left of `rhs`, a smooth field, after each of `cycles` V-cycles
     /// on the residual, relative to the start.
-    fn residuals(size: [u32; 3], sweeps: u32, relax: f32, cycles: usize) -> Vec<f32> {
+    fn residuals(size: [u32; 3], sweeps: u32, relax: f32, cycles: usize, open: bool) -> Vec<f32> {
         let mut levels = PressureLevel::build(Dims::from_size(size));
+        for level in &mut levels {
+            level.walls.open = open;
+        }
+        let walls = levels[0].walls;
         let d = levels[0].dims;
         let mut rhs: Vec<f32> = (0..d.cells())
             .map(|i| {
@@ -509,13 +603,7 @@ mod tests {
             rhs = (0..d.cells())
                 .map(|i| {
                     let (x, y, z) = (i % d.nx, i / d.sy % d.ny, i / d.sz);
-                    let xm = p[if x > 0 { i - 1 } else { i }];
-                    let xp = p[if x + 1 < d.nx { i + 1 } else { i }];
-                    let ym = p[if y > 0 { i - d.sy } else { i }];
-                    let yp = if y + 1 < d.ny { p[i + d.sy] } else { 0.0 };
-                    let zm = p[if z > 0 { i - d.sz } else { i }];
-                    let zp = p[if z + 1 < d.nz { i + d.sz } else { i }];
-                    rhs[i] - (xm + xp + ym + yp + zm + zp - 6.0 * p[i])
+                    rhs[i] - (walls.neighbours(p, x, y, z, &d) - walls.diagonal(x, y, z, &d) * p[i])
                 })
                 .collect();
             left.push(size_of(&rhs) / start);
@@ -535,10 +623,13 @@ mod tests {
         ];
         for size in cubes.into_iter().chain(boxes) {
             for (sweeps, relax) in [(1, 1.0), (2, 1.0), (4, 0.9), (2, 0.5)] {
-                let left = residuals(size, sweeps, relax, 12);
-                let case = format!("{size:?}, {sweeps} sweeps, relaxation {relax}: {left:?}");
-                assert!(left[0] < 1.0, "the first cycle adds divergence. {case}");
-                assert!(left[11] < left[0].max(1.0e-4), "it grows. {case}");
+                for open in [false, true] {
+                    let left = residuals(size, sweeps, relax, 12, open);
+                    let case =
+                        format!("{size:?}, {sweeps} sweeps, relax {relax}, open {open}: {left:?}");
+                    assert!(left[0] < 1.0, "the first cycle adds divergence. {case}");
+                    assert!(left[11] < left[0].max(1.0e-4), "it grows. {case}");
+                }
             }
         }
     }
@@ -546,8 +637,10 @@ mod tests {
     #[test]
     fn one_cycle_removes_most_of_a_smooth_divergence() {
         for (sweeps, relax, limit) in [(1, 1.0, 0.4), (2, 1.0, 0.25), (4, 0.9, 0.16)] {
-            let left = residuals([64; 3], sweeps, relax, 1)[0];
-            assert!(left < limit, "{sweeps} sweeps leave {left}");
+            for open in [false, true] {
+                let left = residuals([64; 3], sweeps, relax, 1, open)[0];
+                assert!(left < limit, "{sweeps} sweeps leave {left}, open {open}");
+            }
         }
     }
 }

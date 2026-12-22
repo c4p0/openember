@@ -101,6 +101,7 @@ fn parameter_schema(server: &Server) -> Value {
         "projection_relax": sim.projection_relax,
         "subgrid_strength": sim.subgrid_strength,
         "subgrid_scale": sim.subgrid_scale,
+        "open_sides": sim.open_sides,
         "exposure": render.exposure,
         "smoke_sigma": render.smoke_sigma,
         "emission": render.emission,

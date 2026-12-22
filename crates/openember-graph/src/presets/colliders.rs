@@ -38,6 +38,7 @@ fn jet_sim() -> SimulationParams {
         projection_relax: 1.0,
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
+        open_sides: false,
     }
 }
 

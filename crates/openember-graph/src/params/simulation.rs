@@ -64,6 +64,8 @@ pub struct SimulationParams {
     pub subgrid_strength: f32,
     /// Wavelength of the sub-grid turbulence, in cells.
     pub subgrid_scale: f32,
+    /// Opens the four side walls: the air outside is clean and moves at `wind`.
+    pub open_sides: bool,
 }
 
 impl Default for SimulationParams {
@@ -105,6 +107,7 @@ impl SimulationParams {
             projection_relax: params.projection_relax,
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
+            open_sides: params.open_sides,
         }
     }
 
@@ -149,6 +152,7 @@ impl SimulationParams {
             projection_relax: self.projection_relax,
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
+            open_sides: self.open_sides,
         }
     }
 
@@ -206,5 +210,25 @@ impl SimulationParams {
             self.vorticity_confinement,
             self.pressure_iterations
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_sides_reach_the_solver_and_older_projects_keep_them_closed() {
+        let node = SimulationParams {
+            open_sides: true,
+            ..SimulationParams::default()
+        };
+        assert!(node.to_sim_params().open_sides);
+        let back = SimulationParams::from_sim_params(&node.to_sim_params(), 64);
+        assert!(back.open_sides);
+        let mut value = serde_json::to_value(node).expect("value");
+        value.as_object_mut().expect("map").remove("open_sides");
+        let older: SimulationParams = serde_json::from_value(value).expect("older node");
+        assert!(!older.open_sides);
     }
 }

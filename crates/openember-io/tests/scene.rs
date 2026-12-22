@@ -15,6 +15,7 @@ fn scene_round_trip_keeps_every_field() {
         buoyancy: 3.25,
         turbulence_seed: 42,
         gravity: [0.1, -2.5, 0.3],
+        open_sides: true,
         ..SimParams::default()
     };
     let render = SceneRender {
@@ -48,6 +49,16 @@ fn unknown_fields_are_ignored() {
     let text = serde_json::to_string(&value).expect("text");
     let parsed = parse_scene(&text).expect("parse with an unknown field");
     assert_eq!(parsed.preset, "plume");
+}
+
+#[test]
+fn a_scene_from_before_open_sides_loads_with_closed_ones() {
+    let scene = Scene::new("plume", &SimParams::default(), SceneRender::default());
+    let mut value = serde_json::to_value(&scene).expect("value");
+    let sim = value["sim"].as_object_mut().expect("sim");
+    assert!(sim.remove("open_sides").is_some());
+    let parsed = parse_scene(&value.to_string()).expect("parse an older scene");
+    assert!(!parsed.sim.to_params().open_sides);
 }
 
 #[test]

@@ -38,7 +38,7 @@ pub use mask::MaskField;
 use std::sync::mpsc;
 
 use bytemuck::{Pod, Zeroable};
-use openember_core::{Grid, SimError, SimParams, Solver, Volume};
+use openember_core::{Grid, PressureGrid, SimError, SimParams, Solver, Volume};
 
 use crate::GpuError;
 
@@ -89,7 +89,8 @@ struct Uniforms {
     subgrid_strength: f32,
     /// Sub-grid turbulence wavelength, in cells.
     subgrid_scale: f32,
-    _pad5: f32,
+    /// One when the four side walls are open.
+    open_sides: u32,
     time: f32,
     wind_x: f32,
     wind_y: f32,
@@ -109,8 +110,41 @@ struct GridUniform {
     slab_start: u32,
     slab_depth: u32,
     _pad2: u32,
-    /// Projection relaxation, carried as bits so the struct stays 32 bytes.
+    /// Projection relaxation per sweep.
     relax: f32,
+    /// One when the side walls are open; the rest is [`openember_core::OpenAxis`].
+    open: u32,
+    last_x: u32,
+    last_z: u32,
+    low_x: f32,
+    high_x: f32,
+    low_z: f32,
+    high_z: f32,
+    _pad: u32,
+}
+
+impl GridUniform {
+    fn new(level: &PressureGrid, z_start: u32, depth: u32, relax: f32, open: bool) -> Self {
+        let [nx, ny, nz] = level.size;
+        Self {
+            nx,
+            ny,
+            nz,
+            top: level.top_diagonal,
+            slab_start: z_start,
+            slab_depth: depth,
+            _pad2: 0,
+            relax,
+            open: u32::from(open),
+            last_x: level.open_x.last,
+            last_z: level.open_z.last,
+            low_x: level.open_x.low,
+            high_x: level.open_x.high,
+            low_z: level.open_z.low,
+            high_z: level.open_z.high,
+            _pad: 0,
+        }
+    }
 }
 
 struct Scratch {
@@ -214,8 +248,8 @@ pub struct GpuSolver {
     cells: u32,
     uniform: wgpu::Buffer,
     level_dims: Vec<[u32; 3]>,
-    /// Stencil diagonal of the top row of each level.
-    level_tops: Vec<f32>,
+    /// The levels of the pressure solve, with where their walls are.
+    pressure_grids: Vec<PressureGrid>,
     density_texture: wgpu::Texture,
     temperature_texture: wgpu::Texture,
     fuel_texture: wgpu::Texture,
@@ -406,10 +440,6 @@ impl GpuSolver {
         });
         let pressure_grids = openember_core::pressure_grids(grid.size);
         let level_dims: Vec<[u32; 3]> = pressure_grids.iter().map(|level| level.size).collect();
-        let level_tops = pressure_grids
-            .iter()
-            .map(|level| level.top_diagonal)
-            .collect::<Vec<_>>();
         let multigrid_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("multigrid uniform layout"),
             entries: &[
@@ -966,7 +996,8 @@ impl GpuSolver {
         let mut smooth_runs = Vec::with_capacity(buffers.levels.len());
         let mut smooth_uniforms = Vec::with_capacity(buffers.levels.len());
         let mut smooth_groups = Vec::with_capacity(buffers.levels.len());
-        for ((level, dims), &top) in buffers.levels.iter().zip(&level_dims).zip(&level_tops) {
+        for (level, grid) in buffers.levels.iter().zip(&pressure_grids) {
+            let dims = &grid.size;
             let level_cells = u64::from(dims[0]) * u64::from(dims[1]) * u64::from(dims[2]);
             let runs = slab_pass::plane_runs(&level.pressure[0].slabs(), *dims, level_cells);
             let mut uniforms = Vec::with_capacity(runs.len());
@@ -981,16 +1012,7 @@ impl GpuSolver {
                 queue.write_buffer(
                     &buffer,
                     0,
-                    bytemuck::bytes_of(&GridUniform {
-                        nx: dims[0],
-                        ny: dims[1],
-                        nz: dims[2],
-                        top,
-                        slab_start: run.z_start,
-                        slab_depth: run.depth,
-                        _pad2: 0,
-                        relax: 1.0,
-                    }),
+                    bytemuck::bytes_of(&GridUniform::new(grid, run.z_start, run.depth, 1.0, false)),
                 );
                 groups.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("jacobi slab uniform group"),
@@ -1106,7 +1128,7 @@ impl GpuSolver {
             cells: cells_u32,
             uniform,
             level_dims,
-            level_tops,
+            pressure_grids,
             density_texture,
             temperature_texture,
             fuel_texture,
@@ -2458,7 +2480,7 @@ impl GpuSolver {
             relax: p.projection_relax,
             subgrid_strength: p.subgrid_strength,
             subgrid_scale: p.subgrid_scale,
-            _pad5: 0.0,
+            open_sides: u32::from(p.open_sides),
             time: self.time,
             wind_x: p.wind[0],
             wind_y: p.wind[1],
@@ -2473,10 +2495,9 @@ impl GpuSolver {
             self.queue
                 .write_buffer(buffer, 0, bytemuck::bytes_of(&slab));
         }
-        for (((dims, &top), runs), buffers) in self
-            .level_dims
+        for ((level, runs), buffers) in self
+            .pressure_grids
             .iter()
-            .zip(&self.level_tops)
             .zip(&self.smooth_runs)
             .zip(&self.smooth_uniforms)
         {
@@ -2484,16 +2505,13 @@ impl GpuSolver {
                 self.queue.write_buffer(
                     buffer,
                     0,
-                    bytemuck::bytes_of(&GridUniform {
-                        nx: dims[0],
-                        ny: dims[1],
-                        nz: dims[2],
-                        top,
-                        slab_start: run.z_start,
-                        slab_depth: run.depth,
-                        _pad2: 0,
-                        relax: p.projection_relax,
-                    }),
+                    bytemuck::bytes_of(&GridUniform::new(
+                        level,
+                        run.z_start,
+                        run.depth,
+                        p.projection_relax,
+                        p.open_sides,
+                    )),
                 );
             }
         }

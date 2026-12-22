@@ -1768,8 +1768,12 @@ fn advection_group(ui: &mut Ui, state: &mut UiState) {
     let reset = group_header(ui, "Advection");
     ui.checkbox(&mut state.sim.mac_cormack, "MacCormack correction");
     state.touch("mac_cormack");
+    ui.checkbox(&mut state.sim.open_sides, "Open sides")
+        .on_hover_text("Air moves in and out of the four side walls, at the wind speed.");
+    state.touch("open_sides");
     if reset {
         state.sim.mac_cormack = SimParams::default().mac_cormack;
+        state.sim.open_sides = SimParams::default().open_sides;
     }
     ui.add_space(4.0);
 }

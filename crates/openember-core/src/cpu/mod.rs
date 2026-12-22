@@ -289,7 +289,7 @@ impl CpuSolver {
         if fuel_active {
             std::mem::swap(&mut self.fuel, &mut self.scratch.fuel);
         }
-        apply_velocity_boundaries(&mut vol.velocity, &dims);
+        apply_velocity_boundaries(&mut vol.velocity, &dims, p.open_sides);
 
         if p.subgrid_strength != 0.0 {
             subgrid::apply(
@@ -299,7 +299,7 @@ impl CpuSolver {
                 p.subgrid_scale,
                 dt,
             );
-            apply_velocity_boundaries(&mut vol.velocity, &dims);
+            apply_velocity_boundaries(&mut vol.velocity, &dims, p.open_sides);
         }
 
         forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
@@ -344,7 +344,7 @@ impl CpuSolver {
                 self.time,
             );
         }
-        apply_velocity_boundaries(&mut vol.velocity, &dims);
+        apply_velocity_boundaries(&mut vol.velocity, &dims, p.open_sides);
 
         pressure::project_with_relax(
             &mut vol.velocity,
@@ -354,9 +354,10 @@ impl CpuSolver {
             &dims,
             p.pressure_iterations,
             p.projection_relax,
+            p.open_sides,
             k,
         );
-        apply_velocity_boundaries(&mut vol.velocity, &dims);
+        apply_velocity_boundaries(&mut vol.velocity, &dims, p.open_sides);
 
         open_top_outflow(
             &mut vol.density,
@@ -366,6 +367,9 @@ impl CpuSolver {
             &dims,
             k,
         );
+        if p.open_sides {
+            open_side_inflow(vol, &mut self.fuel, &dims, p, k);
+        }
         if fuel_active {
             combust(
                 &mut vol.density,
@@ -386,7 +390,7 @@ impl CpuSolver {
                 &dims,
             );
         }
-        apply_velocity_boundaries(&mut vol.velocity, &dims);
+        apply_velocity_boundaries(&mut vol.velocity, &dims, p.open_sides);
     }
 }
 
@@ -441,13 +445,7 @@ impl Solver for CpuSolver {
     }
 }
 
-fn apply_velocity_boundaries(velocity: &mut [[f32; 3]], d: &Dims) {
-    for z in 0..d.nz {
-        for y in 0..d.ny {
-            velocity[d.index(0, y, z)][0] = 0.0;
-            velocity[d.index(d.nx - 1, y, z)][0] = 0.0;
-        }
-    }
+fn apply_velocity_boundaries(velocity: &mut [[f32; 3]], d: &Dims, open_sides: bool) {
     for z in 0..d.nz {
         for x in 0..d.nx {
             velocity[d.index(x, 0, z)][1] = 0.0;
@@ -455,6 +453,15 @@ fn apply_velocity_boundaries(velocity: &mut [[f32; 3]], d: &Dims) {
             if velocity[top][1] < 0.0 {
                 velocity[top][1] = 0.0;
             }
+        }
+    }
+    if open_sides {
+        return;
+    }
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            velocity[d.index(0, y, z)][0] = 0.0;
+            velocity[d.index(d.nx - 1, y, z)][0] = 0.0;
         }
     }
     for y in 0..d.ny {
@@ -483,6 +490,43 @@ fn open_top_outflow(
                 density[i] *= keep;
                 temperature[i] *= keep;
                 fuel[i] *= keep;
+            }
+        }
+    }
+}
+
+/// Air that enters through an open side is clean, at the ambient temperature
+/// and moves with the wind. The advection has taken it from the edge cell
+/// itself, so that share of the cell is replaced here.
+fn open_side_inflow(vol: &mut Volume, fuel: &mut [f32], d: &Dims, p: &SimParams, k: f32) {
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            for x in 0..d.nx {
+                if x > 0 && x + 1 < d.nx && z > 0 && z + 1 < d.nz {
+                    continue;
+                }
+                let i = d.index(x, y, z);
+                let v = vol.velocity[i];
+                let enters = |at: usize, count: usize, speed: f32| {
+                    let low = if at == 0 { speed.max(0.0) } else { 0.0 };
+                    let high = if at + 1 == count {
+                        (-speed).max(0.0)
+                    } else {
+                        0.0
+                    };
+                    low + high
+                };
+                let share = ((enters(x, d.nx, v[0]) + enters(z, d.nz, v[2])) * k).clamp(0.0, 1.0);
+                if share > 0.0 {
+                    let keep = 1.0 - share;
+                    let ambient = p.ambient_temperature;
+                    vol.density[i] *= keep;
+                    vol.temperature[i] = ambient + (vol.temperature[i] - ambient) * keep;
+                    fuel[i] *= keep;
+                    for (speed, wind) in vol.velocity[i].iter_mut().zip(p.wind) {
+                        *speed = wind + (*speed - wind) * keep;
+                    }
+                }
             }
         }
     }

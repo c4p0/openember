@@ -66,6 +66,19 @@ fn sums(volume: &Volume) -> (f32, f32) {
 
 #[test]
 fn a_grid_steps_the_same_in_slabs_as_in_one_piece() {
+    slabs_match(&params());
+}
+
+#[test]
+fn open_sides_step_the_same_in_slabs_as_in_one_piece() {
+    slabs_match(&SimParams {
+        open_sides: true,
+        wind: [1.4, 0.0, -0.6],
+        ..params()
+    });
+}
+
+fn slabs_match(params: &SimParams) {
     if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
@@ -94,8 +107,8 @@ fn a_grid_steps_the_same_in_slabs_as_in_one_piece() {
     let mut one = seeded(size);
     let mut many = one.clone();
     for _ in 0..12 {
-        direct.step(&mut one, &params()).expect("direct step");
-        cut.step(&mut many, &params()).expect("slab step");
+        direct.step(&mut one, params).expect("direct step");
+        cut.step(&mut many, params).expect("slab step");
     }
 
     let (direct_density, direct_velocity) = sums(&one);

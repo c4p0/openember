@@ -22,7 +22,9 @@ pub struct SimParams {
     pub density_dissipation: f32,
     /// Gravity in metres per second squared.
     pub gravity: [f32; 3],
-    /// Constant wind velocity in metres per second.
+    /// Wind. With `open_sides` it is the velocity of the air outside, in metres
+    /// per second, and the gas inside is drawn towards it. With closed sides it
+    /// is a constant push in metres per second squared.
     pub wind: [f32; 3],
     /// Temperature at which fuel ignites.
     pub ignition_temperature: f32,
@@ -52,6 +54,10 @@ pub struct SimParams {
     pub subgrid_strength: f32,
     /// Wavelength of the sub-grid turbulence, in cells.
     pub subgrid_scale: f32,
+    /// Opens the four side walls. The air outside is clean and moves at `wind`,
+    /// and it carries its own weight, so the uniform gravity has no effect.
+    /// Closed walls stop most of a wind.
+    pub open_sides: bool,
 }
 
 impl Default for SimParams {
@@ -79,6 +85,7 @@ impl Default for SimParams {
             projection_relax: 1.0,
             subgrid_strength: 0.0,
             subgrid_scale: 4.0,
+            open_sides: false,
         }
     }
 }

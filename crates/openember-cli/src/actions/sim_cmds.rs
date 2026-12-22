@@ -165,6 +165,7 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
         "projection_relax" => scene.sim.projection_relax = parse_f32(key, value)?,
         "subgrid_strength" => scene.sim.subgrid_strength = parse_f32(key, value)?,
         "subgrid_scale" => scene.sim.subgrid_scale = parse_f32(key, value)?,
+        "open_sides" => scene.sim.open_sides = parse_bool(key, value)?,
         "exposure" => scene.render.exposure = parse_f32(key, value)?,
         "smoke_sigma" => scene.render.smoke_sigma = parse_f32(key, value)?,
         "emission" => scene.render.emission = parse_f32(key, value)?,

@@ -43,6 +43,7 @@ pub fn panel(
                 0 => {
                     section(ui, "Domain", "grid, voxel count and burners");
                     changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
+                    changed |= bool_row(ui, "Open sides", &mut params.open_sides);
                 }
                 1 => {
                     section(ui, "Simulation", "advection and substeps");

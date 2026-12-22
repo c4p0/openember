@@ -88,6 +88,7 @@ fn parity(gpu: HeadlessGpu) -> Result<(), String> {
     let mut cpu_volume = seed_volume(grid);
     let mut gpu_volume = cpu_volume.clone();
     let mut cpu = CpuSolver::new(grid).map_err(|error| error.to_string())?;
+    let (gpu_device, gpu_queue) = (gpu.device.clone(), gpu.queue.clone());
     let mut gpu_solver =
         GpuSolver::new(gpu.device, gpu.queue, grid).map_err(|error| error.to_string())?;
 
@@ -142,6 +143,10 @@ fn parity(gpu: HeadlessGpu) -> Result<(), String> {
         ));
     }
 
+    for size in [[32, 32, 32], [29, 41, 22]] {
+        open_side_parity(&gpu_device, &gpu_queue, size, &params, tolerance)?;
+    }
+
     let fuel_params = SimParams {
         substeps: 2,
         turbulence: 0.0,
@@ -186,6 +191,49 @@ fn parity(gpu: HeadlessGpu) -> Result<(), String> {
             "fuel max error {:?} is above the per-step tolerance {tolerance:e}",
             fuel_errors
         ));
+    }
+    Ok(())
+}
+
+/// Open side walls with a wind across both axes.
+fn open_side_parity(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    size: [u32; 3],
+    params: &SimParams,
+    tolerance: f32,
+) -> Result<(), String> {
+    let grid = Grid {
+        size,
+        cell_size: 0.05,
+    };
+    let params = SimParams {
+        open_sides: true,
+        wind: [1.4, 0.0, -0.6],
+        ambient_temperature: 0.2,
+        ..*params
+    };
+    let mut cpu_volume = seed_volume(grid);
+    let mut gpu_volume = cpu_volume.clone();
+    let mut cpu = CpuSolver::new(grid).map_err(|error| error.to_string())?;
+    let mut gpu =
+        GpuSolver::new(device.clone(), queue.clone(), grid).map_err(|error| error.to_string())?;
+    for _ in 0..20 {
+        cpu.step(&mut cpu_volume, &params)
+            .map_err(|error| error.to_string())?;
+        gpu.step(&mut gpu_volume, &params)
+            .map_err(|error| error.to_string())?;
+    }
+    let errors = compare(&cpu_volume, &gpu_volume);
+    println!(
+        "parity (open sides): 20 steps, {size:?}, max |density| {:.3e}, |temperature| {:.3e}, |velocity| {:.3e}",
+        errors.0, errors.1, errors.2
+    );
+    if errors.0 > tolerance || errors.1 > tolerance || errors.2 > tolerance {
+        return Err(format!("open sides {size:?}: max error {errors:?}"));
+    }
+    if !finite(&cpu_volume) || cpu_volume.density.iter().sum::<f32>() <= 0.0 {
+        return Err("the open side volume proves nothing".to_string());
     }
     Ok(())
 }

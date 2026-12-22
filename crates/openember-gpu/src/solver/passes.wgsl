@@ -38,7 +38,8 @@ struct Uniforms {
     relax: f32,
     subgrid_strength: f32,
     subgrid_scale: f32,
-    pad7: f32,
+    // One when the four side walls are open.
+    open_sides: u32,
     // Simulation time in seconds, used by the slow secondary shear.
     time: f32,
     wind_x: f32,
@@ -195,16 +196,32 @@ fn in_slab(z: u32) -> bool {
 // the step does not need a separate full-grid boundary dispatch after them.
 fn clamp_velocity_edges(gid: vec3<u32>, v: vec3<f32>) -> vec3<f32> {
     var out = v;
-    if (gid.x == 0u || gid.x + 1u == u.nx) {
+    if (u.open_sides == 0u && (gid.x == 0u || gid.x + 1u == u.nx)) {
         out.x = 0.0;
     }
     if (gid.y == 0u || (gid.y + 1u == u.ny && out.y < 0.0)) {
         out.y = 0.0;
     }
-    if (gid.z == 0u || gid.z + 1u == u.nz) {
+    if (u.open_sides == 0u && (gid.z == 0u || gid.z + 1u == u.nz)) {
         out.z = 0.0;
     }
     return out;
+}
+
+// What gravity and the wind add to a velocity. Between open sides the air
+// outside carries its own weight, so gravity is in balance, and the gas is
+// drawn along the wind towards its speed. Mirrors `open_side_push`.
+fn uniform_push(v: vec3<f32>) -> vec3<f32> {
+    let wind = vec3<f32>(u.wind_x, u.wind_y, u.wind_z);
+    if (u.open_sides == 0u) {
+        return (u.gravity + wind) * u.dt;
+    }
+    let speed = sqrt(wind.x * wind.x + wind.y * wind.y + wind.z * wind.z);
+    if (speed <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let along = (v.x * wind.x + v.y * wind.y + v.z * wind.z) / speed;
+    return wind * ((speed - along) / speed * min(u.dt, 1.0));
 }
 
 fn min8(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> f32 {
@@ -744,25 +761,11 @@ fn boundaries(@builtin(global_invocation_id) gid: vec3<u32>) {
         && gid.z > 0u && gid.z + 1u < u.nz) {
         return;
     }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    var x = vx[slab_address(i)];
-    var y = vy[slab_address(i)];
-    var z = vz[slab_address(i)];
-    if (gid.x == 0u || gid.x + 1u == u.nx) {
-        x = 0.0;
-    }
-    if (gid.y == 0u) {
-        y = 0.0;
-    }
-    if (gid.y + 1u == u.ny && y < 0.0) {
-        y = 0.0;
-    }
-    if (gid.z == 0u || gid.z + 1u == u.nz) {
-        z = 0.0;
-    }
-    vx[slab_address(i)] = x;
-    vy[slab_address(i)] = y;
-    vz[slab_address(i)] = z;
+    let i = slab_address(gid.x + u.nx * (gid.y + u.ny * gid.z));
+    let clamped = clamp_velocity_edges(gid, vec3<f32>(vx[i], vy[i], vz[i]));
+    vx[i] = clamped.x;
+    vy[i] = clamped.y;
+    vz[i] = clamped.z;
 }
 
 fn hash01(x: u32, y: u32, z: u32, seed: u32) -> f32 {
@@ -785,7 +788,8 @@ fn forces(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ragged = hash01(gid.x / 2u, gid.y / 2u, gid.z / 2u, u.seed);
     let lift = u.buoyancy * (temp_ro[slab_address(i)] - u.ambient) * u.dt
         + u.buoyancy * 0.18 * (ragged - 0.5) * min(heat, 4.0) * u.dt;
-    let gravity = (u.gravity + vec3<f32>(u.wind_x, u.wind_y, u.wind_z)) * u.dt;
+    let here = slab_address(i);
+    let gravity = uniform_push(vec3<f32>(vx[here], vy[here], vz[here]));
     vx[slab_address(i)] = vx[slab_address(i)] + gravity.x;
     vy[slab_address(i)] = vy[slab_address(i)] + (gravity.y + lift);
     vz[slab_address(i)] = vz[slab_address(i)] + gravity.z;
@@ -1046,32 +1050,39 @@ fn jacobi(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 }
 
-@compute @workgroup_size(8, 8, 2)
-fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let xm = select(i, i - 1u, gid.x > 0u);
-    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
-    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
-    let ym = select(i, i - u.nx, gid.y > 0u);
-    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
-    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
-    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
+// The difference of the pressure along x or z. A closed wall takes the one-sided
+// difference. An open one holds zero a cell outside, so it is central.
+fn side_gradient(i: u32, stride: u32, low: bool, high: bool) -> f32 {
+    let open = u.open_sides != 0u;
+    let below = pressure_final[slab_address(select(i, i - stride, low))]
+        * select(1.0, 0.0, open && !low);
+    let above = pressure_final[slab_address(select(i, i + stride, high))]
+        * select(1.0, 0.0, open && !high);
+    return (above - below) * select(1.0, 0.5, open || (low && high));
+}
 
+fn pressure_gradient(gid: vec3<u32>, i: u32) -> vec3<f32> {
+    let ym = select(i, i - u.nx, gid.y > 0u);
     var yp = 0.0;
     var yd = 1.0;
     if (gid.y + 1u < u.ny) {
         yp = pressure_final[slab_address(i + u.nx)];
         yd = select(1.0, 0.5, gid.y > 0u);
     }
-
-    let gradient = vec3<f32>(
-        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
+    return vec3<f32>(
+        side_gradient(i, 1u, gid.x > 0u, gid.x + 1u < u.nx),
         (yp - pressure_final[slab_address(ym)]) * yd,
-        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
+        side_gradient(i, u.nx * u.ny, gid.z > 0u, gid.z + 1u < u.nz),
     );
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let gradient = pressure_gradient(gid, i);
     // The velocity scaled by k, which the divergence pass used to keep in a
     // field of its own: both passes read the same velocity and nothing touches
     // it between them.
@@ -1099,26 +1110,7 @@ fn gradient_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let xm = select(i, i - 1u, gid.x > 0u);
-    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
-    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
-    let ym = select(i, i - u.nx, gid.y > 0u);
-    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
-    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
-    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
-
-    var yp = 0.0;
-    var yd = 1.0;
-    if (gid.y + 1u < u.ny) {
-        yp = pressure_final[slab_address(i + u.nx)];
-        yd = select(1.0, 0.5, gid.y > 0u);
-    }
-
-    let gradient = vec3<f32>(
-        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
-        (yp - pressure_final[slab_address(ym)]) * yd,
-        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
-    );
+    let gradient = pressure_gradient(gid, i);
     let inverse = 1.0 / u.k;
     let scaled = vec3<f32>(vx[slab_address(i)], vy[slab_address(i)], vz[slab_address(i)]) * u.k;
     let corrected = (scaled - gradient) * inverse;
@@ -1150,26 +1142,7 @@ struct Settled {
 // The velocity of cell `i`, held at address `a`, less the pressure gradient and
 // with the face rule applied.
 fn project_velocity(gid: vec3<u32>, i: u32, a: u32) -> vec3<f32> {
-    let xm = select(i, i - 1u, gid.x > 0u);
-    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
-    let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
-    let ym = select(i, i - u.nx, gid.y > 0u);
-    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
-    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
-    let zd = select(1.0, 0.5, gid.z > 0u && gid.z + 1u < u.nz);
-
-    var yp = 0.0;
-    var yd = 1.0;
-    if (gid.y + 1u < u.ny) {
-        yp = pressure_final[slab_address(i + u.nx)];
-        yd = select(1.0, 0.5, gid.y > 0u);
-    }
-
-    let gradient = vec3<f32>(
-        (pressure_final[slab_address(xp)] - pressure_final[slab_address(xm)]) * xd,
-        (yp - pressure_final[slab_address(ym)]) * yd,
-        (pressure_final[slab_address(zp)] - pressure_final[slab_address(zm)]) * zd,
-    );
+    let gradient = pressure_gradient(gid, i);
     let inverse = 1.0 / u.k;
     let scaled = vec3<f32>(vx[a], vy[a], vz[a]) * u.k;
     let corrected = (scaled - gradient) * inverse;
@@ -1201,6 +1174,25 @@ fn settle_scalars(
             density = density * keep;
             heat = heat * keep;
             smoke_fuel = smoke_fuel * keep;
+        }
+    }
+    // Inflow: air that enters through an open side is clean, at the ambient
+    // temperature and moves with the wind. The advection took it from the edge
+    // cell itself, so that share of the cell is replaced.
+    if (u.open_sides != 0u) {
+        var speed = 0.0;
+        speed += select(0.0, max(velocity.x, 0.0), gid.x == 0u);
+        speed += select(0.0, max(-velocity.x, 0.0), gid.x + 1u == u.nx);
+        speed += select(0.0, max(velocity.z, 0.0), gid.z == 0u);
+        speed += select(0.0, max(-velocity.z, 0.0), gid.z + 1u == u.nz);
+        let share = clamp(speed * u.k, 0.0, 1.0);
+        if (share > 0.0) {
+            let keep = 1.0 - share;
+            let wind = vec3<f32>(u.wind_x, u.wind_y, u.wind_z);
+            density = density * keep;
+            heat = u.ambient + (heat - u.ambient) * keep;
+            smoke_fuel = smoke_fuel * keep;
+            velocity = clamp_velocity_edges(gid, wind + (velocity - wind) * keep);
         }
     }
     // Combustion: fuel above the ignition point burns into heat and smoke.
