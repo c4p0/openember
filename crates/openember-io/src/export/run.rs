@@ -20,6 +20,10 @@ pub fn export(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Outcome, ExportFailure> {
     settings.validate()?;
+    if settings.format == Format::Mp4 && !mp4::available() {
+        // Said before the frames are simulated, not after the last one.
+        return Err(ExportFailure::Missing(mp4::MISSING.to_string()));
+    }
     let folder = settings.run_folder();
     std::fs::create_dir_all(&folder).map_err(|source| ExportFailure::Write {
         path: folder.clone(),

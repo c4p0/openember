@@ -351,7 +351,15 @@ pub fn write(
             checksum: manifest::checksum(rgba),
         });
     }
-    drop(encoder);
+    // A drop would hide a full disk, so the trailer is written and flushed here.
+    encoder
+        .into_inner()
+        .map_err(std::io::Error::other)
+        .and_then(|mut file| std::io::Write::flush(&mut file))
+        .map_err(|source| ExportFailure::Write {
+            path: gif_path.clone(),
+            source,
+        })?;
 
     let sidecar = Sidecar {
         gif: name.clone(),
