@@ -344,6 +344,57 @@ fn bad_format_and_missing_project_fail_with_exit_one() {
 }
 
 #[test]
+fn a_transparent_render_writes_coverage_as_alpha() {
+    let root = temp_root("transparent");
+    write_project(&root);
+    std::fs::write(
+        root.join("job.json"),
+        json!({"project": "small.ember", "transparent": true, "frames": [6]}).to_string(),
+    )
+    .expect("job");
+    let render = |extra: &[&str]| {
+        let mut args = vec!["render", "--json", "--out", "out", "--frame", "6"];
+        args.extend_from_slice(extra);
+        run(&root, &args)
+    };
+    let exr = render(&[
+        "--project",
+        "small.ember",
+        "--format",
+        "exr",
+        "--transparent",
+    ]);
+    assert_eq!(exr.status.code(), Some(0));
+    let read = openember_io::export::exr::read_exr_rgba;
+    let (_, _, pixels) = read(&root.join("out/farm_0006.exr")).expect("read the EXR");
+    let alpha: Vec<f32> = pixels.as_chunks::<4>().0.iter().map(|p| p[3]).collect();
+    assert_eq!(pixels[..4], [0.0; 4], "the corner is empty");
+    assert!(
+        alpha.iter().any(|a| *a > 0.02),
+        "the plume covers something"
+    );
+    assert!(alpha.iter().all(|a| (0.0..=1.0).contains(a)));
+
+    assert_eq!(render(&["--job", "job.json"]).status.code(), Some(0));
+    let file = std::fs::File::open(root.join("out/farm_0006.png")).expect("png");
+    let mut reader = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .expect("png header");
+    let mut bytes = vec![0; reader.output_buffer_size().expect("size")];
+    reader.next_frame(&mut bytes).expect("png pixels");
+    assert_eq!(bytes[..4], [0; 4], "the job field works for a PNG");
+
+    let vdb = render(&[
+        "--project",
+        "small.ember",
+        "--format",
+        "vdb",
+        "--transparent",
+    ]);
+    assert_eq!(vdb.status.code(), Some(1), "a VDB has no background");
+}
+
+#[test]
 fn an_output_name_cannot_leave_the_output_folder() {
     let root = temp_root("inside");
     write_project(&root);

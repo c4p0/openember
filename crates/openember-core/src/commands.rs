@@ -417,6 +417,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "Accumulated samples per png or exr frame (default 8).",
             },
             FlagSpec {
+                name: "--transparent",
+                kind: None,
+                default: None,
+                help: "Drop the sky and ground and write the coverage as alpha: premultiplied in exr, straight in png. Depth of field is off.",
+            },
+            FlagSpec {
                 name: "--res",
                 kind: Some(ArgKind::UInt),
                 default: None,

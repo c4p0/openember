@@ -208,6 +208,8 @@ pub struct VolumeRenderer {
     volume_bind_group_dirty: bool,
     /// The Scene view switches: density scale, then unlit mode.
     view: [f32; 2],
+    /// No sky and no ground, with the volume coverage in the alpha channel.
+    transparent: bool,
     sampler: wgpu::Sampler,
     blue_noise_view: wgpu::TextureView,
     _blue_noise_texture: wgpu::Texture,
@@ -270,6 +272,15 @@ impl VolumeRenderer {
             },
             if unlit { 1.0 } else { 0.0 },
         ];
+    }
+
+    /// Drops the sky and the ground and writes the coverage of the volume into
+    /// the alpha channel of the beauty, isosurface, shaded and six point
+    /// passes. [`Self::read_hdr`] then gives premultiplied colour, and the
+    /// display target gets straight colour. The depth of field needs that
+    /// channel for its distance, so it is off while this is on.
+    pub fn set_transparent(&mut self, transparent: bool) {
+        self.transparent = transparent;
     }
 
     /// Sets the viewport render scale. `1.0` is full resolution; `0.5` and
@@ -832,6 +843,7 @@ impl VolumeRenderer {
             aux,
             volume_bind_group_dirty: false,
             view: [1.0, 0.0],
+            transparent: false,
             sampler,
             blue_noise_view,
             _blue_noise_texture: blue_noise_texture,
@@ -1445,7 +1457,7 @@ impl VolumeRenderer {
             f32::from(u8::from(look.enabled && look.tonemap == 1)),
             look.gamma.max(0.1),
             look.dof_focus.max(0.0),
-            if look.enabled && !data_pass {
+            if look.enabled && !data_pass && !self.transparent {
                 look.dof_strength.max(0.0)
             } else {
                 0.0
@@ -1486,7 +1498,7 @@ impl VolumeRenderer {
             look.alpha_blend as f32,
             look.emissive_alpha as f32,
             f32::from(u8::from(look.invert_alpha > 0)),
-            0.0,
+            f32::from(u8::from(self.transparent)),
             hdr_size[0] as f32,
             hdr_size[1] as f32,
             0.0,
@@ -1815,22 +1827,35 @@ impl VolumeRenderer {
         self.samples
     }
 
-    /// The linear radiance of the last `render`, as RGBA `f32` rows from the
-    /// top.
+    /// The linear radiance of the accumulated samples, as RGBA `f32` rows from
+    /// the top.
     ///
-    /// This reads the half-float target the raymarch writes, before exposure,
-    /// the tone curve and the dither. Nothing is clamped, so a flame keeps the
-    /// values it reached.
+    /// This reads the half-float history the tone pass starts from, before
+    /// exposure, the tone curve and the dither. The colour is not clamped, so a
+    /// flame keeps the values it reached. An image pass is opaque unless
+    /// [`Self::set_transparent`] is on or a holdout shape cut a hole.
     pub fn read_hdr(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
     ) -> Result<Vec<f32>, RenderError> {
         let (texture, size) = match self.hdr.as_ref() {
-            Some(target) => (&target._current, target.size),
+            Some(target) => (&target._accum, target.size),
             None => return Err(RenderError::Readback("no frame yet".to_string())),
         };
-        hdr::read_rgba16f(device, queue, texture, size[0], size[1])
+        let mut values = hdr::read_rgba16f(device, queue, texture, size[0], size[1])?;
+        // The beauty and shaded passes keep the depth of field distance in the
+        // alpha of an opaque frame, which is not an opacity.
+        let depth_in_alpha =
+            !self.transparent && [Pass::Beauty.id(), Pass::Shaded.id()].contains(&self.look.pass);
+        for pixel in values.as_chunks_mut::<4>().0 {
+            pixel[3] = if depth_in_alpha {
+                f32::from(u8::from(pixel[3] > 0.0))
+            } else {
+                pixel[3].clamp(0.0, 1.0)
+            };
+        }
+        Ok(values)
     }
 
     fn ensure_hdr(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) {
@@ -2244,7 +2269,12 @@ impl VolumeRenderer {
             camera_position: [eye.x, eye.y, eye.z, 1.0],
             grid_size: [nx as f32, ny as f32, nz as f32, cell],
             bounds_min: [bounds_min.x, bounds_min.y, bounds_min.z, 0.0],
-            bounds_max: [bounds_max.x, bounds_max.y, bounds_max.z, 0.0],
+            bounds_max: [
+                bounds_max.x,
+                bounds_max.y,
+                bounds_max.z,
+                f32::from(u8::from(self.transparent)),
+            ],
             light_direction: [light.x, light.y, light.z, 0.0],
             settings: [
                 // The new look applies exposure in the tone pass instead.

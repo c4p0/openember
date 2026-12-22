@@ -5,6 +5,7 @@ struct Camera {
     camera_position: vec4<f32>,
     grid_size: vec4<f32>,
     bounds_min: vec4<f32>,
+    // w is 1 for a transparent background: no sky, no ground, coverage in alpha
     bounds_max: vec4<f32>,
     light_direction: vec4<f32>,
     // exposure, smoke sigma, emission multiplier, fire threshold
@@ -684,6 +685,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         jitter = 0.5;
     }
     let mode = pass_id();
+    let transparent = camera.bounds_max.w > 0.5;
     let particle_mask = textureSampleLevel(particle_depth, volume_sampler, input.uv, 0.0);
 
     // Matte and depth are cut-outs, so they get no sky and no ground.
@@ -784,6 +786,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
+    if (transparent) {
+        // Nothing stands behind the volume, so the colour is premultiplied.
+        sky = vec3<f32>(0.0);
+        ground_color = vec3<f32>(0.0);
+    }
+
     let hit = intersect_aabb(origin, direction, bounds_min, bounds_max);
     let start = max(hit.x, NEAR_PLANE);
     let end = hit.y;
@@ -793,6 +801,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if (mode == 7u) {
         let surface = iso_surface(origin, direction, start, end);
         if (surface < 0.0) {
+            if (transparent) {
+                return vec4<f32>(0.0);
+            }
             return vec4<f32>(look_background(direction) * camera.settings.x, 1.0);
         }
         let point = origin + direction * surface;
@@ -1136,6 +1147,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
     }
 
+    // What the volume alone covers, before a shape closes the ray.
+    let gas_coverage = clamp(1.0 - transmittance, 0.0, 1.0);
     var holdout_hit = false;
     let shapes_mode = i32(look.output_b.x + 0.5);
     if ((mode == 0u || mode == 8u) && solid_t > start && solid_t < end) {
@@ -1251,7 +1264,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     } else if (mode <= 4u || mode == 9u || mode == 10u) {
         alpha = 1.0;
     }
-    if (holdout_hit) {
+    if (transparent && (mode == 0u || mode == 8u || mode == 9u)) {
+        // Coverage takes the place of the depth of field depth. A holdout
+        // shape keeps the gas in front of it and cuts what is behind.
+        alpha = select(clamp(1.0 - transmittance, 0.0, 1.0), gas_coverage, holdout_hit);
+    } else if (holdout_hit) {
         alpha = 0.0;
         color = vec3<f32>(0.0);
     }

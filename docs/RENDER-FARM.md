@@ -52,6 +52,13 @@ Flags:
 - `--bit-depth 16|32`: bits per channel for EXR, default 32.
 - `--samples <n>`: accumulated samples per PNG or EXR frame on the GPU
   renderer, default 8. The CPU fallback draws one front projection.
+- `--transparent`: no sky and no ground, with the coverage of the volume as
+  alpha. EXR is premultiplied, so it goes straight into an Over node; PNG is
+  straight, as the format asks. The default is an opaque frame with alpha 1.
+  Depth of field is off. It works with the beauty, shaded, isosurface and
+  similar passes; VDB output and the data passes (density, temperature,
+  velocity, pressure, fuel) refuse it. Fire adds light more than it covers, so
+  use the EXR for bright flames: an 8-bit PNG cannot hold them.
 - `--res <n>`: simulation grid size along one axis, 1 to 1024. It is also the
   VDB grid. The default is the Render node `render_resolution` (256 unless the
   project changes it), **not** the Simulation node's grid, so a project can
@@ -107,7 +114,7 @@ A job file is one JSON object. It describes one run:
 - `out` is the output folder. It is relative to the job file's folder.
 - `format` is `png`, `exr` or `vdb`.
 - `resolution` is `WIDTHxHEIGHT` or `[width, height]`.
-- `bit_depth`, `samples`, `name`, `pattern` and `camera` are
+- `bit_depth`, `samples`, `name`, `pattern`, `camera` and `transparent` are
   optional. A `name` or `pattern` that leaves the output folder is refused.
 - Relative paths in a job file (`project`, `sequence`, `out`) resolve against
   the folder that holds the job file, not the current directory. A CLI flag
@@ -150,7 +157,7 @@ A job file is one JSON object. It describes one run:
   (zero-padded to N digits). Without `{ext}`, the format extension is added.
   The default pattern is `{name}_{frame:04}.{ext}`. `--name` wins; without it the name is the
   job name, sequence name, project export name, document name, then `frame`.
-- `bit_depth` and `samples` may be set in the sequence like in a job file.
+- `bit_depth`, `samples` and `transparent` may be set in the sequence like in a job file.
 
 Frame numbers are inclusive. Frame `N` is the state after simulation steps
 `0..=N` (frame 0 is the first simulated frame, not an empty volume). All

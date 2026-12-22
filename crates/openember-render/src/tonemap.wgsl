@@ -22,7 +22,7 @@ struct Params {
     vignette: vec4<f32>,
     // dither strength, style, pixel size, quantize levels
     style: vec4<f32>,
-    // alpha blend, emissive alpha, invert alpha, unused
+    // alpha blend, emissive alpha, invert alpha, transparent background
     output: vec4<f32>,
     // the size of the frame in pixels, unused
     size: vec4<f32>,
@@ -206,9 +206,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let block = (floor(input.position.xy / size) + vec2<f32>(0.5)) * size;
         uv = block / params.size.xy;
     }
+    let transparent = params.output.w > 0.5;
     var hdr_color = sample.rgb;
+    var coverage = clamp(sample.a, 0.0, 1.0);
     if (params.style.y == 1.0) {
-        hdr_color = textureSampleLevel(hdr, hdr_sampler, uv, 0.0).rgb;
+        let block = textureSampleLevel(hdr, hdr_sampler, uv, 0.0);
+        hdr_color = block.rgb;
+        coverage = clamp(block.a, 0.0, 1.0);
     }
     if (params.extra.z > 0.0) {
         hdr_color = depth_of_field(uv, sample.a);
@@ -246,6 +250,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var mapped = aces_fitted(color) / aces_fitted(vec3<f32>(1.0));
     if (params.value.w > 0.5) {
         mapped = filmic(color);
+    }
+    if (transparent) {
+        // The background is empty, so the grade below works on the straight
+        // colour and never lifts it. Light that adds more than its coverage,
+        // such as a flame or the bloom, raises the alpha to hold it.
+        coverage = clamp(max(coverage, max(mapped.r, max(mapped.g, mapped.b))), 0.0, 1.0);
+        if (coverage < 0.5 / 255.0) {
+            return vec4<f32>(0.0, 0.0, 0.0, select(0.0, 1.0, params.output.z > 0.5));
+        }
+        mapped = mapped / coverage;
     }
     // Contrast around the middle grey, then the four point curve.
     if (params.stage.y != 1.0) {
@@ -291,7 +305,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // alpha mode picks the channel (0 max channel, 1 luminance).
     var alpha = 1.0;
     var out = mapped;
-    if (params.output.x > 0.5) {
+    if (transparent) {
+        alpha = select(coverage, 1.0 - coverage, params.output.z > 0.5);
+    } else if (params.output.x > 0.5) {
         if (params.output.y > 0.5) {
             alpha = dot(mapped, vec3<f32>(0.2126, 0.7152, 0.0722));
         } else {

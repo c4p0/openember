@@ -107,6 +107,7 @@ struct JobFields {
     name: Option<String>,
     pattern: Option<String>,
     camera: Option<Vec<CameraKey>>,
+    transparent: Option<bool>,
 }
 
 /// Fields a sequencer JSON file may hold.
@@ -119,6 +120,7 @@ struct SequenceFields {
     camera: Option<Vec<CameraKey>>,
     bit_depth: Option<u32>,
     samples: Option<u32>,
+    transparent: Option<bool>,
 }
 
 /// Everything one render run needs after flags, job and sequence are merged.
@@ -134,6 +136,8 @@ struct Config {
     height: u32,
     bit_depth: u32,
     samples: u32,
+    /// No sky and no ground: the alpha channel is the volume coverage.
+    transparent: bool,
     name: String,
     pattern: String,
     camera: Vec<CameraKey>,
@@ -226,6 +230,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
         "resolution": [config.width, config.height],
         "bit_depth": config.bit_depth,
         "samples": config.samples,
+        "transparent": config.transparent,
         "files": files,
         "bytes": total_bytes,
         "backend": backend,
@@ -371,6 +376,22 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         .unwrap_or(DEFAULT_SAMPLES)
         .clamp(1, 1024);
 
+    let transparent =
+        parsed.switch("--transparent") || job.transparent.or(sequence.transparent).unwrap_or(false);
+    if transparent {
+        if format == Format::Vdb {
+            return Err(CliError::usage(
+                "--transparent needs an image format, png or exr",
+            ));
+        }
+        let pass = compiled.render.pass_name();
+        if ["density", "temperature", "velocity", "pressure", "fuel"].contains(&pass) {
+            return Err(CliError::usage(format!(
+                "--transparent has no effect on the {pass} pass, which is an opaque data image; use the matte pass beside it"
+            )));
+        }
+    }
+
     let grid_override = match parsed.flag("--res") {
         Some(text) => Some(
             text.parse::<u32>()
@@ -417,6 +438,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         height,
         bit_depth,
         samples,
+        transparent,
         name,
         pattern,
         camera,
@@ -523,6 +545,7 @@ fn parse_job(path: &Path) -> Result<JobFields, CliError> {
         let value = object.get(key).and_then(Value::as_u64)?;
         Some(u32::try_from(value).unwrap_or(u32::MAX))
     };
+    let transparent = object.get("transparent").and_then(Value::as_bool);
     let frames = if let Some(value) = object.get("frame") {
         Some(parse_frames_value(value, "frame")?)
     } else if let Some(value) = object.get("frames") {
@@ -550,6 +573,7 @@ fn parse_job(path: &Path) -> Result<JobFields, CliError> {
         name: string("name"),
         pattern: string("pattern"),
         camera,
+        transparent,
     })
 }
 
@@ -572,6 +596,7 @@ fn parse_sequence(path: &Path) -> Result<SequenceFields, CliError> {
         let value = object.get(key).and_then(Value::as_u64)?;
         Some(u32::try_from(value).unwrap_or(u32::MAX))
     };
+    let transparent = object.get("transparent").and_then(Value::as_bool);
     let frames = if let Some(value) = object.get("frames") {
         Some(parse_frames_value(value, "frames")?)
     } else if let Some(value) = object.get("frame") {
@@ -622,6 +647,7 @@ fn parse_sequence(path: &Path) -> Result<SequenceFields, CliError> {
         camera,
         bit_depth: number("bit_depth"),
         samples: number("samples"),
+        transparent,
     })
 }
 
@@ -1187,6 +1213,7 @@ impl GpuRunner {
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
         self.renderer.set_pass(self.pass);
+        self.renderer.set_transparent(config.transparent);
         self.renderer.set_fov_degrees(DEFAULT_FOV);
         self.renderer
             .set_volume(device, queue, self.grid, &volume)
@@ -1583,6 +1610,18 @@ impl CpuRunner {
         let rgba = density_front(&self.grid, &self.volume, config.width, config.height)
             .map_err(export_error)?;
         let _ = camera;
+        if config.transparent {
+            // The front view already carries its own straight alpha.
+            if config.format == Format::Png {
+                return Ok((Some(rgba), None));
+            }
+            let premultiplied = rgba.as_chunks::<4>().0.iter().flat_map(|pixel| {
+                let alpha = f32::from(pixel[3]) / 255.0;
+                let over = |byte: u8| f32::from(byte) / 255.0 * alpha;
+                [over(pixel[0]), over(pixel[1]), over(pixel[2]), alpha]
+            });
+            return Ok((None, Some(premultiplied.collect())));
+        }
         let composed = compose_dark(&rgba);
         if config.format == Format::Png {
             return Ok((Some(composed), None));
