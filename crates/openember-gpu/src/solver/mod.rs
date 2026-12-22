@@ -1683,7 +1683,7 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("jacobi only"),
             });
-        self.encode_smooth(&mut encoder, 0, 1);
+        self.encode_smooth(&mut encoder, 0, 1, 0);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
             .map_err(|error| SimError::Backend(error.to_string()))
@@ -1704,12 +1704,12 @@ impl GpuSolver {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("restrict and prolong only"),
             });
-        self.encode_restrict(&mut encoder, 0);
+        self.encode_restrict(&mut encoder, 0, 0);
         for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
             encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
         }
-        self.encode_smooth(&mut encoder, 1, 2);
-        self.encode_prolong(&mut encoder, 0);
+        self.encode_smooth(&mut encoder, 1, 2, 0);
+        self.encode_prolong(&mut encoder, 0, 0);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
             .map_err(|error| SimError::Backend(error.to_string()))
@@ -2642,9 +2642,7 @@ impl GpuSolver {
     /// correction instead of a full pre- and post-sweep pair at the configured
     /// count, which removes two full-grid sweeps from the default substep.
     fn encode_projection(&self, encoder: &mut wgpu::CommandEncoder) {
-        let [nx, ny, nz] = self.grid.size;
-        let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
-        if !coarse_first {
+        if !self.coarse_first() {
             for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
                 encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
             }
@@ -2656,43 +2654,38 @@ impl GpuSolver {
         for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
             encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
         }
-        self.encode_restrict(encoder, 0);
+        self.encode_restrict(encoder, 0, 0);
         for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
             encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
         }
         // The recursive chain now starts at level 1; level 0 is not smoothed
         // before the coarse solve.
-        self.encode_vcycle_from(encoder, 1);
+        self.encode_vcycle(encoder, 1);
         // Interpolate the coarse pressure to the fine level, then run the
         // fine correction: two sweeps leave the result in pressure[0], which
         // the gradient pass reads. Two sweeps are the low-frequency answer
         // already placed by prolongation plus one high-frequency sweep each
         // way.
-        self.encode_prolong(encoder, 0);
-        self.encode_smooth(encoder, 0, 2);
+        self.encode_prolong(encoder, 0, 0);
+        self.encode_smooth(encoder, 0, 2, 0);
     }
 
-    fn encode_vcycle_from(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
-        self.encode_smooth(encoder, level, self.sweeps);
-        if level + 1 < self.buffers.levels.len() {
-            self.encode_restrict(encoder, level);
-            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
-                encoder.clear_buffer(
-                    self.buffers.levels[level + 1].pressure[0].slab(index),
-                    0,
-                    None,
-                );
-            }
-            self.encode_vcycle_from(encoder, level + 1);
-            self.encode_prolong(encoder, level);
-        }
-        self.encode_smooth(encoder, level, self.sweeps);
+    /// True when the grid is large enough to solve the coarse chain first.
+    fn coarse_first(&self) -> bool {
+        self.grid.size.iter().all(|&axis| axis >= 256) && self.buffers.levels.len() > 1
     }
 
+    /// Records one V-cycle over a level whose pressure field 0 is zero, and
+    /// leaves the result in field 0.
+    ///
+    /// Each sweep writes the other field, so an odd count leaves the first half
+    /// in field 1. The coarse correction then works there, and the second half
+    /// brings the result back.
     fn encode_vcycle(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
-        self.encode_smooth(encoder, level, self.sweeps);
+        let middle = (self.sweeps % 2) as usize;
+        self.encode_smooth(encoder, level, self.sweeps, 0);
         if level + 1 < self.buffers.levels.len() {
-            self.encode_restrict(encoder, level);
+            self.encode_restrict(encoder, level, middle);
             for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
                 encoder.clear_buffer(
                     self.buffers.levels[level + 1].pressure[0].slab(index),
@@ -2701,31 +2694,32 @@ impl GpuSolver {
                 );
             }
             self.encode_vcycle(encoder, level + 1);
-            self.encode_prolong(encoder, level);
+            self.encode_prolong(encoder, level, middle);
         }
-        self.encode_smooth(encoder, level, self.sweeps);
+        self.encode_smooth(encoder, level, self.sweeps, middle);
     }
 
-    /// Records the residual restriction once for each slab of a level.
+    /// Records the residual restriction once for each slab of a level. `field`
+    /// is the pressure field that holds the fine pressure.
     ///
     /// The coarse level is a different grid, and slab j of it holds the coarse
     /// planes of slab j of the fine level. The fine cells a coarse slab needs
     /// are that fine slab's own planes plus the one halo plane on each side, so
     /// the fine pressure takes its seam planes first. Both uniforms are the
     /// per-slab grids the Jacobi sweeps use, and the pair is bound here.
-    fn encode_restrict(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
+    fn encode_restrict(&self, encoder: &mut wgpu::CommandEncoder, level: usize, field: usize) {
         let fine = &self.buffers.levels[level];
         let coarse = &self.buffers.levels[level + 1];
         let fine_runs = &self.smooth_runs[level];
         let coarse_runs = &self.smooth_runs[level + 1];
         for run in fine_runs {
-            self.encode_field_halo(encoder, &fine.pressure[0], run, fine_runs);
+            self.encode_field_halo(encoder, &fine.pressure[field], run, fine_runs);
             let target = coarse_run(coarse_runs, run.index);
             let group = bind_group(
                 &self.device,
                 &self.smooth_layout,
                 &[
-                    (0, fine.pressure[0].slab(run.index)),
+                    (0, fine.pressure[field].slab(run.index)),
                     (1, fine.rhs.slab(run.index)),
                     (2, coarse.rhs.slab(target.index)),
                 ],
@@ -2746,14 +2740,15 @@ impl GpuSolver {
         }
     }
 
-    /// Records the coarse correction once for each slab of a level.
+    /// Records the coarse correction once for each slab of a level, into the
+    /// fine pressure in `field`.
     ///
     /// Slab j of the coarse level feeds slab j of the fine one. The
     /// interpolation reads the coarse planes either side of that slab, so its
     /// seam planes come from the coarse slabs beside it first. The fine
     /// pressure then takes values in every plane, so its seams are refreshed
     /// from the fine slabs beside it last.
-    fn encode_prolong(&self, encoder: &mut wgpu::CommandEncoder, level: usize) {
+    fn encode_prolong(&self, encoder: &mut wgpu::CommandEncoder, level: usize, field: usize) {
         let fine = &self.buffers.levels[level];
         let coarse = &self.buffers.levels[level + 1];
         let fine_runs = &self.smooth_runs[level];
@@ -2767,7 +2762,7 @@ impl GpuSolver {
                 &[
                     (0, coarse.pressure[0].slab(source.index)),
                     (1, coarse.pressure[0].slab(source.index)),
-                    (2, fine.pressure[0].slab(run.index)),
+                    (2, fine.pressure[field].slab(run.index)),
                 ],
             );
             let uniform = self.pair_slab_group(level, run.index, source.index);
@@ -2780,7 +2775,7 @@ impl GpuSolver {
             );
         }
         for run in fine_runs {
-            self.encode_field_halo(encoder, &fine.pressure[0], run, fine_runs);
+            self.encode_field_halo(encoder, &fine.pressure[field], run, fine_runs);
         }
     }
 
@@ -2803,17 +2798,24 @@ impl GpuSolver {
         })
     }
 
-    /// Records the Jacobi sweeps once for each slab of a level.
+    /// Records the Jacobi sweeps once for each slab of a level. The first one
+    /// reads the pressure field `from`.
     ///
     /// A sweep reads the pressure at its six neighbours, so each slab takes the
     /// two halo planes from the slabs beside it (from the field the sweep reads,
     /// so both parities get theirs) and its bind groups are built here for that
     /// slab. The shader skips the planes outside the slab it is handed.
-    fn encode_smooth(&self, encoder: &mut wgpu::CommandEncoder, level: usize, sweeps: u32) {
+    fn encode_smooth(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        level: usize,
+        sweeps: u32,
+        from: usize,
+    ) {
         let pressure = &self.buffers.levels[level].pressure;
         let rhs = &self.buffers.levels[level].rhs;
         for sweep in 0..sweeps {
-            let source = (sweep % 2) as usize;
+            let source = (from + sweep as usize) % 2;
             let target = 1 - source;
             for run in &self.smooth_runs[level] {
                 self.encode_field_halo(encoder, &pressure[source], run, &self.smooth_runs[level]);
