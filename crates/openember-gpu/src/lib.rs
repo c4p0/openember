@@ -189,7 +189,7 @@ pub fn headless() -> Result<HeadlessGpu, GpuError> {
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("openember headless device"),
         required_features: render_features(&adapter),
-        required_limits: wgpu::Limits::default(),
+        required_limits: solver_limits(&adapter),
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
         memory_hints: wgpu::MemoryHints::default(),
         trace: wgpu::Trace::Off,
@@ -201,6 +201,18 @@ pub fn headless() -> Result<HeadlessGpu, GpuError> {
         queue,
         adapter_info,
     })
+}
+
+/// The default limits, plus the storage buffers the fused solver step binds
+/// when the adapter has them. Without them the solver takes its longer path.
+fn solver_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    let mut limits = wgpu::Limits::default();
+    limits.max_storage_buffers_per_shader_stage =
+        adapter.limits().max_storage_buffers_per_shader_stage.clamp(
+            limits.max_storage_buffers_per_shader_stage,
+            solver::STORAGE_BUFFERS,
+        );
+    limits
 }
 
 /// Features the volume renderer needs when the adapter supports them.
@@ -252,7 +264,7 @@ impl Gpu {
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("openember device"),
                 required_features: render_features(&adapter),
-                required_limits: wgpu::Limits::default(),
+                required_limits: solver_limits(&adapter),
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 memory_hints: wgpu::MemoryHints::default(),
                 trace: wgpu::Trace::Off,

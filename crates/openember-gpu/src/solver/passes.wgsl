@@ -1140,12 +1140,16 @@ fn gradient_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
 // The gradient writes the corrected, boundary-clamped velocity; the scalar
 // step reads only that cell's velocity and scalars, so doing both here gives
 // the same numbers while saving one full-grid read and write of every field.
-fn gradient_scalars_impl(gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let a = slab_address(i);
+struct Settled {
+    velocity: vec3<f32>,
+    density: f32,
+    heat: f32,
+    fuel: f32,
+};
+
+// The velocity of cell `i`, held at address `a`, less the pressure gradient and
+// with the face rule applied.
+fn project_velocity(gid: vec3<u32>, i: u32, a: u32) -> vec3<f32> {
     let xm = select(i, i - 1u, gid.x > 0u);
     let xp = select(i, i + 1u, gid.x + 1u < u.nx);
     let xd = select(1.0, 0.5, gid.x > 0u && gid.x + 1u < u.nx);
@@ -1174,10 +1178,21 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
         && is_finite_value(corrected.z)) {
         velocity = clamp_velocity_edges(gid, corrected);
     }
+    return velocity;
+}
 
-    var density = rho[a];
-    var heat = temp[a];
-    var smoke_fuel = fuel[a];
+// Outflow, combustion and relaxation of one cell.
+fn settle_scalars(
+    gid: vec3<u32>,
+    projected: vec3<f32>,
+    rho_in: f32,
+    temp_in: f32,
+    fuel_in: f32,
+) -> Settled {
+    var velocity = projected;
+    var density = rho_in;
+    var heat = temp_in;
+    var smoke_fuel = fuel_in;
     // Outflow: the top plane keeps less of what it holds as the flow leaves.
     if (gid.y + 1u == u.ny) {
         let out = clamp(velocity.y * u.k, 0.0, 1.0);
@@ -1209,17 +1224,24 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
     if (damping < 1.0) {
         velocity = velocity * damping;
     }
-    vx[a] = velocity.x;
-    vy[a] = velocity.y;
-    vz[a] = velocity.z;
-    rho[a] = density;
-    temp[a] = heat;
-    fuel[a] = smoke_fuel;
+    return Settled(velocity, density, heat, smoke_fuel);
 }
 
 @compute @workgroup_size(8, 8, 2)
 fn gradient_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
-    gradient_scalars_impl(gid);
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let a = slab_address(i);
+    let velocity = project_velocity(gid, i, a);
+    let settled = settle_scalars(gid, velocity, rho[a], temp[a], fuel[a]);
+    vx[a] = settled.velocity.x;
+    vy[a] = settled.velocity.y;
+    vz[a] = settled.velocity.z;
+    rho[a] = settled.density;
+    temp[a] = settled.heat;
+    fuel[a] = settled.fuel;
 }
 
 // The three in-place scalar passes, in the order the step runs them: the top

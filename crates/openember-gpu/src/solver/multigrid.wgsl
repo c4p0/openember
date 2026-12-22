@@ -231,11 +231,8 @@ fn sample(x: u32, y: u32, z: u32) -> f32 {
     return a[coarse_address(coarse.nx * (y + coarse.ny * z) + x)];
 }
 
-@compute @workgroup_size(8, 8, 2)
-fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
-        return;
-    }
+// The two terms of the coarse pressure at a fine cell, to be added in order.
+fn prolonged(gid: vec3<u32>) -> vec2<f32> {
     let wx = axis(gid.x, coarse.nx);
     let wy = axis(gid.y, coarse.ny);
     let wz = axis(gid.z, coarse.nz);
@@ -251,6 +248,63 @@ fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c11 = sample(x0, y1, z1) * (1.0 - wx.z) + sample(x1, y1, z1) * wx.z;
     let c0 = c00 * (1.0 - wy.z) + c10 * wy.z;
     let c1 = c01 * (1.0 - wy.z) + c11 * wy.z;
+    return vec2<f32>(c0 * (1.0 - wz.z), c1 * wz.z);
+}
+
+@compute @workgroup_size(8, 8, 2)
+fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz || !in_slab(gid.z)) {
+        return;
+    }
+    let terms = prolonged(gid);
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    c[level_address(i)] = c[level_address(i)] + c0 * (1.0 - wz.z) + c1 * wz.z;
+    c[level_address(i)] = c[level_address(i)] + terms.x + terms.y;
+}
+
+// The three passes below take the place of a cleared pressure field. They run
+// only on a level held in one buffer, and give the numbers the plain pass gives
+// for a source or destination of zeros.
+
+// `jacobi_smooth` from zero pressure.
+@compute @workgroup_size(8, 8, 2)
+fn smooth_from_zero(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    var value = (0.0 - b[i]) / 6.0;
+    if (u.relax < 1.0) {
+        value = u.relax * value;
+    }
+    c[i] = select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+}
+
+// `restrict_residual` from zero pressure: the mean of the right-hand side.
+@compute @workgroup_size(8, 8, 2)
+fn restrict_source(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= coarse.nx || gid.y >= coarse.ny || gid.z >= coarse.nz) {
+        return;
+    }
+    var sum = 0.0;
+    var count = 0.0;
+    for (var corner = 0u; corner < 8u; corner += 1u) {
+        let at = gid * 2u + vec3<u32>(corner & 1u, (corner >> 1u) & 1u, corner >> 2u);
+        if (at.x < u.nx && at.y < u.ny && at.z < u.nz) {
+            sum += b[at.x + u.nx * (at.y + u.ny * at.z)];
+            count += 1.0;
+        }
+    }
+    let value = sum / count;
+    c[gid.x + coarse.nx * (gid.y + coarse.ny * gid.z)] =
+        select(0.0, clamp(value, -1.0e6, 1.0e6), finite(value));
+}
+
+// `prolong_add` into zero pressure.
+@compute @workgroup_size(8, 8, 2)
+fn prolong_set(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || gid.z >= u.nz) {
+        return;
+    }
+    let terms = prolonged(gid);
+    c[gid.x + u.nx * (gid.y + u.ny * gid.z)] = terms.x + terms.y;
 }

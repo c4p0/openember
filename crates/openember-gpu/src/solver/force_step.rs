@@ -38,6 +38,7 @@ impl GpuSolver {
             self.encode_forces(&mut encoder, p, forces);
             self.encode_substep(&mut encoder, p);
         }
+        self.settle_age(&mut encoder);
         self.encode_sanitize(&mut encoder);
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));

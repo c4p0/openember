@@ -2,19 +2,78 @@
 
 ## The 8 ms hardware gate
 
-**Status: OPEN. No hardware GPU was measured.**
+**Status: MET on an RTX 5070, 7.14 to 7.19 ms.** Other cards are not measured.
 
-The target is one 1280 x 720 frame in 8 ms or less on a hardware GPU. This
-machine has no hardware GPU, so no hardware number is claimed or estimated.
-**No hardware GPU number is claimed in this release until a hardware run
-exists in this file.** A hardware run made with `openember benchmark --device
---json` records the exact adapter, driver and backend and can be pasted here
-unchanged. Only the software Vulkan (Mesa lavapipe / llvmpipe) numbers below
-were measured.
-The gate must be met at **128³ cells and 6 substeps**. The best software
-number at 128³ is 793 ms for 4 substeps and 1583 ms for 8 substeps, so the
-software device is more than 100 times over the gate. These numbers do not
-count towards it.
+The target is one 1280 x 720 frame in 8 ms or less on a hardware GPU, at
+**128³ cells and 6 substeps**. `benchmark --frame` times it: one solver step on
+the device, then one sample of the fire look drawn from the solver textures,
+with a wait for the GPU after each.
+
+```sh
+openember-cli benchmark --frame 1280x720 --res 128 --substeps 6 --steps 300 --json
+```
+
+RTX 5070, v0.28.0 source build, Linux, driver 620.70.10, Vulkan. "Before" is
+the same tree without the fused substep below. Three runs each, before and after
+in turn; mean milliseconds a frame, lowest to highest run:
+
+| Grid and substeps | Frames | Before | After | Solver after | Render after | Target |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 128³, 6 fixed | 300 | 13.41-13.46 | 7.14-7.19 | 5.65-5.66 | 1.49-1.52 | 8 ms: met |
+| 256³, 1 fixed | 100 | 15.58-15.70 | 10.64-10.71 | 8.54-8.59 | 2.10-2.13 | 33.3 ms (30 fps): met |
+| 256³, adaptive (8) | 30 | 93.45-94.10 | 55.38-55.44 | 52.72-52.75 | 2.66-2.69 | 33.3 ms (30 fps): not met |
+
+- These are means. The slowest single frames at 128³ were 9.0 to 9.4 ms.
+- The window, its interface and the wait for the screen are not in the numbers.
+- The desktop used the same card during the runs.
+
+### The fused substep
+
+Pass timestamps at 128³ and 6 substeps showed 11.8 ms a step: 6.7 ms in
+passes, 3.0 ms in field copies and the gaps between passes, and 2.2 ms with the
+GPU idle while the CPU recorded commands. The passes were held back by memory
+traffic, so the fused substep (`crates/openember-gpu/src/solver/fused.rs`) reads
+and writes fewer fields:
+
+- Forces run inside the velocity advection, confinement and turbulence are one
+  pass, and the curl vector is found again rather than stored.
+- Advected fields are read from where advection wrote them, so six copies a
+  substep are gone and the age is copied at most once a step.
+- The pressure solve starts from zero without clearing or reading zeros.
+- Bind groups are made once, and a substep is one compute pass.
+
+The expressions and their order did not change. `tests/fused_step.rs` compares
+every field with the slab path: equal to the last bit on lavapipe, and within
+rounding on the RTX 5070. The 6-substep step also fell from about 242 to 192 ms
+on lavapipe (LLVM 19.1.7) on the same machine.
+
+The slab path still runs for grids cut into several buffers, for sub-grid
+turbulence, and on a device that binds fewer than 10
+storage buffers in a stage.
+
+The other sections are software Vulkan (Mesa lavapipe / llvmpipe) unless they
+say otherwise. Software numbers do not count towards the gate.
+
+## Hardware GPU solver runs at 256³
+
+`openember benchmark --res 256 --allow-large --device --json`, `hardware_gpu:
+true`, Vulkan. Milliseconds a solver step, with no rendering:
+
+| Arguments | RTX 4090 | RTX 5070 |
+| --- | ---: | ---: |
+| `--steps 1 --substeps 1` | 12.87 | 13.98 |
+| `--steps 30 --substeps 1` | 19.03 | 13.51 |
+| `--steps 10` (adaptive, 8 substeps) | 90.6 | 72.27 |
+
+- RTX 4090: v0.26.0 Windows release, driver 610.88, reported by a user in
+  [issue 7](https://github.com/opencodepers/openember/issues/7).
+- RTX 5070: v0.28.0 source build, Linux, driver 620.70.10.
+- Both columns are from before the fused substep. With it the RTX 5070 takes
+  8.77, 8.69 and 41.93 ms.
+- One run each on different versions and systems, so the columns do not compare
+  the two cards.
+- One substep is under the 33.3 ms of 30 steps a second. The default adaptive
+  step is not: 90.6 ms is 11 steps a second and 72.27 ms is 14.
 
 ## Solver A/B on 256³, v0.26.0 → v0.27.0 (software Vulkan)
 
@@ -61,7 +120,7 @@ claimed.
 
 Changes in 0.27.0: for grids of 256³ and above, `encode_projection` clears the
 fine pressure, restricts the right-hand side to level 1, runs the coarse chain
-from level 1 (`encode_vcycle_from`, no full-resolution sweeps before the coarse
+from level 1 (`encode_vcycle`, no full-resolution sweeps before the coarse
 solve), prolongs the coarse pressure to the fine level and runs a fixed
 two-sweep Jacobi fine correction. The old V-cycle ran a full pre-sweep and
 post-sweep pair at the configured count at the fine level (default 2 + 2 = 4
@@ -144,9 +203,8 @@ wgpu adapter:
 
 `hardware_gpu` is `false` when the adapter's `device_type` is `Cpu`, as on
 this VM. A real GPU run sets it `true` and records the real adapter name,
-vendor, driver and backend — with no editing. To add the first hardware
-number: run the command on a machine with a hardware GPU and paste the object
-and the table here. Until then this file claims **no hardware GPU number**.
+vendor, driver and backend — with no editing. The hardware runs so far are in
+"Hardware GPU solver runs at 256³" above.
 
 ## Solver benchmark on lavapipe
 
@@ -368,7 +426,7 @@ the 2-sample phase 3 path.
 
 ## Not measured
 
-- The live app frame time on a hardware GPU, at 128³ or any size.
+- The live app frame time on a hardware GPU, with the window and the interface.
 - Memory use of the solver buffers at 128³.
 - The cost of the trilinear volume sampler on hardware.
 
@@ -380,8 +438,8 @@ hardware GPU numbers.
 
 | Box | Software Vulkan check | Hardware target |
 | --- | --- | --- |
-| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Pending measured hardware GPU |
-| Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Pending measured mid-range GPU |
+| 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Solver step measured on two cards: under 33.3 ms with one substep, 72-91 ms with the default adaptive substeps. Whole frame on an RTX 5070 with the fused substep: 10.6-10.7 ms with one substep, 55.4 ms adaptive |
+| Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Headless 1280 x 720 frame on an RTX 5070: 10.6-10.7 ms with one substep; the window is not measured |
 | 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; 108.7 bytes/cell puts 512³ at about 13.6 GB and 768³ at 45.9 GB, above this VM's 7 GB RAM | Pending 16 GB / 48 GB card with the memory |
 
 All three boxes are ticked in `docs/ROADMAP.md` as **software Vulkan verified;

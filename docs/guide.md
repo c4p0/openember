@@ -550,9 +550,8 @@ layout is in [docs/FORMATS.md](docs/FORMATS.md).
 ## Performance
 
 Times are milliseconds per full step on **lavapipe**, a software Vulkan device.
-No hardware GPU was measured on this project. The 8 ms hardware frame gate is
-therefore **open**; do not read these numbers as hardware results. Full table
-and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Do not read them as hardware results. The 8 ms hardware frame gate is
+**met** on an RTX 5070, at 7.1 to 7.2 ms. Hardware numbers, full table and method: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 | Resolution | 1 substep | 4 substeps | 8 substeps |
 | --- | --- | --- | --- |

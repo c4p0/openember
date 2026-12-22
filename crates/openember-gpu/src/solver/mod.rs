@@ -3,8 +3,12 @@
 //! The step order, units and boundary rules match the CPU reference solver.
 //! Velocity, density, temperature and fuel use structure-of-arrays storage:
 //! one `f32` buffer per field, and three separate buffers for the velocity
-//! components. Advection uses ping-pong buffer pairs; every other pass runs in
-//! place. One compute dispatch runs each pass, with workgroup size 8x8x2.
+//! components. One compute dispatch runs each pass, with workgroup size 8x8x2.
+//!
+//! There are two ways to run a substep. The slab path handles any grid: it
+//! advects into scratch fields, copies them back and runs the rest in place.
+//! The `fused` path gives the same fields in fewer passes, for a grid held in
+//! one buffer a field.
 //!
 //! Fuel lives on the device. [`GpuSolver::upload_fuel`] writes it and the
 //! solver advects, burns and cools it in the same order as the CPU solver.
@@ -16,6 +20,7 @@ pub mod fields;
 mod force;
 mod force_layout;
 mod force_step;
+mod fused;
 mod inject;
 mod inject_layout;
 mod mask;
@@ -26,6 +31,7 @@ pub mod slabs;
 
 pub use collider::ColliderField;
 pub use force::ForceSpec;
+pub use fused::STORAGE_BUFFERS;
 pub use inject::FieldSource;
 pub use mask::MaskField;
 
@@ -226,6 +232,12 @@ pub struct GpuSolver {
     sanitized: bool,
     /// Jacobi sweeps per multigrid level, from the pressure iteration count.
     sweeps: u32,
+    /// The passes of the fused substep, when the grid and the device allow it.
+    fused: Option<fused::FusedPasses>,
+    fused_on: bool,
+    /// True between two fused substeps while the live age is in its scratch
+    /// field.
+    age_in_scratch: bool,
     pipelines: Pipelines,
     buffers: Buffers,
     force: force::ForcePass,
@@ -702,7 +714,9 @@ impl GpuSolver {
         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("solver passes"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("passes.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(include_str!("passes.wgsl"), include_str!("fused.wgsl")).into(),
+            ),
         });
         let multigrid_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("multigrid passes"),
@@ -1034,6 +1048,23 @@ impl GpuSolver {
             })
             .collect();
 
+        let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let fused = fused::FusedPasses::new(&fused::Parts {
+            device: &device,
+            buffers: &buffers,
+            layouts: &layouts,
+            pipelines: &pipelines,
+            shader: &shader,
+            multigrid_shader: &multigrid_shader,
+            uniform_layout: &uniform_layout,
+            uniform_group: &advect_groups[0],
+            level_uniforms: &smooth_uniforms,
+            level_dims: &level_dims,
+        });
+        if let Some(error) = pollster::block_on(error_scope.pop()) {
+            return Err(GpuError::Shader(error.to_string()));
+        }
+
         let force = force::ForcePass::new(
             &device,
             &buffers.velocity,
@@ -1097,6 +1128,9 @@ impl GpuSolver {
             last_substeps: 1,
             sanitized: true,
             sweeps: 2,
+            fused,
+            fused_on: true,
+            age_in_scratch: false,
             pipelines,
             buffers,
             force,
@@ -1261,6 +1295,7 @@ impl GpuSolver {
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
+        self.settle_age(&mut encoder);
         self.encode_sanitize(&mut encoder);
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
@@ -1484,6 +1519,7 @@ impl GpuSolver {
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
+        self.settle_age(&mut encoder);
         self.encode_sanitize(&mut encoder);
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
@@ -2587,6 +2623,9 @@ impl GpuSolver {
     /// dispatch runs all three in the order the step needs: the top plane
     /// loses what leaves, the fuel burns, then the flow cools and damps.
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
+        if self.encode_fused(encoder, p) {
+            return;
+        }
         self.encode_advect(encoder);
 
         // Sub-grid turbulence sits right after advection, so the flow it makes
@@ -2956,6 +2995,7 @@ impl Solver for GpuSolver {
         for _ in 0..self.last_substeps {
             self.encode_substep(&mut encoder, p);
         }
+        self.settle_age(&mut encoder);
         self.encode_sanitize(&mut encoder);
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
