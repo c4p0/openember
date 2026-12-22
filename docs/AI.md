@@ -152,6 +152,7 @@ openember-cli params --json
 openember-cli preset list --json
 openember-cli preset apply candle --out candle.json --json
 openember-cli benchmark --res 32 --json
+openember-cli benchmark --res 128 --substeps 6 --frame 1280x720 --json
 openember-cli doctor --json
 ```
 

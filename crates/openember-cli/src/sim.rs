@@ -43,6 +43,13 @@ pub struct Backend {
     gpu: Option<HeadlessGpu>,
 }
 
+impl Backend {
+    /// The headless device of a GPU run, for a caller that draws with it.
+    pub fn take_gpu(&mut self) -> Option<HeadlessGpu> {
+        self.gpu.take()
+    }
+}
+
 /// A solver behind one interface.
 pub enum Engine {
     /// The WGSL solver on a headless device.

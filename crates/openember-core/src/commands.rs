@@ -555,6 +555,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "Time the device-only step (no host copy each step).",
             },
             FlagSpec {
+                name: "--frame",
+                kind: Some(ArgKind::Size),
+                default: None,
+                help: "Time whole frames at WIDTHxHEIGHT: a device-only step, then one rendered sample. Needs a GPU.",
+            },
+            FlagSpec {
                 name: "--steps",
                 kind: Some(ArgKind::UInt),
                 default: Some("10"),
