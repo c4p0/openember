@@ -58,7 +58,9 @@ Flags:
 
 Exit code is `0` when every requested frame was written. Bad input (unknown
 format, reversed frame range, missing project, broken JSON) exits with code
-`1` and one `error:` line on stderr. A bad `--format` or range fails before
+`1` and one `error:` line on stderr. With `--json` the error is instead one
+JSON object on stdout, with `ok` false and an `error` that has a `code` and a
+`message`. A bad `--format` or range fails before
 any simulation starts.
 
 Each frame prints one progress line, for example:
