@@ -14,11 +14,11 @@ fn binary() -> &'static str {
 }
 
 fn run(cwd: &Path, args: &[&str]) -> Output {
-    let output = Command::new(binary())
-        .args(args)
-        .current_dir(cwd)
-        .output()
-        .expect("spawn openember-cli");
+    run_command(Command::new(binary()).current_dir(cwd), args)
+}
+
+fn run_command(command: &mut Command, args: &[&str]) -> Output {
+    let output = command.args(args).output().expect("spawn openember-cli");
     println!(
         "$ openember-cli {}\nexit {}\n{}",
         args.join(" "),
@@ -274,8 +274,11 @@ fn a_vdb_grid_over_the_writer_limit_fails_early_and_names_the_setting() {
     }
     let root = temp_root("vdb-limit");
     write_project(&root);
-    let output = run(
-        &root,
+    // The CPU fallback caps the grid, so this test must not inherit it.
+    let output = run_command(
+        Command::new(binary())
+            .current_dir(&root)
+            .env_remove("OPENEMBER_CPU"),
         &[
             "render",
             "--project",
@@ -374,4 +377,73 @@ fn an_output_name_cannot_leave_the_output_folder() {
         assert!(message.contains("leaves the output folder"), "{message}");
     }
     assert!(!root.join("up.png").exists());
+}
+
+#[test]
+fn a_name_flag_that_cannot_set_the_file_name_is_refused() {
+    let root = temp_root("name-flag");
+    write_project(&root);
+    for (name, pattern, expected) in [
+        ("a", "shot_{frame:04}.{ext}", "has no {name}"),
+        ("a{frame}", "{name}_{frame:04}.{ext}", "must not contain"),
+    ] {
+        std::fs::write(
+            root.join("job.json"),
+            json!({"pattern": pattern}).to_string(),
+        )
+        .expect("job");
+        let output = run(
+            &root,
+            &[
+                "render",
+                "--project",
+                "small.ember",
+                "--job",
+                "job.json",
+                "--frame",
+                "0",
+                "--name",
+                name,
+                "--out",
+                "out",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains(expected), "{message}");
+    }
+    assert!(!root.join("out").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_name_cannot_follow_a_link_out_of_the_output_folder() {
+    let root = temp_root("link");
+    write_project(&root);
+    let other = root.join("other");
+    std::fs::create_dir_all(&other).expect("other");
+    std::fs::create_dir_all(root.join("out")).expect("out");
+    std::os::unix::fs::symlink(&other, root.join("out/link")).expect("link");
+    for format in ["png", "exr", "vdb"] {
+        let output = run(
+            &root,
+            &[
+                "render",
+                "--project",
+                "small.ember",
+                "--frame",
+                "0",
+                "--format",
+                format,
+                "--name",
+                "link/a",
+                "--out",
+                "out",
+            ],
+        );
+        assert_eq!(output.status.code(), Some(1));
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert!(message.contains("leaves the output folder"), "{message}");
+    }
+    assert!(files(&other).is_empty());
 }

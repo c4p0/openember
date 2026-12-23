@@ -172,12 +172,19 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
     let gpu_attempt = if forced_cpu {
         Err("OPENEMBER_CPU=1: CPU fallback forced".to_string())
     } else {
-        GpuRunner::new(&config)
+        match openember_gpu::headless() {
+            Ok(gpu) => {
+                // Said before the solver takes its memory. The CPU fallback has
+                // its own lower cap, so it needs no check.
+                check_vdb_grid(&config, render_cells(&config))?;
+                GpuRunner::new(gpu, &config)
+            }
+            Err(error) => Err(error.to_string()),
+        }
     };
 
     match gpu_attempt {
         Ok(mut runner) => {
-            check_vdb_grid(&config, runner.grid)?;
             device = format!(
                 "{} | {:?} | {:?}",
                 runner.gpu.adapter_info.name,
@@ -423,14 +430,16 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         default_camera,
         grid_override,
     };
+    if let Some(name) = parsed.flag("--name") {
+        check_name_flag(name, &config.pattern)?;
+    }
     validate_output_names(&config)?;
     Ok(config)
 }
 
 /// Refuses a VDB run the writer cannot save before any step is simulated, and
 /// names the setting that made the grid.
-fn check_vdb_grid(config: &Config, grid: Grid) -> Result<(), CliError> {
-    let cells = grid.size[0];
+fn check_vdb_grid(config: &Config, cells: u32) -> Result<(), CliError> {
     if config.format != Format::Vdb || cells <= VDB_MAX_AXIS {
         return Ok(());
     }
@@ -448,13 +457,27 @@ fn check_vdb_grid(config: &Config, grid: Grid) -> Result<(), CliError> {
     ))
 }
 
+/// Refuses a `--name` that would not set the file name: one the pattern never
+/// uses, or one whose braces would be read as pattern tokens.
+fn check_name_flag(name: &str, pattern: &str) -> Result<(), CliError> {
+    if name.contains(['{', '}']) {
+        return Err(CliError::usage("--name must not contain { or }"));
+    }
+    if !pattern.contains("{name}") {
+        return Err(CliError::usage(format!(
+            "--name has no effect: the output pattern {pattern:?} has no {{name}}"
+        )));
+    }
+    Ok(())
+}
+
 /// Rejects a pattern that leaves the output folder, or that gives two requested
 /// frames the same file name.
 fn validate_output_names(config: &Config) -> Result<(), CliError> {
     let mut seen = std::collections::BTreeSet::new();
     for &frame in &config.targets {
         let name = frame_name(config, frame);
-        if !naming::stays_inside(&name) {
+        if !naming::stays_inside(&config.out_dir, &name) {
             return Err(CliError::usage(format!(
                 "the output name {name:?} leaves the output folder; use --out to choose another folder"
             )));
@@ -1056,8 +1079,7 @@ struct GpuRunner {
 }
 
 impl GpuRunner {
-    fn new(config: &Config) -> Result<Self, String> {
-        let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
+    fn new(gpu: HeadlessGpu, config: &Config) -> Result<Self, String> {
         let resolution = render_cells(config);
         let grid = sim::grid(resolution);
         let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)

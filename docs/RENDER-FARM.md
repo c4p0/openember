@@ -61,6 +61,8 @@ Flags:
   the job name, sequence name, project export name, document name, then
   `frame`. It is **not** the `.ember` file name: two copies of one project
   write the same file names, so give each variant its own `--name` or `--out`.
+  The name is literal text without `{` or `}`, and the pattern must contain
+  `{name}`; otherwise the run stops with an error.
 - `--job <job.json>`: read a job file. Explicit CLI flags override its fields.
 - `--json`: print one JSON result object on stdout. Progress lines then go to
   stderr; in text mode progress lines go to stdout.
@@ -107,7 +109,8 @@ A job file is one JSON object. It describes one run:
 - `format` is `png`, `exr` or `vdb`.
 - `resolution` is `WIDTHxHEIGHT` or `[width, height]`.
 - `bit_depth`, `samples`, `name`, `pattern` and `camera` are
-  optional. A `name` or `pattern` that leaves the output folder is refused.
+  optional. A `name` or `pattern` that leaves the output folder is refused,
+  also through a link inside that folder. `--out` itself may be a link.
 - Relative paths in a job file (`project`, `sequence`, `out`) resolve against
   the folder that holds the job file, not the current directory. A CLI flag
   path resolves against the current directory.
