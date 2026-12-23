@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use serde_json::{Map, Value, json};
 
+use crate::parse::match_command;
 use crate::{CliError, execute};
 
 /// True when the first word asks for the help text.
@@ -51,18 +52,17 @@ pub fn run(argv: &[String]) -> ExitCode {
     }
 }
 
-/// The table name of the command in `argv`, for the JSON `command` field.
+/// The table name of the command in `argv`, for the JSON `command` field. It is
+/// the command the parser runs; an unknown command gives its leading words.
 fn command_name(argv: &[String]) -> String {
-    let mut words = Vec::new();
-    for word in argv {
-        if word.starts_with("--") {
-            break;
-        }
-        words.push(word.as_str());
-        if openember_core::command(&words.join(" ")).is_some() {
-            break;
-        }
+    if let Ok(spec) = match_command(argv) {
+        return spec.name.to_owned();
     }
+    let words: Vec<&str> = argv
+        .iter()
+        .map(String::as_str)
+        .take_while(|word| !word.starts_with("--"))
+        .collect();
     words.join(" ")
 }
 
@@ -99,6 +99,16 @@ mod tests {
             let words: Vec<&str> = spec.name.split(' ').collect();
             assert!(is_command(&argv(&words)), "{} is not forwarded", spec.name);
         }
+    }
+
+    #[test]
+    fn the_json_command_is_the_longest_table_name() {
+        for spec in openember_core::COMMANDS {
+            let mut words: Vec<&str> = spec.name.split(' ').collect();
+            words.extend(["scene.json", "--json"]);
+            assert_eq!(command_name(&argv(&words)), spec.name);
+        }
+        assert_eq!(command_name(&argv(&["no", "such", "--json"])), "no such");
     }
 
     #[test]
