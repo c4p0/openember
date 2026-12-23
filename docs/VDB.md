@@ -129,8 +129,9 @@ the box. It still accepts the old `VDBLITE1` container for older projects.
   simulation box is 2.16 m wide, so a 128³ grid has 0.016875 m cells.
 - **Up axis: +Y**. The file stores grid index `(x, y, z)` with no
   rotation.
-- Grid index (0,0,0) is at the world origin, so the box starts at the origin
-  and is not centred on it.
+- Grid index (0,0,0) is the centre of the first cell and is at the world
+  origin. The box therefore starts half a cell before the origin, at
+  -0.5 × `cell_size` on each axis, and is not centred on it.
 
 A program with another unit or up axis needs a transform on import:
 
