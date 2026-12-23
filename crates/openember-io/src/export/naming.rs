@@ -52,12 +52,17 @@ pub fn padded(frame: u32, width: usize) -> String {
 }
 
 /// True when `name` joined to `folder` stays in that folder: it has no root, no
-/// `..`, and no link on the way that leads out. A sub-folder is fine, and
-/// `folder` itself may be a link.
+/// `..`, no part that ends in a dot or a space, and no link on the way that
+/// leads out. A sub-folder is fine, and `folder` itself may be a link.
 pub fn stays_inside(folder: &Path, name: &str) -> bool {
     let mut parts = Path::new(name).components().peekable();
     if parts.peek().is_none()
-        || !parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+        || !parts.all(|part| match part {
+            // Windows drops a dot or space at the end of a part, so `link.`
+            // would pass as a new folder here and be written through `link`.
+            Component::Normal(text) => !text.to_string_lossy().ends_with(['.', ' ']),
+            other => other == Component::CurDir,
+        })
     {
         return false;
     }
@@ -150,6 +155,9 @@ mod tests {
         }
         for name in ["", "..", "../a.png", "sub/../../a.png", "/tmp/a.png"] {
             assert!(!stays_inside(folder, name), "{name}");
+        }
+        for name in ["link./a.png", "link /a.png", "sub/link. ./a.png", "a.png."] {
+            assert!(!stays_inside(folder, name), "{name:?}");
         }
     }
 }

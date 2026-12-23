@@ -479,7 +479,7 @@ fn validate_output_names(config: &Config) -> Result<(), CliError> {
         let name = frame_name(config, frame);
         if !naming::stays_inside(&config.out_dir, &name) {
             return Err(CliError::usage(format!(
-                "the output name {name:?} leaves the output folder; use --out to choose another folder"
+                "the output name {name:?} leaves the output folder or has a part that ends in a dot or a space; use --out to choose another folder"
             )));
         }
         let path = config.out_dir.join(name);

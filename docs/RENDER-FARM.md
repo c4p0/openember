@@ -110,7 +110,9 @@ A job file is one JSON object. It describes one run:
 - `resolution` is `WIDTHxHEIGHT` or `[width, height]`.
 - `bit_depth`, `samples`, `name`, `pattern` and `camera` are
   optional. A `name` or `pattern` that leaves the output folder is refused,
-  also through a link inside that folder. `--out` itself may be a link.
+  also through a link inside that folder. `--out` itself may be a link. An
+  absolute path, a `..` part and a part that ends in a dot or a space are always
+  refused, even if the file would land inside the folder.
 - Relative paths in a job file (`project`, `sequence`, `out`) resolve against
   the folder that holds the job file, not the current directory. A CLI flag
   path resolves against the current directory.
