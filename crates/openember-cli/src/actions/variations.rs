@@ -8,7 +8,8 @@ use openember_graph::{
     Project, VARIATION_PARAMS, VariationAxis, VariationMode, VariationPlan, variation_param,
 };
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, RunLock, load_queue, save_queue,
+    EditLock, JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, RunLock, load_queue,
+    remove_queue, save_queue,
 };
 use serde_json::{Value, json};
 
@@ -268,6 +269,7 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
             std::process::id()
         ))
     });
+    let edit = EditLock::wait(&queue_path);
     let mut queue = if explicit_queue.is_some() {
         load_queue(&queue_path).map_err(|error| CliError::io(&queue_path, error))?
     } else {
@@ -275,25 +277,41 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     };
     let id = queue.add(job.clone()).map_err(CliError::usage)?;
     // Running from the start, so a second worker does not take the job too.
-    let _lock = RunLock::take(&queue_path, id).map_err(|error| CliError::io(&queue_path, error))?;
+    let lock = RunLock::take(&queue_path, id)
+        .map_err(|error| CliError::io(&queue_path, error))?
+        .ok_or_else(|| CliError::new("busy", format!("another process runs job {id}")))?;
     if let Some(job) = queue.find_mut(id) {
         job.status = JobStatus::Running;
     }
     save_queue(&queue_path, &queue).map_err(|error| CliError::io(&queue_path, error))?;
+    drop(edit);
     let started = Instant::now();
     let mut running = queue.find(id).cloned().unwrap_or(job);
     let result = super::queue::run_job(&queue_path, &mut running);
+    let edit = EditLock::wait(&queue_path);
     if let Ok(mut latest) = load_queue(&queue_path)
         && let Some(slot) = latest.find_mut(id)
     {
         *slot = running.clone();
         let _ = save_queue(&queue_path, &latest);
     }
+    drop(edit);
+    drop(lock);
     if explicit_queue.is_none() {
-        let _ = std::fs::remove_file(&queue_path);
+        remove_queue(&queue_path, id);
     }
     result?;
     let batch_folder = running.run_folder();
+    if running.status == JobStatus::Cancelled {
+        return Err(CliError::new(
+            "cancelled",
+            format!(
+                "batch #{id} was cancelled before all {} variation(s) were done; the finished files are in {}",
+                rows.len(),
+                batch_folder.display()
+            ),
+        ));
+    }
     let manifest = batch_folder.join("variations.json");
     let manifest_value: Value = std::fs::read_to_string(&manifest)
         .ok()

@@ -541,6 +541,16 @@ pub fn write_variation_manifest(
     Ok((path, manifest))
 }
 
+/// Removes a queue file that only this process knows, and what stands beside
+/// it for the job `id`.
+pub fn remove_queue(path: &Path, id: u64) {
+    let run = format!("run-{id}");
+    let _ = fs::remove_file(path);
+    for suffix in ["lock", "gate", &run] {
+        let _ = fs::remove_file(sibling(path, suffix));
+    }
+}
+
 /// Reads the queue file. A missing file is an empty queue. A running job whose
 /// process holds its [`RunLock`] stays running; one left by a process that ended
 /// is loaded as paused with a note that the last session closed.
@@ -599,41 +609,82 @@ fn sibling(queue_path: &Path, suffix: &str) -> PathBuf {
 
 /// Held by the process that runs a job. The system drops the lock when that
 /// process ends, also after a crash, so a job is never running forever.
+///
+/// The file stays when the lock is dropped: a second worker may have it open
+/// already, and would then hold a lock on a file that nobody else can find.
 #[derive(Debug)]
 pub struct RunLock {
     _file: fs::File,
-    path: PathBuf,
 }
 
 impl RunLock {
     /// Takes the lock of one job. `None` when another worker runs the job.
+    ///
+    /// A cancel marker that is there now was for an earlier run, so it goes.
+    /// The status in the file may be old by now: read it again after this.
     pub fn take(queue_path: &Path, id: u64) -> std::io::Result<Option<Self>> {
-        let path = sibling(queue_path, &format!("run-{id}"));
-        if let Some(parent) = path.parent()
+        if let Some(parent) = queue_path.parent()
             && !parent.as_os_str().is_empty()
         {
             fs::create_dir_all(parent)?;
         }
-        let file = fs::File::create(&path)?;
-        match file.try_lock() {
-            Err(fs::TryLockError::WouldBlock) => Ok(None),
-            // A disk without locks still runs jobs, as it did before.
-            Ok(()) | Err(fs::TryLockError::Error(_)) => Ok(Some(Self { _file: file, path })),
+        let _gate = gate(queue_path);
+        let file = fs::File::create(run_file(queue_path, id))?;
+        if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+            return Ok(None);
+        }
+        // A disk without locks still runs jobs, as it did before.
+        clear_cancel_marker(queue_path, id);
+        Ok(Some(Self { _file: file }))
+    }
+}
+
+/// The file whose lock says that a job runs.
+pub fn run_file(queue_path: &Path, id: u64) -> PathBuf {
+    sibling(queue_path, &format!("run-{id}"))
+}
+
+/// Held from the read of the queue file to the save, so that no change of
+/// another process in between is lost. Not to be taken twice by one thread.
+#[derive(Debug)]
+pub struct EditLock {
+    _file: Option<fs::File>,
+}
+
+impl EditLock {
+    /// Waits until no other process changes the queue file. A disk without
+    /// locks still works, as it did before.
+    pub fn wait(queue_path: &Path) -> Self {
+        if let Some(parent) = queue_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        Self {
+            _file: locked(&sibling(queue_path, "lock")),
         }
     }
 }
 
-impl Drop for RunLock {
-    fn drop(&mut self) {
-        // Removed while it is still locked, so this is never the file of the
-        // next worker.
-        let _ = fs::remove_file(&self.path);
-    }
+fn locked(path: &Path) -> Option<fs::File> {
+    let file = fs::File::create(path).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
+/// Held for a moment while a job is taken, probed or cancelled, so that a
+/// cancel reaches the run it saw and a probe never looks like a worker.
+fn gate(queue_path: &Path) -> Option<fs::File> {
+    locked(&sibling(queue_path, "gate"))
 }
 
 /// True while a process holds the [`RunLock`] of this job.
 pub fn is_running(queue_path: &Path, id: u64) -> bool {
-    fs::File::open(sibling(queue_path, &format!("run-{id}")))
+    let _gate = gate(queue_path);
+    probe(queue_path, id)
+}
+
+/// [`is_running`] for a caller that has the gate.
+fn probe(queue_path: &Path, id: u64) -> bool {
+    fs::File::open(run_file(queue_path, id))
         .is_ok_and(|file| matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
 }
 
@@ -642,16 +693,15 @@ pub fn cancel_marker(queue_path: &Path, id: u64) -> PathBuf {
     sibling(queue_path, &format!("cancel-{id}"))
 }
 
-/// Asks a running job to stop at the next frame boundary.
-pub fn request_cancel(queue_path: &Path, id: u64) -> std::io::Result<PathBuf> {
-    let marker = cancel_marker(queue_path, id);
-    if let Some(parent) = marker.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
+/// Asks the worker of a job to stop at the next frame boundary. False when the
+/// job has no worker, and then nothing is left behind.
+pub fn request_cancel(queue_path: &Path, id: u64) -> std::io::Result<bool> {
+    let _gate = gate(queue_path);
+    if !probe(queue_path, id) {
+        return Ok(false);
     }
-    fs::write(&marker, b"cancel\n")?;
-    Ok(marker)
+    fs::write(cancel_marker(queue_path, id), b"cancel\n")?;
+    Ok(true)
 }
 
 /// True when another process asked this job to stop.
@@ -752,6 +802,22 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_that_waited_with_the_file_open_is_seen() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-open-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let first = RunLock::take(&path, 1).expect("lock").expect("free");
+        // A second worker opens the file, and the first one ends before it locks.
+        let waiting = fs::File::open(run_file(&path, 1)).expect("open");
+        drop(first);
+        waiting.lock().expect("lock");
+        assert!(is_running(&path, 1));
+        assert!(RunLock::take(&path, 1).expect("lock").is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_range_no_run_can_write_is_refused() {
         let mut long = job(QueueFormat::Png);
         long.end = u32::MAX;
@@ -791,10 +857,21 @@ mod tests {
             std::env::temp_dir().join(format!("openember-queue-cancel-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let path = root.join("queue.json");
-        let marker = request_cancel(&path, 7).expect("marker");
+        assert!(!request_cancel(&path, 7).expect("no worker"));
+        assert!(!cancel_requested(&path, 7), "nothing is left behind");
+        let lock = RunLock::take(&path, 7).expect("lock").expect("free");
+        assert!(request_cancel(&path, 7).expect("marker"));
         assert!(cancel_requested(&path, 7));
         assert!(!cancel_requested(&path, 8));
-        assert_eq!(marker.file_name().unwrap(), "queue.json.cancel-7");
+        // The next run does not get the request of this one.
+        drop(lock);
+        let _lock = RunLock::take(&path, 7).expect("lock").expect("free");
+        assert!(!cancel_requested(&path, 7));
+        assert!(request_cancel(&path, 7).expect("marker"));
+        assert_eq!(
+            cancel_marker(&path, 7).file_name().unwrap(),
+            "queue.json.cancel-7"
+        );
         clear_cancel_marker(&path, 7);
         assert!(!cancel_requested(&path, 7));
         let _ = fs::remove_dir_all(&root);

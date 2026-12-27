@@ -7,7 +7,9 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 ### Fixed
 
 - `queue cancel` stops a running job, also one the app runs, and `queue status`
-  shows it as running. The app keeps the jobs that the CLI adds to the file.
+  shows it as running. Processes that change the queue file at the same time
+  keep each other's changes, and a job runs only once.
+- `variations run` reports an error when its batch is cancelled.
 
 ## [0.48.0-web.1] — 2026-12-27
 

@@ -121,7 +121,8 @@ openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --
   or CLI stopped loads as `paused` with an "interrupted" note, so it can be
   resumed or retried.
   The process that runs a job holds a lock on `queue.json.run-<id>`, so other
-  processes see it as `running` and `queue cancel` can stop it.
+  processes see it as `running` and `queue cancel` can stop it. These small
+  files stay beside the queue file.
 
 The project commands work without a window and share the app's library lookup
 and recent list. `preset load <name> [--out file.ember] [--json]` finds a

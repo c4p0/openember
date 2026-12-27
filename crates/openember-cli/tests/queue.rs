@@ -370,3 +370,97 @@ fn queue_cancel_stops_a_running_job() {
     assert_eq!(after["jobs"][0]["status"], "cancelled", "{after}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn queue_start_leaves_a_job_that_another_process_holds() {
+    use openember_io::queue::RunLock;
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    let queue = |args: &[&str]| {
+        let mut all = vec!["queue"];
+        all.extend(args);
+        all.extend(["--queue", "queue.json", "--json"]);
+        json(&run(&root, &all, None))
+    };
+    for name in ["held", "free"] {
+        queue(&[
+            "add",
+            "plume.json",
+            "--end",
+            "1",
+            "--out",
+            "out",
+            "--name",
+            name,
+            "--resolution",
+            "16x16",
+            "--res",
+            "32",
+        ]);
+    }
+    let path = root.join("queue.json");
+    let lock = RunLock::take(&path, 1).expect("lock").expect("free");
+    let started = queue(&["start"]);
+    assert_eq!(started["ran"], serde_json::json!([2]), "{started}");
+    // The process that holds a job hears about the cancel, whatever the status.
+    let asked = queue(&["cancel"]);
+    assert_eq!(asked["requested"], serde_json::json!([1]), "{asked}");
+    drop(lock);
+    // The request was for that worker and not for this run.
+    let started = queue(&["start"]);
+    assert_eq!(started["ran"], serde_json::json!([1]), "{started}");
+    assert_eq!(started["counts"]["done"], 2, "{started}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn workers_on_one_queue_run_every_job_once() {
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-race-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    let args = |line: &str| -> Vec<String> { line.split(' ').map(str::to_string).collect() };
+    let spawn = |line: &str| {
+        Command::new(binary())
+            .args(args(line))
+            .args(["--queue", "queue.json", "--json"])
+            .current_dir(&root)
+            .env("OPENEMBER_CPU", "1")
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn")
+    };
+    // Added at the same time, so no add may drop the job of another one.
+    let adds: Vec<_> = (0..8)
+        .map(|index| {
+            spawn(&format!(
+                "queue add plume.json --end 2 --out out --name j{index} --resolution 16x16 --res 32"
+            ))
+        })
+        .collect();
+    for add in adds {
+        assert!(add.wait_with_output().expect("add").status.success());
+    }
+    let workers: Vec<_> = (0..4).map(|_| spawn("queue start")).collect();
+    let mut ran = Vec::new();
+    for worker in workers {
+        let value = json(&worker.wait_with_output().expect("worker"));
+        ran.extend(value["ran"].as_array().expect("ran").iter().cloned());
+    }
+    ran.sort_by_key(|id| id.as_u64());
+    assert_eq!(
+        serde_json::Value::from(ran),
+        serde_json::json!([1, 2, 3, 4, 5, 6, 7, 8])
+    );
+    let status = json(&run(
+        &root,
+        &["queue", "status", "--queue", "queue.json", "--json"],
+        None,
+    ));
+    assert_eq!(status["counts"]["done"], 8, "{status}");
+    let _ = std::fs::remove_dir_all(&root);
+}

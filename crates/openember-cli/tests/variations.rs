@@ -443,3 +443,34 @@ fn quality_preset_advection_scheme_and_subgrid_octaves_are_in_run_and_benchmark(
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_cancelled_batch_is_not_a_success() {
+    let root = temp_root("cancel");
+    let scene = base_scene(&root).display().to_string();
+    let child = Command::new(binary())
+        .args(["variations", "run", &scene, "--out", "out", "--name", "b"])
+        .args(["--resolution", "16x16", "--frames", "5000", "--count", "4"])
+        .args(["--params", "subgrid_strength=0:0.2:0.1"])
+        .args(["--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("batch");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let args = ["queue", "cancel", "--queue", "queue.json", "--json"];
+        let asked = json(&run(&root, &args));
+        if asked["requested"][0] == 1 || std::time::Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().expect("wait");
+    let value = json(&output);
+    assert_ne!(output.status.code(), Some(0), "{value}");
+    assert_eq!(value["ok"], false, "{value}");
+    assert_eq!(value["error"]["code"], "cancelled", "{value}");
+    let _ = std::fs::remove_dir_all(&root);
+}
