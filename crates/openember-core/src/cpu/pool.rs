@@ -40,6 +40,8 @@ struct State {
     next: usize,
     total: usize,
     remaining: usize,
+    /// The first panic of a slab, handed to the caller of the dispatch.
+    panic: Option<Box<dyn std::any::Any + Send>>,
     shutdown: bool,
 }
 
@@ -73,6 +75,7 @@ impl Pool {
                 next: 0,
                 total: 0,
                 remaining: 0,
+                panic: None,
                 shutdown: false,
             }),
             ready: Condvar::new(),
@@ -117,7 +120,7 @@ impl Pool {
             }
             return;
         }
-        let _dispatch = self.dispatch.lock().expect("solver pool dispatch lock");
+        let dispatch = self.dispatch.lock().expect("solver pool dispatch lock");
         let task = TaskPtr {
             data: task as *const F as *const (),
             call: call_task::<F>,
@@ -135,6 +138,12 @@ impl Pool {
             state = self.inner.done.wait(state).expect("solver pool wait");
         }
         state.task = None;
+        let panic = state.panic.take();
+        drop(state);
+        drop(dispatch);
+        if let Some(panic) = panic {
+            std::panic::resume_unwind(panic);
+        }
     }
 
     /// Runs `body` over disjoint chunks of `out`, one chunk per z slab.
@@ -294,11 +303,16 @@ fn worker(shared: Arc<Inner>) {
         };
         // SAFETY: run_slabs keeps the task alive and keeps the dispatch lock
         // until the remaining counter reaches zero.
+        // A panic is caught, or the slab would never count as finished and the
+        // caller would wait forever.
         #[allow(unsafe_code)]
-        unsafe {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
             (task.call)(task.data, index);
-        }
+        }));
         let mut state = shared.state.lock().expect("solver pool state lock");
+        if let Err(panic) = result {
+            state.panic.get_or_insert(panic);
+        }
         state.remaining -= 1;
         if state.remaining == 0 {
             shared.done.notify_all();
@@ -324,5 +338,22 @@ pub(crate) fn default_threads() -> usize {
         std::thread::available_parallelism()
             .map_or(1, |value| value.get())
             .clamp(1, 64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_in_a_slab_reaches_the_caller_and_the_pool_still_works() {
+        let pool = Pool::new(4);
+        let mut out = vec![0usize; 64];
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            pool.for_each_chunk(&mut out, 8, |index, _| assert_ne!(index, 3, "slab"));
+        }));
+        assert!(result.is_err());
+        pool.for_each_chunk(&mut out, 8, |index, chunk| chunk.fill(index));
+        assert_eq!(out[63], 7);
     }
 }
