@@ -144,7 +144,7 @@ jobs:
   # and attaches the nine files to the GitHub Release for the tag.
   publish:
     name: SHA256SUMS and GitHub Release
-    needs: [linux, windows, macos, macos-x86_64]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
