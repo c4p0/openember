@@ -10,6 +10,8 @@ mod colour_map;
 mod colour_panel;
 mod curve_editor;
 mod document_ops;
+mod domain_panel;
+mod domains;
 mod emitter_panel;
 mod export_cli;
 mod export_estimate;
@@ -18,6 +20,7 @@ mod export_panel;
 mod export_run;
 mod export_source;
 mod export_util;
+mod force_gizmo;
 mod force_panel;
 mod frame;
 mod graph_canvas;
@@ -55,14 +58,19 @@ mod oscillator_panel;
 mod paint;
 mod palette;
 mod panels;
+mod param_target;
 mod particle_export;
 mod particle_panel;
 mod pass_kind;
 mod preferences;
 mod preset_source;
 mod preview_channels;
+mod profiler_panel;
 mod project_file;
 mod project_manager;
+mod queue_panel;
+mod ramp_editor;
+mod render_settings_panel;
 mod render_sync;
 mod render_tab;
 mod save_preset;
@@ -76,6 +84,7 @@ mod shortcuts;
 mod sprite_map;
 mod start_state;
 mod startup;
+mod statistics;
 mod stats;
 mod stats_overlay;
 mod stats_run;
@@ -114,7 +123,7 @@ fn main() -> ExitCode {
     }
     // The app binary also forwards every headless CLI command, so one binary
     // is enough for the window, the render farm and the Blender bridge.
-    const CLI_COMMANDS: [&str; 11] = [
+    const CLI_COMMANDS: [&str; 12] = [
         "blender",
         "doctor",
         "new",
@@ -126,6 +135,7 @@ fn main() -> ExitCode {
         "params",
         "preset",
         "benchmark",
+        "profile",
     ];
     if let Some(first) = args.first().map(String::as_str)
         && CLI_COMMANDS.contains(&first)

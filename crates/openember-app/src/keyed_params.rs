@@ -5,10 +5,11 @@ use openember_core::SimParams;
 use openember_graph::{ForceParams, Graph, NodeId, NodeKind, Timeline};
 use openember_render::{LookSettings, RenderSettings};
 use openember_ui::RenderKnobs;
+use openember_ui::details::{Override, States};
 use openember_ui::theme;
 
 /// Simulation paths the inspector can key.
-pub const SIM: [(&str, &str); 8] = [
+pub const SIM: [(&str, &str); 13] = [
     ("sim.buoyancy", "Buoyancy"),
     ("sim.vorticity", "Vorticity"),
     ("sim.gravity[0]", "Gravity x"),
@@ -17,6 +18,11 @@ pub const SIM: [(&str, &str); 8] = [
     ("sim.dt", "dt (s)"),
     ("sim.cooling", "Cooling"),
     ("sim.turbulence", "Turbulence"),
+    ("sim.pressure_iterations", "Pressure iterations"),
+    ("sim.projection_relax", "Projection smooth weight"),
+    ("sim.mac_cormack", "MacCormack advection"),
+    ("sim.subgrid_strength", "Sub-grid turbulence strength"),
+    ("sim.subgrid_scale", "Sub-grid turbulence scale"),
 ];
 
 /// Emitter paths the inspector can key.
@@ -62,6 +68,9 @@ pub fn sim_field<'a>(sim: &'a mut SimParams, path: &str) -> Option<&'a mut f32> 
         "sim.dt" => &mut sim.dt,
         "sim.cooling" => &mut sim.cooling,
         "sim.turbulence" => &mut sim.turbulence,
+        "sim.projection_relax" => &mut sim.projection_relax,
+        "sim.subgrid_strength" => &mut sim.subgrid_strength,
+        "sim.subgrid_scale" => &mut sim.subgrid_scale,
         _ => return None,
     })
 }
@@ -131,6 +140,12 @@ pub fn apply(
             *field = value;
         }
     }
+    if let Some(value) = timeline.value("sim.pressure_iterations", at) {
+        sim.pressure_iterations = value.round().clamp(1.0, 128.0) as u32;
+    }
+    if let Some(value) = timeline.value("sim.mac_cormack", at) {
+        sim.mac_cormack = value >= 0.5;
+    }
     for (path, _) in RENDER {
         if let Some(value) = timeline.value(path, at)
             && let Some(field) = render_field(render, path)
@@ -141,6 +156,123 @@ pub fn apply(
     look.exposure = render.exposure;
     look.bloom = render.bloom;
     look.bloom_threshold = render.bloom_threshold;
+}
+
+/// Writes keyed camera position, target and field of view into the look.
+/// True when the look changed.
+pub fn apply_camera_keys(timeline: &Timeline, frame: u32, look: &mut LookSettings) -> bool {
+    let sample = openember_graph::camera_keys::sample(timeline, frame as f32);
+    let mut changed = false;
+    if sample.has_pose() {
+        if look.camera_look_on == 0 || look.camera_look_space != 0 {
+            look.camera_look_on = 1;
+            look.camera_look_space = 0;
+            changed = true;
+        }
+        for axis in 0..3 {
+            if let Some(value) = sample.position[axis]
+                && look.camera_look_position[axis] != value
+            {
+                look.camera_look_position[axis] = value;
+                changed = true;
+            }
+            if let Some(value) = sample.target[axis]
+                && look.camera_look_at[axis] != value
+            {
+                look.camera_look_at[axis] = value;
+                changed = true;
+            }
+        }
+    }
+    if let Some(fov) = sample.fov
+        && look.camera_look_fov != fov
+    {
+        look.camera_look_fov = fov;
+        changed = true;
+    }
+    changed
+}
+
+/// The current value of a keyed path, for the timeline's add-key button.
+/// A keyed path returns its value at the frame; an unkeyed path reads the
+/// live value the scene holds now.
+pub fn current_value(
+    path: &str,
+    timeline: &Timeline,
+    frame: u32,
+    sim: &SimParams,
+    render: &RenderKnobs,
+    graph: &Graph,
+) -> Option<f32> {
+    if let Some(value) = timeline.value(path, frame as f32) {
+        return Some(value);
+    }
+    let mut sim = *sim;
+    if let Some(field) = sim_field(&mut sim, path) {
+        return Some(*field);
+    }
+    let mut render = *render;
+    if let Some(field) = render_field(&mut render, path) {
+        return Some(*field);
+    }
+    for node in graph.nodes() {
+        match &node.kind {
+            NodeKind::Emitter(params) => {
+                let mut params = params.clone();
+                if let Some(field) = emitter_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::ParticleEmitter(params) => {
+                let mut params = params.clone();
+                if let Some(field) = particle_field(&mut params, path) {
+                    return Some(*field);
+                }
+                if path == "particle.shape_radius" {
+                    return Some(params.shape.radius);
+                }
+            }
+            NodeKind::Burst(params) => {
+                let mut params = params.clone();
+                if let Some(field) = burst_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::Blur(params) if path == "blur.radius" => return Some(params.radius),
+            NodeKind::PointLight(params) if path == "light.intensity" => {
+                return Some(params.intensity);
+            }
+            NodeKind::DirectionalLight(params) if path == "light.intensity" => {
+                return Some(params.intensity);
+            }
+            NodeKind::Collider(params) => {
+                let mut params = params.clone();
+                if let Some(field) = collider_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::CylinderCollider(params) => {
+                let mut params = params.clone();
+                if let Some(field) = collider_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::Force(params) => {
+                let mut params = *params;
+                if let Some(field) = force_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::Shape(params) => {
+                let mut params = params.clone();
+                if let Some(field) = openember_graph::shape_keys::field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Writes the simulation and render keys into the live values, honouring the
@@ -192,11 +324,21 @@ pub fn apply_tracked(
 /// The fuel and the rate multiply, so a rate key fades the source without
 /// moving the fuel. A scene with no emitter keys writes the values it already
 /// had, so the frame is unchanged.
+fn keys_win(states: &States, label: &str) -> bool {
+    // A row with no entry follows the timeline as before. An explicit None,
+    // Pinned or Modulated state stops the key from writing the row.
+    !matches!(
+        states.get(label),
+        Some(Override::None | Override::Pinned | Override::Modulated)
+    )
+}
+
 pub fn apply_emitter_keys(
     timeline: &Timeline,
     frame: u32,
     graph: &Graph,
     emitters: &mut [openember_graph::EmitterSource],
+    states: &States,
 ) {
     let at = frame as f32;
     for source in emitters.iter_mut() {
@@ -216,19 +358,51 @@ pub fn apply_emitter_keys(
                 .clamp(0.0, 1.0);
             continue;
         }
+        if let NodeKind::Burst(params) = &node.kind {
+            source.burst = Some(params.clone());
+            let fuel = timeline.value("burst.fuel", at).unwrap_or(params.fuel);
+            let heat = timeline.value("burst.heat", at).unwrap_or(params.heat);
+            source.fuel = fuel;
+            source.temperature = heat;
+            source.weight = timeline
+                .value("burst.weight", at)
+                .unwrap_or(params.weight)
+                .clamp(0.0, 1.0);
+            if let Some(burst) = source.burst.as_mut() {
+                burst.fuel = fuel;
+                burst.heat = heat;
+            }
+            continue;
+        }
         let NodeKind::Emitter(params) = &node.kind else {
             continue;
         };
-        let fuel = timeline.value("emitter.fuel", at).unwrap_or(params.fuel);
-        let rate = timeline.value("emitter.rate", at).unwrap_or(params.rate);
+        let fuel = if keys_win(states, "Fuel") {
+            timeline.value("emitter.fuel", at).unwrap_or(params.fuel)
+        } else {
+            params.fuel
+        };
+        let rate = if keys_win(states, "Rate ×") {
+            timeline.value("emitter.rate", at).unwrap_or(params.rate)
+        } else {
+            params.rate
+        };
         source.fuel = fuel * rate;
-        if let Some(temperature) = timeline.value("emitter.temperature", at) {
-            source.temperature = temperature;
+        if keys_win(states, "Temperature") {
+            if let Some(temperature) = timeline.value("emitter.temperature", at) {
+                source.temperature = temperature;
+            }
+        } else {
+            source.temperature = params.temperature;
         }
-        source.weight = timeline
-            .value("emitter.weight", at)
-            .unwrap_or(params.weight)
-            .clamp(0.0, 1.0);
+        source.weight = if keys_win(states, "Blend weight") {
+            timeline
+                .value("emitter.weight", at)
+                .unwrap_or(params.weight)
+                .clamp(0.0, 1.0)
+        } else {
+            params.weight.clamp(0.0, 1.0)
+        };
         source.sample_density = params.shape.mesh.density * rate;
     }
 }
@@ -239,14 +413,30 @@ pub fn apply_emitter_keys(
 /// The blur radius and a light's strength are node parameters, so a key writes
 /// the node and every reader of that node, the viewport and the export alike,
 /// sees the value of the frame.
-pub fn apply_graph_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -> bool {
-    if timeline.keys_of("blur.radius").is_empty() && timeline.keys_of("light.intensity").is_empty()
+pub fn apply_graph_keys(
+    timeline: &Timeline,
+    frame: u32,
+    graph: &mut Graph,
+    states: &States,
+) -> bool {
+    let radius_win = keys_win(states, "Blur radius");
+    let light_win = keys_win(states, "Light intensity");
+    if (!radius_win || timeline.keys_of("blur.radius").is_empty())
+        && (!light_win || timeline.keys_of("light.intensity").is_empty())
     {
         return false;
     }
     let at = frame as f32;
-    let radius = timeline.value("blur.radius", at);
-    let intensity = timeline.value("light.intensity", at);
+    let radius = if radius_win {
+        timeline.value("blur.radius", at)
+    } else {
+        None
+    };
+    let intensity = if light_win {
+        timeline.value("light.intensity", at)
+    } else {
+        None
+    };
     let ids: Vec<NodeId> = graph.nodes().iter().map(|node| node.id).collect();
     let mut touched = false;
     for id in ids {
@@ -305,6 +495,14 @@ pub fn node_key_rows(
                 }
             }
         }
+        NodeKind::Burst(params) => {
+            ui.separator();
+            for (path, label) in BURST {
+                if let Some(field) = burst_field(params, path) {
+                    changed |= row(ui, timeline, frame, path, label, field);
+                }
+            }
+        }
         NodeKind::Blur(params) => {
             ui.separator();
             changed |= row(
@@ -353,6 +551,7 @@ pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
             "emitter.weight",
         ],
         NodeKind::ParticleEmitter(_) => PARTICLE_PATHS,
+        NodeKind::Burst(_) => &["burst.fuel", "burst.heat", "burst.weight"],
         NodeKind::Blur(_) => &["blur.radius"],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => &["light.intensity"],
         NodeKind::Force(_) => &[
@@ -384,6 +583,11 @@ pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
             "sim.dt",
             "sim.cooling",
             "sim.turbulence",
+            "sim.pressure_iterations",
+            "sim.projection_relax",
+            "sim.mac_cormack",
+            "sim.subgrid_strength",
+            "sim.subgrid_scale",
         ],
         NodeKind::Render(_) => &[
             "render.exposure",
@@ -531,9 +735,11 @@ pub(crate) fn row(
     if !openember_ui::details::row_visible(ui, label) {
         return false;
     }
-    let pinned =
-        openember_ui::details::state(ui.ctx(), label) == openember_ui::details::Override::Pinned;
-    let keyed = !timeline.keys_of(path).is_empty() && !pinned;
+    let held = matches!(
+        openember_ui::details::state(ui.ctx(), label),
+        openember_ui::details::Override::Pinned | openember_ui::details::Override::Modulated
+    );
+    let keyed = !timeline.keys_of(path).is_empty() && !held;
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
@@ -566,6 +772,8 @@ pub(crate) fn row(
                     .size(theme::FONT_SMALL)
                     .color(theme::muted()),
             );
+            ui.separator();
+            openember_ui::details::state_menu(ui, label);
         });
         if let Some(add) = request {
             if add {
@@ -607,13 +815,21 @@ pub(crate) fn row(
 }
 
 /// Particle paths the inspector can key.
-pub const PARTICLE: [(&str, &str); 41] = [
+pub const PARTICLE: [(&str, &str); 43] = [
     ("particle.rate", "Emission Rate"),
     ("particle.spread", "Jitter Distance"),
     ("particle.clump_size", "Clump size"),
     ("particle.timing_randomness", "Timing randomness"),
     ("particle.life", "Lifetime max limits"),
     ("particle.life_min", "Lifetime min limits"),
+    (
+        "particle.unfreeze_min_sim_force",
+        "Unfreeze min simulation force",
+    ),
+    (
+        "particle.unfreeze_min_particles_force",
+        "Unfreeze min particles force",
+    ),
     ("particle.min_speed", "Min speed"),
     ("particle.max_speed", "Max speed"),
     ("particle.cone_spreading", "Cone spreading"),
@@ -659,6 +875,8 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.timing_randomness",
     "particle.life",
     "particle.life_min",
+    "particle.unfreeze_min_sim_force",
+    "particle.unfreeze_min_particles_force",
     "particle.min_speed",
     "particle.max_speed",
     "particle.cone_spreading",
@@ -713,6 +931,26 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.ground_bound",
 ];
 
+/// Burst paths the inspector can key.
+pub const BURST: [(&str, &str); 3] = [
+    ("burst.fuel", "Fuel"),
+    ("burst.heat", "Heat"),
+    ("burst.weight", "Blend weight"),
+];
+
+/// The burst field behind a path.
+pub fn burst_field<'a>(
+    params: &'a mut openember_graph::params::BurstParams,
+    path: &str,
+) -> Option<&'a mut f32> {
+    Some(match path {
+        "burst.fuel" => &mut params.fuel,
+        "burst.heat" => &mut params.heat,
+        "burst.weight" => &mut params.weight,
+        _ => return None,
+    })
+}
+
 /// Integer particle paths the inspector can key.
 pub const PARTICLE_INT: [(&str, &str); 4] = [
     ("particle.count", "Count"),
@@ -733,6 +971,8 @@ pub fn particle_field<'a>(
         "particle.timing_randomness" => &mut params.timing_randomness,
         "particle.life" => &mut params.life,
         "particle.life_min" => &mut params.life_min,
+        "particle.unfreeze_min_sim_force" => &mut params.unfreeze_min_sim_force,
+        "particle.unfreeze_min_particles_force" => &mut params.unfreeze_min_particles_force,
         "particle.min_speed" => &mut params.min_speed,
         "particle.max_speed" => &mut params.max_speed,
         "particle.cone_spreading" => &mut params.cone_spreading,
@@ -1043,13 +1283,25 @@ mod keyed_graph_tests {
         assert_eq!(emitters[0].weight, 1.0, "the preset starts at full weight");
         document.timeline.set_key("emitter.weight", 0, 0.75);
         document.timeline.set_key("emitter.weight", 30, 0.25);
-        apply_emitter_keys(&document.timeline, 0, &document.graph, &mut emitters);
+        apply_emitter_keys(
+            &document.timeline,
+            0,
+            &document.graph,
+            &mut emitters,
+            &States::new(),
+        );
         assert!(
             (emitters[0].weight - 0.75).abs() < 1.0e-6,
             "frame 0 weight {}",
             emitters[0].weight
         );
-        apply_emitter_keys(&document.timeline, 30, &document.graph, &mut emitters);
+        apply_emitter_keys(
+            &document.timeline,
+            30,
+            &document.graph,
+            &mut emitters,
+            &States::new(),
+        );
         assert!(
             (emitters[0].weight - 0.25).abs() < 1.0e-6,
             "frame 30 weight {}",
@@ -1070,9 +1322,21 @@ mod keyed_graph_tests {
         let document = presets::graph_preset("keyed_burst").expect("the preset");
         let compiled = document.compile().expect("compiles");
         let mut emitters = compiled.emitters.clone();
-        apply_emitter_keys(&document.timeline, 0, &document.graph, &mut emitters);
+        apply_emitter_keys(
+            &document.timeline,
+            0,
+            &document.graph,
+            &mut emitters,
+            &States::new(),
+        );
         let first = emitters[0].fuel;
-        apply_emitter_keys(&document.timeline, 60, &document.graph, &mut emitters);
+        apply_emitter_keys(
+            &document.timeline,
+            60,
+            &document.graph,
+            &mut emitters,
+            &States::new(),
+        );
         let last = emitters[0].fuel;
         assert!(first > 3.0, "frame 0 fuel {first}");
         assert!(last < 1.0e-4, "frame 60 fuel {last}");
@@ -1083,7 +1347,12 @@ mod keyed_graph_tests {
         let mut document = presets::graph_preset("thin_haze").expect("the preset");
         document.timeline.set_key("blur.radius", 0, 1.0);
         document.timeline.set_key("blur.radius", 20, 5.0);
-        assert!(apply_graph_keys(&document.timeline, 0, &mut document.graph));
+        assert!(apply_graph_keys(
+            &document.timeline,
+            0,
+            &mut document.graph,
+            &States::new()
+        ));
         let radius = |graph: &Graph| {
             graph
                 .nodes()
@@ -1098,7 +1367,8 @@ mod keyed_graph_tests {
         assert!(apply_graph_keys(
             &document.timeline,
             20,
-            &mut document.graph
+            &mut document.graph,
+            &States::new()
         ));
         assert!((radius(&document.graph) - 5.0).abs() < 1.0e-6);
     }
@@ -1108,11 +1378,12 @@ mod keyed_graph_tests {
         let mut document = presets::graph_preset("single_light").expect("the preset");
         document.timeline.set_key("light.intensity", 0, 0.5);
         document.timeline.set_key("light.intensity", 30, 4.0);
-        apply_graph_keys(&document.timeline, 0, &mut document.graph);
+        apply_graph_keys(&document.timeline, 0, &mut document.graph, &States::new());
         assert!(apply_graph_keys(
             &document.timeline,
             30,
-            &mut document.graph
+            &mut document.graph,
+            &States::new()
         ));
         let intensity = document
             .graph
@@ -1143,7 +1414,8 @@ mod keyed_graph_tests {
         assert!(!apply_graph_keys(
             &document.timeline,
             10,
-            &mut document.graph
+            &mut document.graph,
+            &States::new()
         ));
         let after: Vec<f32> = document
             .graph
@@ -1270,7 +1542,13 @@ mod particle_key_tests {
         assert!(params.burst_emission);
         let compiled = document.compile().expect("compile");
         let mut emitters = compiled.emitters;
-        apply_emitter_keys(&document.timeline, 20, &document.graph, &mut emitters);
+        apply_emitter_keys(
+            &document.timeline,
+            20,
+            &document.graph,
+            &mut emitters,
+            &States::new(),
+        );
         let particles = emitters[0].particles.as_ref().expect("particles");
         assert!((particles.rate - 400.0).abs() < 1e-5);
         assert!((particles.opacity - 0.25).abs() < 1e-5);
@@ -1297,6 +1575,131 @@ mod particle_key_tests {
         assert_ne!(
             before,
             format!("{:?}", document.graph.node(id).unwrap().kind)
+        );
+    }
+}
+
+#[cfg(test)]
+mod camera_key_tests {
+    use super::*;
+
+    #[test]
+    fn camera_keys_write_the_sampled_value_at_every_key_time() {
+        let mut timeline = Timeline::default();
+        timeline.set_vector("camera.position", 0, [0.0, 0.4, 3.0]);
+        timeline.set_vector("camera.position", 24, [-2.0, 0.4, 1.0]);
+        timeline.set_vector("camera.target", 0, [0.0, 0.0, 0.0]);
+        timeline.set_key("camera.fov", 0, 42.0);
+        timeline.set_key("camera.fov", 24, 60.0);
+        for frame in [0u32, 24] {
+            let mut look = LookSettings::default();
+            assert!(apply_camera_keys(&timeline, frame, &mut look));
+            let sample = openember_graph::camera_keys::sample(&timeline, frame as f32);
+            for axis in 0..3 {
+                assert_eq!(Some(look.camera_look_position[axis]), sample.position[axis]);
+                assert_eq!(Some(look.camera_look_at[axis]), sample.target[axis]);
+            }
+            assert_eq!(Some(look.camera_look_fov), sample.fov);
+            assert_eq!(look.camera_look_on, 1);
+        }
+        // Half way the smooth camera sample sits between the two keys.
+        let half = openember_graph::camera_keys::sample(&timeline, 12.0);
+        assert_eq!(half.position, [Some(-1.0), Some(0.4), Some(2.0)]);
+        assert_eq!(half.fov, Some(51.0));
+    }
+
+    #[test]
+    fn the_timeline_reads_a_current_value_for_the_key_button() {
+        let timeline = Timeline::default();
+        let document = openember_graph::presets::plume_document();
+        let sim = openember_core::SimParams::default();
+        let render = RenderKnobs::default();
+        let value = current_value("sim.buoyancy", &timeline, 0, &sim, &render, &document.graph);
+        assert_eq!(value, Some(sim.buoyancy));
+    }
+}
+
+#[cfg(test)]
+mod burst_key_tests {
+    use super::*;
+    use openember_graph::{BurstParams, Graph, NodeKind, Timeline};
+
+    #[test]
+    fn keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst() {
+        use openember_graph::{Pin, PinKind, PinRef};
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(
+                openember_graph::SimulationParams::default(),
+            ))
+            .expect("a simulation always fits");
+        let burst = graph
+            .add_node(NodeKind::Burst(BurstParams::default()))
+            .expect("a burst always fits");
+        graph
+            .add_link(
+                PinRef::new(burst, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .expect("the burst feeds the simulation");
+        let compiled = openember_graph::compile(&graph).expect("compiles");
+        let mut emitters = compiled.emitters.clone();
+        assert!(
+            (emitters[0].weight - 1.0).abs() < 1.0e-6,
+            "the default burst is full weight"
+        );
+        let mut timeline = Timeline::default();
+        timeline.set_key("burst.fuel", 0, 3.0);
+        timeline.set_key("burst.heat", 0, 5.0);
+        timeline.set_key("burst.weight", 0, 0.4);
+        apply_emitter_keys(&timeline, 0, &graph, &mut emitters, &States::new());
+        let source = &emitters[0];
+        assert!((source.fuel - 3.0).abs() < 1.0e-6, "fuel {}", source.fuel);
+        assert!(
+            (source.temperature - 5.0).abs() < 1.0e-6,
+            "heat {}",
+            source.temperature
+        );
+        assert!(
+            (source.weight - 0.4).abs() < 1.0e-6,
+            "weight {}",
+            source.weight
+        );
+        let burst = source.burst.as_ref().expect("the compiled burst");
+        assert!(
+            (burst.fuel - 3.0).abs() < 1.0e-6,
+            "burst fuel {}",
+            burst.fuel
+        );
+        assert!(
+            (burst.heat - 5.0).abs() < 1.0e-6,
+            "burst heat {}",
+            burst.heat
+        );
+        // An unkeyed frame leaves the compiled values alone.
+        let mut plain = compiled.emitters.clone();
+        apply_emitter_keys(&Timeline::default(), 0, &graph, &mut plain, &States::new());
+        assert!((plain[0].fuel - 1.0).abs() < 1.0e-6);
+        assert!((plain[0].temperature - 2.0).abs() < 1.0e-6);
+        assert!((plain[0].weight - 1.0).abs() < 1.0e-6);
+        // The field table and the node path list agree.
+        let mut params = BurstParams::default();
+        *burst_field(&mut params, "burst.weight").expect("weight path") = 0.25;
+        assert!((params.weight - 0.25).abs() < 1.0e-6);
+        assert_eq!(
+            paths_for(&NodeKind::Burst(params)),
+            &["burst.fuel", "burst.heat", "burst.weight"]
+        );
+        assert_eq!(
+            current_value(
+                "burst.heat",
+                &timeline,
+                0,
+                &SimParams::default(),
+                &RenderKnobs::default(),
+                &graph
+            ),
+            Some(5.0)
         );
     }
 }

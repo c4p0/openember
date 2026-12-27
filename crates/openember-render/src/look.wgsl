@@ -147,6 +147,41 @@ struct Look {
     rim_colour: vec4<f32>,
     // detail strength, frequency scale, animation speed, interior erosion
     detail: vec4<f32>,
+    // 0.32.0 split volume processing: post mode, motion blur, smoke style, temperature style
+    vp_blur_a: vec4<f32>,
+    // fuel style, flames style, sharpen smoke, sharpen temperature
+    vp_blur_b: vec4<f32>,
+    // sharpen flames, sharpen fuel, sharpen colors, dilate smoke
+    vp_sharpen: vec4<f32>,
+    // dilate temperature, dilate flames, dilate fuel, dilate colored smoke
+    vp_dilate_a: vec4<f32>,
+    // dilate softness, mod active, mod source, mod target
+    vp_dilate_b: vec4<f32>,
+    // mod operator, mod interpolation, mod masking source, source range min
+    vp_mod_a: vec4<f32>,
+    // source range max, target range min, target range max, curve point 0
+    vp_mod_b: vec4<f32>,
+    // curve points 1, 2, 3, masking range min
+    vp_mod_curve: vec4<f32>,
+    // masking range max, noise scale, noise speed, noise position x
+    vp_mod_curve_b: vec4<f32>,
+    // noise position y, noise position z, noise lacunarity, noise gain
+    vp_noise_a: vec4<f32>,
+    // constant, noise seed, noise octaves, slice on
+    vp_noise_b: vec4<f32>,
+    // slice offset, slice width, slice ramp, slice axis
+    vp_slice: vec4<f32>,
+    // 0.37.0: self shadow steps, shutter angle, motion samples, volume light count
+    vol_meta: vec4<f32>,
+    // four volumetric lights, four vec4s each: position+type, direction+intensity,
+    // colour+falloff, angle+shadow density
+    vol_light: array<vec4<f32>, 16>,
+    // 0.46.0: self-shadow reach, temperature stop count, density stop count, unused
+    v046: vec4<f32>,
+    // variable emission ramp over temperature: 8 stops, rgb+intensity then position
+    emit_temp: array<vec4<f32>, 16>,
+    // variable emission ramp over density: 8 stops, rgb+intensity then position
+    emit_dens: array<vec4<f32>, 16>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -219,6 +254,56 @@ fn look_scatter_gain() -> f32 {
     return look_scatter_amount();
 }
 
+// Scattering colour, stored as an offset from white in spare lanes.
+fn look_scatter_tint() -> vec3<f32> {
+    return vec3<f32>(1.0) + look.look_extra.yzw;
+}
+
+// Phase of one scattering sample. Zero anisotropy keeps the exact symmetric
+// curve the look shipped with; a non-zero value bends it forward or backward
+// with a Henyey-Greenstein lobe.
+fn look_scatter_phase(cosine: f32) -> f32 {
+    let base = 0.55 + 0.45 * max(cosine, 0.0);
+    let g = clamp(look.fuel_b.z, -0.95, 0.95);
+    if (abs(g) < 1.0e-5) {
+        return base;
+    }
+    let lobe = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1.0e-4), 1.5);
+    return base * lobe;
+}
+
+// True colours the smoke with the density ramp.
+fn look_density_ramp_on() -> bool {
+    return look.fuel_c.w > 0.5;
+}
+
+// One of the four density stops, from the spare lanes of the block.
+fn look_density_stop(index: i32) -> vec4<f32> {
+    if (index == 0) {
+        return look.smoke_pad;
+    }
+    if (index == 1) {
+        return vec4<f32>(look.output_f.y, look.output_f.z, look.output_f.w, look.shade_b.z);
+    }
+    if (index == 2) {
+        return vec4<f32>(look.shade_b.w, look.scatter_b.y, look.scatter_b.z, look.scatter_b.w);
+    }
+    return vec4<f32>(look.ao_b.w, look.ao_tint.w, look.flames_d.y, look.flames_d.z);
+}
+
+// The density ramp at `position`, 0 at the first stop and 1 at the last.
+fn look_density_ramp(position: f32) -> vec3<f32> {
+    var colour = look_density_stop(0).rgb;
+    for (var i = 1; i < 4; i = i + 1) {
+        let point = look_density_stop(i);
+        let previous = look_density_stop(i - 1).w;
+        let span = max(point.w - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb - colour) * t;
+    }
+    return colour;
+}
+
 // Steps of the short light march, or `fallback` when the row is on auto.
 fn look_light_steps(fallback: f32) -> f32 {
     let picked = look.pass_info.w;
@@ -254,6 +339,64 @@ fn look_emission_position(temperature: f32, density: f32) -> f32 {
     return clamp(temperature / 4.0, 0.0, 1.0);
 }
 
+// 0.46.0: the reach of the density self-shadow march.
+fn look_self_shadow_distance() -> f32 {
+    return clamp(look.v046.x, 0.05, 4.0);
+}
+
+// One variable emission ramp of up to eight [r,g,b,position,intensity] stops.
+// The first four floats of each stop are rgb and intensity, the next is the
+// position. Returns colour times intensity.
+fn look_emission_stops(base: i32, count: i32, position: f32) -> vec3<f32> {
+    let first = look.emit_temp[base];
+    var colour = first.rgb * first.a;
+    var previous = look.emit_temp[base + 1].x;
+    for (var i = 1; i < count; i = i + 1) {
+        let point = look.emit_temp[base + i * 2];
+        let at = look.emit_temp[base + i * 2 + 1].x;
+        let span = max(at - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb * point.a - colour) * t;
+        previous = at;
+    }
+    return colour;
+}
+
+fn look_emission_density_stops(base: i32, count: i32, position: f32) -> vec3<f32> {
+    let first = look.emit_dens[base];
+    var colour = first.rgb * first.a;
+    var previous = look.emit_dens[base + 1].x;
+    for (var i = 1; i < count; i = i + 1) {
+        let point = look.emit_dens[base + i * 2];
+        let at = look.emit_dens[base + i * 2 + 1].x;
+        let span = max(at - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb * point.a - colour) * t;
+        previous = at;
+    }
+    return colour;
+}
+
+// The emission colour of a sample with the variable intensity ramps. Empty
+// ramps fall back to the fixed four-stop ramp and the source row.
+fn look_emission_variable(temperature: f32, density: f32) -> vec3<f32> {
+    let temp_count = i32(look.v046.y + 0.5);
+    let dens_count = i32(look.v046.z + 0.5);
+    var colour = look_emission_ramp(look_emission_position(temperature, density));
+    if (temp_count > 0) {
+        colour = look_emission_stops(0, temp_count, clamp(temperature / 4.0, 0.0, 1.0));
+    }
+    if (dens_count > 0) {
+        colour = colour * look_emission_density_stops(0, dens_count, clamp(density, 0.0, 1.0));
+    }
+    return colour;
+}
+
+// How soft the shadow edge is, 0 keeps it sharp.
+fn look_shadow_softness() -> f32 {
+    return clamp(look.shade_b.w, 0.0, 1.0);
+}
+
 // ---- The Shading node tabs and the Render node rows ----
 
 // Set draws the volume. Off leaves the shapes, the floor and the sky.
@@ -278,6 +421,56 @@ fn look_fuel_density(fuel: f32) -> f32 {
 // The motion blur multiplier on a ray sample, zero keeps the frame sharp.
 fn look_motion_blur() -> f32 {
     return max(look.fuel_a.w, 0.0);
+}
+
+// Cheap steps of the density self-shadow march.
+fn look_self_shadow_steps() -> i32 {
+    return clamp(i32(look.vol_meta.x), 0, 32);
+}
+
+// Shutter angle as a fraction of the 180 degree reference.
+fn look_motion_shutter() -> f32 {
+    return clamp(look.vol_meta.y, 0.0, 360.0) / 180.0;
+}
+
+// Taps along the velocity per ray sample.
+fn look_motion_samples() -> i32 {
+    return clamp(i32(look.vol_meta.z), 1, 16);
+}
+
+// How many volumetric lights are on.
+fn look_volume_light_count() -> i32 {
+    return clamp(i32(look.vol_meta.w), 0, 4);
+}
+
+// Constant indices only: a dynamic index into a uniform array is not
+// reliable on every backend, so each accessor selects one of the four slots.
+fn look_volume_light_position(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[0]; }
+    if (index == 1) { return look.vol_light[4]; }
+    if (index == 2) { return look.vol_light[8]; }
+    return look.vol_light[12];
+}
+
+fn look_volume_light_direction(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[1]; }
+    if (index == 1) { return look.vol_light[5]; }
+    if (index == 2) { return look.vol_light[9]; }
+    return look.vol_light[13];
+}
+
+fn look_volume_light_colour(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[2]; }
+    if (index == 1) { return look.vol_light[6]; }
+    if (index == 2) { return look.vol_light[10]; }
+    return look.vol_light[14];
+}
+
+fn look_volume_light_shape(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[3]; }
+    if (index == 1) { return look.vol_light[7]; }
+    if (index == 2) { return look.vol_light[11]; }
+    return look.vol_light[15];
 }
 
 // The Flames Range Min/Max rows, applied to the flame heat.
@@ -499,6 +692,9 @@ fn look_soot_mix(temperature: f32, density: f32) -> f32 {
 
 // The smoke material at one sample.
 fn look_smoke_albedo(temperature: f32, density: f32) -> vec3<f32> {
+    if (look_density_ramp_on()) {
+        return look_density_ramp(clamp(density / 2.0, 0.0, 1.0));
+    }
     if (look.shade_tint.a > 0.5) {
         return look.shade_tint.rgb;
     }

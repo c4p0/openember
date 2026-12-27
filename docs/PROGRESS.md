@@ -3,6 +3,33 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-26 — OpenEmber 0.30.0 release (wider node parity, 512³ OpenVDB chunked write, real ffmpeg exports, 1440x900 UI shots)
+
+### Done
+
+- **Node parity closed.** Volume Shade `ShadeParams` has the full eight-tab set (79 fields, defaults from `RenderParams`), mapped to the look in `scene_map::apply` and drawn as rows on all eight tabs. Camera gained Position/Target (Transform) and Backplate/top/bottom/gradient wired to the look camera and background. Emitter gained Pressure/Pressure falloff (radial velocity push in `inject.rs`) and Show shape/Visual scale/Display color (scaled outline and dot in the viewport). Generic `node list|get|set` CLI and MCP command sets any node parameter by JSON path, re-deserializes before saving and refuses bad keys/types without touching the file.
+- **Large volume output.** Dense writer, chunked `VdbSlabWriter` and reader limits are 512 cells per axis and 512³ cells total; slabs arrive in order and only non-background voxels enter the sparse tree. A 300³ chunked write and read test passes past the old 256 limit. Export VDB Compression/Background rows, `--compression`/`--vdb-background` flags, `.ember` fields `vdb_compression`/`vdb_background` with serde defaults.
+- **Real export checks.** ffmpeg 7.0.2-static on `uw5bp8rgty`: PNG flipbook 16 frames 512x288 4x4 (atlas 2048x1152, 4,278,456 B) in 85.676 s; MP4 24 frames 320x180 30 fps H.264 (6,534 B) in 136.427 s; both exit 0, ffprobe confirms 24 frames. Numbers in `docs/releases/v0.30.0.md` and `docs/benchmarks/v0.30.0.{json,md}`.
+- **UI and docs.** Ten fresh 1440x900 Primer dark/light captures of the new rows and VDB export panel under `assets/screenshots/`; version 0.30.0 everywhere; CHANGELOG, README, ROADMAP (three parity rows closed, open rows listed), VDB, FORMATS, NODES, AI, SCREENSHOTS, PERFORMANCE link, `docs/releases/v0.30.0.md`; eight sample `.ember` files `saved_by` 0.30.0; web version `0.30.0-web.1`.
+
+### Verification
+
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- Full workspace tests with `OPENEMBER_GPU_TESTS=0`: 1016 passed, 0 failed, 3 ignored. Golden look hash `0x48a7b2e9b41e16c4` and 32³ sums `2392.1367 / -44307.55` unchanged. No speed number claimed.
+
+## 2026-12-25 — OpenEmber 0.29.0 release (Particle Lighting and Cast Shadows, mesh triangle collision, unfreeze rows)
+
+### Done
+
+- **Particle Lighting and Cast Shadows.** `SpriteInstance` gained `lit`, `shadows`, `with_lighting` and `with_shadows`, packed in the free mode slots; `sprite_map.rs` passes `params.lit`/`params.shadows`. `sprites.wgsl` lights a sprite from the look key direction (stored in `SpriteUniform.ramp.yzw`), ambient and point lights. `sprites_depth.wgsl` writes soft coverage in alpha and the nearest shadow-caster depth in blue; `shadow.wgsl` and `raymarch.wgsl` attenuate light behind it. The shadow pass now runs after the particle depth pass, and the shadow bind group is rebuilt with the real particle texture. Rendering tab has proper **Lighting** and **Cast Shadows** checkbox rows; both are keyable.
+- **Mesh collider triangle collision for puffs.** `ColliderParams.triangles` (`#[serde(skip)]`); `compile/colliders.rs` fills it from OBJ (centred for `inside`, scaled in place otherwise). `flight.rs` sweeps each step segment against triangles (Möller–Trumbore), resolves with bounce, friction and kill, and uses the analytic proxy for primitive shapes.
+- **Unfreeze rows.** `ParticleParams` gained `pause_until_unfreeze`, `unfreeze_min_sim_force`, `unfreeze_min_particles_force`, `unfreeze_on_collision`, `unfreeze_on_mask`; flight holds frozen puffs, pauses life, checks thresholds/mask/collider each step, injection skips frozen puffs; Freeze tab, keyed rows and `.ember` round-trip wired.
+- **Docs, screenshots, showcase.** Version 0.29.0 everywhere; CHANGELOG, README, ROADMAP (three closed particle parity rows, honest open rows kept), PARTICLES, FORMATS, guide, SCREENSHOTS, `docs/releases/v0.29.0.md`; all eight sample `.ember` files `saved_by` 0.29.0. Headless 1600x1200 Primer dark/light captures of the Freeze and Rendering tabs and fresh 640x360 CPU-fallback renders of all eight samples under `assets/showcase/v0.29.0/`, made on cloud VM `uw5bp8rgty` with Mesa lavapipe 25.2.8 software Vulkan (no hardware GPU).
+### Verification
+
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- New tests: `particle_controls.rs` 47 (mesh bounce/no-tunnelling, 128³/256³ stability, unfreeze thresholds/injection/mask/collision/pause/round-trip), `particle_light_29_gpu.rs` 2 GPU pixel tests (run green on lavapipe 25.2.8). Golden look hash `0x48a7b2e9b41e16c4` and 32³ sums `2392.1367 / -44307.55` unchanged. No speed number claimed.
+
 ## 2026-12-22 — OpenEmber 0.28.0 release (linked Shape puffs, Force Mode and full particle force math, live channel preview)
 
 ### Done

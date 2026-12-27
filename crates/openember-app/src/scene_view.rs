@@ -481,12 +481,24 @@ pub fn mask_boxes(grid: Grid, volume: &Volume, threshold: f32, stride: u32) -> V
     out
 }
 
+/// One dynamic simulation domain, drawn as a bounding box in the Boxes view.
+pub struct DomainBox {
+    /// Minimum world corner of the domain box.
+    pub min: [f32; 3],
+    /// Maximum world corner of the domain box.
+    pub max: [f32; 3],
+    /// False when the domain is skipped.
+    pub enabled: bool,
+    /// True when this is the domain picked in the viewport picker.
+    pub selected: bool,
+}
+
 /// What the Scene view draws, gathered once a frame.
 pub struct Scene<'a> {
     /// The grid the view draws.
     pub grid: Grid,
-    /// Shapes of the document.
-    pub shapes: &'a [(NodeId, ShapeParams)],
+    /// Shapes of the document, with the colour each outline draws in.
+    pub shapes: &'a [(NodeId, ShapeParams, Color32)],
     /// One dot per shape or force node: id, position and colour.
     pub entities: &'a [(NodeId, [f32; 3], Color32)],
     /// The volume, when masking needs it.
@@ -494,6 +506,8 @@ pub struct Scene<'a> {
     /// The extra grids of the Simulation node, each drawn as a box when its
     /// flag is on.
     pub grids: &'a [(Grid, bool)],
+    /// Dynamic simulation domains, drawn when the viewport shows boxes.
+    pub domains: &'a [DomainBox],
 }
 
 /// The stride that keeps the mask draw cheap on a big grid.
@@ -565,6 +579,56 @@ pub fn shapes_to_draw(
             line(from, to, grid_stroke, &mut out);
         }
     }
+    // Dynamic domains as boxes: enabled domains in the accent colour, a
+    // disabled domain muted, and the picked one brighter and thicker.
+    for domain in scene.domains {
+        let stroke = if domain.selected {
+            Stroke::new(2.0, theme::accent())
+        } else if domain.enabled {
+            Stroke::new(1.0, theme::accent().gamma_multiply(0.7))
+        } else {
+            Stroke::new(1.0, theme::faint())
+        };
+        let corner = |high: [bool; 3]| {
+            let mut point = [0.0f32; 3];
+            for axis in 0..3 {
+                point[axis] = if high[axis] {
+                    domain.max[axis]
+                } else {
+                    domain.min[axis]
+                };
+            }
+            Vec3::from_array(point)
+        };
+        for x in [false, true] {
+            for y in [false, true] {
+                line(
+                    corner([x, y, false]),
+                    corner([x, y, true]),
+                    stroke,
+                    &mut out,
+                );
+            }
+            for z in [false, true] {
+                line(
+                    corner([x, false, z]),
+                    corner([x, true, z]),
+                    stroke,
+                    &mut out,
+                );
+            }
+        }
+        for y in [false, true] {
+            for z in [false, true] {
+                line(
+                    corner([false, y, z]),
+                    corner([true, y, z]),
+                    stroke,
+                    &mut out,
+                );
+            }
+        }
+    }
     if view.masking
         && let Some(volume) = scene.volume
     {
@@ -596,8 +660,8 @@ pub fn shapes_to_draw(
         }
     }
     if view.shapes {
-        let stroke = Stroke::new(1.2, theme::notice());
-        for (_, shape) in scene.shapes {
+        for (_, shape, colour) in scene.shapes {
+            let stroke = Stroke::new(1.2, *colour);
             for [from, to] in shape_lines(shape) {
                 line(from, to, stroke, &mut out);
             }
@@ -697,8 +761,9 @@ pub fn gizmo_axes() -> [(Command, egui::Vec2); 3] {
     ]
 }
 
-/// The wire shapes of a document, one per Shape node.
-pub type Shapes = Vec<(NodeId, ShapeParams)>;
+/// The wire shapes of a document: one per Shape node, plus every Emitter node
+/// that has its Visuals > Show shape row on.
+pub type Shapes = Vec<(NodeId, ShapeParams, Color32)>;
 
 /// One dot per shape or force node: its id, its position and its colour.
 pub type Dots = Vec<(NodeId, [f32; 3], Color32)>;
@@ -712,11 +777,27 @@ pub fn scene_lists(graph: &openember_graph::Graph) -> (Shapes, Dots) {
     for node in graph.nodes() {
         match &node.kind {
             NodeKind::Shape(shape) => {
-                shapes.push((node.id, shape.clone()));
+                shapes.push((node.id, shape.clone(), theme::notice()));
                 entities.push((node.id, shape.position, theme::notice()));
             }
             NodeKind::Force(force) => {
                 entities.push((node.id, force.position, theme::accent()));
+            }
+            NodeKind::Emitter(params) if params.show_shape => {
+                let mut shape = params.shape.clone();
+                let scale = if params.visual_scale > 0.0 {
+                    params.visual_scale
+                } else {
+                    1.0
+                };
+                shape.scale = shape.scale.max(0.01) * scale;
+                let colour = Color32::from_rgb(
+                    (params.visual_color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (params.visual_color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (params.visual_color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                );
+                entities.push((node.id, shape.position, colour));
+                shapes.push((node.id, shape, colour));
             }
             _ => {}
         }

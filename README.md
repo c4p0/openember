@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.28.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.28.0)
+[![Release](https://img.shields.io/badge/release-v0.46.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.46.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.28.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.46.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -28,9 +28,42 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > setting, trustworthy device benchmark JSON, real OpenVDB read/write and
 > further 256³ solver work, and the v0.27.0 wider OpenVDB support, coarse-first
 > 256³ projection, three cinematic presets with rendered previews, the
-> PNG sequence, MP4 and launch-clip export, and the v0.28.0 linked-Shape
-> particle spawns, Force Mode with full particle force math, and live
-> Density/Temperature/Velocity Preview tiles.
+> PNG sequence, MP4 and launch-clip export, the v0.28.0 linked-Shape
+> particle spawns, Force Mode with full particle force math and live
+> Density/Temperature/Velocity Preview tiles, the v0.29.0 Particle Lighting and
+> Cast Shadows toggles, real mesh-triangle puff collision and complete unfreeze
+> rows, the v0.30.0 wider node parity (full Volume Shade, Camera Transform and
+> Backplate, Emitter Pressure and Visuals), 512³ and chunked OpenVDB write, real
+> ffmpeg Flipbook and MP4 checks and 1440x900 Primer captures, the v0.31.0 Mesh
+> Import animation and shaded viewport rendering, Wind/Vortex/Drag force
+> parameter sets and viewport hints, Collider rows and Simulation row closure,
+> the v0.32.0 EmberGen-style split Volume Processing nodes (Blur, Remap,
+> Transform, Blend) beside the kept merged nodes, a mesh mask Velocity gate,
+> verified OpenVDB read-back in Blender 4.5.3 LTS and a VDB sample pack,
+> the v0.33.0 measured speed release (persistent CPU worker pool, all CPU grid
+> passes parallel over z slabs, live Statistics window), the v0.34.0 render
+> queue (app window, headless CLI and MCP tools, persistent job file, parity
+> close-out), the v0.35.0 workbench (Project Manager window, one searchable
+> preset and example library, EmberGen hotkeys with grouped document undo and a
+> Ctrl+/ hotkey help dialog, and the same open/save/recent/preset verbs in the
+> CLI and MCP), the v0.36.0 animation and capture release (keyframed scalar and
+> vector parameters, camera position/target/FOV keys with a one-click turntable,
+> one Primer timeline panel, a PNG + MP4 animated render queue job, and
+> `key set`, `key list` and `render animation` in the CLI and MCP), the
+> v0.37.0 render quality release (a Volumetric Light node, density
+> self-shadow with a cheap step count, deterministic motion blur on animated
+> renders, bloom and linear/filmic/ACES tone mapping, one Primer render-settings
+> panel with undo/redo, and `render settings` in the CLI and MCP), the v0.38.0 animation curves release
+> (a Primer curve editor with draggable keys, Bezier handles and a right-click
+> menu, an editable per-node key list, frame snapping, loop area, zoom and pan,
+> key stepping, a fullscreen timeline and `key edit`, `key remove`,
+> `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
+> and solver performance release, the v0.40.0 oscillators, modulators and
+> parameter overrides release, the v0.41.0 export variations and solver tuning
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), and the browser build (0.40.0-web.1) that runs the CPU
+> reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
+> viewport, a timeline with keyframes, curve keys with copy/paste and a
+> right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -40,6 +73,71 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 Both pictures are captures of the real window taken headless under Xvfb and
 software Vulkan; see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 
+## Try it in your browser
+
+**Live web app:** <https://opencodepers.github.io/openember/> — free, no account,
+no install; works on a phone (390 px) and on a desktop (1440 px). Source and
+build steps: [web/README.md](web/README.md).
+
+![OpenEmber Web in the desktop dark theme: the Campfire Night sample in the WebGL viewport, the node graph next to it and the Render look controls below](web/checks/desktop-dark-1440.png)
+
+![OpenEmber Web on a phone in the light theme](web/checks/phone-light-390.png)
+
+It is not a video or a mock. The simulation runs the repository's own CPU
+reference solver (`openember-core`) and graph compiler (`openember-graph`),
+compiled to WebAssembly (1,817,525 bytes, 1,774.9 KB built on the 0.40.0 core
+here; numbers in
+[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md)). The
+solver runs in a Web Worker by default (`?worker=0` keeps the old main-thread
+path). The viewport raymarches density,
+temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
+smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit
+slice atlases (`?gl=1` forces it).
+
+- **Scenes:** all eight sample `.ember` projects plus **New plume**, with play,
+  step, reset, undo and redo.
+- **Editing:** node graph (drag, zoom, fit, add a linked Shape + Emitter, delete,
+  drag wires) and the real parameter rows of Simulation, Emitter, Shape and
+  Render nodes. Look changes come from the Render node inside the project.
+- **Timeline and curves:** keyframes for volume, Emitter, Shape, Particle
+  Emitter and Burst parameters (Linear, Smooth, Step, Bezier) that save in
+  `.ember`; the **Curves** panel draws one row per animated channel with
+  draggable keys, draggable Bezier handles, double-click add key and a key
+  list; copy/paste one key (Copy/Paste buttons, Ctrl+C/V, right-click menu)
+  and a right-click menu on the curve canvas (Copy, Paste, Delete,
+  interpolation); snap step, loop area with playback wrap, undo/redo, and
+  loop shading on the timeline.
+- **Forces, particles and views:** all nine Force kinds on the volume and
+  particle sprites on WebGL 2; Render, Density, Temperature and Velocity views;
+  orbit and zoom camera.
+- **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
+  through MediaRecorder, and `.ember` project save and open checked by the
+  repository's project reader.
+- **Solver in a Web Worker:** playback, scrubbing and field packing run off
+  the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
+  9.9 ms instead of 377.9 ms, and 60 frames at 48³ for 6.5 ms instead of
+  1933.2 ms (check run on this VM). Upload + draw stay on the main thread.
+- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ (32³ on desktop, 24³ on a phone by
+  default; 32,768 cells at 32³; 56³ and 64³ are slow). Render quality
+  Auto/Low/Medium/High.
+
+The **Status** button in the app states what works, what is missing against
+the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
+(128³–768³), the v0.37.0 desktop render features (volumetric light, density
+self-shadow, motion blur, bloom, tone mapping), a per-node key list in the web
+curve editor, EXR and VDB, MP4 through ffmpeg, zipped PNG
+sequences, render farm, MCP server, keymap editor, and node kinds other than
+Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
+Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
+physical phone.
+
+`node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
+keyboard and file events: 126 checks, all passing — screenshots and the JSON
+report are in [web/checks/](web/checks/report.json). See
+[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md) for the
+numbers from this machine and [web/README.md](web/README.md) for the build,
+the measured solver cost and the limits.
+
 ## Download
 
 Get the newest build from
@@ -47,14 +145,13 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.28.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.28.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.28.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.28.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.28.0` tag |
+| `openember-v0.46.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.46.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.46.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.46.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
-`.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
-every archive. To check a download, run
+`.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
 `sha256sum -c SHA256SUMS --ignore-missing` or compare the hash with the `.sha256`
 file.
 
@@ -98,11 +195,462 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Animation and capture (0.36.0)
+
+Keyframes on any numeric or vector parameter, in EmberGen's timeline language.
+The timeline is one Primer panel, light and dark, with a transport row built
+from real Octicons, collapsible parameter groups, one lane per track, diamond
+keys, an add/remove key button on every row, a frame/seconds ruler, and a blue
+playhead across every lane. Keys reach the next key with **linear**, **smooth**
+(smoothstep) or **step** interpolation. Play, pause, scrub and loop work in the
+app, and playback drives the live viewport, the solver and the look.
+
+The **Camera** group keys `camera.position`, `camera.target` (vectors in metres
+from the box centre) and `camera.fov` (degrees). **Turntable**, one click in the
+timeline transport row or the viewport camera bar, writes evenly spaced camera
+position keys that make a full 360° orbit over the selected timeline range.
+The headless exporter samples the same camera keys, so an animated orbit renders
+as it plays.
+
+The render queue adds the **PNG + MP4** animated format: one PNG per frame plus
+an H.264 MP4 when `ffmpeg` is on `PATH`, with progress, pause/resume/cancel/retry
+and clear naming in `<out>/<name>/`. Without `ffmpeg` the PNG sequence and
+manifest finish and the MP4 is skipped cleanly with a note on the job card and
+`mp4_skipped` in JSON. The Export window lists the same format.
+
+```sh
+openember-cli key set campfire.ember sim.buoyancy 0 0.6 --interp smooth --json
+openember-cli key set campfire.ember camera.position 0 "0,0.4,3.0" --json
+openember-cli key list campfire.ember --json
+openember-cli render animation clip.json --json
+```
+
+`key set`, `key list` and `render animation` are also MCP tools from the same
+command table. The full guide is [docs/TIMELINE.md](docs/TIMELINE.md). Fresh
+1440×900 captures:
+
+![The Primer timeline panel in the dark theme with camera, simulation and render tracks, diamond keys and the playhead](assets/screenshots/ui_primer_timeline_dark_1440x900.png)
+
+![The timeline panel in the light theme](assets/screenshots/ui_primer_timeline_light_1440x900.png)
+
+## Render quality (0.37.0)
+
+Version 0.37.0 turns the smoke into a lit volume and the look into one shared
+recipe for the viewport and the exporter.
+
+The **Volumetric Light** node (node library, Add menu, kind `volume_light`,
+Scene → Scene) is a point or directional light that shines through the smoke:
+`intensity`, `color`, `falloff`, `angle`, `position` or `direction`, and
+`shadow_density`. Smoke between the light and a point casts shafts and shadows
+through the plume. Up to four wired lights burn at once.
+
+**Density self-shadow** marches the smoke's own density toward the light with
+a cheap `self_shadow_steps` count (default 8). A dense plume gets a dark core
+and a bright rim; thin edges stay light. The built-in presets read as a volume
+instead of a flat cut-out.
+
+**Motion blur** on animated renders uses `motion_blur` (mix), `motion_shutter`
+(shutter angle, default 180°) and `motion_samples` (taps, default 4). The
+viewport and the animated queue PNG/MP4 export read the same look block, and
+the taps are evenly spaced with no random term, so a second run of the same
+animation writes byte-identical PNGs, motion blur included.
+
+**Tone mapping and bloom** offer `linear`, `filmic` and `aces` curves with
+`exposure`, `gamma`, `bloom_strength`, `bloom_threshold` and `bloom_radius`,
+applied by the viewport and the exporter from the same setting.
+
+**Edit → Render settings…** opens one Primer panel, light and dark, with
+Octicons only. It holds every field above, adds and wires a Volumetric Light
+node, and every edit is one undo step (Ctrl+Z / Ctrl+Y).
+
+```sh
+openember-cli render settings project.ember --json
+openember-cli render settings project.ember tonemap=filmic exposure=1.4 \
+  self_shadow_steps=12 motion_blur=1.0 motion_shutter=180 motion_samples=4 \
+  volume_light.kind=point volume_light.intensity=8 --json
+openember-cli render animation clip.json --json
+```
+
+The first `volume_light.*` assignment adds and wires the node. `render settings`
+is also an MCP tool from the same command table; existing commands are
+unchanged. The full guide is [docs/RENDER.md](docs/RENDER.md). Fresh 1440×900
+captures:
+
+![The Primer Render Settings panel in the dark theme over a lit Campfire Ring render](assets/screenshots/ui_primer_render_settings_dark_1440x900.png)
+
+![The Render Settings panel in the light theme](assets/screenshots/ui_primer_render_settings_light_1440x900.png)
+
+![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
+
+![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Render settings and AOVs (0.46.0)
+
+Version 0.46.0 closes the render parity item against EmberGen. The Render tab
+in Node Details and the floating Render Settings window gain a render settings
+group (resolution, samples and quality tier), key light direction and colour,
+ambient light, self-shadow reach and shadow softness, single-scatter albedo,
+anisotropy and multiple scattering, variable emission intensity ramps over
+temperature and density with add, move and delete stops, and Reinhard beside
+Linear, ACES and Filmic tone mapping with live Render viewport preview. The ten
+render AOVs — Beauty, Emission, Density, Temperature, Velocity, Motion Vector,
+Depth, Normal, Shadow and Scattering — are selectable passes, each written as
+its own named EXR layer with `<layer>.R/G/B/A` channels, and PNG sequences
+remain available. Shadows really darken the volume and the floor; device tests
+prove pixel changes for shadow strength, softness, self-shadow reach, scatter
+albedo, both emission ramps and all five new AOV passes. Every field saves in
+`.ember` (old files load with today's defaults), round-trips in CLI flags and
+MCP tools, and is documented in [docs/RENDER.md](docs/RENDER.md). Golden hashes:
+the frozen block stays `0x48a7b2e9b41e16c4` / `0xef27bc9c0005b1fe`; three new
+`pack_v046()` combinations are covered by test. ABBA timings on `uw5bp8rgty`
+(software Vulkan, no speed claim) are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+and [docs/releases/v0.46.0.md](docs/releases/v0.46.0.md).
+
+![The Render tab with the new Render settings, lighting and shadow rows, dark theme](assets/screenshots/ui_primer_render_tab_dark_1440x900.png)
+
+![The Render tab in the light theme](assets/screenshots/ui_primer_render_tab_light_1440x900.png)
+
+![The Render tab scrolled to Reinhard tone mapping and the emission intensity ramp editors, dark theme](assets/screenshots/ui_primer_render_ramps_dark_1440x900.png)
+
+![The emission ramps in the light theme](assets/screenshots/ui_primer_render_ramps_light_1440x900.png)
+
+![The Export window with all ten AOVs ticked for one EXR with all passes, dark theme](assets/screenshots/ui_primer_aov_export_dark_1440x900.png)
+
+![The AOV export window in the light theme](assets/screenshots/ui_primer_aov_export_light_1440x900.png)
+
+## Solver tuning (0.45.0)
+
+Version 0.45.0 adds real controls for the pressure solve, advection and
+sub-grid turbulence. The Simulation node's **Solver** tab and every domain in
+the **Domain** tab share the same controls: projection quality presets **Fast**
+(6 iterations, 1 sweep per level), **Balanced** (20 iterations, 2 sweeps, the
+default) and **Quality** (64 iterations, 0.9 relaxation, 4 sweeps); pressure
+iterations as a slider plus number field clamped to 1 through 128, with the
+preset as the starting point and the user's edit kept; an advection scheme
+dropdown (**Semi-Lagrangian** or limited **MacCormack**); and sub-grid
+turbulence as seeded multi-octave curl noise with strength, scale and 1 to 4
+octaves. Sub-grid turbulence runs before the pressure projection and stays
+deterministic per seed.
+
+The controls save in `.ember` (old files load with defaults), round-trip in
+the CLI `run`, `benchmark`, `set` and `domains` commands and the MCP tools,
+and are listed in [docs/MCP.md](docs/MCP.md). The full guide is
+[docs/SOLVERS.md](docs/SOLVERS.md). Golden look hash `0x48a7b2e9b41e16c4` and
+full look hash `0xef27bc9c0005b1fe` are unchanged; new solver golden hashes
+cover the Fast, Quality, MacCormack and three-octave sub-grid paths, and a
+60-step MacCormack stability check holds on a fast-moving sharp block. ABBA
+release timings on `uw5bp8rgty` are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+and [docs/releases/v0.45.0.md](docs/releases/v0.45.0.md).
+
+![The Solver tab with a custom 48-iteration pressure count, relaxation 0.90, MacCormack advection and three sub-grid octaves, dark theme](assets/screenshots/ui_primer_solver_dark_1440x900.png)
+
+![The Solver tab in the light theme](assets/screenshots/ui_primer_solver_light_1440x900.png)
+
+![The Domains tab with two domains on different solver controls, dark theme](assets/screenshots/ui_primer_solver_domain_dark_1440x900.png)
+
+![The Domains tab in the light theme](assets/screenshots/ui_primer_solver_domain_light_1440x900.png)
+
+![The two-domain scene running with MacCormack and curl-noise sub-grid turbulence, dark theme](assets/screenshots/ui_primer_solver_running_dark_1440x900.png)
+
+![The running two-domain scene in the light theme](assets/screenshots/ui_primer_solver_running_light_1440x900.png)
+
+## Dynamic simulation (0.44.0)
+
+Version 0.44.0 makes the **Simulation** node hold an ordered list of simulation
+domains. Every domain has its own name, resolution and voxel size, moveable
+bounds, step scale, substeps, projection quality preset, enabled toggle, seed
+and blend mode against the previous domain (**Replace**, **Add**, **Max** or
+**Over**). Every enabled domain advances in one frame step, cheapest first,
+and the same seed and step count give the same voxel bits per domain.
+
+The **Domain** tab in Node Details leads with the Domains list: add, duplicate,
+remove, move up and move down with Octicon buttons, one row per domain with an
+enabled checkbox, and the selected domain's rows under it. The viewport picker
+shows **Composite**, one domain alone, or **Boxes** for all domain bounds. The
+`.ember` format version is 6; old projects load silently with one `Main`
+domain built from their node fields and save back with the full list. The CLI
+and MCP gain `domains list` and `domains set` (`add=`, `remove=`, `duplicate=`,
+`move=`, `order=` and `index.field=value`). Full guide:
+[docs/SIMULATION.md](docs/SIMULATION.md); MCP reference:
+[docs/MCP.md](docs/MCP.md).
+
+Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are
+unchanged. Solver throughput work skips dead zero work, caches domain solvers
+and buffers, composites in one pass and runs relaxation over z slabs; the ABBA
+release benchmark is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.44.0.md](docs/releases/v0.44.0.md).
+
+![The two-domain Simulation scene in the dark theme with the viewport domain picker on Composite](assets/screenshots/ui_primer_domains_dark_1440x900.png)
+
+![The two-domain Simulation scene in the light theme](assets/screenshots/ui_primer_domains_light_1440x900.png)
+
+![One domain alone in the viewport, with the Domain picker on Core, dark theme](assets/screenshots/ui_primer_domain_single_dark_1440x900.png)
+
+![One domain alone in the viewport, light theme](assets/screenshots/ui_primer_domain_single_light_1440x900.png)
+
+![The Domains list open in Node Details with the per-domain rows and viewport picker, dark theme](assets/screenshots/ui_primer_domain_list_dark_1440x900.png)
+
+![The Domains list open in Node Details, light theme](assets/screenshots/ui_primer_domain_list_light_1440x900.png)
+
+![The two domains with the composite order swapped so Embers blends first, dark theme](assets/screenshots/ui_primer_domain_order_dark_1440x900.png)
+
+![The same swapped composite order in the light theme](assets/screenshots/ui_primer_domain_order_light_1440x900.png)
+
+## The render side (0.43.0)
+
+Version 0.43.0 is the render side release. Every pass row in the **Render**
+viewport tab has the EmberGen dropdown: **Combined**, **Motion Vector**, **Six
+Point** and **Data**. The choice applies to that tab only, draws a real image
+of the same simulation, and survives save, load and reopen. The exporter writes
+AOV sequences beside the beauty pass for `density`, `temperature`, `fuel`,
+`velocity` (RGB), `pressure` and `six-point` terms; `--aov <name>` repeats,
+`--aov all` asks for every one, the MCP `render` tool has the same `aov`
+argument, and `manifest.json` lists each AOV with its frame count and paths.
+
+The **Render Settings** panel now matches EmberGen: shadows on/off with shadow
+strength, self-shadow, scattering with colour and anisotropy, an emission ramp
+mapped over temperature or density, a density ramp, and tone mapping with
+tonemap choice, exposure and gamma. Both ramps use a small gradient editor
+with four draggable stops, colour picker and position field. Defaults keep the
+golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+unchanged. Full reference: [docs/RENDERING.md](docs/RENDERING.md).
+
+![The Render tab pass dropdown on Motion Vector, dark theme](assets/screenshots/ui_primer_pass_motion_dark_1440x900.png)
+
+![The Render tab pass dropdown on Motion Vector, light theme](assets/screenshots/ui_primer_pass_motion_light_1440x900.png)
+
+![The Render tab pass dropdown on Six Point, dark theme](assets/screenshots/ui_primer_pass_six_dark_1440x900.png)
+
+![The Render tab pass dropdown on Six Point, light theme](assets/screenshots/ui_primer_pass_six_light_1440x900.png)
+
+![The Render Settings panel with the emission and density gradient editors, dark theme](assets/screenshots/ui_primer_gradient_dark_1440x900.png)
+
+![The Render Settings panel with the emission and density gradient editors, light theme](assets/screenshots/ui_primer_gradient_light_1440x900.png)
+
+## Navigation and keyboard parity (0.42.0)
+
+Version 0.42.0 closes the remaining navigation and keyboard parity rows. The
+Node Graph panel now has a collapsible tree of every node on its left side,
+grouped the EmberGen way in **Emit**, **Forces**, **Colliders**, **Sim**,
+**Render** and **Output**, with section counts, a name filter, feeder rows under
+their parent, the current selection marked by an Octicon dot and the scroll
+offset kept when the list rebuilds. Click a row to select and frame that node;
+the list stays usable on graphs of 200+ nodes (tested on a 210-node model).
+
+The corner minimap draws the whole graph with a viewport rectangle that shows
+what the main graph is showing, updates while nodes move, and moves the view on
+click or drag without changing the zoom. The graph toolbar toggles it and the
+choice is saved in preferences (`show_minimap`, default on).
+
+Node Details now filters parameter rows live across **all tabs** of the selected
+node, adds a key filter (**All rows**, **Hide default values**, **Pinned rows**,
+**Animated rows**; **Ctrl+K** toggles All / Animated), and an `ellipsis` menu
+that resets or randomizes one row, one tab or every tab. Each action snapshots
+the document once, so every tab is one undo step, and the per-row override
+states survive filtering.
+
+The three palettes are fully wired: **Ctrl+Return** opens the command palette
+with every command, its Octicon, its current shortcut, fuzzy search, arrow keys
+and Enter, and recent commands first; **Ctrl+P** opens the parameter palette
+for the selected node only and Enter focuses that row in Node Details;
+**Ctrl+Shift+O** opens the project palette with recent projects and scenes,
+recent presets and the library, search and open on Enter. CLI and MCP parity
+adds `openember graph tree <scene|project> [--filter <text>] [--json]` and the
+matching MCP tool, listing sections, nodes, parents and parameter counts. The
+palettes are UI only.
+
+Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are
+unchanged at defaults. Measured before/after numbers on `uw5bp8rgty` (no
+hardware GPU; software Vulkan labeled as software) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). See
+[docs/NAVIGATION.md](docs/NAVIGATION.md) and
+[docs/releases/v0.42.0.md](docs/releases/v0.42.0.md).
+
+![The Node Graph tree with the current selection and the corner minimap, dark theme](assets/screenshots/ui_primer_tree_dark_1440x900.png)
+
+![The Node Graph tree with the corner minimap, light theme](assets/screenshots/ui_primer_tree_light_1440x900.png)
+
+![Node Details live search filtered across tabs with the key filter, override chips and the reset / randomize menu open, dark theme](assets/screenshots/ui_primer_details_reset_dark_1440x900.png)
+
+![Node Details search and reset / randomize menu, light theme](assets/screenshots/ui_primer_details_reset_light_1440x900.png)
+
+![The command palette with Octicons, shortcuts, recent commands first and a camera search, dark theme](assets/screenshots/ui_primer_command_palette_dark_1440x900.png)
+
+![The command palette, light theme](assets/screenshots/ui_primer_command_palette_light_1440x900.png)
+
+![The parameter palette showing the selected node's parameters with Rate x picked, dark theme](assets/screenshots/ui_primer_parameter_palette_dark_1440x900.png)
+
+![The parameter palette, light theme](assets/screenshots/ui_primer_parameter_palette_light_1440x900.png)
+
+## Export variations and solver tuning parity (0.41.0)
+
+Version 0.41.0 adds a seeded **Export variations** window, Primer styled in
+light and dark: choose the number of variations, which parameters vary, min/max
+or step per parameter, and a seed. The full preview list shows every variation
+before anything renders, and any row can be copied into the running scene as
+one undo step. **Run batch** sends the plan through the existing render queue
+as one batch job with one subfolder per variation and a `variations.json`
+manifest that records the seed, the varied parameter values, each output path,
+its byte size and FNV-1a 64 hash. The same seed gives byte-identical rows,
+frames and manifests; a CLI test proves it by rendering the same plan twice
+and comparing every byte.
+
+Solver tuning has parity everywhere. The Simulation node's **Solver** tab and
+every domain have **Fast**, **Balanced** and **Quality** projection presets,
+the pressure iteration slider and number field, projection relaxation, the
+advection scheme dropdown (**Semi-Lagrangian** / **MacCormack**) and sub-grid
+turbulence strength, scale and octaves, using Primer controls and Octicon
+badges only. The same fields round-trip in scene JSON, the `set` command and
+the CLI and MCP `run` and `benchmark` flags (`--projection`,
+`--pressure-iterations`, `--projection-relax`, `--advection`,
+`--mac-cormack`, `--no-mac-cormack`, `--subgrid-strength`,
+`--subgrid-scale`, `--subgrid-octaves`). CLI and MCP add
+`openember variations plan` and `openember variations run`. Golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged at
+default tuning. Measured before/after numbers on `uw5bp8rgty` (no hardware
+GPU; software Vulkan labeled as software) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). See
+[docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and
+[docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
+
+![The Export variations window in the dark theme with seed, count, varied parameter axes and the full preview list](assets/screenshots/ui_primer_variations_dark_1440x900.png)
+
+![The Export variations window in the light theme](assets/screenshots/ui_primer_variations_light_1440x900.png)
+
+![The Simulation node Solver tab in the dark theme with projection presets, iterations, MacCormack and sub-grid turbulence rows](assets/screenshots/ui_primer_solver_dark_1440x900.png)
+
+![The Simulation node Solver tab in the light theme](assets/screenshots/ui_primer_solver_light_1440x900.png)
+
+## Oscillators, modulators and parameter overrides (0.40.0)
+
+Version 0.40.0 adds an **Oscillator** node with six shapes (`sine`, `triangle`,
+`saw`, `square`, `noise`, `constant`), rate in Hz, amplitude, offset and phase
+that can drive **any animatable numeric parameter of any node** through a
+node-and-parameter target, not a fixed list. A **Modulator** node reads any
+animatable numeric parameter from another node and remaps it onto a target
+parameter with an input range, output range, response curve and clamp; the
+remap runs at every solve step, so the driven parameter changes while the graph
+solves. Oscillator and legacy modulator write targets keep working alongside the
+generic path. Scene JSON saves oscillator and modulator nodes and links, the
+generic targets and the override state and pinned values; old scene and preset
+files still load with defaults.
+
+Node Details shows every numeric row's override state with a small Octicon
+badge: **none** (circle), **timeline** (diamond), **pinned** (pin) or
+**modulated** (graph). Right-click a badge or row menu to set any state;
+pinned values win per row over keys and modulation, and **Reset override and
+value** clears the row in one click. The new unused **Ctrl+Shift+K** hotkey
+(`pin_parameter`) pins or unpins the last clicked Node Details row and is
+documented in [docs/HOTKEYS.md](docs/HOTKEYS.md). Light and dark 1440×900
+captures: `assets/screenshots/ui_primer_modulators_{dark,light}_1440x900.png`
+and `ui_primer_overrides_{dark,light}_1440x900.png`. The golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and a
+scene without generic modulation takes the exact v0.39.0 path. Measured
+modulators-off/on CPU numbers at 64³ and 128³ on `uw5bp8rgty` (no hardware GPU;
+no hardware-GPU claim) are in [docs/MODULATORS.md](docs/MODULATORS.md),
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
+
+## Profiling and solver performance (0.39.0)
+
+Version 0.39.0 measures frames before it speeds them up. A profiler in
+`openember-core` records ten passes (advection, buoyancy/forces, vorticity,
+pressure projection, density, temperature/combustion, self-shadow, particles,
+volume raymarch and UI draw) into a 240-frame ring and a capture, with
+min/median/mean/p95/max aggregates, a 30-frame steady-state skip, a frame
+budget with over-budget warnings, and a JSON report with schema version 1.
+`openember profile --frames 120 --json` and `--export openember-profile.json`
+print and write the same report headlessly, and the MCP `profile` tool comes
+from the shared command table. The **J** hotkey toggles the Primer Performance
+panel and its capture ([docs/HOTKEYS.md](docs/HOTKEYS.md)); the panel has a
+budget bar, per-pass table with 120-frame sparklines, aggregate rows, warning
+badges, capture controls, export and a budget field. Light and dark 1440×900
+captures: `assets/screenshots/ui_primer_profiler_{dark,light}_1440x900.png`.
+
+The solver now runs its worker pool over borrowed slab tasks with no per-pass
+boxes and no per-frame allocations (proven by a counting-allocator test: 0
+allocations in a steady-state 64³ 4-thread frame), caches prolongation weights
+and keeps 4× finer slabs for work stealing. An opt-in CPU pressure warm start
+and residual convergence control report V-cycles and residual; the default
+one-cycle path stays unchanged and the opt-in stays off by default because it
+changes the pressure initial guess. Before/after per-pass numbers at 64³ and
+128³ on `uw5bp8rgty` (CPU release, median after warm-up; GPU figures are
+software Vulkan only, no hardware GPU is claimed) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.39.0.md](docs/releases/v0.39.0.md). Golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and the
+animated-frame second-run test remains byte-identical. Full details are in
+[docs/PROFILER.md](docs/PROFILER.md).
+
+## Animation curves and timeline polish (0.38.0)
+
+Version 0.38.0 makes the timeline an animation editor. **Curves** (or the
+backtick key) opens the Primer **Curve editor** window under the timeline,
+light and dark, with one row per animated channel. Drag keys on X (time) and
+Y (value), drag round **Bezier handles** for the new `bezier` interpolation,
+and right-click a row for **Add key here**, **Add key at playhead**, **Delete
+key**, **Set interpolation** (`linear`, `smooth`, `step`, `bezier`), **Reset
+Bezier handles** and **Fit view**. Every drag and menu action is one document
+undo step, the same grouping as the rest of the app.
+
+The left pane is the **editable key list** for the node picked in the timeline
+tree (every animated path when none is picked): frame, value and interpolation
+fields, a jump button that moves the playhead to the key and selects it, and a
+delete button.
+
+The timeline panel adds **Snap** (on by default) with an optional snap step in
+frames, **Fit keys**, **Reset zoom**, zoom and pan (buttons, Ctrl+wheel and
+Shift+wheel), a **loop area** with draggable in/out marks on the ruler, previous
+and next key buttons, and **Maximize** for a fullscreen timeline panel. Space
+plays and pauses, R resets, Z steps one frame, Left and Right jump between
+keys, L toggles loop and Shift+F switches the clock between frames and seconds;
+the full list is in [docs/HOTKEYS.md](docs/HOTKEYS.md).
+
+```sh
+openember-cli key set project.ember sim.buoyancy 30 3.2 --interp bezier \
+  --handle-in "-9,0.15" --handle-out "11,0.9" --json
+openember-cli key edit project.ember sim.buoyancy 30 --new-frame 36 --value 3.4 --json
+openember-cli key remove project.ember sim.buoyancy 36 --json
+openember-cli key list project.ember --json
+openember-cli timeline show project.ember --json
+openember-cli timeline edit project.ember --loop-in 15 --loop-out 105 \
+  --snap on --snap-step 5 --time-display seconds --json
+```
+
+All commands are also MCP tools from the shared command table and print
+`--json`; existing commands are unchanged. Golden look hash
+`0x48a7b2e9b41e16c4` and full look hash `0xef27bc9c0005b1fe` are unchanged,
+and an animated render stays byte-identical on a second run. The guide is
+[docs/TIMELINE.md](docs/TIMELINE.md); measured numbers are in
+[docs/releases/v0.38.0.md](docs/releases/v0.38.0.md). Fresh 1440×900 captures:
+
+![The Primer curve editor in the dark theme with the key list, Bezier handles, keys and the timeline below](assets/screenshots/ui_primer_curve_editor_dark_1440x900.png)
+
+![The curve editor in the light theme](assets/screenshots/ui_primer_curve_editor_light_1440x900.png)
+
 ## Features
 
+- **Navigation and keyboard parity, 0.42.0.** Collapsible Node Graph tree grouped by EmberGen sections with counts, filter, feeder rows, selection and framing and kept scroll; corner minimap with viewport box, click/drag navigation and a saved preference; Node Details live all-tab search, key filter and one-row / one-tab / every-tab reset and randomize as one undo step; command palette (Ctrl+Return, fuzzy, recent first, Octicon and shortcut), parameter palette (Ctrl+P) and project palette (Ctrl+Shift+O); `graph tree` text and JSON in the CLI and MCP; new `docs/NAVIGATION.md`. See [docs/NAVIGATION.md](docs/NAVIGATION.md) and [docs/releases/v0.42.0.md](docs/releases/v0.42.0.md).
+- **Export variations and solver tuning parity, 0.41.0.** Seeded Export variations window (count, varying parameters, min/max or step per axis, full preview list, copy one variation to the scene as one undo step), one render-queue batch job with one subfolder per variation and a JSON manifest (seed, parameter values, output paths, hashes), byte-identical output for the same seed proven by test, projection presets Fast/Balanced/Accurate, pressure iterations, MacCormack advection and sub-grid turbulence in the Simulation Solver tab and Node Details with Octicon badges, scene JSON round trip, and `variations plan`, `variations run` plus solver flags on `run` and `benchmark` in the CLI and MCP. See [docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and [docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
+- **Oscillators, modulators and parameter overrides, 0.40.0.** Six-shape Oscillator driving any numeric node parameter, Modulator reading a parameter and remapping it with range, response curve and clamp every solve step, four Node Details override states with Octicon badges and per-row pinned values, scene JSON round-trip and old-file compatibility, the Ctrl+Shift+K pin hotkey, measured modulators-off/on numbers, and fresh light/dark 1440×900 captures. See [docs/MODULATORS.md](docs/MODULATORS.md) and [docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
+- **Animation curves and timeline polish, 0.38.0.** A Primer curve editor under the timeline with one row per animated channel, draggable keys on X and Y, Bezier interpolation with draggable handles, a right-click menu (add, delete, interpolation, fit view) and undo grouping; an editable per-node key list with jump to key; snap on by default with a step, fit keys, reset zoom, zoom and pan, loop area in/out, previous/next key and fullscreen timeline; Space, R, Z, Left, Right, L and Shift+F hotkeys. CLI and MCP add `key edit`, `key remove`, `timeline show` and `timeline edit`, Bezier handles on `key set`, and full `--json` output. No render or simulation change: the golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.38.0.md](docs/releases/v0.38.0.md).
+- **Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping, 0.37.0.** A Volumetric Light node (point or directional) shines through the smoke with named fields for intensity, colour, falloff or angle, position or direction and shadow density; up to four wired lights. Density self-shadow with a cheap `self_shadow_steps` count darkens thick smoke from the inside. Motion blur uses shutter angle and sample count in both the viewport and the animated queue PNG/MP4 export, with evenly spaced taps so a second run is byte-identical. Linear, filmic and ACES-style tone mapping with exposure, gamma and bloom. One Primer Render Settings panel (light and dark, Octicons only) edits everything and is wired to undo/redo. CLI and MCP add `render settings` with `--json` read and write of every field, used by `render` and `render animation`; existing commands are unchanged. The golden look hash `0x48a7b2e9b41e16c4` is unchanged and the full look hash moved deliberately to `0xef27bc9c0005b1fe`. See [docs/RENDER.md](docs/RENDER.md) and [docs/releases/v0.37.0.md](docs/releases/v0.37.0.md).
+- **Animation and capture: keyframes, camera turntable and PNG + MP4 queue job, 0.36.0.** Scalar and vector keys on any numeric or vector parameter with linear, smooth and step interpolation; one Primer timeline panel (dark and light) with tracks, diamond keys, an add/remove key button per row, a frame/seconds ruler, current time, duration, fps and a playhead; play, pause, scrub and loop drive the live viewport. Camera position, target and field of view keys plus a one-click Turntable that adds a full 360° orbit over the timeline range. The render queue adds a PNG + MP4 animated job (one PNG per frame plus an H.264 MP4 through ffmpeg, skipped cleanly when ffmpeg is missing) with progress, pause/resume/cancel/retry and `<out>/<name>/<name>_0000.png` naming. CLI and MCP add `key set`, `key list` and `render animation`, all with `--json`. Tests prove keyed values match samples at every key time and animated frames are byte-identical on a second run. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
+- **Workbench: Project Manager, preset library and EmberGen hotkeys, 0.35.0.** The Project Manager window (File → Project Manager…, Ctrl+Shift+O) lists recent `.ember` projects and `.json` scenes with a rendered thumbnail, name, size, kind and modified date, plus New, Open, Save, Save As, Rename, Duplicate, Delete with confirm and search; the list persists between runs. The preset library window shows every built-in preset and every shipped example in one searchable, source-filtered list, each card with a thumbnail rendered from the preset, its name and a one-line description, and loads it into the current document in one action. Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+N new, Ctrl+Shift+O open recent, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, with whole-document undo covering parameter edits, node add/remove/connect and preset loads and one slider drag as one step; Ctrl+/ opens a small Octicon help dialog built from the single hotkey table. CLI and MCP add `open`, `save`, `recent list` and `preset load <name>`. See [docs/PROJECTS.md](docs/PROJECTS.md), [docs/HOTKEYS.md](docs/HOTKEYS.md) and [docs/releases/v0.35.0.md](docs/releases/v0.35.0.md).
+- **Render queue, 0.34.0.** A persistent render queue shared by the app, the CLI and MCP. Jobs hold a project or scene, an inclusive frame range, an output folder, a name, a pixel size and fps, and write PNG sequence, PNG flipbook or MP4 under `<out>/<name>/` with a manifest. Edit → Render queue… opens a Primer window with Octicons, light and dark, an empty state, progress bars, per-job Pause/Resume/Cancel/Retry and a clear failed-frame message; jobs survive a restart in a small job file. CLI and MCP share the same names: `queue add`, `queue list`, `queue start`, `queue status`, `queue cancel`, all with `--json`. The node-parity ledger closes all 13 remaining known differences (0 remain). See [docs/releases/v0.34.0.md](docs/releases/v0.34.0.md).
+- **Browser app, 0.28.0-web.1.** <https://opencodepers.github.io/openember/> runs the repo's CPU reference solver and graph compiler as WebAssembly (new `openember-web` crate) with a WebGL 2 / WebGL 1 volume viewport and the Primer workspace: all eight samples and New plume, graph and parameter editing with undo/redo, PNG frame, flipbook, clip and `.ember` save/open. See [Try it in your browser](#try-it-in-your-browser) and [web/README.md](web/README.md).
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
 - **Force Mode and full particle force math, 0.28.0.** Every Force node has EmberGen's **Mode** row: **volume**, **particles** or **volume and particles** (default; old files read as both). The solver skips particles-only forces and the particle flight skips volume-only forces. Line, Toroidal, Vector Field and Vorticles now run the solver's real math on puffs (segment and ring falloff, fixed seeded value-noise direction, seeded hashed vorticles). See [docs/PARTICLES.md](docs/PARTICLES.md).
 - **Live channel preview, 0.28.0.** The Preview tab shows live front max projections of the solver volume as Density, Temperature and Velocity tiles beside the export card, with channel toggles and the measured maximum of each channel. New screenshots: `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and `ui_primer_preview_light_1600x1200.png`.
+- **Measured speed and Statistics window, 0.33.0.** The CPU reference solver uses a persistent worker pool across every grid pass (advection, forces, curl/vorticity/confinement, turbulence, sub-grid, divergence, red-black Jacobi with both colours per dispatch, restriction, prolongation and gradient subtraction) and one `sin_cos` per turbulence cell. On host `uw5bp8rgty` (4 vCPU AMD Ryzen 7 3800X, software Vulkan) at 4 threads and fixed 8 substeps, per-step time is 2.36× faster at 64³ (233.71 → 98.94 ms) and 2.08× faster at 128³ (1727.02 → 829.00 ms) than v0.32.0; 32³ is 2.25× (40.40 → 17.96 ms). Thread scaling (1/2/4): 64³ 243.15 / 170.58 / 120.61 ms, 128³ 2003.16 / 1449.72 / 991.70 ms. Golden look hash `0x48a7b2e9b41e16c4` and 32³ sums `2392.1367 / -44307.55` are unchanged. New Edit → Statistics… window shows live measured step time, grid size, threads and more; captures `assets/screenshots/ui_primer_statistics_{dark,light}_1440x900.png`. CLI: `benchmark --backend cpu --threads N --out file.json`; CI records the benchmark regression JSON. The GPU solver is unchanged and no hardware GPU timing is claimed. See [docs/releases/v0.33.0.md](docs/releases/v0.33.0.md).
+- **Split Volume Processing nodes and mesh velocity gate, 0.32.0.** The merged Blur, Remap, Transform and Blend nodes stay as they were; four new EmberGen-style nodes labelled `Volume Processing: Blur`, `Remap`, `Transform` and `Blend` carry the full Post Process, Post Modulation, Transform + Slicing Mask, and Blend mode/channel parameter sets, drive the solver look and viewport, and save in `.ember`. Mesh masks gain a **Velocity gate** (`mask_velocity`, default on) so Mask velocity X/Y/Z gate injected velocity per axis. Portable Blender 4.5.3 LTS, portable OpenVDB 14.0.0 Python and the built-in reader agree on `samples/vdb/` and a 300³ density/temperature/velocity export. Golden 372-float look hash and 32³ sums unchanged; the 48 new look floats are appended after index 372. See [docs/releases/v0.32.0.md](docs/releases/v0.32.0.md).
+- **Mesh Import animation and viewport rendering, 0.31.0.** Mesh Import and Import share `MeshFlowParams`: OBJ frame sequences (`{frame}` or `_0000` suffix), Loop/Once/PingPong playback at fps, rate and offset, current-frame compilation into emitters and colliders, lambert-shaded viewport rendering with wireframe, colour and opacity, and channel masks gating emission density and temperature. The OpenEmber-only Wind, Vortex and Drag forces show their full General/Transform rows, drive solver kinds 1/2/3 and particle flight, draw arrow, ring and box hints in the viewport and round-trip `.ember`. Collider adds Open face/side, Normal, Thickness, Gravity and Mesh file/scale/inside; Simulation subset rows are closed with tests. Golden look hash and 32³ sums unchanged; no speed claim. See [docs/releases/v0.31.0.md](docs/releases/v0.31.0.md).
+- **Wider node parity and `node` command, 0.30.0.** Volume Shade gains its full eight-tab parameter set on the node; Camera gains Transform (Position, Target) and Backplate (plate, top/bottom colours, gradient); Emitter gains Pressure/Pressure falloff (radial push in the solver) and Visuals (Show shape, Visual scale, Display color). Every parameter is settable in the node panel and by the new generic `node list|get|set` CLI and MCP command, and saved in `.ember`. Rows still open with reasons are in [docs/ROADMAP.md](docs/ROADMAP.md).
+- **512³ OpenVDB and chunked write, 0.30.0.** Dense writer, chunked writer and reader limits are 512 cells per axis and 512³ total; `VdbSlabWriter` accepts one z-slab at a time and keeps only active voxels, with a 300³ write and read test past the old 256 limit; the Export panel, CLI flags and `.ember` gain VDB Compression and Background. See [docs/VDB.md](docs/VDB.md).
+- **Real ffmpeg exports and 1440x900 captures, 0.30.0.** A PNG flipbook (16 frames, 512x288, 4x4) and an MP4 (24 frames, 320x180, 30 fps, H.264) were exported with ffmpeg 7.0.2-static on `uw5bp8rgty`, 85.676 s and 136.427 s wall; ten Primer dark/light captures of the new rows and VDB export panel at 1440x900 are in `assets/screenshots/`. Numbers: [docs/releases/v0.30.0.md](docs/releases/v0.30.0.md) and [docs/benchmarks/v0.30.0.md](docs/benchmarks/v0.30.0.md).
+- **Particle Lighting and Cast Shadows, 0.29.0.** The Particle Emitter Rendering tab has working **Lighting** and **Cast Shadows** checkboxes. Lit puffs shade from the look key, ambient and point lights; shadow-casting puffs block light in the ground/volume shadow pass and volume march. Both stop when off. New screenshots: `assets/screenshots/ui_primer_cast_shadows_{dark,light}_1600x1200.png`.
+- **Mesh collider triangle collision, 0.29.0.** Puffs sweep against the actual triangles of a linked or imported OBJ mesh with the collider Bounce, Friction and Kill controls. The solver stays stable at 128³ and 256³ and puffs do not tunnel at preset speeds.
+- **Unfreeze rows, 0.29.0.** Freeze tab: Pause until unfreeze, Unfreeze min simulation force, Unfreeze min particles force, Unfreeze on collision, Unfreeze on mask. Keyable, saved in `.ember`, wired to flight and injection. New screenshots: `assets/screenshots/ui_primer_freeze_{dark,light}_1600x1200.png`.
 - **Wider OpenVDB support, 0.27.0.** The `vdb` command (CLI and MCP) and the app's VDB Import now read and write a `velocity` vector grid, read level-set grids (primary scalar or beside density), write Zip or Blosc compressed files (`--compression none|zip|blosc`), and write grids up to 256 cells an axis and 256³ total. Uncompressed density/temperature up to 128³ keeps its old compact bytes. Samples: `examples/velocity.vdb`, `examples/levelset.vdb` and `examples/plume.vdb`; exact remaining limits are in [docs/VDB.md](docs/VDB.md).
 - **Faster 256³ solver, 0.27.0.** On grids 256³ and above the projection now solves the pressure on the coarse chain first, prolongs it and runs a two-sweep fine correction instead of the old full pre-sweep and post-sweep at the fine level. On the 4 vCPU cloud VM `nzbbxdksu8` with lavapipe software Vulkan at 256³, interleaved ABBA six runs each: median step 6521.3 ms → 5736.1 ms (12.0 percent faster), minimum 3605.3 ms → 3156.4 ms (12.5 percent lower), process CPU time median 52.22 s → 46.20 s (11.5 percent less). The 32³ sums, collider tests, 64³/128³ CPU parity tests and look hash are unchanged; no hardware GPU number is claimed. See [docs/releases/v0.27.0.md](docs/releases/v0.27.0.md).
 - **Cinematic presets with rendered previews, 0.27.0.** Three new presets each ship with a saved camera, a complete sample project and a rendered preview: **Rolling Smoke** (`assets/samples/rolling-smoke.ember`, `assets/previews/rolling_smoke.png`), **Fireball** (`assets/samples/fireball.ember`, `assets/previews/fireball.png`) and **Candle Flame** (`assets/samples/candle-flame.ember`, `assets/previews/candle_flame.png`). See [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md).
@@ -204,13 +752,16 @@ cargo test --workspace
   its own cell size, and a VDB run writes each one's density as its own file
   beside the main one, named after the grid. The export view lists the extra
   grids, off by default.
-- **Solver tuning.** The Simulation details tab has a projection quality row
-  next to the Jacobi iterations: Draft smooths the pressure once a level, Normal
-  twice, and High four times with a gentler relaxation, so a preview runs
-  quicker and a final render runs tighter. A MacCormack checkbox adds the
-  second-order advection correction; its result is clamped to the cells the
-  backtrace came from, so a grid cut into slabs stays bounded too. Sub-grid strength and
-  scale add the eddies a grid cannot hold, after advection. Every one of them is
+- **Solver tuning.** The Simulation details **Solver** tab and every domain
+  have a projection quality row: Fast smooths the pressure once a level,
+  Balanced twice, and Quality four times with a gentler relaxation, so a
+  preview runs quicker and a final render runs tighter. The pressure iteration
+  count is a slider and a number field, clamped and kept as Custom when edited.
+  The advection dropdown adds **MacCormack** second-order advection; its
+  result is clamped to the cells the backtrace came from, so a grid cut into
+  slabs stays bounded too. Sub-grid strength, scale and octaves add seeded
+  curl-noise eddies a grid cannot hold, after advection and before the
+  projection. Every one of them is
   off or at the old value by default, so an older project steps to the same
   numbers it did.
 - **Render settings.** The render panel has a Shadows group (on/off, shadow
@@ -264,7 +815,7 @@ cargo test --workspace
   PNG, EXR or VDB frames from a frame range, a sequencer JSON file or a job
   JSON file, with progress lines and a clean exit code. PNG frames are
   byte-for-byte identical on a second run on the same backend. Every one of
-  the 45 node kinds has a loadable example under `assets/examples/nodes/` and
+  the 49 node kinds has a loadable example under `assets/examples/nodes/` and
   a row in [docs/NODES.md](docs/NODES.md). The 256³ step on software Vulkan
   fell from 13180.6 ms to 11601.8 ms (0.0759 to 0.0862 frames/s at one step per
   frame) by skipping a duplicate sanitize pass; the look hash and 32³ sums are
@@ -377,12 +928,16 @@ cargo test --workspace
 - **Particles:** a rate in puffs per second, a lifetime, a size, a start
   velocity, a drag and a gravity, drawn as soft sprites or as hard points, with
   a Particles row in the view menu.
-- **Oscillator and modulator:** an oscillator that repeats sine, triangle, saw
-  or square at a rate and an amplitude, and a modulator that writes its output
-  onto a chosen parameter of another node.
+- **Oscillator and modulator:** an oscillator with sine, triangle, saw, square,
+  noise and constant shapes that drives any numeric parameter of any node, and
+  a modulator that reads any numeric parameter from another node and remaps it
+  onto any target parameter with range, response curve and clamp every solve
+  step. Node Details shows none, timeline, pinned and modulated override states
+  with Octicon badges, per-row pinned values and one-click reset.
 - **Timeline:** keys on fuel, rate, temperature, buoyancy, wind, blur radius,
-  light intensity and the render values, with linear, smooth and step reaches
-  and a curve editor.
+  light intensity and the render values, with linear, smooth, step and Bezier
+  reaches, a curve editor, editable key list, snapping, loop area, zoom and
+  pan, and a fullscreen timeline panel.
 
 **EmberGen node list**
 
@@ -396,13 +951,10 @@ cargo test --workspace
 | Export: Particles | In: Active, Filename, Format (JSON / CSV), Spawn frame range, Frame step, Frame range, One file per frame, Spawn per frame and Particle stream type. Writes real particle rows to disk for Burst nodes and Particle Emitter puffs. |
 | Shapes: Burst | In: Active, Count, Burst time, Duration, Radius, Radius randomness, Position, Direction, Direction spread, Velocity, Velocity randomness, Size, Size randomness, Lifespan, Lifespan randomness (plus Fuel and Heat). Injects particles into the volume fields. |
 | Shading tabs | In: Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel and Rendering, in EmberGen order (0.19.0 completes the eight tabs). |
-| Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
+| Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 49 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.28.0):** particle unfreeze threshold rows (the
-reference gives no names or units); static mesh collider triangle collision for
-puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
-toggles remain an open row); full EmberGen parameter lists on every node (many
+**Not in this release (0.29.0):** full EmberGen parameter lists on every node (many
 rows are subsets and some rows are OpenEmber-only; see the notes column in
 [docs/ROADMAP.md](docs/ROADMAP.md)); the 17 known-difference node rows (generic
 Modulator and its undocumented main tab names, MIDI Import main tab name,
@@ -493,7 +1045,7 @@ claim.
 
 ![The export view on VDB: each extra grid of the node listed with its size and cell, off by default](assets/screenshots/ui_export_extra_grids.png)
 
-![The Simulation details tab: the projection preset row with High picked, its relaxation, and the MacCormack checkbox](assets/screenshots/ui_projection_quality.png)
+![The Simulation details Solver tab: the Fast, Balanced and Quality presets, the pressure iteration slider and number field, the advection scheme dropdown, and the sub-grid strength, scale and octaves rows](assets/screenshots/ui_primer_solver_dark_1440x900.png)
 
 ![The Render settings rows: shadows, self shadow, scattering, the emission ramp and the tone map](assets/screenshots/ui_render_settings.png)
 
@@ -530,10 +1082,13 @@ claim.
 ## Roadmap
 
 The plan to EmberGen parity is one checkbox per item in
-[docs/ROADMAP.md](docs/ROADMAP.md): all 50 boxes are closed (50/50, 100%; the
+[docs/ROADMAP.md](docs/ROADMAP.md): all 54 boxes are closed (54/54, 100%; the
 hardware GPU performance boxes are marked software Vulkan verified, hardware
 GPU pending). The follow-up pieces:
 
+- [x] Particle Lighting and Cast Shadows toggles (0.29.0; [docs/releases/v0.29.0.md](docs/releases/v0.29.0.md))
+- [x] Mesh collider triangle collision for puffs (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
+- [x] Particle unfreeze rows wired to solver and saved in `.ember` (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Particle Emitter spawns from the linked Shape pin (0.28.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Force Mode (Volume / Particles / Both) and full particle force math for every Force kind (0.28.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Preview tab live Density, Temperature and Velocity channel tiles (0.28.0; [docs/releases/v0.28.0.md](docs/releases/v0.28.0.md))
@@ -557,15 +1112,21 @@ GPU pending). The follow-up pieces:
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
 - [docs/PARTICLES.md](docs/PARTICLES.md): the Particle Emitter controls, units and pictures.
-- [docs/NODES.md](docs/NODES.md): one example and one row for each of the 45 node kinds.
+- [docs/NODES.md](docs/NODES.md): one example and one row for each of the 50 node kinds.
 - [docs/RENDER-FARM.md](docs/RENDER-FARM.md): headless render jobs, frame shards and determinism.
 - [docs/REPO-MAP.md](docs/REPO-MAP.md): where each file and crate lives in the repository.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): crate map and data flow.
 - [docs/FORMATS.md](docs/FORMATS.md): VDB, EXR, flipbook, scene JSON, keymaps, preferences and render farm files.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark method and tables.
+- [docs/SIMULATION.md](docs/SIMULATION.md): simulation domains, blending, the two-grid scene and migration.
+- [docs/MCP.md](docs/MCP.md): MCP server and tools, including `domains list` and `domains set`.
 - [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
+- [docs/PROJECTS.md](docs/PROJECTS.md): the Project Manager window, `.ember` and `.json` projects, the preset library, recents and the headless project commands.
+- [docs/TIMELINE.md](docs/TIMELINE.md): keyframes on scalar and vector parameters, camera animation and turntable, the PNG + MP4 animated queue job, and the `key set`, `key list` and `render animation` commands.
+- [docs/RENDER.md](docs/RENDER.md): the Volumetric Light node, density self-shadow, motion blur, bloom and tone mapping, the Render Settings panel and the `render settings` command.
+- [docs/HOTKEYS.md](docs/HOTKEYS.md): the full default hotkey table and how undo grouping works.
 - [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
 - [docs/EMITTERS.md](docs/EMITTERS.md): emitter blend weights, the mix rule and the `emitters` command.
 - [docs/INTERACTIVITY.md](docs/INTERACTIVITY.md): play/pause/step, incremental scrubbing and the interactive render scale.

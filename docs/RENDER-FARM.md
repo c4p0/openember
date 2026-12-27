@@ -54,7 +54,7 @@ Flags:
 - `--res <n>`: simulation grid size along one axis, 1 to 1024. It is also the
   VDB grid. The default is the Render node `render_resolution` (256 unless the
   project changes it), **not** the Simulation node's grid, so a project can
-  preview at 128³ and publish at 256³. VDB output holds at most 256³; a larger
+  preview at 128³ and publish at 256³. VDB output holds at most 512³; a larger
   grid stops with an error before the simulation starts. On the CPU fallback
   the grid is capped at 32³.
 - `--name <text>`: the `{name}` part of the output file names. The default is

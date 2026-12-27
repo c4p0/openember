@@ -16,7 +16,7 @@ use openember_render::Pass;
 /// It is `Pass::ALL.len()`: the settings crate takes no dependency on the
 /// renderer, so a test in this file holds the two numbers together.
 #[cfg(test)]
-pub const PASS_SLOTS: usize = 11;
+pub const PASS_SLOTS: usize = 16;
 
 /// A slot that holds no choice yet, so the pass keeps its own default.
 pub const UNSET: u8 = u8::MAX;
@@ -115,13 +115,7 @@ impl PassKind {
     /// from the same fields the pass views read.
     pub fn layer_passes(self) -> &'static [(&'static str, Pass)] {
         match self {
-            Self::Combined => &[
-                ("beauty", Pass::Beauty),
-                ("density", Pass::Density),
-                ("temperature", Pass::Temperature),
-                ("velocity", Pass::Velocity),
-                ("pressure", Pass::Pressure),
-            ],
+            Self::Combined => &[("beauty", Pass::Beauty)],
             Self::MotionVector => &[("motion_vector", Pass::Velocity)],
             Self::SixPoint => &[("six_point", Pass::SixPoint)],
             Self::Data => &[
@@ -138,6 +132,16 @@ impl PassKind {
             Self::MotionVector => Pass::Velocity,
             Self::SixPoint => Pass::SixPoint,
             Self::Data => Pass::Density,
+        }
+    }
+
+    /// The real renderer pass this choice shows for a pass row. Combined keeps
+    /// the pass the row names, so a row without a kind of its own still shows
+    /// its native image; the other kinds show the pass they name.
+    pub fn view_pass(self, native: Pass) -> Pass {
+        match self {
+            Self::Combined => native,
+            other => other.pass(),
         }
     }
 
@@ -246,6 +250,13 @@ mod tests {
         assert_eq!(PassKind::SixPoint.pass(), Pass::SixPoint);
         assert_eq!(PassKind::Data.pass(), Pass::Density);
         assert_eq!(PassKind::Combined.pass(), Pass::Beauty);
+        assert_eq!(PassKind::Combined.view_pass(Pass::Velocity), Pass::Velocity);
+        assert_eq!(
+            PassKind::MotionVector.view_pass(Pass::Beauty),
+            Pass::Velocity
+        );
+        assert_eq!(PassKind::SixPoint.view_pass(Pass::Beauty), Pass::SixPoint);
+        assert_eq!(PassKind::Data.view_pass(Pass::Beauty), Pass::Density);
     }
 
     #[test]
@@ -282,7 +293,8 @@ mod tests {
             .collect();
         assert_eq!(
             combined,
-            ["beauty", "density", "temperature", "velocity", "pressure"]
+            ["beauty"],
+            "a combined file starts with beauty; the selected AOVs add their own layers"
         );
     }
 

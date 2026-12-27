@@ -12,7 +12,7 @@ use openember_graph::{
     CompiledForce, Document, EmitterSource, MaskGrid, Timeline, force_scale, mask_fields,
 };
 use openember_io::export::{
-    ExportFailure, ExportSettings, ExtraVolume, Format, Frame, FrameSource,
+    Aov, AovImage, ExportFailure, ExportSettings, ExtraVolume, Format, Frame, FrameSource,
 };
 use openember_render::{
     LookSettings, Pass, RenderSettings, VolumeRenderer, pressure_scale, render_frame_to_buffer,
@@ -83,6 +83,8 @@ pub struct SceneSource {
     /// The extra grids this run writes, each with its own solver. Empty unless
     /// the run writes VDB and the export view ticked a grid.
     extras: Vec<ExtraRun>,
+    /// AOV images to render beside the beauty frame, in write order.
+    aovs: Vec<Aov>,
 }
 
 impl SceneSource {
@@ -208,6 +210,14 @@ impl SceneSource {
             wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
             wants_layers: settings.format == Format::ExrLayers,
             extras,
+            aovs: {
+                let selected = settings.resolved_aovs();
+                if selected.is_empty() && settings.format == Format::ExrLayers {
+                    Aov::ALL[..10].to_vec()
+                } else {
+                    selected
+                }
+            },
         })
     }
 
@@ -424,6 +434,11 @@ impl SceneSource {
                 volume,
             });
         }
+        let aovs = if self.aovs.is_empty() {
+            Vec::new()
+        } else {
+            self.render_aovs(&volume, target, zoom)?
+        };
         Ok(Frame {
             width: self.width,
             height: self.height,
@@ -433,7 +448,27 @@ impl SceneSource {
             volume: Some(volume),
             grid: Some(self.grid),
             extras,
+            aovs,
         })
+    }
+}
+
+/// The renderer pass of one AOV.
+fn aov_pass(aov: Aov) -> Pass {
+    match aov {
+        Aov::Beauty => Pass::Beauty,
+        Aov::Emission => Pass::Emission,
+        Aov::Density => Pass::Density,
+        Aov::Temperature => Pass::Temperature,
+        Aov::Velocity => Pass::Velocity,
+        Aov::MotionVector => Pass::MotionVector,
+        Aov::Depth => Pass::Depth,
+        Aov::Normal => Pass::Normal,
+        Aov::Shadow => Pass::Shadow,
+        Aov::Scattering => Pass::Scattering,
+        Aov::Fuel => Pass::Fuel,
+        Aov::Pressure => Pass::Pressure,
+        Aov::SixPoint => Pass::SixPoint,
     }
 }
 
@@ -452,7 +487,18 @@ impl SceneSource {
     ) -> Result<Vec<openember_io::export::exr::Layer>, ExportFailure> {
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
-        let passes = self.kind.layer_passes();
+        let mut passes: Vec<(&'static str, Pass)> = self
+            .kind
+            .layer_passes()
+            .iter()
+            .map(|(name, pass)| (*name, *pass))
+            .collect();
+        for aov in &self.aovs {
+            let name = aov.layer_name();
+            if !passes.iter().any(|(existing, _)| *existing == name) {
+                passes.push((name, aov_pass(*aov)));
+            }
+        }
         let mut layers = Vec::with_capacity(passes.len());
         // The beauty layer is the linear radiance of the frame just rendered.
         if passes.iter().any(|(_, pass)| *pass == Pass::Beauty) {
@@ -467,12 +513,12 @@ impl SceneSource {
             .set_volume(device, queue, self.grid, volume)
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         for (name, pass) in passes {
-            if *pass == Pass::Beauty {
+            if pass == Pass::Beauty {
                 continue;
             }
             self.look.pass = pass.id();
             self.renderer.set_look(self.look);
-            self.renderer.set_pass(*pass);
+            self.renderer.set_pass(pass);
             if let Some(target) = target {
                 self.renderer.set_camera_target(target);
             }
@@ -503,6 +549,68 @@ impl SceneSource {
     }
 }
 
+impl SceneSource {
+    /// Renders each requested AOV from the CPU volume, through the same march
+    /// and camera as the beauty frame, and leaves the renderer on the run pass.
+    fn render_aovs(
+        &mut self,
+        volume: &Volume,
+        target: Option<[f32; 3]>,
+        zoom: f32,
+    ) -> Result<Vec<AovImage>, ExportFailure> {
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        self.renderer
+            .set_volume(device, queue, self.grid, volume)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.renderer.set_age_gpu(device, self.solver.age_texture());
+        let fuel = self
+            .solver
+            .read_fuel()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.renderer
+            .set_fuel(device, queue, self.grid, &fuel)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        let mut out = Vec::with_capacity(self.aovs.len());
+        for aov in &self.aovs {
+            let pass = aov_pass(*aov);
+            self.look.pass = pass.id();
+            self.renderer.set_look(self.look);
+            self.renderer.set_pass(pass);
+            if let Some(target) = target {
+                self.renderer.set_camera_target(target);
+            }
+            self.render.zoom = zoom;
+            let (rgba8, _) = render_frame_to_buffer(
+                device,
+                queue,
+                &mut self.renderer,
+                self.width,
+                self.height,
+                &self.render,
+                self.samples,
+                false,
+            )
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            out.push(AovImage {
+                name: aov.name().to_string(),
+                width: self.width,
+                height: self.height,
+                rgba8,
+            });
+        }
+        self.look.pass = self.pass.id();
+        self.renderer.set_look(self.look);
+        self.renderer.set_fov_degrees(self.fov);
+        self.renderer.set_pass(self.pass);
+        if let Some(target) = target {
+            self.renderer.set_camera_target(target);
+        }
+        self.render.zoom = zoom;
+        Ok(out)
+    }
+}
+
 impl FrameSource for SceneSource {
     fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure> {
         // A keyed parameter is evaluated at the frame being exported.
@@ -514,6 +622,10 @@ impl FrameSource for SceneSource {
             &mut self.look,
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        crate::keyed_params::apply_camera_keys(&self.timeline, index, &mut self.look);
+        if let Some(fov) = self.timeline.value("camera.fov", index as f32) {
+            self.fov = fov;
+        }
         let particle_moved = crate::keyed_params::apply_particle_keys(
             &self.timeline,
             index,

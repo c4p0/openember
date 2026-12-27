@@ -13,6 +13,9 @@ pub(crate) fn menu_bar(
     library_open: &mut bool,
     shortcuts_open: &mut bool,
     preferences_open: &mut bool,
+    statistics_open: &mut bool,
+    render_settings_open: &mut bool,
+    queue_open: &mut bool,
     variations_open: &mut bool,
     keys: &crate::shortcuts::KeyMap,
     default_project_folder: &str,
@@ -111,12 +114,33 @@ pub(crate) fn menu_bar(
                 ui.close();
             }
             ui.separator();
+            if ui
+                .button("Hotkeys…")
+                .on_hover_text(tip(keys, Command::HotkeyHelp, "show the small hotkey list"))
+                .clicked()
+            {
+                menu.pending = Some(crate::app::MenuAction::HotkeyHelp);
+                ui.close();
+            }
             if ui.button("Keybindings…").clicked() {
                 *shortcuts_open = true;
                 ui.close();
             }
             if ui.button("Preferences…").clicked() {
                 *preferences_open = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Statistics…").clicked() {
+                *statistics_open = true;
+                ui.close();
+            }
+            if ui.button("Render settings…").clicked() {
+                *render_settings_open = true;
+                ui.close();
+            }
+            if ui.button("Render queue…").clicked() {
+                *queue_open = true;
                 ui.close();
             }
         });
@@ -171,15 +195,16 @@ pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
     } else {
         egui::ThemePreference::Dark
     });
-    context.set_style_of(egui::Theme::Dark, current.style());
-    context.set_style_of(
-        egui::Theme::Light,
-        if current.is_primer() || current.is_meridian() {
-            theme::light_style()
-        } else {
-            current.style()
-        },
-    );
+    let mut dark_style = current.style();
+    openember_ui::adopt::apply(&mut dark_style, false);
+    let mut light_style = if current.is_primer() || current.is_meridian() {
+        theme::light_style()
+    } else {
+        current.style()
+    };
+    openember_ui::adopt::apply(&mut light_style, true);
+    context.set_style_of(egui::Theme::Dark, dark_style);
+    context.set_style_of(egui::Theme::Light, light_style);
     context.request_repaint();
 }
 

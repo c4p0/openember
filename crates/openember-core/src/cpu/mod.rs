@@ -27,12 +27,17 @@
 mod advect;
 mod forces;
 mod noise;
+mod pool;
 mod pressure;
 mod solids;
 mod subgrid;
 
-use crate::{ColliderSolid, Grid, SimError, SimParams, Solver, Volume};
-use pressure::PressureLevel;
+use crate::{
+    ColliderSolid, Grid, PassTimes, ProfilePass, SimError, SimParams, Solver, Volume, elapsed_ms,
+    now,
+};
+use pool::{Pool, default_threads};
+use pressure::{PressureLevel, PressureOptions, PressureOutcome};
 
 /// Fraction of the remaining fuel that burns per second.
 const FUEL_BURN_RATE: f32 = 3.0;
@@ -102,6 +107,9 @@ struct Scratch {
     potential: Vec<[f32; 3]>,
 }
 
+/// Callback the solver runs inside every substep: `(volume, substep_dt)`.
+type SubstepHook<'a, 'b> = &'a mut (dyn FnMut(&mut Volume, f32) + 'b);
+
 /// The CPU Eulerian solver.
 ///
 /// Build one solver per grid and call [`Solver::step`] for each frame. The
@@ -118,6 +126,16 @@ pub struct CpuSolver {
     scratch: Scratch,
     /// Solids the flow cannot enter. Empty until the app sets them.
     solids: Vec<ColliderSolid>,
+    /// Persistent workers for the z-slab passes.
+    pool: Pool,
+    /// Per-pass times of the last step, summed over its substeps.
+    pass_ms: PassTimes,
+    /// Pressure control: warm start and convergence limit.
+    pressure: PressureOptions,
+    /// Pressure V-cycles the last frame ran, summed over substeps.
+    last_pressure_cycles: u32,
+    /// Pressure residual at the end of the last projection, when measured.
+    last_pressure_residual: f32,
 }
 
 impl CpuSolver {
@@ -132,8 +150,14 @@ impl CpuSolver {
         &self.solids
     }
 
-    /// Builds a solver for `grid` and allocates all work buffers.
+    /// Builds a solver for `grid`, using `OPENEMBER_THREADS` when set and
+    /// otherwise the machine's available parallelism.
     pub fn new(grid: Grid) -> Result<Self, SimError> {
+        Self::with_threads(grid, default_threads())
+    }
+
+    /// Builds a solver for `grid` with an explicit worker count.
+    pub fn with_threads(grid: Grid, threads: usize) -> Result<Self, SimError> {
         if grid.size.contains(&0) {
             return Err(SimError::EmptyGrid { size: grid.size });
         }
@@ -171,12 +195,65 @@ impl CpuSolver {
             },
             last_substeps: 1,
             time: 0.0,
+            pool: Pool::new(threads),
+            pass_ms: PassTimes::default(),
+            pressure: PressureOptions::default(),
+            last_pressure_cycles: 0,
+            last_pressure_residual: 0.0,
         })
+    }
+
+    /// Turns the opt-in pressure warm start on or off.
+    ///
+    /// With warm start on, each projection keeps the previous pressure as
+    /// its starting guess. The default is off, which reproduces the fixed
+    /// zero-initialised solve and keeps every saved scene's output unchanged.
+    pub fn set_pressure_warm_start(&mut self, on: bool) {
+        self.pressure.warm_start = on;
+    }
+
+    /// Sets the convergence control: a residual tolerance in grid divergence
+    /// units and the largest number of V-cycles per projection. A tolerance
+    /// of zero runs exactly `max_cycles` cycles without measuring a residual.
+    pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
+        self.pressure.tolerance = tolerance.max(0.0);
+        self.pressure.max_cycles = max_cycles.max(1);
+    }
+
+    /// The pressure settings this solver runs with: warm start, tolerance and
+    /// maximum cycles.
+    pub fn pressure_settings(&self) -> (bool, f32, u32) {
+        (
+            self.pressure.warm_start,
+            self.pressure.tolerance,
+            self.pressure.max_cycles,
+        )
+    }
+
+    /// Per-pass times of the last step, indexed by [`ProfilePass::index`].
+    pub fn profile_times(&self) -> [f32; ProfilePass::COUNT] {
+        self.pass_ms.ms
+    }
+
+    /// Pressure V-cycles the last step ran, summed over its substeps.
+    pub fn pressure_cycles(&self) -> u32 {
+        self.last_pressure_cycles
+    }
+
+    /// Largest pressure residual after the last projection; zero when the
+    /// convergence control did not measure one.
+    pub fn pressure_residual(&self) -> f32 {
+        self.last_pressure_residual
     }
 
     /// The grid this solver was built for.
     pub fn grid(&self) -> Grid {
         self.grid
+    }
+
+    /// Worker threads the solver runs its passes on.
+    pub fn threads(&self) -> usize {
+        self.pool.threads()
     }
 
     /// The internal fuel field, one entry per cell.
@@ -274,11 +351,19 @@ impl CpuSolver {
         Ok(())
     }
 
-    fn substep(&mut self, vol: &mut Volume, p: &SimParams, dt: f32, fuel_active: bool) {
+    fn substep(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        dt: f32,
+        fuel_active: bool,
+        mut hook: Option<SubstepHook<'_, '_>>,
+    ) {
         let dims = self.dims;
         let cell = self.grid.cell_size;
         let k = dt / cell;
 
+        let started = now();
         advect::advect(
             &dims,
             &vol.velocity,
@@ -292,6 +377,7 @@ impl CpuSolver {
             &mut self.scratch.fuel,
             k,
             p.mac_cormack,
+            &self.pool,
         );
         std::mem::swap(&mut vol.velocity, &mut self.scratch.velocity);
         std::mem::swap(&mut vol.density, &mut self.scratch.density);
@@ -300,19 +386,44 @@ impl CpuSolver {
             std::mem::swap(&mut self.fuel, &mut self.scratch.fuel);
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.pass_ms
+            .add(ProfilePass::Advection, elapsed_ms(started));
 
+        let started = now();
         if p.subgrid_strength != 0.0 {
             subgrid::apply(
                 &mut vol.velocity,
                 &dims,
                 p.subgrid_strength,
                 p.subgrid_scale,
+                p.subgrid_octaves,
+                p.turbulence_seed,
                 dt,
+                &self.pool,
             );
             apply_velocity_boundaries(&mut vol.velocity, &dims);
         }
 
-        forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
+        // The GPU solver dispatches its Force-node pass here, after advection
+        // and sub-grid turbulence and before curl, vorticity and confinement.
+        if let Some(hook) = hook.as_mut() {
+            hook(vol, dt);
+        }
+
+        forces::buoyancy_and_gravity(
+            &mut vol.velocity,
+            &vol.temperature,
+            &dims,
+            p,
+            dt,
+            &self.pool,
+        );
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
+
+        // Keep the original order (vorticity, then turbulence, then the
+        // boundary rule) so the default CPU output stays bit-identical.
+        let started = now();
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             forces::curl(
                 &vol.velocity,
@@ -320,6 +431,7 @@ impl CpuSolver {
                 &mut self.scratch.curl_magnitude,
                 &dims,
                 cell,
+                &self.pool,
             );
             if p.vorticity != 0.0 {
                 forces::vorticity_confinement(
@@ -330,6 +442,7 @@ impl CpuSolver {
                     cell,
                     p.vorticity,
                     dt,
+                    &self.pool,
                 );
             }
             if p.confinement != 0.0 {
@@ -341,9 +454,14 @@ impl CpuSolver {
                     cell,
                     p.confinement,
                     dt,
+                    &self.pool,
                 );
             }
         }
+        self.pass_ms
+            .add(ProfilePass::Vorticity, elapsed_ms(started));
+
+        let started = now();
         if p.turbulence != 0.0 {
             forces::turbulence(
                 &mut vol.velocity,
@@ -352,11 +470,15 @@ impl CpuSolver {
                 dt,
                 &dims,
                 self.time,
+                &self.pool,
             );
         }
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
-        pressure::project_with_relax(
+        let started = now();
+        let outcome: PressureOutcome = pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
             &mut self.scratch.divergence,
@@ -365,9 +487,18 @@ impl CpuSolver {
             p.pressure_iterations,
             p.projection_relax,
             k,
+            &self.pool,
+            self.pressure,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.last_pressure_cycles += outcome.cycles;
+        if self.pressure.tolerance > 0.0 {
+            self.last_pressure_residual = outcome.residual;
+        }
+        self.pass_ms
+            .add(ProfilePass::PressureProjection, elapsed_ms(started));
 
+        let started = now();
         open_top_outflow(
             &mut vol.density,
             &mut vol.temperature,
@@ -376,6 +507,9 @@ impl CpuSolver {
             &dims,
             k,
         );
+        self.pass_ms.add(ProfilePass::Density, elapsed_ms(started));
+
+        let started = now();
         if fuel_active {
             combust(
                 &mut vol.density,
@@ -385,7 +519,7 @@ impl CpuSolver {
                 dt,
             );
         }
-        relax(vol, p, dt);
+        relax(vol, p, dt, &self.pool);
         if !self.solids.is_empty() {
             solids::apply(
                 &mut vol.density,
@@ -397,6 +531,8 @@ impl CpuSolver {
             );
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.pass_ms
+            .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
     }
 }
 
@@ -405,30 +541,73 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
     if !p.adaptive_substeps {
         return p.substeps.max(1);
     }
-    let max_speed = vol
+    // Compare squared speeds against the squared CFL limit: one square root
+    // per frame instead of one per cell. `need = dt * speed / limit_speed`.
+    let max_speed_sq = vol
         .velocity
         .iter()
         .map(|velocity| {
-            (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2])
-                .sqrt()
+            velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]
         })
         .fold(0.0f32, f32::max);
-    if max_speed <= 1.0e-6 {
+    if max_speed_sq.is_nan() || max_speed_sq <= 1.0e-12 {
         return 1;
     }
-    let limit = 0.5 * cell_size / max_speed;
-    ((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1))
+    let limit_speed = 0.5 * cell_size / p.dt;
+    let ratio = max_speed_sq.sqrt() / limit_speed;
+    (ratio.ceil() as u32).clamp(1, p.substeps.max(1))
 }
 
-impl Solver for CpuSolver {
-    fn last_substeps(&self) -> u32 {
-        self.last_substeps
+impl CpuSolver {
+    /// Runs one frame like [`Solver::step`] and calls `hook` inside every
+    /// substep after advection (and sub-grid turbulence) and before the
+    /// solver's own buoyancy, curl and turbulence forces. `dt` is the substep
+    /// length in seconds. Returns the number of substeps that ran.
+    ///
+    /// The web build uses this to apply graph Force nodes every substep, the
+    /// same place the GPU solver dispatches its force pass.
+    pub fn step_with_substep_hook<F: FnMut(&mut Volume, f32)>(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        mut hook: F,
+    ) -> Result<u32, SimError> {
+        self.step_inner(vol, p, Some(&mut hook))?;
+        Ok(self.last_substeps)
     }
 
-    fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
+    fn step_inner(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        mut hook: Option<SubstepHook<'_, '_>>,
+    ) -> Result<(), SimError> {
         self.validate(vol, p)?;
-        sanitize(vol, &mut self.fuel);
+        self.pass_ms.reset();
+        self.last_pressure_cycles = 0;
+        self.last_pressure_residual = 0.0;
+        sanitize(vol, &mut self.fuel, &self.pool);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
+
+        // Dead or steady-zero work: with every field zero and no force that
+        // can create motion from nothing, the whole substep is the identity.
+        // The clock and substep count still advance, so the next step sees
+        // the same time as a full solve would have, bit for bit.
+        let zero_volume = !fuel_active
+            && p.turbulence == 0.0
+            && p.wind == [0.0; 3]
+            && p.ambient_temperature == 0.0
+            && p.subgrid_strength == 0.0
+            && self.solids.is_empty()
+            && hook.is_none()
+            && vol.density.iter().all(|&value| value == 0.0)
+            && vol.temperature.iter().all(|&value| value == 0.0)
+            && vol.velocity.iter().all(|value| *value == [0.0; 3]);
+        if zero_volume {
+            self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+            self.time += p.dt;
+            return Ok(());
+        }
 
         if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
             noise::build(
@@ -444,10 +623,24 @@ impl Solver for CpuSolver {
         self.time += p.dt;
         let dt = p.dt / self.last_substeps as f32;
         for _ in 0..self.last_substeps {
-            self.substep(vol, p, dt, fuel_active);
+            self.substep(vol, p, dt, fuel_active, hook.as_deref_mut());
         }
-        sanitize(vol, &mut self.fuel);
+        sanitize(vol, &mut self.fuel, &self.pool);
         Ok(())
+    }
+}
+
+impl Solver for CpuSolver {
+    fn last_substeps(&self) -> u32 {
+        self.last_substeps
+    }
+
+    fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
+        self.step_inner(vol, p, None)
+    }
+
+    fn threads(&self) -> u32 {
+        self.pool.threads() as u32
     }
 }
 
@@ -500,55 +693,134 @@ fn open_top_outflow(
 
 fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &SimParams, dt: f32) {
     let burn = (FUEL_BURN_RATE * dt).min(1.0);
-    for i in 0..fuel.len() {
-        if fuel[i] > 0.0 && temperature[i] >= p.ignition_temperature {
-            let burned = fuel[i] * burn;
-            fuel[i] -= burned;
-            temperature[i] += burned * HEAT_RELEASE;
-            density[i] += burned * SMOKE_YIELD;
+    for ((d, t), f) in density
+        .iter_mut()
+        .zip(temperature.iter_mut())
+        .zip(fuel.iter_mut())
+    {
+        if *f > 0.0 && *t >= p.ignition_temperature {
+            let burned = *f * burn;
+            *f -= burned;
+            *t += burned * HEAT_RELEASE;
+            *d += burned * SMOKE_YIELD;
         }
     }
 }
 
-fn relax(vol: &mut Volume, p: &SimParams, dt: f32) {
+fn relax(vol: &mut Volume, p: &SimParams, dt: f32, pool: &Pool) {
     let cooling = (1.0 - p.cooling * dt).clamp(0.0, 1.0);
     let dissipation = (1.0 - p.density_dissipation * dt).clamp(0.0, 1.0);
     let damping = (1.0 - p.velocity_damping * dt).clamp(0.0, 1.0);
 
+    // Each cell is independent, so a slab split gives the same bits as one
+    // loop. Small grids and one worker keep the plain loop, because a
+    // dispatch would cost more than the multiply it splits.
+    let threads = pool.threads();
+    let split = threads > 1 && vol.density.len() >= 4096;
+    let stride = if split {
+        let rows = (vol.density.len().div_ceil(threads * 4)).max(1);
+        rows.min(vol.density.len())
+    } else {
+        0
+    };
     if cooling < 1.0 {
-        for t in &mut vol.temperature {
-            *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+        if split {
+            pool.for_each_chunk(&mut vol.temperature, stride, |_, slab| {
+                for t in slab {
+                    *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+                }
+            });
+        } else {
+            for t in &mut vol.temperature {
+                *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+            }
         }
     }
     if dissipation < 1.0 {
-        for d in &mut vol.density {
-            *d *= dissipation;
+        if split {
+            pool.for_each_chunk(&mut vol.density, stride, |_, slab| {
+                for d in slab {
+                    *d *= dissipation;
+                }
+            });
+        } else {
+            for d in &mut vol.density {
+                *d *= dissipation;
+            }
         }
     }
     if damping < 1.0 {
-        for v in &mut vol.velocity {
-            v[0] *= damping;
-            v[1] *= damping;
-            v[2] *= damping;
+        if split {
+            pool.for_each_chunk(&mut vol.velocity, stride, |_, slab| {
+                for v in slab {
+                    v[0] *= damping;
+                    v[1] *= damping;
+                    v[2] *= damping;
+                }
+            });
+        } else {
+            for v in &mut vol.velocity {
+                v[0] *= damping;
+                v[1] *= damping;
+                v[2] *= damping;
+            }
         }
     }
 }
 
-fn sanitize(vol: &mut Volume, fuel: &mut [f32]) {
-    for i in 0..fuel.len() {
-        if !vol.density[i].is_finite() {
-            vol.density[i] = 0.0;
+fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
+    let threads = pool.threads();
+    let cells = vol.density.len();
+    if threads > 1 && cells >= 4096 {
+        // Each cell is cleaned on its own, so z slabs give the same field as
+        // one loop; the dispatch is skipped on small grids and one worker.
+        let stride = (cells.div_ceil(threads * 4)).max(1).min(cells);
+        pool.for_each_chunk4(
+            &mut vol.density,
+            &mut vol.temperature,
+            &mut vol.velocity,
+            fuel,
+            stride,
+            |_, density, temperature, velocity, fuel| {
+                for index in 0..density.len() {
+                    if !density[index].is_finite() {
+                        density[index] = 0.0;
+                    }
+                    if !temperature[index].is_finite() {
+                        temperature[index] = 0.0;
+                    }
+                    for component in velocity[index].iter_mut() {
+                        if !component.is_finite() {
+                            *component = 0.0;
+                        }
+                    }
+                    if !fuel[index].is_finite() {
+                        fuel[index] = 0.0;
+                    }
+                }
+            },
+        );
+        return;
+    }
+    let rows = vol
+        .density
+        .iter_mut()
+        .zip(vol.temperature.iter_mut())
+        .zip(vol.velocity.iter_mut());
+    for (((density, temperature), velocity), fuel) in rows.zip(fuel.iter_mut()) {
+        if !density.is_finite() {
+            *density = 0.0;
         }
-        if !vol.temperature[i].is_finite() {
-            vol.temperature[i] = 0.0;
+        if !temperature.is_finite() {
+            *temperature = 0.0;
         }
-        for component in &mut vol.velocity[i] {
+        for component in velocity.iter_mut() {
             if !component.is_finite() {
                 *component = 0.0;
             }
         }
-        if !fuel[i].is_finite() {
-            fuel[i] = 0.0;
+        if !fuel.is_finite() {
+            *fuel = 0.0;
         }
     }
 }

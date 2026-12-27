@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{ExportFailure, ExportSettings, Format, Frame, exr};
-use crate::{write_rgba_png, write_vdb};
+use super::{Aov, ExportFailure, ExportSettings, Format, Frame, exr, naming};
+use crate::{write_rgba_png, write_vdb_with_options};
 
 /// Extension of one format.
 pub fn extension(format: Format) -> &'static str {
@@ -17,7 +17,9 @@ pub fn write_frame(
     path: &Path,
 ) -> Result<Vec<PathBuf>, ExportFailure> {
     match settings.format {
-        Format::Png => write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?,
+        Format::Png | Format::Animation => {
+            write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?
+        }
         Format::Exr => {
             let rgba = linear(frame);
             exr::write_exr_rgba_with_depth(
@@ -42,7 +44,13 @@ pub fn write_frame(
                     "a VDB frame needs a volume and its grid".to_string(),
                 ));
             };
-            write_vdb(path, grid, volume)?;
+            write_vdb_with_options(
+                path,
+                grid,
+                volume,
+                settings.vdb_background,
+                settings.vdb_compression,
+            )?;
             // Each extra grid of the node is a file of its own beside this
             // one, named after the grid and written at its own voxel size.
             let mut written = vec![path.to_path_buf()];
@@ -56,7 +64,13 @@ pub fn write_frame(
                     extra.name,
                     path.extension().unwrap_or_default().to_string_lossy()
                 ));
-                write_vdb(&beside, &extra.grid, &extra.volume)?;
+                write_vdb_with_options(
+                    &beside,
+                    &extra.grid,
+                    &extra.volume,
+                    settings.vdb_background,
+                    settings.vdb_compression,
+                )?;
                 written.push(beside);
             }
             return Ok(written);
@@ -78,6 +92,34 @@ pub fn write_frame(
         }
     }
     Ok(vec![path.to_path_buf()])
+}
+
+/// Writes the requested AOV images of one frame beside the beauty pass, each
+/// as an 8-bit PNG. Returns the paths written, in AOV write order.
+pub fn write_aovs(
+    settings: &ExportSettings,
+    frame: &Frame,
+    folder: &Path,
+    frame_number: u32,
+) -> Result<Vec<(Aov, PathBuf)>, ExportFailure> {
+    let mut written = Vec::new();
+    for aov in settings.resolved_aovs() {
+        let Some(image) = frame.aovs.iter().find(|image| image.name == aov.name()) else {
+            return Err(ExportFailure::Frames(format!(
+                "the frame has no {} AOV image",
+                aov.name()
+            )));
+        };
+        let path = folder.join(naming::aov_file_name(
+            &settings.pattern,
+            &settings.name,
+            aov.name(),
+            frame_number,
+        ));
+        write_rgba_png(&path, image.width, image.height, &image.rgba8)?;
+        written.push((aov, path));
+    }
+    Ok(written)
 }
 
 /// Linear floats of a frame. Display bytes are raised with display gamma 2.2.

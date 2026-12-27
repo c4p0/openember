@@ -22,6 +22,7 @@ pub fn single_light_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.2,
         vorticity_confinement: 1.5,
         turbulence: 0.40,
@@ -58,6 +59,7 @@ pub fn single_light_document() -> Document {
         focus_distance: 3.2,
         exposure: 0.2,
         enabled: true,
+        ..CameraNodeParams::default()
     };
     let tone = ToneCurveParams {
         exposure: -0.4,

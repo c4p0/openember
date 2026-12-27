@@ -19,14 +19,17 @@ use std::time::Instant;
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, HeadlessGpu, MaskField};
 use openember_graph::{
-    ColliderParams, CompiledForce, CompiledGraph, EmitterSource, ForceKind, MaskGrid, Project,
-    RenderParams, Timeline, apply_masks, emitter_fields_over, force_scale, mask_fields,
+    ColliderParams, CompiledForce, CompiledGraph, Direction, EmitterSource, ForceKind, Graph,
+    MaskGrid, NodeKind, PinKind, Project, RenderParams, Timeline, apply_masks, emitter_fields_over,
+    force_scale, mask_fields,
 };
-use openember_io::export::{exr::write_exr_rgba_with_depth, naming};
+use openember_io::export::exr::{Layer, write_exr_layers, write_exr_rgba_with_depth};
+use openember_io::export::{Aov, expand_aovs, naming};
 use openember_io::{VDB_MAX_AXIS, density_front, write_rgba_png, write_vdb};
 use openember_render::{
-    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, direction_from_angles,
-    kelvin_color, ramp_by_name, ramp_is_blackbody, render_frame_to_buffer,
+    LookLight, LookSettings, LookVolumeLight, MAX_VOLUME_LIGHTS, Pass, RenderSettings,
+    VolumeRenderer, direction_from_angles, kelvin_color, ramp_by_name, ramp_is_blackbody,
+    render_frame_to_buffer,
 };
 use serde_json::{Value, json};
 
@@ -39,21 +42,27 @@ use super::{Output, export_error};
 const DEFAULT_WIDTH: u32 = 512;
 const DEFAULT_HEIGHT: u32 = 288;
 const DEFAULT_PATTERN: &str = "{name}_{frame:04}.{ext}";
-const DEFAULT_SAMPLES: u32 = 8;
 const DEFAULT_BIT_DEPTH: u32 = 32;
 const DEFAULT_FOV: f32 = 42.0;
 const MAX_FRAMES: usize = 100_000;
 
 /// PNG pixels and, for EXR, linear float pixels.
 type ImagePixels = (Option<Vec<u8>>, Option<Vec<f32>>);
-/// Image pixels plus the volume a frame was rendered from.
-type GpuPixels = (Option<Vec<u8>>, Option<Vec<f32>>, Volume);
+/// Image pixels plus the volume a frame was rendered from, and the AOV images.
+type GpuPixels = (
+    Option<Vec<u8>>,
+    Option<Vec<f32>>,
+    Volume,
+    Vec<(Aov, Vec<u8>)>,
+    Vec<(String, Vec<f32>)>,
+);
 
 /// One supported output format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
     Png,
     Exr,
+    ExrLayers,
     Vdb,
 }
 
@@ -62,6 +71,7 @@ impl Format {
         match text.trim().to_ascii_lowercase().as_str() {
             "png" => Some(Self::Png),
             "exr" => Some(Self::Exr),
+            "exr-layers" | "exr_layers" => Some(Self::ExrLayers),
             "vdb" => Some(Self::Vdb),
             _ => None,
         }
@@ -71,6 +81,7 @@ impl Format {
         match self {
             Self::Png => "png",
             Self::Exr => "exr",
+            Self::ExrLayers => "exr-layers",
             Self::Vdb => "vdb",
         }
     }
@@ -140,6 +151,7 @@ struct Config {
     default_camera: Camera,
     /// Grid cells along one axis from `--res`, over the Render node tier.
     grid_override: Option<u32>,
+    aovs: Vec<Aov>,
 }
 
 /// Runs the `render` command.
@@ -233,6 +245,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
         "resolution": [config.width, config.height],
         "bit_depth": config.bit_depth,
         "samples": config.samples,
+        "aovs": config.aovs.iter().map(|aov| aov.name()).collect::<Vec<_>>(),
         "files": files,
         "bytes": total_bytes,
         "backend": backend,
@@ -364,7 +377,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
                 .then_some(project.export.bit_depth),
         )
         .unwrap_or(DEFAULT_BIT_DEPTH);
-    if format == Format::Exr && bit_depth != 16 && bit_depth != 32 {
+    if matches!(format, Format::Exr | Format::ExrLayers) && bit_depth != 16 && bit_depth != 32 {
         return Err(CliError::usage(format!(
             "--bit-depth must be 16 or 32 for EXR, found {bit_depth}"
         )));
@@ -375,7 +388,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         .and_then(|text| text.parse::<u32>().ok())
         .or(job.samples)
         .or(sequence.samples)
-        .unwrap_or(DEFAULT_SAMPLES)
+        .unwrap_or(compiled.render.render_samples)
         .clamp(1, 1024);
 
     let grid_override = match parsed.flag("--res") {
@@ -411,6 +424,15 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         pitch: project.render.pitch,
         zoom: project.render.zoom,
     };
+    let asked_aovs = parsed.repeated("--aov").to_vec();
+    let expanded = expand_aovs(&asked_aovs).map_err(CliError::usage)?;
+    let mut aovs: Vec<Aov> = expanded
+        .iter()
+        .filter_map(|name| Aov::from_name(name))
+        .collect();
+    if aovs.is_empty() && format == Format::ExrLayers {
+        aovs = Aov::ALL[..10].to_vec();
+    }
 
     let config = Config {
         project_path,
@@ -429,6 +451,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         camera,
         default_camera,
         grid_override,
+        aovs,
     };
     if let Some(name) = parsed.flag("--name") {
         check_name_flag(name, &config.pattern)?;
@@ -471,6 +494,12 @@ fn check_name_flag(name: &str, pattern: &str) -> Result<(), CliError> {
     Ok(())
 }
 
+fn outside_error(name: &str) -> CliError {
+    CliError::usage(format!(
+        "the output name {name:?} leaves the output folder or has a part that ends in a dot or a space; use --out to choose another folder"
+    ))
+}
+
 /// Rejects a pattern that leaves the output folder, or that gives two requested
 /// frames the same file name.
 fn validate_output_names(config: &Config) -> Result<(), CliError> {
@@ -478,9 +507,16 @@ fn validate_output_names(config: &Config) -> Result<(), CliError> {
     for &frame in &config.targets {
         let name = frame_name(config, frame);
         if !naming::stays_inside(&config.out_dir, &name) {
-            return Err(CliError::usage(format!(
-                "the output name {name:?} leaves the output folder or has a part that ends in a dot or a space; use --out to choose another folder"
-            )));
+            return Err(outside_error(&name));
+        }
+        // AOV images are written beside the frame, under their own names.
+        if config.format != Format::ExrLayers {
+            for aov in &config.aovs {
+                let name = aov_frame_name(config, frame, aov.name());
+                if !naming::stays_inside(&config.out_dir, &name) {
+                    return Err(outside_error(&name));
+                }
+            }
         }
         let path = config.out_dir.join(name);
         if !seen.insert(path.clone()) {
@@ -923,6 +959,33 @@ fn frame_path(config: &Config, frame: u32) -> PathBuf {
     config.out_dir.join(frame_name(config, frame))
 }
 
+/// The pass one AOV renders.
+fn aov_pass(aov: Aov) -> Pass {
+    match aov {
+        Aov::Beauty => Pass::Beauty,
+        Aov::Emission => Pass::Emission,
+        Aov::Density => Pass::Density,
+        Aov::Temperature => Pass::Temperature,
+        Aov::Velocity => Pass::Velocity,
+        Aov::MotionVector => Pass::MotionVector,
+        Aov::Depth => Pass::Depth,
+        Aov::Normal => Pass::Normal,
+        Aov::Shadow => Pass::Shadow,
+        Aov::Scattering => Pass::Scattering,
+        Aov::Fuel => Pass::Fuel,
+        Aov::Pressure => Pass::Pressure,
+        Aov::SixPoint => Pass::SixPoint,
+    }
+}
+
+fn aov_frame_name(config: &Config, frame: u32, aov: &str) -> String {
+    naming::aov_file_name(&config.pattern, &config.name, aov, frame)
+}
+
+fn aov_frame_path(config: &Config, frame: u32, aov: &str) -> PathBuf {
+    config.out_dir.join(aov_frame_name(config, frame, aov))
+}
+
 fn progress(json_mode: bool, line: String) {
     if json_mode {
         eprintln!("{line}");
@@ -941,6 +1004,7 @@ fn write_frame(
     height: u32,
     rgba8: Option<&[u8]>,
     rgba32: Option<&[f32]>,
+    layers: &[(String, Vec<f32>)],
     grid: Grid,
     volume: &Volume,
 ) -> Result<Value, CliError> {
@@ -973,6 +1037,33 @@ fn write_frame(
                 }
             }
             write_exr_rgba_with_depth(path, width, height, &values, config.bit_depth)
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+        }
+        Format::ExrLayers => {
+            let mut written: Vec<Layer> = Vec::new();
+            let mut beauty = rgba32
+                .map(|values| values.to_vec())
+                .ok_or_else(|| CliError::new("render", "no EXR layers were rendered"))?;
+            let gain = 2f32.powf(config.render_exposure());
+            for (slot, value) in beauty.iter_mut().enumerate() {
+                if slot % 4 != 3 {
+                    *value *= gain;
+                }
+            }
+            written.push(Layer {
+                name: "beauty".to_string(),
+                rgba: beauty,
+            });
+            for (name, values) in layers {
+                if name == "beauty" {
+                    continue;
+                }
+                written.push(Layer {
+                    name: name.clone(),
+                    rgba: values.clone(),
+                });
+            }
+            write_exr_layers(path, width, height, &written)
                 .map_err(|error| CliError::new("render", error.to_string()))?;
         }
         Format::Vdb => {
@@ -1013,7 +1104,7 @@ fn run_gpu(
         let frame_started = Instant::now();
         let path = frame_path(config, target);
         let camera = camera_at(&config.camera, target, config.default_camera);
-        let (rgba8, rgba32, volume) = runner.render(config, camera)?;
+        let (rgba8, rgba32, volume, aov_images, layers) = runner.render(config, camera)?;
         let entry = write_frame(
             config,
             target,
@@ -1022,6 +1113,7 @@ fn run_gpu(
             config.height,
             rgba8.as_deref(),
             rgba32.as_deref(),
+            &layers,
             runner.grid,
             &volume,
         )?;
@@ -1039,6 +1131,27 @@ fn run_gpu(
             ),
         );
         files.push(entry);
+        for (aov, pixels) in &aov_images {
+            let aov_path = aov_frame_path(config, target, aov.name());
+            if let Some(parent) = aov_path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                std::fs::create_dir_all(parent).map_err(|error| CliError::io(parent, error))?;
+            }
+            write_rgba_png(&aov_path, config.width, config.height, pixels).map_err(export_error)?;
+            let bytes = std::fs::metadata(&aov_path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            files.push(json!({
+                "frame": target,
+                "path": aov_path,
+                "bytes": bytes,
+                "width": config.width,
+                "height": config.height,
+                "aov": aov.name(),
+            }));
+        }
     }
     let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
     progress(
@@ -1090,6 +1203,7 @@ impl GpuRunner {
         let compiled = &config.compiled;
         let pass = Pass::from_name(compiled.render.pass_name()).unwrap_or_default();
         let mut look = look_from(&compiled.render);
+        apply_volume_lights(&config.project.document.graph, &mut look);
         look.pass = pass.id();
         look.quality = 1;
         // Camera keys of a sequence or job drive the camera, so the saved
@@ -1129,6 +1243,7 @@ impl GpuRunner {
     }
 
     fn step(&mut self, frame: u32) -> Result<(), CliError> {
+        self.apply_keys(frame as f32);
         let time = frame as f32 * self.sim.dt;
         self.renderer.set_time(time);
         let fields = emitter_fields_over(
@@ -1191,15 +1306,80 @@ impl GpuRunner {
             .map_err(|error| CliError::new("sim", error.to_string()))
     }
 
+    /// Writes keyed simulation, render and camera values for one frame before
+    /// the solver steps. The app samples the same timeline paths.
+    fn apply_keys(&mut self, frame: f32) {
+        let timeline = &self.timeline;
+        if let Some(value) = timeline.value("sim.buoyancy", frame) {
+            self.sim.buoyancy = value;
+        }
+        if let Some(value) = timeline.value("sim.vorticity", frame) {
+            self.sim.vorticity = value;
+        }
+        for (axis, slot) in self.sim.gravity.iter_mut().enumerate() {
+            if let Some(value) = timeline.value(&format!("sim.gravity[{axis}]"), frame) {
+                *slot = value;
+            }
+        }
+        if let Some(value) = timeline.value("sim.dt", frame)
+            && value > 0.0
+        {
+            self.sim.dt = value;
+        }
+        if let Some(value) = timeline.value("sim.cooling", frame) {
+            self.sim.cooling = value;
+        }
+        if let Some(value) = timeline.value("sim.turbulence", frame) {
+            self.sim.turbulence = value;
+        }
+        if let Some(value) = timeline.value("render.exposure", frame) {
+            self.render.exposure = value;
+            self.look.exposure = value;
+        }
+        if let Some(value) = timeline.value("render.bloom_strength", frame) {
+            self.render.bloom = value;
+            self.look.bloom = value;
+        }
+        if let Some(value) = timeline.value("render.bloom_threshold", frame) {
+            self.render.bloom_threshold = value;
+            self.look.bloom_threshold = value;
+        }
+        if let Some(value) = timeline.value("render.smoke_sigma", frame) {
+            self.render.smoke_sigma = value;
+        }
+        if let Some(value) = timeline.value("render.emission", frame) {
+            self.render.emission = value;
+        }
+        if let Some(value) = timeline.value("render.fire_threshold", frame) {
+            self.render.fire_threshold = value;
+        }
+        let sample = openember_graph::camera_keys::sample(timeline, frame);
+        if sample.has_pose() {
+            self.look.camera_look_on = 1;
+            self.look.camera_look_space = 0;
+            for axis in 0..3 {
+                if let Some(value) = sample.position[axis] {
+                    self.look.camera_look_position[axis] = value;
+                }
+                if let Some(value) = sample.target[axis] {
+                    self.look.camera_look_at[axis] = value;
+                }
+            }
+        }
+        if let Some(fov) = sample.fov {
+            self.look.camera_look_fov = fov;
+        }
+    }
+
     /// Returns the PNG pixels, the linear EXR pixels (when wanted) and the volume.
     fn render(&mut self, config: &Config, camera: Camera) -> Result<GpuPixels, CliError> {
         let volume = self
             .solver
             .read_volume()
             .map_err(|error| CliError::new("render", error.to_string()))?;
-        let wants_image = config.format != Format::Vdb;
+        let wants_image = config.format != Format::Vdb || !config.aovs.is_empty();
         if !wants_image {
-            return Ok((None, None, volume));
+            return Ok((None, None, volume, Vec::new(), Vec::new()));
         }
         let pressure = self
             .solver
@@ -1209,7 +1389,12 @@ impl GpuRunner {
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
         self.renderer.set_pass(self.pass);
-        self.renderer.set_fov_degrees(DEFAULT_FOV);
+        let fov = if self.look.camera_look_fov > 0.0 {
+            self.look.camera_look_fov
+        } else {
+            DEFAULT_FOV
+        };
+        self.renderer.set_fov_degrees(fov);
         self.renderer
             .set_volume(device, queue, self.grid, &volume)
             .map_err(|error| CliError::new("render", error.to_string()))?;
@@ -1219,7 +1404,8 @@ impl GpuRunner {
         self.renderer.set_orbit(camera.yaw, camera.pitch);
         self.render.zoom = camera.zoom;
         self.renderer.clear_sprites();
-        let hdr = config.format == Format::Exr;
+        let wants_layers = config.format == Format::ExrLayers;
+        let hdr = config.format == Format::Exr || wants_layers;
         let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
@@ -1231,7 +1417,59 @@ impl GpuRunner {
             hdr,
         )
         .map_err(|error| CliError::new("render", error.to_string()))?;
-        Ok((Some(rgba8), radiance, volume))
+        let mut aov_images = Vec::new();
+        let mut exr_layers: Vec<(String, Vec<f32>)> = Vec::new();
+        let mut asked = config.aovs.clone();
+        if wants_layers && asked.is_empty() && config.compiled.render.export_all_passes {
+            asked = Aov::ALL.to_vec();
+        }
+        if !asked.is_empty() {
+            // Each AOV reuses the same volume, camera and look settings and only
+            // swaps the pass, so every image matches the beauty frame.
+            self.renderer.set_age_gpu(device, self.solver.age_texture());
+            let fuel = self
+                .solver
+                .read_fuel()
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+            self.renderer
+                .set_fuel(device, queue, self.grid, &fuel)
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+            for aov in &asked {
+                if wants_layers && *aov == Aov::Beauty {
+                    continue;
+                }
+                let pass = aov_pass(*aov);
+                self.look.pass = pass.id();
+                self.renderer.set_look(self.look);
+                self.renderer.set_pass(pass);
+                self.renderer.set_orbit(camera.yaw, camera.pitch);
+                self.render.zoom = camera.zoom;
+                self.renderer.clear_sprites();
+                let (pixels, values) = render_frame_to_buffer(
+                    device,
+                    queue,
+                    &mut self.renderer,
+                    config.width,
+                    config.height,
+                    &self.render,
+                    config.samples,
+                    wants_layers,
+                )
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+                if wants_layers {
+                    exr_layers.push((aov.layer_name().to_string(), values.unwrap_or_default()));
+                } else {
+                    aov_images.push((*aov, pixels));
+                }
+            }
+            // Put the renderer back on the beauty pass for the next frame.
+            self.look.pass = self.pass.id();
+            self.renderer.set_look(self.look);
+            self.renderer.set_pass(self.pass);
+            self.renderer.set_orbit(camera.yaw, camera.pitch);
+            self.render.zoom = camera.zoom;
+        }
+        Ok((Some(rgba8), radiance, volume, aov_images, exr_layers))
     }
 }
 
@@ -1331,13 +1569,63 @@ fn force_spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
     }
 }
 
+/// Wires the Volumetric Light nodes into the look, in the same order the app's
+/// scene map uses. Other lights keep the look the Render node gives, so
+/// existing CLI renders do not change.
+fn apply_volume_lights(graph: &Graph, look: &mut LookSettings) {
+    let Some(render) = graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id)
+    else {
+        return;
+    };
+    let mut count = 0usize;
+    for link in graph.links() {
+        if link.to.node != render
+            || link.to.pin.kind != PinKind::Scene
+            || link.to.pin.direction != Direction::Input
+            || count >= MAX_VOLUME_LIGHTS
+        {
+            continue;
+        }
+        let Some(node) = graph.node(link.from.node) else {
+            continue;
+        };
+        let NodeKind::VolumeLight(light) = &node.kind else {
+            continue;
+        };
+        if !light.enabled {
+            continue;
+        }
+        look.volume_lights[count] = LookVolumeLight {
+            enabled: true,
+            directional: light.directional(),
+            position: light.position,
+            direction: light.unit_direction(),
+            intensity: light.intensity.max(0.0),
+            color: light.color,
+            falloff: light.falloff.max(1.0e-3),
+            angle: light.angle.clamp(0.0, 89.0),
+            shadow_density: light.shadow_density.clamp(0.0, 4.0),
+        };
+        count += 1;
+    }
+}
+
 /// The look the renderer uses for one Render node, copied from the app map.
 fn look_from(params: &RenderParams) -> LookSettings {
     let mut look = LookSettings::fire();
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
     look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
-    look.tonemap = u32::from(params.tonemap == "filmic");
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        "reinhard" => 3,
+        _ => 0,
+    };
     look.exposure = params.exposure;
     look.gamma = params.gamma;
     look.bloom = params.bloom_strength;
@@ -1360,18 +1648,62 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.shadow_strength = params.shadow_strength;
     look.self_shadow = u32::from(params.self_shadow);
     look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_distance = params.self_shadow_distance;
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
+    look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
-    look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
-    look.key_color = kelvin_color(params.key_temperature);
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
+    let direction = params.key_direction;
+    look.key_direction = if direction.iter().any(|value| *value != 0.0) {
+        let length = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt()
+            .max(1.0e-5);
+        [
+            direction[0] / length,
+            direction[1] / length,
+            direction[2] / length,
+        ]
+    } else {
+        direction_from_angles(params.light_azimuth, params.light_elevation)
+    };
+    look.key_color = if params.key_color.iter().any(|value| *value != 0.0) {
+        params.key_color
+    } else {
+        kelvin_color(params.key_temperature)
+    };
     look.ambient = params.ambient_light.max(0.0);
-    look.ambient_color = kelvin_color(8000.0);
+    look.ambient_color = if params.ambient_color.iter().any(|value| *value != 0.0) {
+        params.ambient_color
+    } else {
+        kelvin_color(8000.0)
+    };
     look.rim_on = u32::from(params.rim_on);
     look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
     look.rim_color = kelvin_color(params.rim_temperature);
@@ -1390,7 +1722,11 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.camera_look_radius = params.camera_radius.max(0.05);
     look.camera_look_yaw = params.camera_yaw;
     look.camera_look_pitch = params.camera_pitch;
-    look.quality = 1;
+    look.quality = if params.render_quality == "draft" {
+        0
+    } else {
+        1
+    };
     look.vibrance = params.vibrance;
     look.brightness = params.brightness;
     look.saturation = params.saturation;
@@ -1431,6 +1767,9 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.fuel_range_max = params.fuel_range_max;
     look.fuel_color = params.fuel_color;
     look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+    look.self_shadow_steps = params.self_shadow_steps;
     look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
     look.shapes_shadow_intensity = params.shapes_shadow_intensity;
     look.shadow_density_clamp = params.shadow_density_clamp;
@@ -1466,6 +1805,12 @@ fn look_from(params: &RenderParams) -> LookSettings {
 
 /// Runs the whole sequence on the deterministic CPU fallback.
 fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(), CliError> {
+    if !config.aovs.is_empty() {
+        return Err(CliError::new(
+            "render",
+            "--aov needs a GPU or software Vulkan adapter; the CPU fallback cannot render AOV passes",
+        ));
+    }
     let resolution = render_cells(config).clamp(1, sim::CPU_FALLBACK_RES);
     let grid = sim::grid(resolution);
     let solver = CpuSolver::new(grid).map_err(|error| CliError::new("sim", error.to_string()))?;
@@ -1498,6 +1843,7 @@ fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(
             config.height,
             rgba8.as_deref(),
             rgba32.as_deref(),
+            &[],
             grid,
             &runner.volume,
         )?;

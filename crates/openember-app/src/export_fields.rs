@@ -46,6 +46,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(Strin
                     }
                 });
             ui.end_row();
+            aovs(ui, s);
             format_options(ui, s, extras);
             ui.label("Pattern");
             ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
@@ -63,6 +64,36 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(Strin
             });
             ui.end_row();
         });
+}
+
+/// The AOV toggles: each one writes its own PNG sequence beside the beauty.
+fn aovs(ui: &mut Ui, s: &mut ExportSettings) {
+    use openember_io::export::Aov;
+    ui.label("AOVs");
+    ui.vertical(|ui| {
+        for aov in Aov::ALL {
+            let mut on = s.aovs.iter().any(|name| name == aov.name());
+            if ui
+                .checkbox(&mut on, aov.label())
+                .on_hover_text(aov.note())
+                .changed()
+            {
+                if on {
+                    s.aovs.push(aov.name().to_string());
+                } else {
+                    s.aovs.retain(|name| name != aov.name());
+                }
+            }
+        }
+        ui.label(
+            egui::RichText::new(
+                "each AOV is its own PNG sequence, and its own EXR layer in a multi-layer file",
+            )
+            .size(openember_ui::theme::FONT_SMALL)
+            .color(openember_ui::theme::muted()),
+        );
+    });
+    ui.end_row();
 }
 
 /// The size, with the square presets and a free pair of numbers.
@@ -130,7 +161,7 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             });
             ui.end_row();
         }
-        Format::Gif | Format::Mp4 => {
+        Format::Gif | Format::Mp4 | Format::Animation => {
             ui.label("Quality");
             ui.horizontal(|ui| {
                 for quality in ["low", "high"] {
@@ -150,6 +181,33 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             ui.end_row();
         }
         Format::Vdb => {
+            ui.label("Compression");
+            egui::ComboBox::from_id_salt("export_vdb_compression")
+                .selected_text(s.vdb_compression.name())
+                .show_ui(ui, |ui| {
+                    for compression in openember_io::VdbCompression::ALL {
+                        ui.selectable_value(
+                            &mut s.vdb_compression,
+                            compression,
+                            compression.name(),
+                        );
+                    }
+                });
+            ui.end_row();
+            ui.label("Background");
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut s.vdb_background)
+                        .speed(0.01)
+                        .range(-1000.0..=1000.0),
+                );
+                ui.label(
+                    egui::RichText::new("value outside the active voxels")
+                        .size(openember_ui::theme::FONT_SMALL)
+                        .color(openember_ui::theme::muted()),
+                );
+            });
+            ui.end_row();
             ui.label("Extra grids");
             ui.vertical(|ui| {
                 if extras.is_empty() {

@@ -290,12 +290,12 @@ fn a_vdb_grid_over_the_writer_limit_fails_early_and_names_the_setting() {
             "--out",
             "out",
             "--res",
-            "264",
+            "520",
         ],
     );
     assert_eq!(output.status.code(), Some(1));
     let message = String::from_utf8_lossy(&output.stderr);
-    assert!(message.contains("--res 256"), "{message}");
+    assert!(message.contains("--res 512"), "{message}");
     assert!(files(&root.join("out")).is_empty());
 }
 
@@ -446,4 +446,34 @@ fn an_output_name_cannot_follow_a_link_out_of_the_output_folder() {
         assert!(message.contains("leaves the output folder"), "{message}");
     }
     assert!(files(&other).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_aov_name_cannot_follow_a_link_out_of_the_output_folder() {
+    let root = temp_root("aov-link");
+    write_project(&root);
+    std::fs::create_dir_all(root.join("out")).expect("out");
+    let target = root.join("other.png");
+    std::os::unix::fs::symlink(&target, root.join("out/a_0000_density.png")).expect("link");
+    let output = run(
+        &root,
+        &[
+            "render",
+            "--project",
+            "small.ember",
+            "--frame",
+            "0",
+            "--name",
+            "a",
+            "--aov",
+            "density",
+            "--out",
+            "out",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("leaves the output folder"), "{message}");
+    assert!(!target.exists());
 }

@@ -40,6 +40,8 @@ pub struct Backend {
     pub note: Option<String>,
     /// Full adapter record for a GPU run; none for the CPU solver.
     pub adapter: Option<Adapter>,
+    /// Explicit CPU worker count, when the benchmark asked for one.
+    pub threads: Option<usize>,
     gpu: Option<HeadlessGpu>,
 }
 
@@ -52,6 +54,14 @@ pub enum Engine {
 }
 
 impl Engine {
+    /// Worker threads the running solver reports.
+    pub fn threads(&self) -> u32 {
+        match self {
+            Self::Gpu(solver) => solver.threads(),
+            Self::Cpu(solver) => solver.threads() as u32,
+        }
+    }
+
     /// Substeps the solver chose on the last step.
     pub fn last_substeps(&self) -> u32 {
         match self {
@@ -79,6 +89,46 @@ impl Engine {
             Self::Cpu(solver) => solver
                 .step(volume, params)
                 .map_err(|error| CliError::new("sim", error.to_string())),
+        }
+    }
+
+    /// Per-pass times of the last step, indexed by `ProfilePass::index`.
+    pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
+        match self {
+            Self::Gpu(solver) => solver.profile_times(),
+            Self::Cpu(solver) => solver.profile_times(),
+        }
+    }
+
+    /// Pressure V-cycles the last step ran; zero on the fixed GPU path.
+    pub fn pressure_cycles(&self) -> u32 {
+        match self {
+            Self::Gpu(_) => 0,
+            Self::Cpu(solver) => solver.pressure_cycles(),
+        }
+    }
+
+    /// Pressure residual at the end of the last projection, when measured.
+    pub fn pressure_residual(&self) -> f32 {
+        match self {
+            Self::Gpu(_) => 0.0,
+            Self::Cpu(solver) => solver.pressure_residual(),
+        }
+    }
+
+    /// Turns the opt-in pressure warm start on or off.
+    pub fn set_pressure_warm_start(&mut self, on: bool) {
+        match self {
+            Self::Gpu(solver) => solver.set_pressure_warm_start(on),
+            Self::Cpu(solver) => solver.set_pressure_warm_start(on),
+        }
+    }
+
+    /// Sets the CPU pressure convergence control. A GPU solver keeps its
+    /// fixed sweep count from the projection preset.
+    pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
+        if let Self::Cpu(solver) = self {
+            solver.set_pressure_convergence(tolerance, max_cycles);
         }
     }
 }
@@ -114,6 +164,7 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                 fallback: true,
                 note: Some(note),
                 adapter: None,
+                threads: None,
                 gpu: None,
             },
             res,
@@ -143,6 +194,7 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                     fallback: false,
                     note: None,
                     adapter: Some(adapter),
+                    threads: None,
                     gpu: Some(gpu),
                 },
                 requested,
@@ -165,6 +217,7 @@ pub fn select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliEr
                     fallback: true,
                     note: Some(note),
                     adapter: None,
+                    threads: None,
                     gpu: None,
                 },
                 res,
@@ -182,10 +235,28 @@ pub fn cpu_backend(res: u32) -> (Backend, u32) {
             fallback: false,
             note: None,
             adapter: None,
+            threads: None,
             gpu: None,
         },
         res,
     )
+}
+
+/// Picks the CPU solver at the requested size after the voxel-budget check.
+pub fn cpu_select(requested: u32, allow_large: bool) -> Result<(Backend, u32), CliError> {
+    if requested == 0 {
+        return Err(CliError::usage("--res must be at least 1"));
+    }
+    let voxels = u64::from(requested).pow(3);
+    if voxels > MAX_VOXELS && !allow_large {
+        return Err(CliError::new(
+            "budget",
+            format!(
+                "{requested}^3 needs {voxels} voxels, above the {MAX_VOXELS} limit; pass --allow-large to accept it"
+            ),
+        ));
+    }
+    Ok(cpu_backend(requested))
 }
 
 /// Builds the chosen solver. A GPU that fails to build falls back to the CPU.
@@ -201,8 +272,13 @@ pub fn engine(backend: &mut Backend, grid: Grid) -> Result<Engine, CliError> {
             }
         }
     }
-    let solver = CpuSolver::new(grid).map_err(|error| CliError::new("sim", error.to_string()))?;
-    Ok(Engine::Cpu(Box::new(solver)))
+    let solver = match backend.threads {
+        Some(threads) => CpuSolver::with_threads(grid, threads),
+        None => CpuSolver::new(grid),
+    };
+    solver
+        .map(|solver| Engine::Cpu(Box::new(solver)))
+        .map_err(|error| CliError::new("sim", error.to_string()))
 }
 
 /// A grid with the same world size at every resolution.
