@@ -138,12 +138,18 @@ impl Default for Timeline {
 impl Timeline {
     /// Frames in the range, end included.
     pub fn frame_count(&self) -> u32 {
-        self.end.saturating_sub(self.start) + 1
+        self.end.saturating_sub(self.start).saturating_add(1)
+    }
+
+    /// The frame inside the range. A file can carry an end before its start,
+    /// and `u32::clamp` panics on that; the range is then the start alone.
+    fn hold(&self, frame: u32) -> u32 {
+        frame.min(self.end).max(self.start)
     }
 
     /// The frame inside the range, rounded to the nearest whole frame.
     pub fn clamp(&self, frame: f32) -> u32 {
-        (frame.round() as u32).clamp(self.start, self.end)
+        self.hold(frame.round() as u32)
     }
 
     /// The frame inside the range, snapped when snapping is on.
@@ -164,21 +170,16 @@ impl Timeline {
 
     /// The loop area as (in, out), clamped to the range and in order.
     pub fn loop_range(&self) -> (u32, u32) {
-        let a = self
-            .loop_in
-            .unwrap_or(self.start)
-            .clamp(self.start, self.end);
-        let b = self
-            .loop_out
-            .unwrap_or(self.end)
-            .clamp(self.start, self.end);
+        let a = self.loop_in.unwrap_or(self.start);
+        let b = self.loop_out.unwrap_or(self.end);
+        let (a, b) = (self.hold(a), self.hold(b));
         if a <= b { (a, b) } else { (b, a) }
     }
 
     /// Sets the loop area. Frames are clamped; a crossed pair is put in order.
     pub fn set_loop_area(&mut self, first: Option<u32>, last: Option<u32>) {
-        let first = first.map(|frame| frame.clamp(self.start, self.end));
-        let last = last.map(|frame| frame.clamp(self.start, self.end));
+        let first = first.map(|frame| self.hold(frame));
+        let last = last.map(|frame| self.hold(frame));
         match (first, last) {
             (Some(a), Some(b)) if a > b => {
                 self.loop_in = Some(b);
@@ -462,6 +463,21 @@ fn bezier_value(timeline: &Timeline, left: &Key, right: &Key, frame: f32) -> f32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_range_that_ends_before_it_starts_is_no_panic() {
+        let mut timeline = Timeline {
+            start: 10,
+            end: 5,
+            loop_in: Some(7),
+            ..Timeline::default()
+        };
+        assert_eq!(timeline.clamp(7.0), 10);
+        assert_eq!(timeline.snap_frame(99.0), 10);
+        assert_eq!(timeline.loop_range(), (10, 10));
+        timeline.set_loop_area(Some(1), Some(20));
+        assert_eq!(timeline.frame_count(), 1);
+    }
 
     #[test]
     fn snapping_rounds_to_frames_or_the_snap_step() {
