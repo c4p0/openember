@@ -430,7 +430,10 @@ impl VariationPlan {
                         VariationMode::Range => {
                             let raw = axis.min + rng.unit() * (axis.max - axis.min);
                             let snapped = if axis.step > 0.0 {
-                                axis.min + ((raw - axis.min) / axis.step).round() * axis.step
+                                // The last step may end above the high end.
+                                let steps = ((raw - axis.min) / axis.step).round();
+                                let last = ((axis.max - axis.min) / axis.step + 1.0e-3).floor();
+                                axis.min + steps.min(last) * axis.step
                             } else {
                                 raw
                             };
@@ -569,7 +572,10 @@ struct Rng(u32);
 impl Rng {
     fn new(seed: u32) -> Self {
         // A zero state would stay zero, so it is moved to an odd number.
-        Self(seed ^ 0x9e37_79b9)
+        match seed ^ 0x9e37_79b9 {
+            0 => Self(0x9e37_79b9),
+            state => Self(state),
+        }
     }
 
     fn next(&mut self) -> u32 {
@@ -608,6 +614,35 @@ mod tests {
             variation.rate,
             variation.colour,
         )
+    }
+
+    #[test]
+    fn a_zero_seed_still_varies_the_first_row() {
+        let plan = VariationPlan {
+            seed: 0,
+            ..VariationPlan::default()
+        };
+        let row = &plan.rows()[0];
+        let at_minimum = |axis: &&VariationAxis| row.values.get(&axis.key) == Some(&axis.min);
+        let enabled = plan.axes.iter().filter(|axis| axis.enabled);
+        assert!(enabled.clone().filter(at_minimum).count() < enabled.count());
+        assert_ne!(Rng::new(0x9e37_79b9).next(), 0);
+    }
+
+    #[test]
+    fn a_snapped_value_stays_in_the_range() {
+        let mut plan = VariationPlan {
+            count: 64,
+            ..VariationPlan::default()
+        };
+        for axis in &mut plan.axes {
+            axis.enabled = axis.key == "buoyancy";
+            (axis.min, axis.max, axis.step) = (0.0, 1.0, 0.6);
+        }
+        for row in plan.rows() {
+            let value = row.values["buoyancy"];
+            assert!(value == 0.0 || value == 0.6, "{value}");
+        }
     }
 
     #[test]
