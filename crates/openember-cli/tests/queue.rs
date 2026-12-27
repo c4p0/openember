@@ -300,3 +300,73 @@ fn queue_cancel_stops_a_queued_job_before_it_runs() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn queue_cancel_stops_a_running_job() {
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-stop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    let queue = |args: &[&str]| {
+        let mut all = vec!["queue"];
+        all.extend(args);
+        all.extend(["--queue", "queue.json", "--json"]);
+        let output = run(&root, &all, None);
+        assert_eq!(output.status.code(), Some(0), "{all:?}");
+        json(&output)
+    };
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    // Far more frames than the test waits for.
+    queue(&[
+        "add",
+        "plume.json",
+        "--end",
+        "20000",
+        "--out",
+        "out",
+        "--name",
+        "long",
+        "--resolution",
+        "16x16",
+        "--res",
+        "32",
+    ]);
+    let mut worker = Command::new(binary())
+        .args(["queue", "start", "--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("worker");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let running = loop {
+        let status = queue(&["status"]);
+        if status["jobs"][0]["frames_done"].as_u64() > Some(0) {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = worker.kill();
+            panic!("the job never started: {status}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let asked = queue(&["cancel", "--id", "1"]);
+    // Checked after the worker is gone, so a failure leaves no process behind.
+    let ended = loop {
+        if worker.try_wait().expect("wait").is_some() {
+            break true;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = worker.kill();
+            let _ = worker.wait();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(running["jobs"][0]["status"], "running", "{running}");
+    assert_eq!(asked["requested"][0], 1, "{asked}");
+    assert!(ended, "the worker went on after the cancel");
+    let after = queue(&["status"]);
+    assert_eq!(after["jobs"][0]["status"], "cancelled", "{after}");
+    let _ = std::fs::remove_dir_all(&root);
+}

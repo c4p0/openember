@@ -2,6 +2,13 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- `queue cancel` stops a running job, also one the app runs, and `queue status`
+  shows it as running. The app keeps the jobs that the CLI adds to the file.
+
 ## [0.48.0-web.1] — 2026-12-27
 
 The web build on the 0.48.0 core (tag `web-v0.48.0-web.1`). Desktop and web

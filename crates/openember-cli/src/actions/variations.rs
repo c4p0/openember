@@ -8,7 +8,7 @@ use openember_graph::{
     Project, VARIATION_PARAMS, VariationAxis, VariationMode, VariationPlan, variation_param,
 };
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, load_queue, save_queue,
+    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, RunLock, load_queue, save_queue,
 };
 use serde_json::{Value, json};
 
@@ -274,6 +274,11 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
         QueueFile::default()
     };
     let id = queue.add(job.clone()).map_err(CliError::usage)?;
+    // Running from the start, so a second worker does not take the job too.
+    let _lock = RunLock::take(&queue_path, id).map_err(|error| CliError::io(&queue_path, error))?;
+    if let Some(job) = queue.find_mut(id) {
+        job.status = JobStatus::Running;
+    }
     save_queue(&queue_path, &queue).map_err(|error| CliError::io(&queue_path, error))?;
     let started = Instant::now();
     let mut running = queue.find(id).cloned().unwrap_or(job);

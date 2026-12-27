@@ -17,6 +17,9 @@ use crate::export::{ExportSettings, Format};
 /// Version written into the queue file.
 pub const QUEUE_VERSION: u32 = 1;
 
+/// Most frames one job writes, the longest range the CLI takes elsewhere.
+pub const MAX_FRAMES: u32 = 100_001;
+
 /// Frames one variation writes: its `frames` value when present, else the
 /// batch fallback.
 pub fn variation_frames(row: &QueueVariation, fallback: u32) -> u32 {
@@ -304,6 +307,7 @@ impl QueueJob {
             || self.name.contains('/')
             || self.name.contains('\\')
             || self.name.contains("..")
+            || self.name.trim() == "."
         {
             return Err("the job name must be one folder name without slashes".to_string());
         }
@@ -312,6 +316,9 @@ impl QueueJob {
                 "the end frame {} is before the start frame {}",
                 self.end, self.start
             ));
+        }
+        if self.end - self.start >= MAX_FRAMES {
+            return Err(format!("a job writes at most {MAX_FRAMES} frames"));
         }
         if self.width == 0 || self.height == 0 || self.width > 16_384 || self.height > 16_384 {
             return Err("the image size must be between 1 and 16384 pixels a side".to_string());
@@ -534,8 +541,9 @@ pub fn write_variation_manifest(
     Ok((path, manifest))
 }
 
-/// Reads the queue file. A missing file is an empty queue; a running job is
-/// loaded as paused with a note that the last session closed.
+/// Reads the queue file. A missing file is an empty queue. A running job whose
+/// process holds its [`RunLock`] stays running; one left by a process that ended
+/// is loaded as paused with a note that the last session closed.
 pub fn load_queue(path: &Path) -> std::io::Result<QueueFile> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -553,7 +561,7 @@ pub fn load_queue(path: &Path) -> std::io::Result<QueueFile> {
         queue.next_id = queue.jobs.iter().map(|job| job.id).max().unwrap_or(0) + 1;
     }
     for job in &mut queue.jobs {
-        if job.status == JobStatus::Running {
+        if job.status == JobStatus::Running && !is_running(path, job.id) {
             job.status = JobStatus::Paused;
             job.error = Some("interrupted when OpenEmber closed; resume or retry".to_string());
         }
@@ -570,18 +578,68 @@ pub fn save_queue(path: &Path, queue: &QueueFile) -> std::io::Result<()> {
     }
     let text = serde_json::to_string_pretty(queue)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    let temporary = path.with_extension("json.tmp");
-    fs::write(&temporary, format!("{text}\n"))?;
-    fs::rename(&temporary, path)
+    // The app and the CLI may save at the same time, so each has its own file.
+    let temporary = sibling(path, &format!("{}.tmp", std::process::id()));
+    let result =
+        fs::write(&temporary, format!("{text}\n")).and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
-/// The marker a running job polls for a cancel request from another process.
-pub fn cancel_marker(queue_path: &Path, id: u64) -> PathBuf {
+/// A file beside the queue file: `queue.json.<suffix>`.
+fn sibling(queue_path: &Path, suffix: &str) -> PathBuf {
     let stem = queue_path
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| "queue.json".to_string());
-    queue_path.with_file_name(format!("{stem}.cancel-{id}"))
+    queue_path.with_file_name(format!("{stem}.{suffix}"))
+}
+
+/// Held by the process that runs a job. The system drops the lock when that
+/// process ends, also after a crash, so a job is never running forever.
+#[derive(Debug)]
+pub struct RunLock {
+    _file: fs::File,
+    path: PathBuf,
+}
+
+impl RunLock {
+    /// Takes the lock of one job. `None` when another worker runs the job.
+    pub fn take(queue_path: &Path, id: u64) -> std::io::Result<Option<Self>> {
+        let path = sibling(queue_path, &format!("run-{id}"));
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
+        }
+        let file = fs::File::create(&path)?;
+        match file.try_lock() {
+            Err(fs::TryLockError::WouldBlock) => Ok(None),
+            // A disk without locks still runs jobs, as it did before.
+            Ok(()) | Err(fs::TryLockError::Error(_)) => Ok(Some(Self { _file: file, path })),
+        }
+    }
+}
+
+impl Drop for RunLock {
+    fn drop(&mut self) {
+        // Removed while it is still locked, so this is never the file of the
+        // next worker.
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// True while a process holds the [`RunLock`] of this job.
+pub fn is_running(queue_path: &Path, id: u64) -> bool {
+    fs::File::open(sibling(queue_path, &format!("run-{id}")))
+        .is_ok_and(|file| matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
+}
+
+/// The marker a running job polls for a cancel request from another process.
+pub fn cancel_marker(queue_path: &Path, id: u64) -> PathBuf {
+    sibling(queue_path, &format!("cancel-{id}"))
 }
 
 /// Asks a running job to stop at the next frame boundary.
@@ -670,6 +728,36 @@ mod tests {
         assert_eq!(job.frames_done, 2);
         assert!(job.error.as_deref().unwrap_or("").contains("interrupted"));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_job_another_worker_runs_stays_running() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-live-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut queue = QueueFile::default();
+        let id = queue.add(job(QueueFormat::Png)).expect("add");
+        queue.find_mut(id).expect("job").status = JobStatus::Running;
+        save_queue(&path, &queue).expect("save");
+        let status = || load_queue(&path).expect("load").jobs[0].status;
+
+        let lock = RunLock::take(&path, id).expect("lock").expect("free");
+        assert!(RunLock::take(&path, id).expect("lock").is_none(), "taken");
+        assert_eq!(status(), JobStatus::Running);
+        drop(lock);
+        assert_eq!(status(), JobStatus::Paused);
+        assert!(RunLock::take(&path, id).expect("lock").is_some(), "free");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_range_no_run_can_write_is_refused() {
+        let mut long = job(QueueFormat::Png);
+        long.end = u32::MAX;
+        assert!(long.validate().unwrap_err().contains("at most"));
+        long.end = MAX_FRAMES - 1;
+        assert!(long.validate().is_ok());
     }
 
     #[test]
