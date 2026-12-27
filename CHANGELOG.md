@@ -2,6 +2,24 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- `queue cancel` stops a running job, also one the app runs, and `queue status`
+  shows it as running. The app keeps the jobs that the CLI adds to the file.
+- Export variations with seed 0 vary the first row, and a stepped value never
+  goes above its maximum.
+- A timeline that ends before it starts, a graph with a loop, a very long queue
+  range and a panic in a solver thread no longer crash or hang.
+- Projects and settings are saved through a second file, so a failed save keeps
+  the old one.
+- Exports report a full disk, stay in their folder and refuse sizes that the
+  format cannot hold. MCP `render` stays in the working folder.
+- OBJ faces with more than three corners are split without overlap.
+- The Blender script imports a sequence as one animated Volume.
+- Closing the window during background work does not crash.
+
 ## [0.48.0-web.1] — 2026-12-27
 
 The web build on the 0.48.0 core (tag `web-v0.48.0-web.1`). Desktop and web
