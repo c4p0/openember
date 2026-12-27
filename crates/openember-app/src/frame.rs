@@ -32,17 +32,32 @@ impl State {
     ) -> Result<(egui::FullOutput, UiOutput), AppError> {
         let ctx = self.egui_ctx.clone();
         let mut out = DrawOut::default();
+        // A pointer press or a key press starts a gesture. The whole document
+        // before the gesture is kept, so one slider drag is one undo step.
+        let pressing = raw_input.events.iter().any(|event| match event {
+            egui::Event::PointerButton { pressed, .. } => *pressed,
+            egui::Event::Key { pressed, .. } => *pressed,
+            _ => false,
+        }) || self.egui_ctx.input(|input| input.pointer.any_down());
+        if pressing {
+            self.canvas.begin_gesture(&self.document);
+        }
         let ui_started = std::time::Instant::now();
         let mut full = ctx.run_ui(raw_input, |ui| {
             out = self.draw_ui(ui);
         });
-        self.timing
-            .record_ui(ui_started.elapsed().as_secs_f32() * 1000.0);
+        let ui_ms = ui_started.elapsed().as_secs_f32() * 1000.0;
+        self.last_ui_ms = ui_ms;
+        self.timing.record_ui(ui_ms);
         let ui_output = UiOutput {
             viewport: out.ui_output.viewport,
             step: out.ui_output.step,
         };
         self.apply_draw(out)?;
+        let active = ctx.input(|input| input.pointer.any_down() || !input.keys_down.is_empty());
+        if self.canvas.finish_gesture(active, &self.document) {
+            self.graph_dirty = true;
+        }
         for (id, deltas) in &full.textures_delta.set {
             for delta in deltas {
                 self.egui_renderer

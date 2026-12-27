@@ -54,6 +54,10 @@ pub struct EmitterSource {
     pub burst: Option<crate::params::BurstParams>,
     /// Blend weight of this emitter in the mix, 0 to 1.
     pub weight: f32,
+    /// Outward pressure push in metres per second, 0 is off.
+    pub pressure: f32,
+    /// Distance in metres beyond the shape where the pressure fades to zero.
+    pub pressure_falloff: f32,
 }
 
 impl EmitterSource {
@@ -141,7 +145,7 @@ pub fn compile_with_root(graph: &Graph, root: Option<&Path>) -> Result<CompiledG
 
     let emitters = collect_emitters(graph, sim_id, root);
     let forces = collect_forces(graph, sim_id);
-    let mut colliders = collect_colliders(graph, sim_id);
+    let mut colliders = collect_colliders(graph, sim_id, root);
     colliders.extend(mesh_solids(graph, root));
     let masks = collect_masks(graph, sim_id);
     let render = render_of(graph, sim_id);
@@ -174,7 +178,7 @@ pub fn compile_for(
     };
     let emitters = collect_emitters(graph, sim, root);
     let forces = collect_forces(graph, sim);
-    let mut colliders = collect_colliders(graph, sim);
+    let mut colliders = collect_colliders(graph, sim, root);
     colliders.extend(mesh_solids_wired(graph, sim, root));
     let masks = collect_masks(graph, sim);
     Ok(CompiledSim {
@@ -247,6 +251,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                         temperature: burst_params.heat,
                         velocity: burst_params.direction,
                         velocity_rate: burst_params.velocity,
+                        weight: burst_params.weight,
                         shape,
                         start_time: burst_params.burst_time,
                         duration: Some(burst_params.duration.max(0.0) + life),
@@ -300,6 +305,16 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 particles,
                 burst,
                 weight: params.weight.clamp(0.0, 1.0),
+                pressure: if params.pressure.is_finite() {
+                    params.pressure
+                } else {
+                    0.0
+                },
+                pressure_falloff: if params.pressure_falloff.is_finite() {
+                    params.pressure_falloff.max(0.0)
+                } else {
+                    0.0
+                },
             })
         })
         .collect()
@@ -352,7 +367,7 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
         // An import node's mesh stands in as a shape, the same way a mesh
         // import does.
         NodeKind::Import(params) if params.mesh_active() => Some(crate::params::ShapeParams {
-            mesh: params.mesh.clone(),
+            mesh: params.masked_mesh(),
             ..crate::params::ShapeParams::default()
         }),
         // A mesh file is a shape: an emitter linked to the import samples its
@@ -362,7 +377,7 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
                 return None;
             }
             Some(crate::params::ShapeParams {
-                mesh: params.mesh.clone(),
+                mesh: params.masked_mesh(),
                 ..crate::params::ShapeParams::default()
             })
         }
@@ -530,12 +545,16 @@ fn mesh_solids_in(
                 shape.position,
                 shape.mesh.scale * shape_scale(shape),
             ),
-            NodeKind::MeshImport(params) => {
-                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
-            }
-            NodeKind::Import(params) if params.mesh_active() => {
-                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
-            }
+            NodeKind::MeshImport(params) => (
+                params.effective_mesh(),
+                [0.0; 3],
+                params.mesh.scale.max(0.01),
+            ),
+            NodeKind::Import(params) if params.mesh_active() => (
+                params.effective_mesh(),
+                [0.0; 3],
+                params.mesh.scale.max(0.01),
+            ),
             _ => continue,
         };
         if !mesh.active() || mesh.mode != MeshMode::Collide {

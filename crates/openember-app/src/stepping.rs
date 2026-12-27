@@ -101,36 +101,111 @@ impl State {
             // With two Simulation nodes each solver keeps only its own emitters.
             let split = crate::second_solver::second_simulation(&self.document.graph)
                 .and_then(|_| crate::second_solver::first_simulation(&self.document.graph));
-            let mine: Vec<openember_graph::EmitterSource> = match split {
-                Some(sim) => crate::second_solver::emitters_for(
-                    &self.document.graph,
-                    sim,
-                    &self.graph_emitters,
-                ),
-                None => self.graph_emitters.clone(),
-            };
-            let scene = graph_scene::GraphScene {
-                emitters: &mine,
-                timeline: &self.document.timeline,
-                forces: &self.graph_forces,
-                masks: &self.graph_mask_grids,
-                force_scale: self.graph_force_scale,
-                colliders: &self.graph_colliders,
-            };
-            graph_scene::step(
-                &mut self.solver,
-                self.grid,
-                &scene,
-                &self.ui.sim,
-                time,
-                self.ui.frame as f32,
-            )
-            .map_err(AppError::Simulation)?;
+            // A generic oscillator or modulator target can name any numeric
+            // parameter of any node. When one exists, solve a copy of the graph
+            // with this step's writes applied and compile it, so the changed
+            // parameter reaches the solver every step. Scenes without generic
+            // modulation keep the exact v0.39.0 path below.
+            let runtime =
+                if openember_graph::has_generic_modulation(&self.document.graph) {
+                    let at = self.ui.frame as f32;
+                    // A pinned Node Details row wins over modulation: collect the
+                    // targets it covers and write their document values back over
+                    // the modulation copy before it is compiled.
+                    let pinned: Vec<openember_graph::ParamTarget> =
+                        openember_graph::generic_writes(&self.document.graph, at, 60.0)
+                            .into_iter()
+                            .filter(|write| {
+                                crate::node_details::label_for_path(&write.target.param)
+                                    .is_some_and(|label| {
+                                        crate::node_details::state(&self.row_overrides, label)
+                                            == crate::node_details::Override::Pinned
+                                    })
+                            })
+                            .map(|write| write.target)
+                            .collect();
+                    let mut graph = self.document.graph.clone();
+                    openember_graph::apply_modulation(&mut graph, at, 60.0);
+                    for target in pinned {
+                        let Some(value) = self.document.graph.node(target.node).and_then(|node| {
+                            openember_graph::read_param(&node.kind, &target.param)
+                        }) else {
+                            continue;
+                        };
+                        if let Some(node) = graph.node_mut(target.node) {
+                            openember_graph::write_param(&mut node.kind, &target.param, value);
+                        }
+                    }
+                    openember_graph::compile(&graph).ok()
+                } else {
+                    None
+                };
+            if let Some(compiled) = runtime {
+                let mut sim = compiled.params;
+                let timeline = self.document.timeline.clone();
+                let mut tracker = std::mem::take(&mut self.tracker);
+                tracker.set_states(&self.row_overrides);
+                crate::keyed_params::apply_tracked(
+                    &timeline,
+                    self.ui.frame as u32,
+                    &mut tracker,
+                    &mut sim,
+                    &mut self.ui.render,
+                    &mut self.ui.look,
+                );
+                self.tracker = tracker;
+                let scene = graph_scene::GraphScene {
+                    emitters: &compiled.emitters,
+                    timeline: &self.document.timeline,
+                    forces: &compiled.forces,
+                    masks: &self.graph_mask_grids,
+                    force_scale: self.graph_force_scale,
+                    colliders: &self.graph_colliders,
+                };
+                graph_scene::step(
+                    &mut self.solver,
+                    self.grid,
+                    &scene,
+                    &sim,
+                    time,
+                    self.ui.frame as f32,
+                )
+                .map_err(AppError::Simulation)?;
+            } else {
+                let mine: Vec<openember_graph::EmitterSource> = match split {
+                    Some(sim) => crate::second_solver::emitters_for(
+                        &self.document.graph,
+                        sim,
+                        &self.graph_emitters,
+                    ),
+                    None => self.graph_emitters.clone(),
+                };
+                let scene = graph_scene::GraphScene {
+                    emitters: &mine,
+                    timeline: &self.document.timeline,
+                    forces: &self.graph_forces,
+                    masks: &self.graph_mask_grids,
+                    force_scale: self.graph_force_scale,
+                    colliders: &self.graph_colliders,
+                };
+                graph_scene::step(
+                    &mut self.solver,
+                    self.grid,
+                    &scene,
+                    &self.ui.sim,
+                    time,
+                    self.ui.frame as f32,
+                )
+                .map_err(AppError::Simulation)?;
+            }
         }
         // The extra grids of the Simulation node step after the main grid, each
         // with its own cell size and time step.
         self.step_grids(self.ui.elapsed as f32, self.ui.frame as f32)
             .map_err(AppError::Simulation)?;
+        // Dynamic simulation domains step after the main grid, cheapest first,
+        // and their composite or picked domain feeds the viewport.
+        self.step_domains()?;
         // A second Simulation node runs on its own solver, one frame behind the
         // same clock: it is stepped after the first so both read the same time.
         self.step_second()?;
@@ -146,13 +221,74 @@ impl State {
             submission_index: None,
             timeout: None,
         });
-        self.timing
-            .record_step(started.elapsed().as_secs_f32() * 1000.0);
+        let step_ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.timing.record_step(step_ms);
+        let mut record = openember_core::FrameRecord::new(
+            self.ui.frame,
+            self.grid.size,
+            openember_core::Solver::threads(&self.solver),
+            self.adapter_name.clone(),
+            self.solver.last_substeps(),
+        );
+        let times = self.solver.profile_times();
+        for pass in openember_core::ProfilePass::ALL {
+            record.set(pass, times[pass.index()]);
+        }
+        record.total_sim_ms = step_ms;
+        self.pending_profile = Some(record);
         Ok(())
+    }
+
+    /// Gives every mesh import the scene time of the current frame and
+    /// recompiles when a sequence is animated, so playback drives the solver
+    /// and the colliders as well as the viewport. Returns true when rebuilt.
+    pub(crate) fn sync_mesh_playback(&mut self) -> bool {
+        let fps = self.document.timeline.fps;
+        let time = self.ui.frame as f32 / if fps > 0 { fps as f32 } else { 24.0 };
+        let ids: Vec<openember_graph::NodeId> = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .map(|node| node.id)
+            .collect();
+        let mut animated = false;
+        for id in ids {
+            let Some(node) = self.document.graph.node_mut(id) else {
+                continue;
+            };
+            let flow = match &mut node.kind {
+                openember_graph::NodeKind::MeshImport(params) => Some(&mut params.flow),
+                openember_graph::NodeKind::Import(params) => Some(&mut params.flow),
+                _ => None,
+            };
+            if let Some(flow) = flow {
+                flow.runtime_time = Some(time);
+                animated |= flow.animated();
+            }
+        }
+        if !animated {
+            return false;
+        }
+        if let Ok(compiled) =
+            crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())
+        {
+            self.graph_emitters = compiled.emitters;
+            self.graph_forces = compiled.forces;
+            if let Ok(fields) =
+                crate::graph_scene::load_colliders(self.grid, &compiled.colliders, None)
+            {
+                self.graph_colliders = fields;
+            }
+            self.refresh_second_physics();
+            return true;
+        }
+        false
     }
 
     /// Writes every keyed value into the live values for the current frame.
     pub(crate) fn apply_keys(&mut self) {
+        self.sync_mesh_playback();
         let timeline = self.document.timeline.clone();
         // The override state of a row decides what the timeline may write.
         self.tracker.set_states(&self.row_overrides);
@@ -166,6 +302,7 @@ impl State {
             &mut self.ui.look,
         );
         self.tracker = tracker;
+        crate::keyed_params::apply_camera_keys(&timeline, self.ui.frame as u32, &mut self.ui.look);
         self.apply_collider_keys(&timeline);
         if crate::keyed_params::apply_force_keys(
             &timeline,
@@ -176,11 +313,12 @@ impl State {
         }
         // A modulator writes its value into the compiled copies, so the
         // document keeps the typed value and nothing drifts.
-        crate::modulate::apply(
+        crate::modulate::apply_with_states(
             &self.document.graph,
             self.ui.frame as f32,
             &mut self.graph_forces,
             &mut self.graph_emitters,
+            &self.row_overrides,
         );
         // Shape keys reach the solver through the compiled emitters, which read
         // the timeline again at every substep.
@@ -202,6 +340,7 @@ impl State {
             self.ui.frame as u32,
             &self.document.graph,
             &mut self.graph_emitters,
+            &self.row_overrides,
         );
         // The blur radius and a light's strength are node values, so the key
         // writes the node and every reader sees the value of this frame.
@@ -209,6 +348,7 @@ impl State {
             &timeline,
             self.ui.frame as u32,
             &mut self.document.graph,
+            &self.row_overrides,
         );
         // A routed MIDI channel writes its value last, so a drum hit is not
         // overwritten by a key on the same frame.
@@ -373,6 +513,7 @@ impl State {
 
     /// Rebuilds the scene from the document, so a backwards scrub starts at 0.
     pub(crate) fn reset_scene(&mut self) -> Result<(), AppError> {
+        self.sync_mesh_playback();
         self.apply_graph().map_err(AppError::Simulation)?;
         let steps = self.seed()?;
         self.ui.frame = steps;

@@ -4,6 +4,7 @@ use openember_core::SimParams;
 use serde::{Deserialize, Serialize};
 
 use crate::params::Quality;
+use crate::params::domains::SimDomain;
 use crate::params::grids::GridSettings;
 
 /// Everything the Simulation node carries.
@@ -11,7 +12,9 @@ use crate::params::grids::GridSettings;
 /// The first nine fields are the ones the node exists for. The rest are solver
 /// values that `SimParams` already carries and that no other node owns yet;
 /// they are kept here so a compiled graph can reproduce a preset exactly.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// `domains` is the ordered list of simulation domains; older files without
+/// it load with one `Main` domain built from the fields above.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SimulationParams {
     /// Gravity in metres per second squared.
@@ -64,6 +67,11 @@ pub struct SimulationParams {
     pub subgrid_strength: f32,
     /// Wavelength of the sub-grid turbulence, in cells.
     pub subgrid_scale: f32,
+    /// Sub-grid turbulence octaves, 1 to 4.
+    pub subgrid_octaves: u32,
+    /// The ordered simulation domains. Missing in older files.
+    #[serde(default)]
+    pub domains: Vec<SimDomain>,
 }
 
 impl Default for SimulationParams {
@@ -76,6 +84,10 @@ impl Default for SimulationParams {
 impl SimulationParams {
     /// Copies a frozen `SimParams` into node parameters.
     pub fn from_sim_params(params: &SimParams, grid_resolution: u32) -> Self {
+        let projection = openember_core::ProjectionPreset::from_settings(
+            params.pressure_iterations,
+            params.projection_relax,
+        );
         Self {
             gravity: params.gravity,
             buoyancy: params.buoyancy,
@@ -105,6 +117,12 @@ impl SimulationParams {
             projection_relax: params.projection_relax,
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
+            subgrid_octaves: params.subgrid_octaves,
+            domains: vec![SimDomain::main(
+                grid_resolution,
+                params.substeps,
+                projection,
+            )],
         }
     }
 
@@ -118,8 +136,116 @@ impl SimulationParams {
         self.grids.summary()
     }
 
+    /// The ordered domains. An old node without a list gets one `Main` domain
+    /// copied from its grid resolution, substeps and projection preset.
+    pub fn effective_domains(&self) -> Vec<SimDomain> {
+        if self.domains.is_empty() {
+            let projection = self.projection_preset();
+            vec![SimDomain::main(
+                self.grid_resolution,
+                self.substeps,
+                projection,
+            )]
+        } else {
+            self.domains.clone()
+        }
+    }
+
+    /// Fills an empty domain list from the node's main fields. True when a
+    /// domain was added, so an old file can be upgraded silently on load.
+    pub fn ensure_domains(&mut self) -> bool {
+        if self.domains.is_empty() {
+            let projection = self.projection_preset();
+            let mut domain = SimDomain::main(self.grid_resolution, self.substeps, projection);
+            self.copy_solver_to(&mut domain);
+            self.domains = vec![domain];
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Copies the node's solver controls onto a domain. Used when an old
+    /// file gains its first domain and when a new domain is added.
+    fn copy_solver_to(&self, domain: &mut SimDomain) {
+        domain.pressure_iterations = self.pressure_iterations;
+        domain.projection_relax = self.projection_relax;
+        domain.advection = DomainAdvection::from_mac_cormack(self.mac_cormack);
+        domain.subgrid_strength = self.subgrid_strength;
+        domain.subgrid_scale = self.subgrid_scale;
+        domain.subgrid_octaves = self.subgrid_octaves;
+    }
+
+    /// The advection scheme the node's MacCormack switch names.
+    pub fn advection_scheme(&self) -> DomainAdvection {
+        DomainAdvection::from_mac_cormack(self.mac_cormack)
+    }
+
+    /// Sets the advection scheme of the node.
+    pub fn set_advection_scheme(&mut self, scheme: DomainAdvection) {
+        self.mac_cormack = scheme.mac_cormack();
+    }
+
+    /// Sets the pressure iteration count, clamped to 1 through 128. The
+    /// value the user enters stays until a preset is pressed again.
+    pub fn set_pressure_iterations(&mut self, iterations: u32) {
+        self.pressure_iterations = openember_core::clamp_pressure_iterations(iterations);
+    }
+
+    /// Adds a fresh domain after the last one and returns its index.
+    pub fn add_domain(&mut self) -> usize {
+        self.ensure_domains();
+        let resolution = self.grid_resolution.clamp(8, 256);
+        let name = format!("Domain {}", self.domains.len() + 1);
+        let mut domain = SimDomain::main(resolution, self.substeps, None).with_name(name);
+        domain.blend = openember_core::DomainBlend::Add;
+        domain.projection = self
+            .domains
+            .last()
+            .map_or(DomainProjection::Balanced, |last| last.projection);
+        self.copy_solver_to(&mut domain);
+        self.domains.push(domain);
+        self.domains.len() - 1
+    }
+
+    /// Removes one domain. The last domain cannot be removed, so a node always
+    /// keeps at least one.
+    pub fn remove_domain(&mut self, index: usize) -> bool {
+        self.ensure_domains();
+        if index >= self.domains.len() || self.domains.len() <= 1 {
+            return false;
+        }
+        self.domains.remove(index);
+        true
+    }
+
+    /// Duplicates one domain and inserts the copy after it.
+    pub fn duplicate_domain(&mut self, index: usize) -> Option<usize> {
+        self.ensure_domains();
+        let copy = self.domains.get(index)?.clone();
+        self.domains.insert(index + 1, copy);
+        Some(index + 1)
+    }
+
+    /// Moves one domain to a new list position.
+    pub fn move_domain(&mut self, from: usize, to: usize) -> bool {
+        self.ensure_domains();
+        if from >= self.domains.len() || to >= self.domains.len() || from == to {
+            return false;
+        }
+        let domain = self.domains.remove(from);
+        self.domains.insert(to, domain);
+        true
+    }
+
+    /// Writes a preset's iteration count and relaxation.
+    pub fn set_projection_preset(&mut self, preset: openember_core::ProjectionPreset) {
+        self.pressure_iterations = preset.iterations();
+        self.projection_relax = preset.relax();
+    }
+
     /// Builds the frozen solver parameters. The step is `1 / frame_rate`.
-    pub fn to_sim_params(self) -> SimParams {
+    pub fn to_sim_params(&self) -> SimParams {
         let fallback = SimParams::default().dt;
         let dt = if self.frame_rate.is_finite() && self.frame_rate > 0.0 {
             1.0 / self.frame_rate
@@ -149,6 +275,7 @@ impl SimulationParams {
             projection_relax: self.projection_relax,
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
+            subgrid_octaves: self.subgrid_octaves,
         }
     }
 
@@ -166,10 +293,9 @@ impl SimulationParams {
         )
     }
 
-    /// Writes a preset's iteration count and relaxation.
-    pub fn set_projection_preset(&mut self, preset: openember_core::ProjectionPreset) {
-        self.pressure_iterations = preset.iterations();
-        self.projection_relax = preset.relax();
+    /// Writes a preset's iteration count and relaxation onto this node.
+    pub fn apply_node(&mut self, preset: openember_core::ProjectionPreset) {
+        self.set_projection_preset(preset);
     }
 
     /// Sets the relaxation alone, held to 0.1 through 1.
@@ -186,14 +312,22 @@ impl SimulationParams {
         Quality::from_settings(self.grid_resolution, self.substeps)
     }
 
-    /// Sets the cells on the longest axis, leaving the substeps alone.
+    /// Sets the cells on the longest axis, leaving the substeps alone. A single
+    /// `Main` domain follows the node grid so the two never disagree.
     pub fn set_resolution(&mut self, cells: u32) {
         self.grid_resolution = cells;
+        if self.domains.len() == 1 && self.domains[0].name == "Main" {
+            self.domains[0].resolution = cells.clamp(8, 256);
+            self.domains[0].voxel_size = 2.16 / self.domains[0].resolution as f32;
+        }
     }
 
     /// Sets the substeps, clamped to the 1 to 4 the panel offers.
     pub fn set_substeps(&mut self, substeps: u32) {
         self.substeps = substeps.clamp(1, 4);
+        if self.domains.len() == 1 && self.domains[0].name == "Main" {
+            self.domains[0].substeps = self.substeps;
+        }
     }
 
     /// One line for the read-only panel.
@@ -208,3 +342,5 @@ impl SimulationParams {
         )
     }
 }
+
+use crate::params::domains::{DomainAdvection, DomainProjection};

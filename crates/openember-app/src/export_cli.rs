@@ -92,6 +92,15 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(step) = number("--step")? {
         settings.step = step.max(1);
     }
+    if let Some(name) = value("--compression") {
+        settings.vdb_compression = openember_io::VdbCompression::from_name(&name)
+            .ok_or_else(|| format!("--compression needs none, zip or blosc, not {name:?}"))?;
+    }
+    if let Some(text) = value("--vdb-background") {
+        settings.vdb_background = text
+            .parse::<f32>()
+            .map_err(|_| format!("--vdb-background needs a number, not {text:?}"))?;
+    }
     if let Some(fps) = number("--fps")?.or(number("--frames-per-second")?) {
         settings.fps = fps.max(1);
     }
@@ -121,6 +130,23 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
         if let Some(text) = value(name) {
             *field = text;
         }
+    }
+    // `--aov` repeats: collect every value and expand `all` in place.
+    let mut aovs = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--aov" {
+            let text = args
+                .get(index + 1)
+                .ok_or_else(|| "--aov needs a name or all".to_string())?;
+            aovs.push(text.clone());
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    if !aovs.is_empty() {
+        settings.aovs = openember_io::export::expand_aovs(&aovs)?;
     }
     Ok(())
 }

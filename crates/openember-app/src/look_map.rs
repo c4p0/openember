@@ -11,6 +11,60 @@ pub const DEFAULT_AZIMUTH: f32 = -38.0;
 /// The elevation of the key light when the artist has not turned it, in degrees.
 pub const DEFAULT_ELEVATION: f32 = 46.0;
 
+/// Re-applies the fields owned by the Render node on top of a look that a
+/// scene node may have touched, so the Render Settings window always wins for
+/// its own rows.
+pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        "reinhard" => 3,
+        _ => 0,
+    };
+    look.exposure = params.exposure;
+    look.gamma = params.gamma;
+    look.bloom = params.bloom_strength;
+    look.bloom_threshold = params.bloom_threshold;
+    look.shadows_on = u32::from(params.shadows);
+    look.shadow_strength = params.shadow_strength;
+    look.self_shadow = u32::from(params.self_shadow);
+    look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_steps = params.self_shadow_steps;
+    look.self_shadow_distance = params.self_shadow_distance;
+    look.smoke_absorption = params.smoke_absorption;
+    look.scatter_on = u32::from(params.scattering);
+    look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
+    look.scatter_anisotropy = params.scatter_anisotropy;
+    look.light_steps = params.shadow_steps;
+    look.multiple_scattering = params.multiple_scattering;
+    look.emission_ramp_on = u32::from(params.emission_ramp_on);
+    look.emission_source = u32::from(params.emission_source == "density");
+    look.emission_ramp = params.emission_ramp;
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
+    look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+}
+
 /// The look the viewport draws for one Render node.
 ///
 /// `grade: "legacy"` turns the new look off, so the viewport draws exactly what
@@ -20,7 +74,12 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
     look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
-    look.tonemap = u32::from(params.tonemap == "filmic");
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        "reinhard" => 3,
+        _ => 0,
+    };
     look.exposure = params.exposure;
     look.gamma = params.gamma;
     look.bloom = params.bloom_strength;
@@ -45,20 +104,64 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.shadow_strength = params.shadow_strength;
     look.self_shadow = u32::from(params.self_shadow);
     look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_distance = params.self_shadow_distance;
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
+    look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
     // Warm key from above and behind one shoulder, low cool ambient, and a cool
     // rim opposite the key.
-    look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
-    look.key_color = kelvin_color(params.key_temperature);
+    let direction = params.key_direction;
+    look.key_direction = if direction.iter().any(|value| *value != 0.0) {
+        let length = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt()
+            .max(1.0e-5);
+        [
+            direction[0] / length,
+            direction[1] / length,
+            direction[2] / length,
+        ]
+    } else {
+        direction_from_angles(params.light_azimuth, params.light_elevation)
+    };
+    look.key_color = if params.key_color.iter().any(|value| *value != 0.0) {
+        params.key_color
+    } else {
+        kelvin_color(params.key_temperature)
+    };
     look.ambient = params.ambient_light.max(0.0);
-    look.ambient_color = kelvin_color(8000.0);
+    look.ambient_color = if params.ambient_color.iter().any(|value| *value != 0.0) {
+        params.ambient_color
+    } else {
+        kelvin_color(8000.0)
+    };
     look.rim_on = u32::from(params.rim_on);
     look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
     look.rim_color = kelvin_color(params.rim_temperature);
@@ -77,7 +180,11 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.camera_look_radius = params.camera_radius.max(0.05);
     look.camera_look_yaw = params.camera_yaw;
     look.camera_look_pitch = params.camera_pitch;
-    look.quality = 1;
+    look.quality = if params.render_quality == "draft" {
+        0
+    } else {
+        1
+    };
     // Scene grade, style and output. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
     look.vibrance = params.vibrance;
@@ -122,6 +229,9 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.fuel_range_max = params.fuel_range_max;
     look.fuel_color = params.fuel_color;
     look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+    look.self_shadow_steps = params.self_shadow_steps;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
     look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
@@ -250,8 +360,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 372);
-        for index in 292..372 {
+        assert_eq!(a.len(), openember_render::LOOK_FLOATS);
+        for index in 292..420 {
             if (312..=325).contains(&index) {
                 continue;
             }
@@ -435,5 +545,32 @@ mod tests {
         assert_eq!(packed[23], 0.7, "radius of the first light");
         assert_eq!(packed[55], 3.0, "strength of the first light");
         assert_eq!(look.lights.len(), 8);
+    }
+
+    #[test]
+    fn render_quality_fields_reach_the_look_block() {
+        let params = RenderParams {
+            tonemap: "linear".to_string(),
+            self_shadow_steps: 14,
+            motion_shutter: 90.0,
+            motion_samples: 6,
+            motion_blur: 1.5,
+            ..RenderParams::default()
+        };
+        let look = look_from(&params);
+        assert_eq!(look.tonemap, 2, "linear is curve 2 in the shader");
+        assert_eq!(look.self_shadow_steps, 14);
+        assert!((look.motion_shutter - 90.0).abs() < 1e-6);
+        assert_eq!(look.motion_samples, 6);
+        assert!((look.motion_blur - 1.5).abs() < 1e-6);
+        let packed = look.pack();
+        assert_eq!(packed.len(), openember_render::LOOK_FLOATS);
+        assert_eq!(packed[420], 14.0);
+        assert_eq!(packed[421], 90.0);
+        assert_eq!(packed[422], 6.0);
+        // Tonemap is written by the GPU layer as the curve index.
+        let defaults = look_from(&RenderParams::default());
+        assert_eq!(defaults.tonemap, 0);
+        assert_eq!(defaults.self_shadow_steps, 8);
     }
 }

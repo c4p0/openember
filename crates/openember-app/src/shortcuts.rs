@@ -21,6 +21,7 @@ pub enum Command {
     NextFrame,
     PrevKey,
     NextKey,
+    AddKey,
     Loop,
     FramesSeconds,
     ScrubStart,
@@ -68,6 +69,7 @@ pub enum Command {
     ShowTree,
     SearchDetails,
     KeyFilter,
+    PinParameter,
     RandomSeeds,
     CreateNote,
     // Palettes
@@ -77,6 +79,7 @@ pub enum Command {
     // Project files
     NewProject,
     OpenProject,
+    OpenRecent,
     SaveProject,
     SaveProjectAs,
     ExportProject,
@@ -86,7 +89,10 @@ pub enum Command {
     RedoAlt,
     Delete,
     DeleteBack,
+    HotkeyHelp,
     Quit,
+    // Profiling
+    Profiler,
 }
 
 /// A group of commands, in the order the Shortcuts window lists them.
@@ -132,12 +138,13 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 65] = [
+    pub const ALL: [Command; 70] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
         Self::PrevKey,
         Self::NextKey,
+        Self::AddKey,
         Self::Loop,
         Self::FramesSeconds,
         Self::ScrubStart,
@@ -182,6 +189,7 @@ impl Command {
         Self::ShowTree,
         Self::SearchDetails,
         Self::KeyFilter,
+        Self::PinParameter,
         Self::RandomSeeds,
         Self::CreateNote,
         Self::OpenCommands,
@@ -189,6 +197,7 @@ impl Command {
         Self::OpenProjects,
         Self::NewProject,
         Self::OpenProject,
+        Self::OpenRecent,
         Self::SaveProject,
         Self::SaveProjectAs,
         Self::ExportProject,
@@ -197,8 +206,61 @@ impl Command {
         Self::RedoAlt,
         Self::Delete,
         Self::DeleteBack,
+        Self::HotkeyHelp,
         Self::Quit,
+        Self::Profiler,
     ];
+
+    /// The Octicon shown beside the command in the palettes.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::PlayPause => "play",
+            Self::Reset | Self::Loop | Self::RotateTool | Self::Roll => "sync",
+            Self::NextFrame | Self::ScrubEnd => "chevron-right",
+            Self::PrevKey | Self::ScrubStart => "arrow-left",
+            Self::NextKey => "arrow-right",
+            Self::AddKey | Self::PinParameter => "diamond",
+            Self::FramesSeconds | Self::OpenRecent | Self::Profiler => "clock",
+            Self::CurveEditor | Self::Wireframe => "graph",
+            Self::Unlit => "sun",
+            Self::SimulationView => "flame",
+            Self::BoundingBox | Self::Front | Self::Right | Self::Top => "square",
+            Self::Grid => "square-fill",
+            Self::Aov | Self::QualityLow | Self::QualityMedium | Self::QualityHigh => "circle",
+            Self::ShapesView => "circle",
+            Self::ParticlesView => "dot-fill",
+            Self::Backplates => "image",
+            Self::Manipulators => "grabber",
+            Self::MoveTool => "arrow-right",
+            Self::ScaleTool | Self::ZoomIn => "zoom-in",
+            Self::ZoomOut => "zoom-out",
+            Self::FrameShape => "eye",
+            Self::FrameAll | Self::FitGraph => "screen-full",
+            Self::OrbitUp => "arrow-up",
+            Self::OrbitDown => "arrow-down",
+            Self::OrbitLeft | Self::PanLeft => "arrow-left",
+            Self::OrbitRight | Self::PanRight => "arrow-right",
+            Self::PanUp => "arrow-up",
+            Self::PanDown => "arrow-down",
+            Self::SearchGraph | Self::SearchDetails | Self::OpenCommands => "search",
+            Self::AddNode => "plus",
+            Self::GroupNodes => "apps",
+            Self::ShowTree => "list-unordered",
+            Self::KeyFilter => "key",
+            Self::RandomSeeds => "sync",
+            Self::CreateNote => "pencil",
+            Self::OpenParameters => "sliders",
+            Self::OpenProjects => "bookmark",
+            Self::NewProject | Self::OpenProject | Self::SaveProjectAs => "file",
+            Self::SaveProject => "download",
+            Self::ExportProject => "upload",
+            Self::Undo => "undo",
+            Self::Redo | Self::RedoAlt => "redo",
+            Self::Delete | Self::DeleteBack => "trash",
+            Self::HotkeyHelp => "question",
+            Self::Quit => "x",
+        }
+    }
 
     /// The name the command is saved under. It never changes.
     pub fn id(self) -> &'static str {
@@ -208,6 +270,7 @@ impl Command {
             Self::NextFrame => "next_frame",
             Self::PrevKey => "prev_key",
             Self::NextKey => "next_key",
+            Self::AddKey => "add_key",
             Self::Loop => "loop",
             Self::FramesSeconds => "frames_seconds",
             Self::ScrubStart => "scrub_start",
@@ -252,6 +315,7 @@ impl Command {
             Self::ShowTree => "show_tree",
             Self::SearchDetails => "search_details",
             Self::KeyFilter => "key_filter",
+            Self::PinParameter => "pin_parameter",
             Self::RandomSeeds => "random_seeds",
             Self::CreateNote => "create_note",
             Self::OpenCommands => "command_palette",
@@ -259,6 +323,7 @@ impl Command {
             Self::OpenProjects => "project_palette",
             Self::NewProject => "new_project",
             Self::OpenProject => "open_project",
+            Self::OpenRecent => "open_recent",
             Self::SaveProject => "save_project",
             Self::SaveProjectAs => "save_project_as",
             Self::ExportProject => "export_project",
@@ -267,7 +332,9 @@ impl Command {
             Self::RedoAlt => "redo_alt",
             Self::Delete => "delete",
             Self::DeleteBack => "delete_back",
+            Self::HotkeyHelp => "hotkey_help",
             Self::Quit => "quit",
+            Self::Profiler => "profiler",
         }
     }
 
@@ -279,6 +346,7 @@ impl Command {
             Self::NextFrame => "Next frame",
             Self::PrevKey => "Previous key",
             Self::NextKey => "Next key",
+            Self::AddKey => "Add keyframe",
             Self::Loop => "Toggle loop",
             Self::FramesSeconds => "Frames / seconds",
             Self::ScrubStart => "Scrub to start",
@@ -323,6 +391,7 @@ impl Command {
             Self::ShowTree => "Toggle the node tree",
             Self::SearchDetails => "Search the node details",
             Self::KeyFilter => "Keyed rows only",
+            Self::PinParameter => "Pin / unpin the selected parameter",
             Self::RandomSeeds => "Randomize seeds",
             Self::CreateNote => "Create note",
             Self::OpenCommands => "Command palette",
@@ -330,6 +399,7 @@ impl Command {
             Self::OpenProjects => "Project palette",
             Self::NewProject => "New project",
             Self::OpenProject => "Open project",
+            Self::OpenRecent => "Open recent",
             Self::SaveProject => "Save project",
             Self::SaveProjectAs => "Save project as",
             Self::ExportProject => "Export project",
@@ -338,7 +408,9 @@ impl Command {
             Self::RedoAlt => "Redo (second key)",
             Self::Delete => "Delete",
             Self::DeleteBack => "Delete (Backspace)",
+            Self::HotkeyHelp => "Hotkey help",
             Self::Quit => "Quit",
+            Self::Profiler => "Performance profiler",
         }
     }
 
@@ -351,6 +423,7 @@ impl Command {
             Self::NextFrame => "step the simulation one frame",
             Self::PrevKey => "jump to the previous keyframe",
             Self::NextKey => "jump to the next keyframe",
+            Self::AddKey => "key the selected parameter on the current frame",
             Self::Loop => "loop the playback range",
             Self::FramesSeconds => "switch the timeline between frames and seconds",
             Self::ScrubStart => "jump the playhead to the first frame",
@@ -395,20 +468,24 @@ impl Command {
             Self::ShowTree => "show or hide the node tree",
             Self::SearchDetails => "put the cursor in the node details search",
             Self::KeyFilter => "show only the keyed rows in the node details",
+            Self::PinParameter => "pin or unpin the selected Node Details row",
             Self::RandomSeeds => "randomize the seeds of every node",
             Self::CreateNote => "add a note to the node graph",
             Self::OpenCommands => "search and run any command",
             Self::OpenParameters => "search a parameter on any node",
             Self::OpenProjects => "search and open a preset",
             Self::NewProject => "start a new project",
-            Self::OpenProject => "open a .ember project file",
+            Self::OpenProject => "open a .ember project or .json scene",
+            Self::OpenRecent => "open the Project manager with recent files",
             Self::SaveProject => "save the project, with every setting in it",
             Self::SaveProjectAs => "save the project to another file",
             Self::ExportProject => "open the export window for this project",
             Self::Undo => "undo the last graph change",
             Self::Redo | Self::RedoAlt => "redo the last graph change",
             Self::Delete | Self::DeleteBack => "delete the selected nodes",
+            Self::HotkeyHelp => "show this hotkey list",
             Self::Quit => "close OpenEmber",
+            Self::Profiler => "toggle the Performance panel and start or stop a capture",
         }
     }
 
@@ -420,6 +497,7 @@ impl Command {
             | Self::NextFrame
             | Self::PrevKey
             | Self::NextKey
+            | Self::AddKey
             | Self::Loop
             | Self::FramesSeconds
             | Self::ScrubStart
@@ -464,11 +542,13 @@ impl Command {
             | Self::ShowTree
             | Self::SearchDetails
             | Self::KeyFilter
+            | Self::PinParameter
             | Self::RandomSeeds
             | Self::CreateNote => Section::Graph,
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
             Self::NewProject
             | Self::OpenProject
+            | Self::OpenRecent
             | Self::SaveProject
             | Self::SaveProjectAs
             | Self::ExportProject => Section::Project,
@@ -477,7 +557,9 @@ impl Command {
             | Self::RedoAlt
             | Self::Delete
             | Self::DeleteBack
-            | Self::Quit => Section::Edit,
+            | Self::HotkeyHelp
+            | Self::Quit
+            | Self::Profiler => Section::Edit,
         }
     }
 
@@ -508,6 +590,7 @@ impl Command {
             Self::NextFrame => plain(Key::Z),
             Self::PrevKey => plain(Key::ArrowLeft),
             Self::NextKey => plain(Key::ArrowRight),
+            Self::AddKey => plain(Key::K),
             Self::Loop => plain(Key::L),
             Self::FramesSeconds => shift(Key::F),
             Self::ScrubStart => plain(Key::Home),
@@ -567,6 +650,9 @@ impl Command {
                 alt: false,
             },
             Self::KeyFilter => ctrl(Key::K),
+            // Ctrl+Shift+K is free in v0.39.0 and earlier; it pins or unpins
+            // the last Node Details row clicked.
+            Self::PinParameter => ctrl_shift(Key::K),
             // EmberGen saves a project with Ctrl+S, so the random seeds moved
             // to Ctrl+Shift+R, next to Redo.
             Self::RandomSeeds => Binding {
@@ -589,6 +675,7 @@ impl Command {
             // the EmberGen docs, so it takes Ctrl+E.
             Self::NewProject => ctrl(Key::N),
             Self::OpenProject => ctrl(Key::O),
+            Self::OpenRecent => ctrl_shift(Key::O),
             Self::SaveProject => ctrl(Key::S),
             Self::SaveProjectAs => ctrl_shift(Key::S),
             Self::ExportProject => ctrl(Key::E),
@@ -602,7 +689,11 @@ impl Command {
             },
             Self::Delete => plain(Key::Delete),
             Self::DeleteBack => plain(Key::Backspace),
+            Self::HotkeyHelp => ctrl(Key::Slash),
             Self::Quit => ctrl(Key::Q),
+            // J is free in v0.38.0 and earlier; it opens the Performance
+            // panel and starts a capture, and the same key closes both.
+            Self::Profiler => plain(Key::J),
         }
     }
 }
@@ -945,6 +1036,113 @@ pub fn tip(keys: &KeyMap, command: Command, action: &str) -> String {
 /// Red used for a conflicting row and its summary line.
 const CONFLICT_RED: egui::Color32 = egui::Color32::from_rgb(240, 82, 82);
 
+/// The short list the Ctrl+/ help dialog shows, in reading order. The keys and
+/// the action names come from the same command table as the whole app.
+pub const QUICK_HELP: &[Command] = &[
+    Command::NewProject,
+    Command::OpenProject,
+    Command::OpenRecent,
+    Command::SaveProject,
+    Command::SaveProjectAs,
+    Command::Undo,
+    Command::Redo,
+    Command::RedoAlt,
+    Command::OpenProjects,
+    Command::HotkeyHelp,
+];
+
+/// What the small hotkey help dialog keeps between frames.
+#[derive(Default)]
+pub struct HelpUi {
+    /// True while the dialog is shown.
+    pub open: bool,
+}
+
+/// Draws the small Ctrl+/ hotkey help dialog. Every row is an Octicon and two
+/// text labels: the action and its key. No typed glyphs are used.
+pub fn help_window(ctx: &egui::Context, state: &mut HelpUi, keys: &KeyMap) {
+    if !state.open {
+        return;
+    }
+    let mut open = state.open;
+    let mut close = false;
+    let frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
+        .fill(openember_ui::theme::surface())
+        .stroke(egui::Stroke::new(1.0, openember_ui::theme::line()));
+    egui::Window::new("Hotkeys")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .frame(frame)
+        .fixed_size([420.0, 0.0])
+        .default_pos([510.0, 240.0])
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                openember_ui::icons::icon(ui, "key", 16.0, openember_ui::theme::accent());
+                ui.label(
+                    egui::RichText::new("EmberGen hotkeys")
+                        .size(openember_ui::theme::FONT_LABEL)
+                        .color(openember_ui::theme::text())
+                        .strong(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if openember_ui::icons::icon_button(
+                        ui,
+                        "x",
+                        12.0,
+                        openember_ui::theme::muted(),
+                        "Close the hotkey help",
+                    )
+                    .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+            ui.separator();
+            egui::Grid::new("hotkey_help_rows")
+                .num_columns(2)
+                .spacing([18.0, 6.0])
+                .show(ui, |ui| {
+                    for command in QUICK_HELP {
+                        ui.horizontal(|ui| {
+                            openember_ui::icons::icon(
+                                ui,
+                                "chevron-right",
+                                10.0,
+                                openember_ui::theme::muted(),
+                            );
+                            ui.label(
+                                egui::RichText::new(command.label())
+                                    .size(openember_ui::theme::FONT_SMALL)
+                                    .color(openember_ui::theme::text()),
+                            );
+                        });
+                        let binding = keys
+                            .binding(*command)
+                            .map(|binding| binding.label())
+                            .unwrap_or_default();
+                        ui.label(
+                            egui::RichText::new(binding)
+                                .size(openember_ui::theme::FONT_SMALL)
+                                .color(openember_ui::theme::accent())
+                                .strong(),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new("The full list is in Edit > Keybindings.")
+                    .size(openember_ui::theme::FONT_SMALL)
+                    .color(openember_ui::theme::muted()),
+            );
+        });
+    state.open = open && !close;
+}
+
 /// What the Keybindings window keeps between frames.
 #[derive(Default)]
 pub struct ShortcutsUi {
@@ -1105,7 +1303,7 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                                     state.capture = Some(command);
                                 }
                                 if let Some(partners) = conflicted
-                                    .then(|| keys.conflict_partners(command))
+                                    .then_some(keys.conflict_partners(command))
                                     .filter(|partners| !partners.is_empty())
                                 {
                                     let names: Vec<&str> =
@@ -1181,7 +1379,7 @@ impl crate::app::State {
             return;
         }
         // A delete that waits for an answer takes the keys, not the canvas.
-        if self.project_manager.confirming() {
+        if self.project_manager.confirming() || self.project_manager.renaming() {
             return;
         }
         let commands = self.keys.pressed(&self.egui_ctx);
@@ -1198,6 +1396,16 @@ impl crate::app::State {
 
     pub(crate) fn run_shortcut(&mut self, command: Command) {
         match command {
+            Command::Profiler => {
+                self.profiler_panel_open = !self.profiler_panel_open;
+                if self.profiler_panel_open {
+                    self.profiler.start_capture();
+                    self.profiler_note = "Capture started".to_string();
+                } else {
+                    self.profiler.stop_capture();
+                    self.profiler_note = "Capture stopped".to_string();
+                }
+            }
             Command::PlayPause => {
                 self.ui.playing = !self.ui.playing;
                 if self.ui.playing {
@@ -1213,6 +1421,7 @@ impl crate::app::State {
             }
             Command::PrevKey => self.jump_key(false),
             Command::NextKey => self.jump_key(true),
+            Command::AddKey => self.add_key_at_playhead(),
             Command::Loop => self.document.timeline.looping = !self.document.timeline.looping,
             Command::FramesSeconds => {
                 self.timeline_ui.show_seconds = !self.timeline_ui.show_seconds;
@@ -1237,6 +1446,10 @@ impl crate::app::State {
                 };
                 self.canvas.edited |= changed;
                 self.graph_dirty |= changed;
+                if changed {
+                    self.apply_keys();
+                    self.mark_interacting();
+                }
             }
             Command::Redo | Command::RedoAlt => {
                 let changed = self.canvas.redo(&mut self.document);
@@ -1247,6 +1460,10 @@ impl crate::app::State {
                 };
                 self.canvas.edited |= changed;
                 self.graph_dirty |= changed;
+                if changed {
+                    self.apply_keys();
+                    self.mark_interacting();
+                }
             }
             Command::Delete | Command::DeleteBack => {
                 if self.mode == crate::app::ViewMode::Graph {
@@ -1320,7 +1537,26 @@ impl crate::app::State {
             }
             Command::SearchDetails => self.details_search_focus = true,
             Command::KeyFilter => {
-                self.details_keys_only = !self.details_keys_only;
+                self.details_key_filter =
+                    if self.details_key_filter == openember_ui::details::KeyFilter::All {
+                        openember_ui::details::KeyFilter::Animated
+                    } else {
+                        openember_ui::details::KeyFilter::All
+                    };
+            }
+            Command::PinParameter => {
+                if let Some(label) = self.selected_row.clone() {
+                    let current = crate::node_details::state(&self.row_overrides, &label);
+                    let next = if current == crate::node_details::Override::Pinned {
+                        crate::node_details::Override::None
+                    } else {
+                        crate::node_details::Override::Pinned
+                    };
+                    crate::node_details::set_state(&mut self.row_overrides, &label, next);
+                    self.menu.message = Some(format!("{}: {}", label, next.label()));
+                } else {
+                    self.menu.message = Some("click a Node Details row first".to_string());
+                }
             }
             Command::RandomSeeds => {
                 let values = crate::graph_toolbar::random_values();
@@ -1348,6 +1584,13 @@ impl crate::app::State {
             Command::OpenCommands => self.palette.open(crate::palette::Kind::Command),
             Command::OpenParameters => self.palette.open(crate::palette::Kind::Parameter),
             Command::OpenProjects => self.palette.open(crate::palette::Kind::Project),
+            Command::OpenRecent => {
+                self.project_manager.open = true;
+                self.menu.message = Some("project manager".into());
+            }
+            Command::HotkeyHelp => {
+                self.hotkeys.open = !self.hotkeys.open;
+            }
             Command::NewProject => match self.new_project() {
                 Ok(line) => self.menu.message = Some(line),
                 Err(error) => self.menu.message = Some(error),
@@ -1506,7 +1749,7 @@ impl crate::app::State {
 
     /// Moves to the key before or after the playhead, or one frame when the
     /// timeline has no key on that side.
-    fn jump_key(&mut self, forward: bool) {
+    pub(crate) fn jump_key(&mut self, forward: bool) {
         let mut frames: Vec<u32> = self
             .document
             .timeline
@@ -1769,6 +2012,8 @@ mod tests {
             (Command::ZoomIn, "+"),
             (Command::ZoomOut, "-"),
             (Command::Roll, "9"),
+            (Command::OpenRecent, "Ctrl+Shift+O"),
+            (Command::HotkeyHelp, "Ctrl+/"),
             (Command::Undo, "Ctrl+Z"),
             (Command::Redo, "Ctrl+Y"),
             (Command::RedoAlt, "Ctrl+Shift+Z"),
@@ -1801,5 +2046,74 @@ mod tests {
             tip(&keys, Command::PlayPause, "play the timeline"),
             "play the timeline  (Space)"
         );
+    }
+
+    fn press(key: Key, ctrl: bool, shift: bool) -> Vec<Command> {
+        let ctx = egui::Context::default();
+        let modifiers = egui::Modifiers {
+            ctrl,
+            shift,
+            alt: false,
+            mac_cmd: false,
+            command: false,
+        };
+        let input = egui::RawInput {
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut full = ctx.run_ui(input, |_ui| {});
+        full.textures_delta.clear();
+        KeyMap::default().pressed(&ctx)
+    }
+
+    #[test]
+    fn the_embergen_hotkeys_dispatch_to_their_commands() {
+        for (key, ctrl, shift, expected) in [
+            (Key::S, true, false, Command::SaveProject),
+            (Key::S, true, true, Command::SaveProjectAs),
+            (Key::O, true, false, Command::OpenProject),
+            (Key::O, true, true, Command::OpenRecent),
+            (Key::N, true, false, Command::NewProject),
+            (Key::Z, true, false, Command::Undo),
+            (Key::Y, true, false, Command::Redo),
+            (Key::Z, true, true, Command::RedoAlt),
+            (Key::Slash, true, false, Command::HotkeyHelp),
+        ] {
+            let commands = press(key, ctrl, shift);
+            assert!(
+                commands.contains(&expected),
+                "{expected:?} was not dispatched by its key: {commands:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_quick_help_dialog_lists_the_project_and_edit_hotkeys() {
+        for command in [
+            Command::SaveProject,
+            Command::SaveProjectAs,
+            Command::OpenProject,
+            Command::OpenRecent,
+            Command::NewProject,
+            Command::Undo,
+            Command::Redo,
+            Command::RedoAlt,
+            Command::HotkeyHelp,
+        ] {
+            assert!(
+                QUICK_HELP.contains(&command),
+                "{} is missing from the help dialog",
+                command.label()
+            );
+        }
     }
 }

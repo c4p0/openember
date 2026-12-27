@@ -6,8 +6,8 @@
 //! result.
 
 use openember_render::{
-    LookSettings, blackbody_color, blackbody_ramp, emission_at, emission_stops, fire_ramp,
-    kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody,
+    LookSettings, blackbody_color, blackbody_ramp, emission_at, emission_at_value, emission_stops,
+    fire_ramp, kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody,
 };
 
 fn transmissions() -> Vec<f32> {
@@ -382,6 +382,11 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 /// 0.48/2.4/0.70/0.70 so wisps read at full size, moving the full-block hash
 /// from `0x47f39f3bb92fda42` to `0x48a7b2e9b41e16c4`; the prefix hash stays
 /// `0xc7b59c44563a0490`.
+///
+/// v0.37.0 appends the 68-float render quality block after the frozen
+/// 420-float frame, so the 372-float golden hash stays
+/// `0x48a7b2e9b41e16c4` and the full 488-float block moves to
+/// `0xef27bc9c0005b1fe`.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
@@ -395,10 +400,19 @@ fn the_default_look_pack_matches_0_13_0() {
         }
         hash
     };
-    let hash = hash_pack(&pack);
+    // 0.32.0 appends the 48-float split Volume Processing block and 0.37.0
+    // appends the 68-float render quality block after the frozen 372-float
+    // frame. The old golden hash still covers those 372 floats exactly; the
+    // full 488-float block has its own hash below.
+    let hash = hash_pack(&pack[..372]);
     assert_eq!(
         hash, 0x48a7b2e9b41e16c4,
-        "the default look pack moved away from the v0.22.0 phase 4 frame (hash {hash:#018x})"
+        "the 372-float golden frame moved away from v0.22.0 phase 4 (hash {hash:#018x})"
+    );
+    let full = hash_pack(&pack);
+    assert_eq!(
+        full, 0xef27bc9c0005b1fe,
+        "the full 488-float block moved (hash {full:#018x})"
     );
     assert_eq!(
         hash_pack(&pack[..292]),
@@ -485,9 +499,10 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
         "cool studio top"
     );
     assert!(look.background_top.iter().sum::<f32>() < 0.6, "dark studio");
-    // The stage and rig rows reach the end of the packed look block.
+    // The stage and rig rows still sit in the frozen 372-float frame; 0.32.0
+    // appends 48 floats and 0.37.0 appends 68 floats after it.
     let pack = look.pack();
-    assert_eq!(pack.len(), 372);
+    assert_eq!(pack.len(), 488);
     assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
     assert_eq!(&pack[356..360], &[0.12, 0.135, 0.16, 0.75]);
     assert_eq!(pack[363], 1.0, "rim on");
@@ -525,4 +540,114 @@ fn the_new_rows_do_not_touch_the_old_block() {
     changed.render_flames = 0;
     changed.render_smoke = 0;
     assert_eq!(&look.pack()[..188], &changed.pack()[..188]);
+}
+
+// ---- v0.46.0 render settings and AOV tests ----
+
+fn fnv_pack(values: &[f32]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for value in values {
+        for byte in value.to_bits().to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+#[test]
+fn v046_controls_have_defaults_and_reach_their_own_pack_lanes() {
+    let look = LookSettings::fire();
+    assert_eq!(look.self_shadow_distance, 0.65);
+    assert_eq!(look.emission_temperature_count, 0);
+    assert_eq!(look.emission_density_count, 0);
+    let base = look.pack_v046();
+    assert_eq!(&base[..488], &look.pack(), "the frozen frame stays first");
+    assert!((base[488] - 0.65).abs() < 1.0e-6);
+    assert_eq!(base.len(), openember_render::LOOK_FLOATS_V046);
+
+    let mut far = look;
+    far.self_shadow_distance = 9.0;
+    assert_eq!(far.pack_v046()[488], 4.0, "the reach clamps to 4");
+    far.self_shadow_distance = 0.0;
+    assert_eq!(far.pack_v046()[488], 0.05, "the reach clamps to 0.05");
+
+    let mut ramp = look;
+    let stops = [[1.0, 0.5, 0.25, 0.0, 0.5], [0.25, 0.5, 1.0, 1.0, 2.0]];
+    ramp.emission_temperature_ramp[..2].copy_from_slice(&stops);
+    ramp.emission_temperature_count = 2;
+    let packed = ramp.pack_v046();
+    assert_eq!(packed[489], 2.0);
+    assert_eq!(&packed[492..496], &[1.0, 0.5, 0.25, 0.5]);
+    assert_eq!(packed[496], 0.0);
+    assert_eq!(&packed[500..504], &[0.25, 0.5, 1.0, 2.0]);
+    assert_eq!(packed[504], 1.0);
+    // The frozen block does not move for a v0.46.0 row.
+    assert_eq!(packed[..488], base[..488]);
+}
+
+#[test]
+fn v046_variable_emission_ramps_interpolate_colour_and_value() {
+    let stops = [[1.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0, 2.0]];
+    assert_eq!(emission_at_value(&stops, 0.0), [0.0, 0.0, 0.0]);
+    assert_eq!(emission_at_value(&stops, 1.0), [0.0, 0.0, 2.0]);
+    let middle = emission_at_value(&stops, 0.5);
+    assert!(
+        middle[0] > 0.0 && middle[2] > 0.0,
+        "mid stop blends: {middle:?}"
+    );
+    assert!(emission_at_value(&[], 0.5) == [0.0; 3]);
+
+    let mut look = LookSettings::fire();
+    look.emission_ramp_on = 1;
+    look.emission_temperature_ramp[..2].copy_from_slice(&stops);
+    look.emission_temperature_count = 2;
+    let hot = look.emission_colour(4.0, 0.5);
+    assert_eq!(hot, [0.0, 0.0, 2.0], "the variable ramp drives emission");
+    // A density ramp multiplies the colour by its own value.
+    look.emission_density_ramp[..2]
+        .copy_from_slice(&[[1.0, 1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0, 0.5]]);
+    look.emission_density_count = 2;
+    let dense = look.emission_colour(4.0, 0.0);
+    assert!(
+        (dense[2] - 2.0).abs() < 1.0e-5,
+        "density value 1 keeps 2.0: {dense:?}"
+    );
+    let thin = look.emission_colour(4.0, 1.0);
+    assert!(
+        (thin[2] - 1.0).abs() < 1.0e-5,
+        "density value 0.5 halves it: {thin:?}"
+    );
+}
+
+#[test]
+fn v046_golden_hashes_hold_for_three_settings_combinations() {
+    let default = LookSettings::fire().pack_v046();
+    let mut shadows = LookSettings::fire();
+    shadows.shadows_on = 0;
+    shadows.self_shadow = 0;
+    shadows.shadow_softness = 0.75;
+    shadows.self_shadow_distance = 1.25;
+    let shadow_pack = shadows.pack_v046();
+    let mut grade = LookSettings::fire();
+    grade.tonemap = 3;
+    grade.exposure = 2.5;
+    grade.gamma = 1.8;
+    grade.emission_ramp_on = 1;
+    grade.emission_temperature_ramp[..2]
+        .copy_from_slice(&[[1.0, 0.2, 0.05, 0.0, 0.25], [0.9, 0.95, 1.0, 1.0, 1.5]]);
+    grade.emission_temperature_count = 2;
+    grade.emission_density_ramp[..2]
+        .copy_from_slice(&[[1.0, 1.0, 1.0, 0.0, 0.5], [1.0, 1.0, 1.0, 1.0, 1.0]]);
+    grade.emission_density_count = 2;
+    let grade_pack = grade.pack_v046();
+    let d = fnv_pack(&default);
+    let s = fnv_pack(&shadow_pack);
+    let g = fnv_pack(&grade_pack);
+    assert_eq!(d, 0xb61cda7a6184dd01, "default v0.46.0 pack");
+    assert_eq!(s, 0x66bca2d54b5d86be, "shadows off, soft and far pack");
+    assert_eq!(
+        g, 0xa6863c7340fa6bb7,
+        "reinhard, exposure and emission ramps pack"
+    );
 }

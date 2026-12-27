@@ -20,9 +20,11 @@ pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub mod sprites;
 pub use look::{
-    LOOK_FLOATS, LookLight, LookSettings, MAX_LIGHTS, RAMP_POINTS, blackbody_color, blackbody_ramp,
-    bloom_weight, direction_from_angles, ember_ramp, emission_at, emission_stops, fire_ramp,
-    kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody, sky_colour, smoke_ramp,
+    EMISSION_RAMP_MAX, LOOK_FLOATS, LOOK_FLOATS_V046, LookLight, LookSettings, LookVolumeLight,
+    MAX_LIGHTS, MAX_VOLUME_LIGHTS, RAMP_POINTS, VolumeLook, blackbody_color, blackbody_ramp,
+    bloom_weight, density_stops, direction_from_angles, ember_ramp, emission_at, emission_at_value,
+    emission_stops, fire_ramp, kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody,
+    sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;
@@ -254,6 +256,8 @@ pub struct VolumeRenderer {
     samples: u32,
     time: f32,
     look: LookSettings,
+    /// CPU submit time of each render pass group in the last render.
+    pass_ms: openember_core::PassTimes,
 }
 
 impl VolumeRenderer {
@@ -483,6 +487,7 @@ impl VolumeRenderer {
                     count: None,
                 },
                 uniform_entry(3),
+                texture_entry(4, wgpu::TextureViewDimension::D2, true),
             ],
         });
         let shadow_pipeline = make_pipeline_with(
@@ -593,7 +598,7 @@ impl VolumeRenderer {
         });
         let look_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("look params"),
-            size: (look::LOOK_FLOATS * 4) as u64,
+            size: (look::LOOK_FLOATS_V046 * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -874,6 +879,7 @@ impl VolumeRenderer {
             samples: 0,
             time: 0.0,
             look: LookSettings::legacy(),
+            pass_ms: openember_core::PassTimes::default(),
         })
     }
 
@@ -1297,9 +1303,13 @@ impl VolumeRenderer {
                 });
             }
         }
+        // Switching back from a live GPU volume must rebuild the internal
+        // textures: the GPU path binds the solver textures without replacing
+        // them, so a same-size grid would otherwise keep the 1x1 initial pair.
+        let was_external = self.external_volume.is_some();
         self.external_volume = None;
         self.volume_bind_group_dirty = true;
-        if grid.size != self.grid.size {
+        if grid.size != self.grid.size || was_external {
             self.density = field_texture(device, "density", grid.size);
             self.temperature = field_texture(device, "temperature", grid.size);
             self.volume_bind_group = make_volume_bind_group(
@@ -1397,6 +1407,7 @@ impl VolumeRenderer {
         reset: bool,
         paused: bool,
     ) -> u32 {
+        self.pass_ms.reset();
         if size[0] == 0 || size[1] == 0 {
             return self.samples;
         }
@@ -1442,7 +1453,11 @@ impl VolumeRenderer {
             settings.exposure,
             settings.white_point.max(0.1),
             bloom_strength.max(0.0),
-            f32::from(u8::from(look.enabled && look.tonemap == 1)),
+            if look.enabled {
+                look.tonemap as f32
+            } else {
+                0.0
+            },
             look.gamma.max(0.1),
             look.dof_focus.max(0.0),
             if look.enabled && !data_pass {
@@ -1504,7 +1519,49 @@ impl VolumeRenderer {
         let Some(hdr) = self.hdr.as_ref() else {
             return self.samples;
         };
+        let started = openember_core::now();
 
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("particle depth"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.particle_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 10000.0,
+                            g: 10000.0,
+                            b: 10000.0,
+                            a: 0.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+            }
+            if self.sprite_count > 0 {
+                pass.set_pipeline(&self.particle_pipeline);
+                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
+                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
+                pass.draw(0..4, 0..self.sprite_count);
+            }
+        }
+        self.pass_ms.add(
+            openember_core::ProfilePass::Particles,
+            openember_core::elapsed_ms(started),
+        );
+
+        // The light pass reads this frame's particle depth, so a shadow-casting
+        // puff darkens the ground and the smoke behind it.
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ground shadow"),
@@ -1559,41 +1616,12 @@ impl VolumeRenderer {
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::SelfShadow,
+            openember_core::elapsed_ms(started),
+        );
 
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("particle depth"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.particle_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 10000.0,
-                            g: 10000.0,
-                            b: 10000.0,
-                            a: 0.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if let Some(viewport) = viewport {
-                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
-            }
-            if self.sprite_count > 0 {
-                pass.set_pipeline(&self.particle_pipeline);
-                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
-                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
-                pass.draw(0..4, 0..self.sprite_count);
-            }
-        }
-
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volume raymarch"),
@@ -1618,9 +1646,14 @@ impl VolumeRenderer {
             pass.set_bind_group(0, &self.volume_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::VolumeRaymarch,
+            openember_core::elapsed_ms(started),
+        );
 
         // The particle sprites, added over the volume so smoke in front of a
         // sprite dims it and bloom catches the bright ones.
+        let started = openember_core::now();
         if self.sprite_count > 0 {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("particle sprites"),
@@ -1654,7 +1687,12 @@ impl VolumeRenderer {
                 }
             }
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::Particles,
+            openember_core::elapsed_ms(started),
+        );
 
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("accumulate"),
@@ -1806,6 +1844,10 @@ impl VolumeRenderer {
             },
         );
 
+        self.pass_ms.add(
+            openember_core::ProfilePass::VolumeRaymarch,
+            openember_core::elapsed_ms(started),
+        );
         self.samples = (self.samples + 1).min(SAMPLE_BUDGET);
         self.samples
     }
@@ -1813,6 +1855,14 @@ impl VolumeRenderer {
     /// Samples in the current history.
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// CPU submit times of the last render, indexed by
+    /// `openember_core::ProfilePass::index`: self-shadow, particles and the
+    /// volume raymarch chain. These are command-encoding times, not GPU
+    /// kernel durations.
+    pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
+        self.pass_ms.ms
     }
 
     /// The linear radiance of the last `render`, as RGBA `f32` rows from the
@@ -1967,28 +2017,6 @@ impl VolumeRenderer {
             dimension: Some(wgpu::TextureViewDimension::D3),
             ..Default::default()
         });
-        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow bind group"),
-            layout: &self.shadow_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&density_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.look_buffer.as_entire_binding(),
-                },
-            ],
-        });
         let blur_h_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow blur x"),
             layout: &self.blur_layout,
@@ -2061,6 +2089,34 @@ impl VolumeRenderer {
         });
         self.particle_view = particle_texture.create_view(&wgpu::TextureViewDescriptor::default());
         self._particle_texture = particle_texture;
+        // The shadow pass must sample the particle depth texture made just
+        // above, not the dummy view from start-up.
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow bind group"),
+            layout: &self.shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&density_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.look_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.particle_view),
+                },
+            ],
+        });
         // A blend that is on replaces the smoke for this frame, and for the
         // shadow pass too, so both read the blended volume.
         if let Some((density, temperature, age)) = self.blended.clone() {
@@ -2288,8 +2344,13 @@ impl VolumeRenderer {
         let sprites = SpriteUniform {
             view_projection: (projection * view).to_cols_array_2d(),
             eye: [eye.x, eye.y, eye.z, cell],
-            // The volume's ramp scale, so a sprite reads the same ramp the smoke does.
-            ramp: [self.look.ramp_scale.max(1.0e-4), 0.0, 0.0, 0.0],
+            // The volume's ramp scale, then the key light direction for lit sprites.
+            ramp: [
+                self.look.ramp_scale.max(1.0e-4),
+                self.look.key_direction[0],
+                self.look.key_direction[1],
+                self.look.key_direction[2],
+            ],
             shape: [
                 0.0,
                 0.0,
@@ -2300,7 +2361,11 @@ impl VolumeRenderer {
             bounds_max: [bounds_max.x, bounds_max.y, bounds_max.z, 0.0],
         };
         queue.write_buffer(&self.sprite_params, 0, bytemuck::bytes_of(&sprites));
-        queue.write_buffer(&self.look_buffer, 0, bytemuck::bytes_of(&self.look.pack()));
+        queue.write_buffer(
+            &self.look_buffer,
+            0,
+            bytemuck::bytes_of(&self.look.pack_v046()),
+        );
     }
 }
 

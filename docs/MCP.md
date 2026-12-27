@@ -1,0 +1,277 @@
+# MCP server and tools
+
+OpenEmber ships an MCP server (`openember-mcp`) that exposes every command in
+`openember_core::COMMANDS` as one MCP tool. The CLI and the MCP server parse
+and run the same command table and the same `openember-cli` action code, so
+arguments, defaults, `--json` output and error codes match. Tools are listed
+by `tools/list`; each call returns the command's JSON result in
+`structuredContent` and a pretty-printed text copy in `content[0].text`.
+
+Run the server from a checkout or an unpacked release:
+
+```sh
+openember-mcp --root /path/to/project-root
+```
+
+The working root bounds project and scene paths that a tool may read or
+write; paths outside it are rejected with a clear error. Tool arguments map
+directly to CLI positional arguments and flags: a boolean flag is a JSON
+boolean, a repeatable flag is an array or a single value, and `--json` is
+always added by the server (do not pass it as an argument).
+
+## Simulation domains: `domains list` and `domains set`
+
+Version 0.44.0 adds two commands and therefore two MCP tools for the ordered
+simulation domains of the Simulation node. Both work on an `.ember` project
+and on a bare `.oeg` document. `domains list` also answers for a legacy scene
+by reading the preset's graph.
+
+### `domains list`
+
+| Argument | Type | Meaning |
+| --- | --- | --- |
+| `project` | string, required | `.ember` project or `.oeg` document to read. |
+
+Flags: none beyond the server's implicit `--json`.
+
+Result fields:
+
+- `project`: the path that was read.
+- `count`: number of domains.
+- `domains`: array in list order. Each entry has `index`, `name`,
+  `resolution`, `voxel_size`, `bounds_min`, `bounds_max`, `step_scale`,
+  `substeps`, `projection` (`fast`, `balanced`, `quality`), `enabled`,
+  `blend` (`replace`, `add`, `max`, `over`), `seed`, `pressure_iterations`,
+  `projection_relax`, `advection` (`semi-lagrangian` or `mac-cormack`),
+  `subgrid_strength`, `subgrid_scale` and `subgrid_octaves`.
+
+Example MCP call:
+
+```json
+{
+  "name": "domains list",
+  "arguments": { "project": "scene.ember" }
+}
+```
+
+Example result `structuredContent`:
+
+```json
+{
+  "version": 1,
+  "command": "domains list",
+  "ok": true,
+  "project": "scene.ember",
+  "count": 2,
+  "domains": [
+    {
+      "index": 0,
+      "name": "Core",
+      "resolution": 24,
+      "voxel_size": 0.09,
+      "bounds_min": [0.16, 0.04, 0.16],
+      "bounds_max": [0.84, 0.96, 0.84],
+      "step_scale": 1.0,
+      "substeps": 2,
+      "projection": "balanced",
+      "enabled": true,
+      "blend": "replace",
+      "seed": 0,
+      "pressure_iterations": 20,
+      "projection_relax": 1.0,
+      "advection": "semi-lagrangian",
+      "subgrid_strength": 0.0,
+      "subgrid_scale": 4.0,
+      "subgrid_octaves": 1
+    },
+    {
+      "index": 1,
+      "name": "Embers",
+      "resolution": 16,
+      "voxel_size": 0.135,
+      "bounds_min": [0.28, 0.1, 0.28],
+      "bounds_max": [0.72, 0.86, 0.72],
+      "step_scale": 1.2,
+      "substeps": 2,
+      "projection": "fast",
+      "enabled": true,
+      "blend": "add",
+      "seed": 29,
+      "pressure_iterations": 6,
+      "projection_relax": 1.0,
+      "advection": "semi-lagrangian",
+      "subgrid_strength": 0.0,
+      "subgrid_scale": 4.0,
+      "subgrid_octaves": 1
+    }
+  ]
+}
+```
+
+### `domains set`
+
+| Argument | Type | Meaning |
+| --- | --- | --- |
+| `project` | string, required | `.ember` project or `.oeg` document to edit. |
+| `assignments` | array of strings, optional | Zero or more edits (below). |
+
+Flags:
+
+| Flag | Type | Meaning |
+| --- | --- | --- |
+| `out` | string | Save the edited file here instead of in place. |
+| `add` | string | Add a new domain with this name. Call again, or use `add=Name` assignments, for more. |
+| `remove` | integer | Remove the domain at this index; the last domain is refused. |
+| `duplicate` | integer | Duplicate the domain at this index after itself. |
+| `move` | string | Move a domain with `from:to`, for example `1:0`. |
+| `order` | string | Reorder the whole list to comma-separated indices, for example `1,0`. |
+
+Assignments are strings in one of these forms:
+
+- `0.field=value` (also `domain.0.field=value`, `domains[0].field=value`,
+  `domains.0.field=value`, or a bare `field=value` for domain 0) sets a field
+  of one domain.
+- `add=Name`, `remove=index`, `duplicate=index`, `move=from:to`,
+  `order=i,j,k` perform the same list controls as the flags.
+
+Settable fields:
+
+| Field | Value |
+| --- | --- |
+| `name` | Non-empty text. |
+| `resolution` | Whole number 8-256; recomputes `voxel_size` as 2.16 / resolution. |
+| `voxel_size` | Positive metres per cell (alias `voxel`). |
+| `bounds_min` | Three comma-separated numbers (aliases `min`). |
+| `bounds_max` | Three comma-separated numbers (aliases `max`). |
+| `step_scale` | Number 0.05-8 (alias `step`). |
+| `substeps` | Whole number 1-16. |
+| `projection` | `fast`, `balanced` or `quality` (aliases `draft`, `normal`, `accurate`, `high`; field alias `quality`). Writes the preset's starting pressure pair. |
+| `enabled` | `true`/`false` (`1`/`0`, `on`/`off`, `yes`/`no`; field alias `enable`). |
+| `blend` | `replace`, `add`, `max` or `over` (field alias `blend_mode`). |
+| `seed` | Whole number; 0 inherits the node's turbulence seed. |
+| `pressure_iterations` | Whole number, clamped 1-128. Kept when edited; reads as Custom when it leaves the preset pair. |
+| `projection_relax` | Number 0.1-1.0. |
+| `advection` | `semi-lagrangian` or `mac-cormack` (aliases `semi`, `mac`). |
+| `subgrid_strength` | Number 0-2. Zero skips the sub-grid pass. |
+| `subgrid_scale` | Number 0.1-4, wavelength in cells. |
+| `subgrid_octaves` | Whole number 1-4. |
+
+The result has `project`, `set` (the applied edits, in order), `count` and the
+updated `domains` array in the same shape as `domains list`. Bad field names,
+out-of-range indices and invalid blend/projection names return `ok: false`
+with a usage error and leave the file untouched. `domains set` needs an
+`.ember` project or `.oeg` document; a legacy scene carries no domain list.
+
+Example MCP call:
+
+```json
+{
+  "name": "domains set",
+  "arguments": {
+    "project": "scene.ember",
+    "assignments": [
+      "0.name=Core",
+      "0.resolution=24",
+      "add=Embers",
+      "1.resolution=16",
+      "1.blend=add",
+      "1.bounds_min=0.28,0.10,0.28",
+      "1.bounds_max=0.72,0.86,0.72"
+    ]
+  }
+}
+```
+
+To swap the composite order after that call:
+
+```json
+{
+  "name": "domains set",
+  "arguments": { "project": "scene.ember", "order": "1,0" }
+}
+```
+
+`domains set` writes and reads every per-domain solver control, for example:
+
+```json
+{
+  "name": "domains set",
+  "arguments": {
+    "project": "scene.ember",
+    "assignments": [
+      "0.projection=quality",
+      "0.pressure_iterations=48",
+      "0.projection_relax=0.8",
+      "0.advection=mac-cormack",
+      "0.subgrid_strength=0.6",
+      "0.subgrid_scale=2.5",
+      "0.subgrid_octaves=3",
+      "1.pressure_iterations=999"
+    ]
+  }
+}
+```
+
+The last edit clamps to 128. The other domain keeps its own controls.
+
+## Solver tuning on `run`, `benchmark` and `set` (v0.45.0)
+
+The shared command table also puts the solver tuning flags on the MCP `run`
+and `benchmark` tools, and the tuning keys on `set` and on the parameter
+schema resource:
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `projection` | string | `fast`, `balanced` or `quality` (aliases `draft`, `normal`, `accurate`, `high`). |
+| `pressure_iterations` | integer | Clamped 1-128; later than `projection`, so it makes the tuning Custom. |
+| `projection_relax` | string number | 0.1 to 1.0. |
+| `advection` | string | `semi-lagrangian` or `mac-cormack`. |
+| `mac_cormack`, `no_mac_cormack` | boolean | Aliases of the scheme; not both. |
+| `subgrid_strength` | string number | 0 to 2. |
+| `subgrid_scale` | string number | 0.1 to 4. |
+| `subgrid_octaves` | integer | 1 to 4. |
+
+The result `solver` object reports `projection` (preset key or `null` for
+Custom), `pressure_iterations`, `projection_relax`, `advection`,
+`mac_cormack`, `subgrid_strength`, `subgrid_scale` and `subgrid_octaves`. The
+`set` tool accepts the same keys as `key=value` pairs; the `openember://parameters`
+resource lists them with defaults and current values. Full descriptions are in
+[docs/SOLVERS.md](SOLVERS.md).
+
+## Render settings and AOVs (v0.46.0)
+
+The shared command table exposes the same `render settings` arguments through
+the MCP `render_settings` tool and the CLI:
+
+| MCP input / assignment | Type | Meaning |
+| --- | --- | --- |
+| `render_resolution` | integer | Headless render grid, clamped 16-1024. |
+| `render_samples` | integer | Samples per frame, clamped 1-1024. |
+| `render_quality` | string | `draft`, `balanced` or `high`. |
+| `exposure`, `gamma`, `tonemap` | number / string | Exposure stops, display gamma and `linear`, `aces`, `reinhard` or `filmic`. |
+| `light_azimuth`, `light_elevation` | number | Key light direction in degrees. |
+| `key_direction`, `key_color`, `ambient_color` | x,y,z or r,g,b | Explicit key direction/colour and ambient colour; zeros keep the automatic studio light. |
+| `key_temperature`, `ambient_light` | number | Key kelvin and ambient strength. |
+| `self_shadow_distance`, `shadow_softness` | number | Self-shadow reach 0.05-4 and shadow softness 0-1. |
+| `scatter_albedo`, `scatter_anisotropy`, `multiple_scattering` | r,g,b / numbers | Single-scatter albedo, anisotropy -0.99..0.99 and multiple-scatter fill 0-1. |
+| `emission_temperature_ramp`, `emission_density_ramp` | `r,g,b,pos,value;...` | Variable emission intensity stops, up to 8 each. |
+
+`render` gains `--format exr-layers` and the new `--aov` names `beauty`,
+`emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`,
+`normal`, `shadow` and `scattering` (legacy `fuel`, `pressure` and `six-point`
+remain). With `--format exr-layers` and no `--aov`, the ten core AOVs are
+written as named layers in one EXR. Every field, clamp, migration and AOV
+channel is documented in [docs/RENDER.md](RENDER.md).
+
+## Other domain-facing tools
+
+The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
+
+- `graph tree` lists the Simulation node in section `Sim` with its parameter
+  count, which now includes the numeric fields of every domain.
+- `node` reads or writes named parameters of a node.
+- `open` / `save` read and write `.ember` projects; format version 6 keeps
+  every domain and upgrades older files silently on load.
+
+The app's Domains tab, viewport picker and save/load path use the same
+`SimulationParams::domains` list and the same `DomainRuntime` as these tools.

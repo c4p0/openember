@@ -4,9 +4,11 @@ use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
     AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraLookAtParams,
-    CameraNodeParams, DirectionalLightParams, Graph, GroundParams, MeshImportParams, NodeId,
-    NodeKind, PointLightParams, RemapParams, ShadeParams, SkyboxParams, SpotLightParams,
-    ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend,
+    CameraNodeParams, ChannelStyle, CurveInterp, DirectionalLightParams, Graph, GroundParams,
+    MeshImportParams, ModOperator, ModSource, ModTarget, NodeId, NodeKind, PointLightParams,
+    PostProcessMode, RemapParams, ShadeParams, SkyboxParams, SliceAxis, SpotLightParams,
+    ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend, VolumeBlendParams,
+    VolumeBlurParams, VolumeLightParams, VolumeRemapParams, VolumeTransformParams,
 };
 use openember_ui::theme;
 
@@ -32,6 +34,9 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         NodeKind::Ambient(params) => {
             changed |= ambient(ui, id, params, tab);
+        }
+        NodeKind::VolumeLight(params) => {
+            changed |= volume_light(ui, params);
         }
         NodeKind::Camera(params) => {
             changed |= camera(ui, id, params, tab);
@@ -60,6 +65,18 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         NodeKind::Blend(params) => {
             changed |= blend(ui, params, tab);
         }
+        NodeKind::VolumeBlur(params) => {
+            changed |= volume_blur(ui, params);
+        }
+        NodeKind::VolumeRemap(params) => {
+            changed |= volume_remap(ui, params);
+        }
+        NodeKind::VolumeTransform(params) => {
+            changed |= volume_transform(ui, params, tab);
+        }
+        NodeKind::VolumeBlend(params) => {
+            changed |= volume_blend(ui, params);
+        }
         NodeKind::MeshImport(params) => {
             changed |= mesh_import(ui, id, params, tab);
         }
@@ -86,6 +103,50 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 .size(theme::FONT_SMALL)
                 .color(theme::faint()),
         );
+    }
+    changed
+}
+
+/// The volumetric light: point or directional, with colour, intensity,
+/// falloff or angle, position or direction and shadow density.
+fn volume_light(ui: &mut Ui, params: &mut VolumeLightParams) -> bool {
+    section(ui, "Volumetric Light", "shines through the smoke");
+    let mut changed = false;
+    changed |= ui
+        .horizontal(|ui| {
+            ui.label(RichText::new("Light type").color(theme::muted()));
+            let mut toggled = false;
+            for (label, kind) in [("Point", "point"), ("Directional", "directional")] {
+                let active = if kind == "directional" {
+                    params.directional()
+                } else {
+                    !params.directional()
+                };
+                if ui.selectable_label(active, label).clicked() && !active {
+                    params.kind = kind.to_string();
+                    toggled = true;
+                }
+            }
+            toggled
+        })
+        .inner;
+    changed |= ui.checkbox(&mut params.enabled, "On").changed();
+    changed |= colour_row_named(ui, "Color", &mut params.color);
+    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=50.0);
+    changed |= row(
+        ui,
+        "Shadow density",
+        &mut params.shadow_density,
+        0.01,
+        0.0..=4.0,
+    );
+    if params.directional() {
+        changed |= xyz_rows(ui, "Direction", &mut params.direction, 0.02);
+        changed |= row(ui, "Angle (deg)", &mut params.angle, 0.1, 0.0..=89.0);
+    } else {
+        changed |= row(ui, "Falloff (m)", &mut params.falloff, 0.01, 0.05..=20.0);
+        changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
+        changed |= row(ui, "Angle (deg)", &mut params.angle, 0.1, 0.0..=89.0);
     }
     changed
 }
@@ -267,8 +328,10 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
         }
         1 => {
             section(ui, "Transform", "camera placement");
+            changed |= xyz_rows(ui, "Position", &mut params.position, 0.05);
+            changed |= xyz_rows(ui, "Target", &mut params.target, 0.05);
             ui.label(
-                RichText::new("The viewport camera is placed by the view controls; no separate camera transform rows are wired in this build.")
+                RichText::new("Position is in metres from the box centre. All zeros keeps the viewport framing.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
@@ -297,11 +360,14 @@ fn camera(ui: &mut Ui, _id: NodeId, params: &mut CameraNodeParams, tab: usize) -
         }
         _ => {
             section(ui, "Backplate", "background plate");
-            ui.label(
-                RichText::new("No backplate controls are wired in this build.")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
-            );
+            let mut on = params.backplate;
+            changed |= check_row(ui, "Backplate", &mut on);
+            params.backplate = on;
+            changed |= colour_row_named(ui, "Backplate top", &mut params.backplate_top);
+            changed |= colour_row_named(ui, "Backplate bottom", &mut params.backplate_bottom);
+            let mut gradient = params.backplate_gradient;
+            changed |= check_row(ui, "Gradient", &mut gradient);
+            params.backplate_gradient = gradient;
         }
     }
     ui.label(
@@ -371,17 +437,59 @@ fn ground(ui: &mut Ui, _id: NodeId, params: &mut GroundParams, _tab: usize) -> b
 }
 
 fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool {
-    section(ui, "Volume Shade", "◍ the material of the smoke");
+    section(ui, "Volume Shade", "the material of the smoke");
     let mut changed = false;
     match tab {
         0 => {
-            section(ui, "Lighting", "shadow density");
+            section(ui, "Lighting", "shadow density and the light march");
             changed |= row(
                 ui,
                 "Volumetric shadow intensity",
                 &mut params.shadow_density,
                 0.01,
                 0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Combustion shadow intensity",
+                &mut params.shapes_shadow_intensity,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Shadow density clamp",
+                &mut params.shadow_density_clamp,
+                0.01,
+                0.0..=10.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke shadow density",
+                &mut params.smoke_shadow_density,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke shadow intensity",
+                &mut params.smoke_shadow_intensity,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Depth range min",
+                &mut params.depth_min,
+                0.05,
+                0.0..=100.0,
+            );
+            changed |= row(
+                ui,
+                "Depth range max",
+                &mut params.depth_max,
+                0.05,
+                0.0..=100.0,
             );
         }
         1 => {
@@ -393,17 +501,92 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
                 0.01,
                 0.0..=2.0,
             );
+            changed |= row(
+                ui,
+                "Multiple scattering",
+                &mut params.multiple_scattering,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Flames contribution",
+                &mut params.flames_contribution,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Scattering radius",
+                &mut params.scattering_radius,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Scattering occlusion",
+                &mut params.scattering_occlusion,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Shadow softness",
+                &mut params.shadow_softness,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Cloud powder",
+                &mut params.cloud_powder,
+                0.01,
+                0.0..=4.0,
+            );
         }
         2 => {
             section(ui, "AO (adv)", "ambient occlusion");
-            ui.label(
-                RichText::new("AO rows live on the scene Shading panel's AO (adv) tab.")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
+            changed |= flag_row(ui, "Enabled", &mut params.ao_active);
+            changed |= row(
+                ui,
+                "AO intensity",
+                &mut params.ao_intensity,
+                0.01,
+                0.0..=1.0,
             );
+            changed |= row(ui, "AO radius", &mut params.ao_radius, 0.05, 0.0..=8.0);
+            changed |= row(
+                ui,
+                "AO direct scale",
+                &mut params.ao_direct_scale,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "AO direct max",
+                &mut params.ao_direct_max,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "AO emissive scale",
+                &mut params.ao_emissive_scale,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "AO emissive max",
+                &mut params.ao_emissive_max,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= colour_row_named(ui, "AO tint", &mut params.ao_tint);
         }
         3 => {
-            section(ui, "Emissive Masking", "emission gain");
+            section(ui, "Emissive Masking", "emission gain and ramp");
             changed |= row(
                 ui,
                 "Emissive boost",
@@ -411,43 +594,306 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
                 0.01,
                 0.0..=4.0,
             );
+            let mut ramp_on = params.emission_ramp_on;
+            changed |= check_row(ui, "Emission ramp", &mut ramp_on);
+            params.emission_ramp_on = ramp_on;
+            let mut from_density = params.emission_source == "density";
+            if check_row(ui, "Read ramp from density", &mut from_density) {
+                params.emission_source = if from_density {
+                    "density".into()
+                } else {
+                    "temperature".into()
+                };
+                changed = true;
+            }
+            for (stop, values) in params.emission_ramp.iter_mut().enumerate() {
+                let mut rgb = [values[0], values[1], values[2]];
+                let label = format!("Emission stop {} colour", stop + 1);
+                if colour_row_named(ui, &label, &mut rgb) {
+                    values[0] = rgb[0];
+                    values[1] = rgb[1];
+                    values[2] = rgb[2];
+                    changed = true;
+                }
+                changed |= row(
+                    ui,
+                    &format!("Emission stop {} position", stop + 1),
+                    &mut values[3],
+                    0.01,
+                    0.0..=1.0,
+                );
+            }
         }
         4 => {
-            section(ui, "Flames", "flame material");
-            ui.label(
-                RichText::new("Flame material rows live on the scene Shading panel's Flames tab.")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
+            section(ui, "Flames", "flame material and colour");
+            changed |= flag_row(ui, "Render flames", &mut params.render_flames);
+            changed |= row(
+                ui,
+                "Flames remap min",
+                &mut params.flames_remap_min,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Flames remap max",
+                &mut params.flames_remap_max,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Flames remap ramp",
+                &mut params.flames_remap_ramp,
+                0.05,
+                0.05..=4.0,
+            );
+            changed |= flag_row(ui, "Remap clamp", &mut params.flames_remap_clamp);
+            changed |= row(
+                ui,
+                "Shaping flames",
+                &mut params.shaping_flames,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Shaping density",
+                &mut params.shaping_density,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= flag_row(ui, "Coloring", &mut params.flames_coloring);
+            changed |= colour_row_named(ui, "Flame color", &mut params.flames_colour);
+            changed |= flag_row(ui, "Translucent", &mut params.flames_translucent);
+            changed |= row(
+                ui,
+                "Translucent level",
+                &mut params.flames_translucent_level,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Translucent width",
+                &mut params.flames_translucent_width,
+                0.01,
+                0.0..=2.0,
+            );
+            changed |= row(
+                ui,
+                "Flames min limit",
+                &mut params.flames_min_limit,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Flames density scale",
+                &mut params.flames_density_scale,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Flames opacity",
+                &mut params.flames_opacity,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Flames range min",
+                &mut params.flames_range_min,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Flames range max",
+                &mut params.flames_range_max,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Temperature range min",
+                &mut params.temperature_range_min,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Temperature range max",
+                &mut params.temperature_range_max,
+                0.01,
+                0.0..=1.0,
             );
         }
         5 => {
-            section(ui, "Smoke", "smoke colour");
+            section(ui, "Smoke", "smoke material and colour");
+            changed |= flag_row(ui, "Render smoke", &mut params.render_smoke);
+            changed |= flag_row(ui, "Remap temperature", &mut params.smoke_remap_temperature);
+            changed |= row(
+                ui,
+                "Smoke remap min",
+                &mut params.smoke_remap_min,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke remap max",
+                &mut params.smoke_remap_max,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke remap ramp",
+                &mut params.smoke_remap_ramp,
+                0.05,
+                0.05..=4.0,
+            );
+            changed |= flag_row(ui, "Coloring", &mut params.smoke_coloring);
+            changed |= colour_row_named(ui, "Smoke color", &mut params.smoke_colour);
+            changed |= row(
+                ui,
+                "Smoke min limit",
+                &mut params.smoke_min_limit,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke density clamp",
+                &mut params.smoke_density_clamp,
+                0.01,
+                0.0..=10.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke density scale",
+                &mut params.smoke_density_scale,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke range min",
+                &mut params.smoke_range_min,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Smoke range max",
+                &mut params.smoke_range_max,
+                0.01,
+                0.0..=1.0,
+            );
             changed |= colour_row(ui, id, &mut params.albedo);
         }
         6 => {
-            section(ui, "Fuel", "fuel material");
-            ui.label(
-                RichText::new("Fuel rows live on the scene Shading panel's Fuel tab.")
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
+            section(ui, "Fuel", "fuel material and colour");
+            changed |= flag_row(ui, "Render fuel", &mut params.render_fuel);
+            changed |= colour_row_named(ui, "Fuel color", &mut params.fuel_color);
+            changed |= row(
+                ui,
+                "Fuel density min limit",
+                &mut params.fuel_min_limit,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Fuel density scale",
+                &mut params.fuel_density_scale,
+                0.01,
+                0.0..=4.0,
+            );
+            changed |= row(
+                ui,
+                "Fuel range min",
+                &mut params.fuel_range_min,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(
+                ui,
+                "Fuel range max",
+                &mut params.fuel_range_max,
+                0.01,
+                0.0..=1.0,
             );
         }
         _ => {
-            section(ui, "Rendering", "march quality");
+            section(ui, "Rendering", "march quality and visibility");
             let mut steps = params.steps as f32;
             if row(ui, "Steps (0 is auto)", &mut steps, 1.0, 0.0..=512.0) {
                 params.steps = steps.round().max(0.0) as u32;
                 changed = true;
             }
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Jitter")
-                        .size(theme::FONT_LABEL)
-                        .color(theme::muted()),
-                );
-                ui.add_space(theme::SPACE_8);
-                changed |= ui.checkbox(&mut params.jitter, "").changed();
-            });
+            let mut jitter = params.jitter;
+            changed |= check_row(ui, "Jitter", &mut jitter);
+            params.jitter = jitter;
+            changed |= flag_row(ui, "Render volume", &mut params.render_volume);
+            changed |= flag_row(ui, "Render particles", &mut params.render_particles);
+            changed |= row(
+                ui,
+                "Shapes masking",
+                &mut params.shapes_masking,
+                0.01,
+                0.0..=1.0,
+            );
+            changed |= row(ui, "Motion blur", &mut params.motion_blur, 0.01, 0.0..=1.0);
+            changed |= row(
+                ui,
+                "MV outer blur",
+                &mut params.mv_outer_blur,
+                0.1,
+                0.0..=64.0,
+            );
+            changed |= row(
+                ui,
+                "MV inner blur",
+                &mut params.mv_inner_blur,
+                0.1,
+                0.0..=64.0,
+            );
+            changed |= combo_row(
+                ui,
+                "Alpha blending mode",
+                &mut params.alpha_blend,
+                &["Opaque", "Alpha", "Straight Alpha"],
+                "shade_alpha_blend",
+            );
+            changed |= combo_row(
+                ui,
+                "Emissive alpha mode",
+                &mut params.emissive_alpha,
+                &["None", "Black to alpha", "Luminance"],
+                "shade_emissive_alpha",
+            );
+            changed |= flag_row(ui, "Invert render alpha", &mut params.invert_alpha);
+            changed |= combo_row(
+                ui,
+                "Shapes rendering",
+                &mut params.shapes_rendering,
+                &["Ignore", "Lit", "Unlit", "Black", "Holdout"],
+                "shade_shapes_rendering",
+            );
+            changed |= flag_row(ui, "Invert shapes alpha", &mut params.invert_shapes_alpha);
+            changed |= flag_row(
+                ui,
+                "Volume occlude particles",
+                &mut params.volume_occlude_particles,
+            );
+            changed |= flag_row(
+                ui,
+                "Particles occlude volume",
+                &mut params.particles_occlude_volume,
+            );
         }
     }
     ui.label(
@@ -455,6 +901,67 @@ fn shade(ui: &mut Ui, id: NodeId, params: &mut ShadeParams, tab: usize) -> bool 
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );
+    changed
+}
+
+/// A labelled checkbox for a true/false row.
+fn check_row(ui: &mut Ui, label: &str, value: &mut bool) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui.checkbox(value, "").changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+/// A labelled checkbox for a 0/1 row.
+fn flag_row(ui: &mut Ui, label: &str, value: &mut u32) -> bool {
+    let mut on = *value != 0;
+    let changed = check_row(ui, label, &mut on);
+    if changed {
+        *value = u32::from(on);
+    }
+    changed
+}
+
+/// A labelled dropdown over numbered choices.
+fn combo_row(ui: &mut Ui, label: &str, value: &mut u32, choices: &[&str], salt: &str) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let current = choices.get(*value as usize).copied().unwrap_or("");
+        egui::ComboBox::from_id_salt(salt)
+            .selected_text(current)
+            .width(128.0)
+            .show_ui(ui, |ui| {
+                for (index, text) in choices.iter().enumerate() {
+                    if ui
+                        .selectable_label(*value as usize == index, *text)
+                        .clicked()
+                    {
+                        *value = index as u32;
+                        changed = true;
+                    }
+                }
+            });
+    });
     changed
 }
 
@@ -524,6 +1031,351 @@ fn blend(ui: &mut Ui, params: &mut BlendParams, _tab: usize) -> bool {
         }
     });
     changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// A labelled dropdown over an enum whose order matches the menu order.
+fn enum_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    all: &[T],
+    code: impl Fn(T) -> u32,
+    name: impl Fn(T) -> &'static str,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(name(*value))
+            .width(150.0)
+            .show_ui(ui, |ui| {
+                for choice in all {
+                    if ui
+                        .selectable_label(code(*choice) == code(*value), name(*choice))
+                        .clicked()
+                    {
+                        *value = *choice;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// The full Post Process tab of the split Volume Processing Blur node.
+fn volume_blur(ui: &mut Ui, params: &mut VolumeBlurParams) -> bool {
+    section(
+        ui,
+        "Post Process",
+        "full EmberGen Volume Processing Post Process rows",
+    );
+    let mut changed = check_row(ui, "Post process on", &mut params.on);
+    changed |= enum_row(
+        ui,
+        "Volume post process",
+        &mut params.post_process,
+        &PostProcessMode::ALL,
+        PostProcessMode::code,
+        PostProcessMode::label,
+    );
+    changed |= row(
+        ui,
+        "Motion blur intensity",
+        &mut params.motion_blur_intensity,
+        0.01,
+        0.0..=4.0,
+    );
+    for (label, value) in [
+        ("Smoke style", &mut params.smoke_style),
+        ("Temperature style", &mut params.temperature_style),
+        ("Fuel style", &mut params.fuel_style),
+        ("Flames style", &mut params.flames_style),
+    ] {
+        changed |= enum_row(
+            ui,
+            label,
+            value,
+            &ChannelStyle::ALL,
+            ChannelStyle::code,
+            ChannelStyle::label,
+        );
+    }
+    for (index, label) in [
+        "Sharpen smoke",
+        "Sharpen temperature",
+        "Sharpen flames",
+        "Sharpen fuel",
+        "Sharpen colors",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(ui, label, &mut params.sharpen[index], 0.01, -4.0..=4.0);
+    }
+    for (index, label) in [
+        "Smoke dilate",
+        "Temperature dilate",
+        "Flames dilate",
+        "Fuel dilate",
+        "Colored smoke dilate",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(ui, label, &mut params.dilate[index], 0.01, -4.0..=4.0);
+    }
+    changed |= row(
+        ui,
+        "Dilate softness",
+        &mut params.dilate_softness,
+        0.01,
+        0.0..=1.0,
+    );
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The full Post Modulation tab of the split Volume Processing Remap node.
+fn volume_remap(ui: &mut Ui, params: &mut VolumeRemapParams) -> bool {
+    section(
+        ui,
+        "Post Modulation",
+        "full EmberGen Volume Processing Post Modulation rows",
+    );
+    let mut changed = check_row(ui, "Active", &mut params.active);
+    changed |= enum_row(
+        ui,
+        "Source",
+        &mut params.source,
+        &ModSource::ALL,
+        ModSource::code,
+        ModSource::label,
+    );
+    let mut seed = params.noise_seed as f32;
+    if row(ui, "Noise seed", &mut seed, 1.0, 0.0..=9999.0) {
+        params.noise_seed = seed.max(0.0).round() as u32;
+        changed = true;
+    }
+    changed |= row(
+        ui,
+        "Noise scale",
+        &mut params.noise_scale,
+        0.01,
+        0.01..=20.0,
+    );
+    changed |= xyz_rows(ui, "Noise position", &mut params.noise_position, 0.02);
+    changed |= row(
+        ui,
+        "Noise animation speed",
+        &mut params.noise_speed,
+        0.01,
+        0.0..=4.0,
+    );
+    let mut octaves = params.noise_octaves as f32;
+    if row(ui, "Noise octaves", &mut octaves, 1.0, 1.0..=8.0) {
+        params.noise_octaves = octaves.round().clamp(1.0, 8.0) as u32;
+        changed = true;
+    }
+    changed |= row(
+        ui,
+        "Noise FBM lacunarity",
+        &mut params.noise_lacunarity,
+        0.01,
+        0.1..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Noise FBM gain",
+        &mut params.noise_gain,
+        0.01,
+        0.0..=2.0,
+    );
+    changed |= row(
+        ui,
+        "Constant amplitude",
+        &mut params.constant_amplitude,
+        0.01,
+        0.0..=4.0,
+    );
+    changed |= enum_row(
+        ui,
+        "Target",
+        &mut params.target,
+        &ModTarget::ALL,
+        ModTarget::code,
+        ModTarget::label,
+    );
+    changed |= enum_row(
+        ui,
+        "Operator",
+        &mut params.operator,
+        &ModOperator::ALL,
+        ModOperator::code,
+        ModOperator::label,
+    );
+    changed |= row(
+        ui,
+        "Source range min",
+        &mut params.source_range[0],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Source range max",
+        &mut params.source_range[1],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Target range min",
+        &mut params.target_range[0],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Target range max",
+        &mut params.target_range[1],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= enum_row(
+        ui,
+        "Interpolation mode",
+        &mut params.interpolation,
+        &CurveInterp::ALL,
+        CurveInterp::code,
+        CurveInterp::label,
+    );
+    for (index, label) in [
+        "Remapping curve 0",
+        "Remapping curve 1",
+        "Remapping curve 2",
+        "Remapping curve 3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(
+            ui,
+            label,
+            &mut params.remapping_curve[index],
+            0.01,
+            -4.0..=4.0,
+        );
+    }
+    changed |= enum_row(
+        ui,
+        "Masking source",
+        &mut params.masking_source,
+        &ModSource::ALL,
+        ModSource::code,
+        ModSource::label,
+    );
+    changed |= row(
+        ui,
+        "Masking range min",
+        &mut params.masking_range[0],
+        0.01,
+        0.0..=4.0,
+    );
+    changed |= row(
+        ui,
+        "Masking range max",
+        &mut params.masking_range[1],
+        0.01,
+        0.0..=4.0,
+    );
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The Transform and Slicing Mask tabs of the split Volume Processing
+/// Transform node.
+fn volume_transform(ui: &mut Ui, params: &mut VolumeTransformParams, tab: usize) -> bool {
+    let mut changed = false;
+    if tab == 0 {
+        section(ui, "Transform", "move, turn and scale the whole volume");
+        changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
+        changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);
+        changed |= xyz_rows(ui, "Scale", &mut params.scale, 0.01);
+    } else {
+        section(
+            ui,
+            "Slicing Mask",
+            "full EmberGen Volume Processing Slicing Mask rows",
+        );
+        changed |= check_row(ui, "Slice on", &mut params.slice_on);
+        changed |= row(ui, "Offset", &mut params.slice_offset, 0.005, 0.0..=1.0);
+        changed |= row(ui, "Width", &mut params.slice_width, 0.005, 0.001..=1.0);
+        changed |= row(ui, "Mask ramp", &mut params.slice_ramp, 0.01, 0.05..=8.0);
+        changed |= enum_row(
+            ui,
+            "Wall axis",
+            &mut params.slice_axis,
+            &SliceAxis::ALL,
+            SliceAxis::code,
+            SliceAxis::label,
+        );
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The Blend tab of the split Volume Processing Blend node.
+fn volume_blend(ui: &mut Ui, params: &mut VolumeBlendParams) -> bool {
+    section(ui, "Blend", "full split Volume Processing Blend rows");
+    let mut changed = check_row(ui, "Blend on", &mut params.on);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Mode")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for mode in VolumeBlend::ALL {
+            if ui
+                .selectable_label(params.mode == mode, mode.label())
+                .clicked()
+            {
+                params.mode = mode;
+                changed = true;
+            }
+        }
+    });
+    changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+    changed |= check_row(ui, "Blend smoke", &mut params.blend_smoke);
+    changed |= check_row(ui, "Blend temperature", &mut params.blend_temperature);
+    changed |= check_row(ui, "Blend age", &mut params.blend_age);
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)
@@ -605,21 +1457,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
             }
         }
         _ => {
-            let name = match tab {
-                1 => "Animations",
-                3 => "Playback",
-                5 => "Rendering",
-                6 => "Control",
-                _ => "Mask",
-            };
-            section(ui, name, "imported mesh ");
-            ui.label(
-                RichText::new(format!(
-                    "No {name} controls are wired for this mesh in this build."
-                ))
-                .size(theme::FONT_SMALL)
-                .color(theme::faint()),
-            );
+            changed |= crate::import_panel::flow_panel(ui, &mut params.flow, tab);
         }
     }
     let extent = params.extent();

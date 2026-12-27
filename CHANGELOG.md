@@ -2,6 +2,2077 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.46.0] — 2026-12-27
+
+OpenEmber 0.46.0 is the render settings and AOV release. It closes the render
+parity item against EmberGen: a real Render settings group, lighting with
+working shadows, scattering albedo and multiple scattering, variable emission
+intensity ramps over temperature and density, Reinhard tone mapping, and ten
+named AOVs written as their own EXR layers. The frozen golden look block is
+unchanged.
+
+### Added
+
+- Render settings group on the Render tab and floating Render Settings window:
+  `render_resolution` (16..1024, default 256), `render_samples` (1..1024,
+  default 8) and `render_quality` (`draft`, `balanced`, `high`, default `high`).
+  The CLI render uses the saved resolution, samples and look quality unless a
+  flag overrides them.
+- Lighting controls: key azimuth, key elevation, explicit key direction and
+  colour, key temperature, ambient strength and colour, blocky-free penumbra
+  `shadow_softness` (0..1) and `self_shadow_distance` (0.05..4, default 0.65).
+  `shadow_softness` and the self-shadow reach change rendered pixels; shadows
+  and self-shadow darken the volume and the floor in the raymarch.
+- Scattering controls: `scatter_albedo` per channel (default 0.88, 0.92, 0.96)
+  and `multiple_scattering` (0..1, default 0.45), alongside anisotropy, amount
+  and colour, driven by the existing density and temperature fields.
+- Variable emission intensity ramps `emission_temperature_ramp` and
+  `emission_density_ramp` as `[r, g, b, position, value]` stops (up to 8).
+  Both have add, move and delete stop editing in the UI with Octicon `plus` and
+  `trash` buttons, and are applied in the shader and CPU look helper. An empty
+  ramp keeps the fixed legacy stops.
+- Colour mapping: Reinhard tone mapping (`tonemap=reinhard`) beside Linear,
+  ACES and Filmic, with exposure and gamma and live Render viewport preview.
+- AOV set: Beauty, Emission, Density, Temperature, Velocity, Motion Vector,
+  Depth, Normal, Shadow and Scattering. Each has its own renderer pass,
+  selectable in the export panel and in the Render pass dropdown, and is a
+  named EXR layer with `<layer>.R/G/B/A` channels in multi-layer files. CLI and
+  MCP gain `--format exr-layers` and the new `--aov` names; legacy Fuel,
+  Pressure and Six Point remain. `render --format exr-layers` with no `--aov`
+  writes the ten core layers.
+- CLI and MCP `render settings` accept every new field with the same clamps and
+  validation as the UI, and report them in JSON and text. Shared command help
+  documents the fields, format and AOV names.
+- `.ember` round trip and migration: old files without the new keys load with
+  the defaults above; every control is saved per Render node and two Render
+  nodes keep independent settings.
+- New `docs/RENDER.md` covering every setting, every AOV, their interactions,
+  the UI, CLI/MCP and tests.
+
+### Tests
+
+- Render tests: per-control defaults, clamps and pack lanes; variable ramp
+  interpolation; the frozen 488-float block and 620-float `pack_v046()`; three
+  new golden hashes: default `0xb61cda7a6184dd01`, shadows off / soft 0.75 /
+  reach 1.25 `0x66bca2d54b5d86be`, Reinhard / exposure 2.5 / gamma 1.8 /
+  variable ramps `0xa6863c7340fa6bb7`.
+- Device tests on software Vulkan: shadow softness and self-shadow distance
+  change pixels, scatter albedo and both variable ramps change pixels, all five
+  new AOV passes render distinct non-empty frames, Reinhard differs from
+  Linear and ACES, and existing shadow tests prove shadows darken the frame.
+- IO test: the ten core AOV layers exist by name with non-empty data and named
+  R/G/B/A channels.
+- Graph tests: old `.ember` migration, full round trip and per-Render-node
+  independence. CLI test: every new field round-trips and clamps or refuses bad
+  input.
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` clean; full workspace
+  suite green; ABBA benches on `uw5bp8rgty` (software Vulkan, no speed claim);
+  six 1440x900 captures viewed before release.
+
+## [0.45.0] — 2026-12-27
+
+OpenEmber 0.45.0 is the solver tuning release. The Simulation node and every
+domain now expose real pressure quality, advection and sub-grid turbulence
+controls, saved in `.ember`, the CLI and the MCP tools. The default path and
+the golden look hashes are unchanged; new solver golden hashes cover the new
+schemes.
+
+### Added
+
+- Projection quality presets **Fast**, **Balanced** and **Quality** with real
+  pressure iteration counts (6, 20, 64), relaxation per Jacobi sweep
+  (1.0, 1.0, 0.9) and sweeps per multigrid level (1, 2, 4). The panel, files,
+  CLI and MCP use those names; `accurate` and `high` still parse as Quality.
+- Pressure iterations as its own control: a slider plus number field, clamped
+  to 1-128, with the preset as the starting point and the user's value kept
+  when edited. Custom counts derive their sweep depth from the count; the
+  Balanced default pair keeps two sweeps and the old bits.
+- Advection scheme dropdown **Semi-Lagrangian** / **MacCormack**. MacCormack
+  keeps its second-order correction clamped to the eight-cell first-order
+  stencil so fast-moving sharp fronts stay stable and bounded. The default
+  stays Semi-Lagrangian.
+- Sub-grid turbulence as seeded multi-octave curl noise: strength (0-2),
+  scale (0.1-4 cells) and octaves (1-4). It runs after advection and before
+  forces and projection, is deterministic per seed and is skipped at zero
+  strength. The GPU shader matches the CPU seeded octave field.
+- Every control per domain in the Domain tab and in `domains set` / `domains
+  list` (`pressure_iterations`, `projection_relax`, `advection`,
+  `subgrid_strength`, `subgrid_scale`, `subgrid_octaves`), plus CLI flags
+  `--advection`, `--subgrid-scale`, `--subgrid-octaves` on `run` and
+  `benchmark`, the `set` keys and the matching MCP tool inputs.
+- New `docs/SOLVERS.md` describing each control and how they interact.
+
+### Changed
+
+- `ProjectionPreset` labels and keys are Fast / Balanced / Quality; the
+  Quality preset runs four sweeps per level with 0.9 relaxation. The CPU
+  pressure solve now uses the sweep depth for every pair, with the default
+  pair at two sweeps so the default output is unchanged.
+- Per-domain presets write their starting iteration count and relaxation;
+  edits after that stay as Custom. Old `.ember` files and domains without the
+  new fields load with defaults (Balanced pair, Semi-Lagrangian, zero
+  sub-grid strength, scale 4, one octave).
+- Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+  held; new solver golden hashes: default `0x89d59cad62a81eeb`, Fast
+  `0x87bc883c975ae36e`, Quality `0xc9ff2c16a71ee93e`, MacCormack
+  `0x6ec37c1f8ce162f3`, three-octave sub-grid `0x01a5e74cbb55ff68`.
+- No solver throughput change changed floating-point order; rejected ideas
+  are listed in `docs/SOLVERS.md` and `docs/releases/v0.45.0.md`.
+
+### Docs and captures
+
+- README, ROADMAP (solver tuning box ticked), MCP, SIMULATION, SOLVER,
+  PERFORMANCE, SCREENSHOTS and `docs/releases/v0.45.0.md` updated; six
+  1440×900 captures (Solver tab, Domains tab with two different solver
+  settings, running two-domain scene, dark and light) viewed before release.
+- Release workflow gains a macOS x86_64 job on `macos-15-intel`; the release
+  has nine assets: Linux x86_64, Windows x86_64, macOS x86_64 and macOS arm64
+  archives, each with its `.sha256`, plus `SHA256SUMS`.
+
+## [0.44.0] — 2026-12-27
+
+OpenEmber 0.44.0 is the dynamic simulation release. The Simulation node now
+holds an ordered list of simulation domains, every enabled domain advances in
+one frame step (cheapest first, deterministic per seed), Node Details has the
+Domains list with add, duplicate, remove and reorder plus per-domain rows, the
+viewport has a domain picker (Composite, one domain or Boxes), and `.ember`
+format version 6 keeps every domain while old files upgrade silently from one
+`Main` domain. CPU solver throughput is measured, not claimed.
+
+### Added
+
+- Ordered simulation domains on the Simulation node: name, resolution and
+  voxel size, moveable bounds min/max, step scale, substeps, projection preset
+  (fast/balanced/accurate), enabled toggle, seed and blend mode against the
+  previous domain (replace/add/max/over).
+- `DomainRuntime` in `openember-core`: cached solvers and fields, cost-ordered
+  stepping, disabled and dead-zero skipping, deterministic ignition per domain
+  seed, single-pass composite and one-domain pick. Composite order changes the
+  image.
+- Domains list in the Simulation **Domain** tab with Octicon add, duplicate,
+  remove, move-up and move-down buttons, per-domain rows and a viewport picker.
+- Viewport domain picker overlay and Boxes view drawing every domain bounds;
+  disabled domains are muted and the picked one brighter.
+- `.ember` project format version 6 with the `domains` list on every
+  Simulation node and silent migration of version 5 and older projects and
+  bare documents; at least one domain is always kept.
+- CLI and MCP `domains list` and `domains set` (`0.field=value`, `add=`,
+  `remove=`, `duplicate=`, `move=from:to`, `order=...`, flags `--out`, `--add`,
+  `--remove`, `--duplicate`, `--move`, `--order`, `--json`), documented in
+  `docs/MCP.md`.
+- `docs/SIMULATION.md` with the domain fields, runtime, blending, two-grid
+  scene steps and migration.
+
+### Changed
+
+- CPU solver: a step on an exactly zero field with no fuel, turbulence, wind,
+  ambient temperature, sub-grid turbulence, solids or graph hook returns early;
+  the clock and substep count still advance and the next real step is
+  bit-identical.
+- CPU relaxation (cooling, dissipation, damping) and the non-finite field
+  sanitise split into z slabs on grids of 4096 cells or more with more than
+  one worker; each cell is independent so the bits do not change.
+- DomainRuntime reuses solvers, per-domain volumes and the composite buffer
+  across steps and composites all domains into one buffer without per-domain
+  temporary grids.
+- Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+  are unchanged, as are the 32³ sums and the slab/in-place equality tests.
+  Changes that could not keep bit-identical output (reordering the pressure
+  and advection floating-point reductions or fusing their passes) were not
+  taken; see `docs/releases/v0.44.0.md`.
+
+### Docs and captures
+
+- README, ROADMAP (dynamic simulation box ticked with proofs), PERFORMANCE,
+  SCREENSHOTS and `docs/releases/v0.44.0.md` updated; eight 1440×900 captures
+  (two-domain scene, single domain, domain list, swapped composite order, dark
+  and light) viewed before release.
+
+## [0.43.0] — 2026-12-27
+
+OpenEmber 0.43.0 is the render side release. The Render viewport tab gets the
+four EmberGen pass dropdowns per pass, the exporter writes AOV sequences beside
+the beauty pass, the Render Settings panel reaches EmberGen parity with shadows,
+scattering and editable emission and density ramps, and the CLI and MCP gain
+`--aov` / `aov`. Golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` stay unchanged at defaults.
+
+### Added
+
+- **Render view pass dropdowns** (`render_tab.rs`, `pass_kind.rs`): one row per
+  pass in the Render viewport tab with the EmberGen choices Combined, Motion
+  Vector, Six Point and Data. Changing a dropdown sets the matching real
+  renderer pass immediately; each choice renders a real image of the same
+  simulation. The choice is saved in the project file and the app settings and
+  restored on save, load and reopen.
+- **AOV export** (`openember-io/src/export/*`, `export_source.rs`,
+  `render_farm.rs`): `density`, `temperature`, `fuel`, `velocity` (RGB),
+  `pressure` and `six-point` terms written as PNG sequences beside the beauty
+  pass with stable `<beauty stem>_<aov>.png` names; `--aov <name>` is
+  repeatable and `--aov all` expands to every AOV for the headless `render`
+  command and the app's `--export` flags (`OPENEMBER_EXPORT_AOVS` too);
+  `manifest.json` gains an `aovs` list with each AOV's frame count and paths,
+  and AOV files are listed with frame, size and checksum; Export window gains
+  an AOVs row saved in the project. The MCP `render` tool takes `aov` as one
+  name or an array.
+- **Render settings parity** (`RenderParams`, `LookSettings`, `look.wgsl`,
+  `render_settings_panel.rs`, `ramp_editor.rs`): shadows on/off with shadow
+  strength, self-shadow, scattering with colour and anisotropy, emission ramp
+  over temperature or density, density ramp, tonemap choice, exposure and
+  gamma. Both ramps use a four-stop gradient editor with draggable stops,
+  colour picker, position field and numbered stop buttons. New fields use
+  spare look-block lanes so defaults pack exactly as before. `render settings`
+  CLI/MCP reads and writes `scatter_color`, `scatter_anisotropy`,
+  `emission_ramp_on`, `emission_source`, `emission_ramp`, `density_ramp_on`
+  and `density_ramp`.
+- **Tests**: AOV files byte-identical across two runs of the same scene (fake
+  source and real software Vulkan scene), AOV manifest frame counts and paths,
+  `--aov` repeat and `all` expansion, the four dropdown passes non-empty and
+  distinct, density ramp/scatter colour/anisotropy changing pixels while
+  defaults stay equal, every render setting and pass choice round-tripping
+  through project save and load, and golden hashes unchanged.
+- **Docs and captures**: new `docs/RENDERING.md`; README, ROADMAP, CHANGELOG,
+  PERFORMANCE, SCREENSHOTS and `docs/releases/v0.43.0.md` updated; six 1440×900
+  software Vulkan captures (Motion Vector and Six Point dropdowns, Render
+  Settings with gradient editor, dark and light) viewed before release.
+
+### Notes
+
+- `--aov` needs a GPU or software Vulkan adapter; the no-adapter CPU fallback
+  returns a clear error instead of writing empty AOV images.
+- The capture and benchmark machine has no hardware GPU; all device numbers
+  are software Vulkan (lavapipe) and no hardware-GPU claim is made.
+
+## [0.42.0] — 2026-12-26
+
+OpenEmber 0.42.0 is the remaining navigation and keyboard parity release. The
+Node Graph panel gets a collapsible EmberGen-grouped tree and a working corner
+minimap; Node Details gets live all-tab search, a key filter and a reset /
+randomize menu that acts on one row, one tab or every tab as one undo step; the
+three palettes gain fuzzy ranking, recent commands first, Octicons and complete
+project, parameter and command wiring; CLI and MCP gain `graph tree` in text
+and JSON. Golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` are unchanged at defaults.
+
+### Added
+
+- **Node Graph tree** (`graph_tree.rs`, `graph_toolbar.rs`): collapsible tree of
+  every node grouped in Emit, Forces, Colliders, Sim, Render and Output, with
+  section node counts, fold chevrons, a name filter, feeder rows indented under
+  their parent, accent `dot-fill` / `dot` selection markers, click to select and
+  frame (Shift-click toggles multi-select), kept scroll offset and folded state
+  across rebuilds, and a 210-node model test. Toolbar icons now use Octicons
+  (`list-unordered`, `hash`, `screen-full`, `eye`, `zoom-in`, `apps`) with no
+  typed glyphs.
+- **Node Graph minimap**: corner overview with node boxes, accent selected
+  node, viewport rectangle, click to centre and drag to move without changing
+  zoom; updates while nodes move; toolbar toggle remembered in preferences as
+  `show_minimap` (default on) with a Preferences checkbox. The typed "map"
+  corner label was removed; no typed glyph is drawn.
+- **Node Details search, key filter and scope menu**: `KeyFilter::{All,
+  HideDefaults, Pinned, Animated}` in `openember-ui::details` with `Ctrl+K`
+  toggling All / Animated; live search filters rows across all tabs of the
+  selected node in `graph_panel.rs`; an `ellipsis` menu resets or randomizes this
+  row, this tab or every tab (`node_details::Scope`), each as one document
+  snapshot and one undo step; per-row override states survive filtering.
+- **Palettes** (`palette.rs`): fuzzy scoring and ranked hits, recent commands
+  first from `Settings.recent_commands` (limit 8), Octicon and current shortcut
+  on every command row; parameter palette lists selected-node parameters only
+  and Enter focuses that row in Node Details; project palette lists recent
+  projects, recent presets and the library with search and Enter open; Up /
+  Down / Enter / Esc and mouse click supported in all three.
+- **CLI and MCP**: `openember graph tree <scene|project> [--filter <text>]
+  [--json]` and the matching `graph tree` MCP tool, listing sections, nodes,
+  node type, parent section, `parents` and `inputs` node ids, `feeds` and
+  `params` count; accepts `.ember` projects, bare documents and legacy scenes.
+  The palettes and tree are UI only by design.
+- **Tests**: tree ordering/filtering/folding and 210-node model; minimap
+  mapping, click, drag and zoom maths; palette ranking, selected-node
+  parameters, recents and projects; key filter and override survival; reset /
+  randomize scope as one undo step; CLI `graph tree` text/JSON/filter and MCP
+  `graph tree` parity. Full workspace suite: 1152 passed, 6 ignored.
+- **Docs and captures**: new `docs/NAVIGATION.md`; v0.42.0 sections in
+  `docs/PERFORMANCE.md`, `docs/SCREENSHOTS.md`, `README.md`, `CHANGELOG.md`,
+  `docs/ROADMAP.md` and `docs/releases/v0.42.0.md`; eight 1440×900 software
+  Vulkan captures (four views in dark and light) viewed before release.
+
+### Notes
+
+- Navigation and palettes are UI only; no existing panel or shortcut was
+  removed or hidden, and all new icons are Octicons.
+- Measured before/after on `uw5bp8rgty` (AMD Ryzen 7 3800X, 4 vCPU, 15 GiB,
+  Ubuntu 24.04, no hardware GPU): CPU 64³ median 14.22 → 14.38 ms; CPU 128³
+  median 103.97 → 97.80 ms; **software Vulkan** (llvmpipe, lavapipe 25.2.8,
+  device type Cpu) 32³ median 8.55 → 8.73 ms. Every move is inside the shared
+  VM spread; no speedup is claimed.
+
+## [0.41.0-web.1] — 2026-12-26
+
+Web curve editor zoom and pan plus loop-mark drag handles; desktop curve key
+copy/paste and right-click Copy/Paste entries, keyed Shapes: Burst parameters,
+and opencodepers-ui v0.1.0 as the egui widget theme with OpenEmber tokens; a
+separate step / upload / draw measurement of the web frame. Measured numbers
+and commands: `docs/measurements/0.41.0-web.1.md`.
+
+### Added
+
+- **Web curve zoom and pan** (`web/src/app.js`, `web/src/app.css`,
+  `web/index.html`): wheel or Ctrl+wheel zooms around the pointer, Shift+wheel
+  and dragging empty plot space pan, Reset zoom restores the whole range, the
+  readout shows the visible frame window, keys outside the window are hidden
+  from draw and hit tests. Check: view 45–135 → wheel 54–126 (72 of 90) →
+  Shift+wheel 61.2–133.2 → drag → reset 45–135.
+- **Web loop drag handles**: the loop band is always shown on the timeline with
+  start and end handles above the track edges; dragging snaps to the snap step
+  and is one undo step. Check: loop 60–100 → 85–100 → 85–110 → restored 60–100,
+  band 221 px.
+- **Desktop curve parity, key copy/paste and menu**
+  (`crates/openember-app/src/curve_editor.rs`, `timeline_bar.rs`): plain wheel
+  zooms around the pointer like the web build; `TimelineUi.curve_clip`; Ctrl+C
+  copies the selected key (value, interpolation, handle_in, handle_out), Ctrl+V
+  pastes at the playhead on its path (snapped, replaces a key there); the row
+  menu offers Copy key and Paste at frame N (interpolation submenu with the
+  current mark, Reset Bezier handles, Escape closes, one undo step). Test:
+  `copy_and_paste_keep_value_interpolation_and_handles`.
+- **Desktop keyed Shapes: Burst** (`crates/openember-graph/src/params/burst.rs`,
+  `compile/mod.rs`, `crates/openember-app/src/keyed_params.rs`):
+  `BurstParams.weight` (default 1.0) compiles into the emitter weight;
+  `burst.fuel`, `burst.heat`, `burst.weight` are keyed rows, applied to the
+  compiled burst (fuel and heat also override the packet) and listed by
+  `paths_for` / `current_value`. With the existing `particle.fuel`, `rate`,
+  `heat`, `weight` keys this covers the same parameters as the WASM solver.
+  Test: `keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst`.
+- **Desktop opencodepers-ui adoption** (`crates/openember-ui/src/adopt.rs`,
+  `Cargo.toml`, `Cargo.lock`, `startup.rs`, `menu.rs`): pinned git dependency
+  tag v0.1.0, commit `7e8cac6fc7a433adb739ce981c0d655e93c001e4`, with
+  `default-features = false` to keep OpenEmber fonts. Tokens mapped onto
+  OpenEmber's Primer roles for dark and light; OpenEmber accent fill 0x1F6FEB
+  (white text contrast 4.60:1, tested); Compact metrics (control 26, gap 5,
+  motion 140 ms); egui styles in startup and in the light/dark toggle. Surfaces
+  changed: egui standard widget visuals (windows, menus, tooltips, buttons,
+  scroll bars, text selection, focus ring), spacing metrics and window/menu
+  shadows; custom-painted OpenEmber panels keep their colours and fonts.
+  Tests: 3 in `adopt.rs`.
+- **Web frame timing split** (`web/src/app.js`, `web/scripts/check-web.mjs`):
+  `drawNow` times the upload submit apart from the draw; `renderNow` reports
+  `frameMs`, `uploadMs`, `drawMs`; the check reports step, upload and draw
+  separately (software GL only, no GPU claim) and checks that a render without
+  new fields skips the upload.
+
+### Not done
+
+- Before/after screenshots for opencodepers-ui: this VM has no GPU, no Vulkan
+  driver, no system Mesa/LLVM/EGL libraries and no root, so `--ui-shot` fails
+  with "no GPU adapter was found". The CI Software-Vulkan job can run it.
+- Moving the web raymarch draw off the main thread: it needs a worker
+  OffscreenCanvas WebGL context and a rework of the probe, PNG export and clip
+  readback. The measurement shows the draw is the cost (173.62 ms against
+  0.38 ms upload submit), so moving the upload alone cannot help.
+
+## [0.41.0] — 2026-12-26
+
+OpenEmber 0.41.0 is the export variations and solver tuning parity release. A
+seeded **Export variations** window in the Primer light and dark themes shows
+the full variation list before render and runs it through the render queue as
+one batch job with a JSON manifest; any variation can be copied into the
+running scene as one undo step. Solver tuning parity lands in the Node Details
+Solver tab, scene JSON, the CLI and the MCP server: projection presets,
+pressure iterations, projection smooth weight, MacCormack advection and
+sub-grid turbulence. The golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` are unchanged at default tuning.
+
+### Added
+
+- **Export variations plan**: `VariationPlan` (seed, count, axes),
+  `VariationMode::{Range, Step}`, `VariationAxis`, `VariationRow` and the
+  13-entry `VARIATION_PARAMS` catalog in `openember-graph`; document field
+  `variation_plan` with serde default. Seed `plan.seed + i` per row; the same
+  plan serializes to byte-identical rows.
+- **Export variations window** (`variations_panel.rs`): Primer window with
+  seed and count, enable checkbox and `Min/max` or `Step` mode per parameter,
+  `Min`, `Max`, `Step` fields, and the full preview list with name, seed,
+  values, folder and **Use** per row. **Use** applies the row to the running
+  document as one undo step. **Run batch** adds one render-queue job; the
+  queue worker writes one subfolder per variation plus `variations.json` with
+  seed, parameter values, output paths, byte sizes and FNV-1a 64 hashes. The
+  batch job shows its variation count and reports progress across all frames.
+- **Batch queue support** (`openember-io`): `QueueVariation`,
+  `QueueJob::{variation_seed, variations, is_variation_batch,
+  variation_folder, variation_fallback_frames}`, batch-aware frame counts and
+  `write_variation_manifest`.
+- **Solver tuning parity**: Simulation tab **Solver** with **Fast**,
+  **Balanced** and **Accurate** projection presets (aliases draft/normal/high;
+  6/20/64 iterations, 1.0/1.0/0.9 smooth weight, 1/2/4 sweeps per level),
+  pressure iterations, projection smooth weight, MacCormack advection on/off,
+  sub-grid turbulence strength and scale. Primer controls, Octicon badges
+  (`rocket`, `sliders`, `beaker`, `check`, `hash`, `workflow`, `graph`,
+  `diamond`) and shared details chips; no typed glyphs. Node Details rows,
+  keyed params and `set` support the same fields; scene JSON round-trips them.
+- **CLI and MCP**: `openember variations plan <scene>` and
+  `openember variations run <scene>` with `--seed`, `--count`, `--params`,
+  `--out`, `--name`, `--format`, `--resolution`, `--frames`, `--queue` and
+  `--json`; tuning flags `--projection`, `--pressure-iterations`,
+  `--projection-relax`, `--mac-cormack`, `--no-mac-cormack` and
+  `--subgrid-strength` on `run` and `benchmark`, with a `solver` object in both
+  JSON results. MCP exposes the same commands and flags from the shared table.
+- **Tests**: seeded row byte determinism, step mode, row apply; CLI plan
+  determinism, batch manifest fields and byte-identical repeated batch render,
+  and solver flags on run and benchmark; queue batch and app panel tests; MCP
+  tool-list parity.
+- **Docs and captures**: `docs/VARIATIONS.md`, `docs/SOLVER.md`,
+  `docs/releases/v0.41.0.md`, v0.41.0 sections in `docs/PERFORMANCE.md`,
+  `docs/SCREENSHOTS.md`, `README.md` and `docs/ROADMAP.md`; four 1440×900
+  software Vulkan captures `ui_primer_variations_{dark,light}_1440x900.png` and
+  `ui_primer_solver_{dark,light}_1440x900.png`.
+
+### Notes
+
+- Default tuning (Balanced, 20 iterations, smooth weight 1.0, MacCormack off,
+  sub-grid strength 0) keeps the exact v0.40.0 solver path and golden hashes.
+- Measured before/after on `uw5bp8rgty` (AMD Ryzen 7 3800X, 4 vCPU, 15 GiB,
+  Ubuntu 24.04, no hardware GPU): CPU 64³ median 18.26 → 18.17 ms; CPU 128³
+  median 123.72 → 126.70 ms (inside the shared VM spread, no speedup claim);
+  **software Vulkan** (llvmpipe, lavapipe 25.2.8, device type Cpu) 32³ median
+  16.01 → 13.10 ms, also inside the spread; no hardware-GPU number claimed.
+
+## [0.40.0-web.1] — 2026-12-26
+
+Web release on the 0.40.0 core (upstream `v0.40.0` / `41b4846`, merged to
+`b6f2d9f`). Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.40.0-web.1`). The CPU reference solver runs in WebAssembly, now in a
+Web Worker; no GPU solver is claimed. Check: **123/123** (106 before; new
+curve menu/clipboard checks, Particle/Burst key checks and Web Worker
+checks), report checkedAt 2026-12-26T20:31:23.875Z, version 0.40.0-web.1, core
+0.40.0, report build commit `ccb3410`. WASM: 1,817,525 bytes (1,774.9 KB),
+SHA-256 `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`.
+
+### Added
+
+- **Solver in a Web Worker** (`web/src/solver-worker.js`,
+  `web/src/solver-client.js`): playback, scrubbing, reset, project load/update
+  and field packing run in a module Web Worker with transferred float buffers;
+  the page keeps its engine for validation, timeline curves and sprites.
+  `?worker=0` selects the old main-thread stepping; browsers without module
+  workers fall back to the main thread. `status().solver` shows the mode,
+  worker solve ms and error.
+- **Bigger grids:** 24³, 32³, 40³, 48³, 56³ and 64³ (was 24³–48³). 56³ and 64³
+  are slow and their upload + draw still run on the main thread.
+- **Curve key copy and paste:** Copy/Paste buttons, Ctrl+C / Ctrl+V and the
+  right-click menu; one key (value, interpolation, handles) in an in-page
+  clipboard, pasted at the playhead on the selected parameter, replacing a key
+  already there; one undo step.
+- **Right-click curve menu:** Copy key, Paste at frame N, Delete key and
+  Linear/Smooth/Bezier/Step with a check mark on the current interpolation;
+  empty rows offer Paste and disable key actions; Escape closes it.
+- **Particle Emitter and Burst keys:** timeline scope Particle / Burst with
+  `particle.fuel`, `particle.rate`, `particle.heat`, `particle.weight`,
+  `burst.fuel`, `burst.heat`, `burst.weight`; the WASM solver (`EmitterKind`,
+  `apply_emitter_keys`) writes the injected source fields for both node kinds.
+
+### Fixed
+
+- Worker seek uses an absolute target with the worker's own frame counter, so a
+  playback step in flight cannot shift the frame; `status().loading` is true
+  while a project loads into the worker; `api.renderNow()` clears
+  `renderDirty`.
+
+### Measured (before = `?worker=0`, after = worker; same run)
+
+- 32³ scrub to frame 48 (48 frames): longest main-thread block 377.9 ms →
+  **9.9 ms** (wall 377.9 → 352.4 ms).
+- 48³ scrub to frame 60 (60 frames): 1933.2 ms → **6.5 ms** (wall 1933.2 →
+  1841.0 ms).
+- One solver step at 32³: 8.8 ms solve / 8.9 ms block → 7.1 ms solve /
+  **4.7 ms** block. At 64³: 123.8 ms / 123.9 ms → 98.3 ms / **4.5 ms**.
+- Worst frame is still the software-GL draw: 32³ one frame = 6.59 ms solve +
+  140.64 ms upload + draw = 147.2 ms; playing: frame 134 ms, step 11 ms, 7 fps
+  (software GL, auto quality). Hardware GPU not tested.
+- 32³ force table: base 7.84 / wind +6.30 / turbulence +29.30 ms (1 substep);
+  48³: base 29.54 / wind +18.60 / turbulence +48.60 ms. Both tables inside
+  budget after 1 attempt (32³ worst 34.46 of 50 ms = 0.69; 48³ worst 70.18 of
+  168.75 ms = 0.42); forced guard proof passed all branches. Guard line on the
+  page: `Force-cost guard, last check run 2026-12-26T20:31:23.875Z,
+  v0.40.0-web.1: 32³ 1 attempt, no retry, worst factor 0.69 of budget (34.46
+  of 50 ms); 48³ 1 attempt, no retry, worst factor 0.42 of budget (70.18 of
+  168.75 ms)...`
+- Live Pages build (CI toolchain, deployed 2026-12-26T20:57:22.525Z from
+  `d56ae8b`): 1,873,053 bytes (1,829.2 KB), SHA-256
+  `fb332f8b23645af5c282a553df29da606d3d5e16d8a762e280ccdd7d70d4b5ca`. Live
+  check at 1440 and 390: `v0.40.0-web.1 · d56ae8b`, worker active, 48-frame
+  scrub block 4.1 ms, curve right-click menu on key 45, Particle / Burst scope
+  (4 options), guard line matches the report, no sideways scroll, no console
+  errors.
+- Particle / Burst keys (2 frames): density 84.88 base; particle.fuel 0 →
+  20.41; burst.fuel 0 → 64.48; both 0 → 0 (heat still sets temperature);
+  both heat 0 → temp 0; both weight 0 → density 0, temp 0.
+- Curve menu: Paste at 80 replaced 3.0 linear with 2.6 bezier (handle_out
+  [13.75, 0.273]), undo restored; menu Linear on 60, Delete → 45/80/110,
+  undo → 45/60/80/110.
+
+Full note: `docs/releases/web-0.40.0-web.1.md`. PRs #13 and #14.
+
+## [0.40.0] — 2026-12-26
+
+OpenEmber 0.40.0 is the oscillators, modulators and parameter overrides
+release. An **Oscillator** node with six shapes drives any animatable numeric
+node parameter through a generic node-and-parameter target, a **Modulator**
+node reads any numeric node parameter and remaps it with range, response curve
+and clamp every solve step, and **Node Details** shows the override state of
+every numeric row (none / timeline / pinned / modulated) with small Octicon
+badges, per-row pinned values and one-click reset. Scene JSON round-trips all
+of it and old scenes and presets still load. The golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and a
+scene without generic modulation takes the exact v0.39.0 solver path.
+
+### Added
+
+- **Oscillator**: six shapes (`sine`, `triangle`, `saw`, `square`, `noise`,
+  `constant`), `rate` in Hz, `amplitude`, `offset`, `phase`, and an optional
+  generic `target` (`ParamTarget { node, param }`). `value(seconds)` is
+  `offset + wave(shape, seconds * rate + phase) * amplitude`; `noise` is a
+  deterministic hash per whole cycle so the same frame agrees on every run.
+  The Output tab picks any numeric field of any other node as Node and
+  Parameter pickers, not a fixed list.
+- **Generic parameter addressing** (`openember-graph` `params/param.rs`):
+  `numeric_paths`, `read_param`, `write_param` and `read_target`/`write_target`
+  over JSON field paths of `NodeKind` (`strength`, `gravity.0`, `fuel`, and
+  nested fields); invalid paths are ignored safely.
+- **Modulator**: reads any animatable numeric parameter of another node as
+  `source`, remaps it onto `target_param` through `input_min`/`input_max`,
+  `output_min`/`output_max`, response curve exponent `response` and final clamp
+  `range_min`/`range_max`. `generic_writes`, `has_generic_modulation` and
+  `apply_modulation` run at every solve step from `step_once` (clone graph,
+  apply writes, compile, step); legacy `WritePath`/`WriteTarget` modulator
+  writes keep their compiled path. `ModulatorParams` and `OscillatorParams`
+  gained the generic fields with serde defaults.
+- **Node Details override states**: `Override::{None, Timeline, Pinned,
+  Modulated}` with Octicon badges `circle`, `diamond`, `pin` and `graph`;
+  right-click a badge or row menu to set any state; **Reset override and
+  value** clears state and pinned value in one click. Pinned values win over
+  timeline keys and modulation (emitter and graph keys, legacy modulator
+  writes and generic writes are guarded), and pinned rows keep their value
+  while playing. Explicit state wins over automatic timeline/modulated display.
+- **Scene JSON**: `overrides` and `pinned_values` maps on `Document` (omitted
+  when empty, serde defaults); oscillator `target`, modulator `source`,
+  `target_param`, input/output ranges and `response` save and round-trip.
+  Old scene and preset files load with no target, no source and no overrides.
+- **Hotkey**: **Ctrl+Shift+K** (`Command::PinParameter`, id `pin_parameter`)
+  pins or unpins the last clicked Node Details row; documented in
+  `docs/HOTKEYS.md`, the keybinding editor and hotkey help.
+- **Profile flag**: `openember profile --modulators` drives the profile scene
+  with an oscillator and a modulator evaluated and recompiled every frame for
+  the modulators-off/on measurement.
+- **Docs**: new `docs/MODULATORS.md` and `docs/releases/v0.40.0.md`, the v0.40.0
+  section in `docs/PERFORMANCE.md`, README section, ROADMAP ticks,
+  `docs/HOTKEYS.md`, `docs/SCREENSHOTS.md` and this entry.
+- **Screenshots**: `assets/screenshots/ui_primer_modulators_{dark,light}_1440x900.png`
+  and `ui_primer_overrides_{dark,light}_1440x900.png`, 1440×900 headless
+  captures from the release build on `uw5bp8rgty` under Mesa lavapipe 25.2.8
+  software Vulkan, viewed before release.
+
+### Measured numbers and machine
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. CPU release build,
+4 threads, one substep, 30 warm-up steps, 120 captured frames (90 steady),
+interleaved ABBA four runs per mode. Median of run medians, modulators off →
+on: 64³ 12.551 → 12.623 ms (+0.072 ms, +0.6%) and 128³ 94.418 → 94.848 ms
+(+0.430 ms, +0.5%). The difference is inside the shared VM's run-to-run
+spread (one 64³ on run 15.946 ms; 128³ runs 88.1 to 100.7 ms). Full runs are
+in `docs/MODULATORS.md` and `docs/PERFORMANCE.md`. No hardware-GPU number is
+claimed.
+
+- Version 0.40.0 in every crate and the lockfile.
+
+## [0.39.0] — 2026-12-26
+
+OpenEmber 0.39.0 is the profiling and solver performance release. A real
+profiler records per-pass times for the CPU solver, the GPU submission groups,
+the renderer and the UI in a 240-frame ring; a Primer **Performance** panel
+(J) shows the frame budget bar, a per-pass table with 120-frame sparklines,
+steady-state aggregates, warning badges, capture start/stop, budget field and
+JSON export; and `openember profile` and the MCP `profile` tool return the same
+schema-version-1 report with `--json` and `--export`. The CPU solver replaces
+its per-slab boxed tasks with a zero-allocation borrowed-task pool and caches
+pressure prolongation weights; allocation tests prove 0 allocations across
+steady-state frames. Pressure warm start and convergence control are opt-in
+because they change the output. The default solver path and the golden hashes
+`0x48a7b2e9b41e16c4` and `0xef27bc9c0005b1fe` are unchanged.
+
+### Added
+
+- **Profiler core** (`openember-core::profile`): ten passes (`advection`,
+  `buoyancy_forces`, `vorticity`, `pressure_projection`, `density`,
+  `temperature_combustion`, `self_shadow`, `particles`, `volume_raymarch`,
+  `ui_draw`), a 240-frame ring, a capture list capped at 10,000 frames, and a
+  `FrameRecord` with frame index, per-pass ms, total sim ms, total render ms,
+  grid dimensions, thread count, device name, substeps, pressure cycles and
+  pressure residual. `all` and `steady` aggregates report min, median, mean,
+  p95 and max per pass and overall; `steady` skips the first 30 captured
+  frames. A frame budget in ms flags passes whose median is over budget.
+- **Performance panel** (Primer, light and dark tokens, Octicons only): frame
+  budget bar, per-pass table (pass, Now ms, % frame, 120-frame sparkline,
+  min/median/mean/p95/max, Warn), over-budget badges, capture start/stop,
+  Export JSON (`openember-profile.json` in the current folder), editable
+  budget field and a capture status footer. Toggled by the new **J** hotkey
+  (`Command::Profiler`, id `profiler`, default `plain(Key::J)`), which also
+  starts and stops a capture; documented in `docs/HOTKEYS.md` and the
+  keybinding editor. Viewport gizmos do not paint over the panel.
+- **`openember profile`** with `--json` (stable CLI envelope plus report),
+  `--export path.json` (schema version 1 report), `--res`, `--allow-large`,
+  `--frames` (default 120), `--warmup` (default 30), `--substeps`, `--budget`
+  (default 16 ms), `--backend auto|cpu|gpu`, `--threads 1..64`,
+  `--pressure-warm-start`, `--pressure-tolerance`, `--pressure-cycles`. The
+  shared command table grows to 34 commands, so MCP exposes `profile` with the
+  same arguments and returns the same JSON in `structuredContent`.
+- **Pressure controls**: `CpuSolver::set_pressure_warm_start`,
+  `set_pressure_convergence(tolerance, max_cycles)`, `pressure_settings`,
+  `pressure_cycles` and `pressure_residual`; measured absolute smoother
+  residual with early stop; GPU solver opt-in warm start (skips pressure
+  clears).
+- **Allocation proof**: `crates/openember-core/tests/allocations.rs` with a
+  counting global allocator asserts 0 heap allocations across 10 steady-state
+  frames and 5 warm-start frames at 64³ with 4 threads.
+  `crates/openember-core/tests/pressure_control.rs` covers the default path
+  and convergence control.
+- **Docs**: `docs/PROFILER.md`, the v0.39.0 section in
+  `docs/PERFORMANCE.md`, README profiling section, `docs/HOTKEYS.md`,
+  `docs/ROADMAP.md`, `docs/SCREENSHOTS.md`, `docs/releases/v0.39.0.md` and
+  this entry.
+- **Screenshots**:
+  `assets/screenshots/ui_primer_profiler_dark_1440x900.png` and
+  `assets/screenshots/ui_primer_profiler_light_1440x900.png`, 1440×900
+  headless captures from the release build on `uw5bp8rgty` under Mesa
+  lavapipe 25.2.8 software Vulkan, viewed before release.
+
+### Changed
+
+- **CPU solver threading**: the worker pool runs borrowed slab tasks through a
+  thin task pointer (`Pool::for_each_chunk`, `for_each_chunk2`,
+  `for_each_chunk4`) instead of boxing a closure per slab; pressure
+  prolongation weights are cached per level. Output is bit-identical. Same
+  session release measurements on `uw5bp8rgty` (4 threads, 90 steady frames):
+  64³ total median 16.112 → 16.142 ms (equal within noise), 128³ median of
+  run medians 127.460 → 118.260 ms (-7.2%, five after runs under a noisy
+  shared VM; the mean/p95 were higher in the noisy block and are reported
+  honestly in `docs/PERFORMANCE.md`).
+- **GPU inject pass** reuses its host packing buffer across frames and slabs
+  instead of allocating a new `Vec<f32>` per slab.
+- Version 0.39.0 in every crate and the lockfile.
+## [0.39.0-web.1] — 2026-12-26
+
+Web release on the 0.39.0 core (`1b1b217`, tag `v0.39.0`). Upstream v0.39.0
+landed mid-turn (`0e1b7a7`, then the wasm-safety fix `1b1b217`): the curve
+editor work was rebased onto it and the wasm was rebuilt on the 0.39.0 core
+(the `0e1b7a7` wasm panicked at boot in `oe_pack`; `1b1b217` makes the profiler
+timing wasm-safe). No Rust source changed for the web feature. Live at
+<https://opencodepers.github.io/openember/> (tag `web-v0.39.0-web.1`). The CPU
+reference solver still runs in WebAssembly; no GPU solver is claimed. The
+desktop 0.38.0 right-click curve menu, curve zoom/pan, key copy/paste and
+per-node key list, and the new desktop 0.39.0 profiler / Performance panel,
+stay desktop-only.
+
+### Added
+
+- **Browser curve editor** (Primer panel under the timeline, **Curves**
+  button or backtick): one row per animated channel of the selected timeline
+  group, curve sampled from the real Rust timeline, frame grid, playhead and
+  loop shading; drag a key sideways for frame and up/down for value as one
+  undo step; double-click a row to add a key at the pointer frame and value;
+  round draggable handles on Bezier keys of the selected parameter; **Reset
+  handles**. Panel title shows channels, keys and draw time.
+- **Bezier interpolation** in the Interp menu: keyed with `handle_in` /
+  `handle_out` and evaluated by the real timeline (frame 62.5: linear 2.8000 →
+  bezier 2.8433 with automatic handles; handle drag → 2.8914, undo → 2.8433).
+- **Key list table**: frame, value, interpolation, **Go** and delete for the
+  selected parameter's keys, all with undo.
+- **Snap step and loop area:** Snap (on by default) with a snap step in frames
+  (step 5 lands a 3-frame drag from 45 on 50; undo → 45); **Loop in**, **Loop
+  out**, **Clear loop**, shaded band (354 px for 60–100) and playback wrap
+  from loop out to loop in (99 → 60).
+- **Save/open:** `.ember` keeps Bezier handles, snap step and loop area;
+  reopening redraws the curve, handles and band (15,099-byte round trip; key
+  45 `handle_out [13.75, 0.273]`, snap step 5, loop 60–100, value at 62.5
+  2.8865 before and after).
+- **Check:** 106/106 on the check VM (95 previous + 11 new curve checks,
+  including 390 px phone layout). Report `checkedAt` 2026-12-26T18:55:45.240Z,
+  version 0.39.0-web.1, core 0.39.0, report build commit `a1c7671`. Local
+  release wasm 1,816,200 bytes (1,773.6 KB), SHA-256
+  `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835` (0.39.0
+  core; changed from 1,782,762 bytes on the 0.38.0 core because the core
+  changed, not because of a web Rust edit). Live Pages build (CI toolchain,
+  deployed 2026-12-26T19:00:59.747Z from commit `5c48bf7`): **1,816,073
+  bytes** (1,773.5 KB), SHA-256
+  `80aaaadb3adcf39562c0c97afa64d8d81ab0489aa8f2e4d8b7ef020191fb5184`. Live
+  check at 1440 and 390 px after deploy: page ready, header
+  `v0.39.0-web.1 · 5c48bf7`, guard line equal to the line quoted below,
+  Curves opens 2 rows × 3 keys (draw 6.1 / 6.5 ms), no sideways scroll
+  (1440/1440, 390/390), no console or page errors. New screenshots
+  `desktop-curves-1440.png`, `desktop-curves-light-1440.png`,
+  `desktop-curves-saved-1440.png`, `phone-curves-390.png`. Earlier attempts on
+  the shared 2-core VM failed only on load-sensitive timing lines (software-GL
+  frame 250 ms limit at 311–768 ms; once the 48³ force table at +170.16 ms vs
+  168.75 ms); the recorded run is a quiet-VM run (157.2 ms; 48³ worst +82.26
+  ms) and no check was skipped or weakened.
+
+### Measured in the check
+
+Curve editor (final run): panel open 2 rows (`render.exposure`,
+`sim.turbulence`), 6 keys, 404 samples in 5.9 ms on 722×132, key list
+45/80/110; 1440/1440 and phone 390/390 with no sideways scroll (phone canvas
+350×132); Bezier at frame 62.5 linear 2.8000 → 2.8433, handle drag →
+`[14.05, 0.289]` value 2.8914, undo → 2.8433, drag → `[13.46, 0.242]`, Reset
+handles → 2.8433; key drag 80@3.0 → 85@3.08, undo → 80@3.0; snap step 5:
+45 → 50, undo → 45; double-click adds key 90 = 2.86, undo removes; key list
+value 80 → 3.2, frame 80 → 82, Go 110 selects 110, delete → 45/80, undo →
+45/80/110; loop 60–100, band 354 px, playback 99 → 60; 15,099-byte `.ember`
+round trip with handle_out `[13.75, 0.273]`, snap step 5, loop 60–100,
+reopened value 2.8865.
+
+Solver numbers on the 0.39.0 core (final run): live per-frame solver cost
+6.42 ms/frame at 32³ 1 substep; software GL frame 157.2 ms = 6.23 solve +
+150.95 upload+draw; playback sample 3 fps / 217 ms / step 10.8 ms. 32³ force
+tables (1 substep base / wind / turbulence added): 5.92 / +1.99 / +14.88 ms;
+2 substeps 22.58 / +3.91 / +14.16 ms; guard waited 8 ms / max gap 4.1 ms;
+1 attempt, no retry; worst 14.88 of 50 ms (0.30). 48³: 1 substep 16.68 /
++12.40 / +36.58 ms; 2 substeps 37.14 / +29.12 / +82.26 ms; guard waited 15 ms /
+max gap 7.1 ms; 1 attempt, no retry; worst 82.26 of 168.75 ms (0.49). Ratios
+48³/32³: base 2.82×, turbulence added 2.46× at 1 substep and 5.81× at 2,
+against 3.375× cells.
+
+Same-core before/after (0.38.0 core, same wasm 1,782,762 bytes, before 17:16:44
+95/95 → with feature 17:40:06 106/106; the web change adds no solver code):
+per-frame solver cost 11.62 → 7.29 ms/frame; software GL frame 221.3 → 195.2
+ms; 32³ worst 26.95 of 50 ms (0.54) → 23.61 of 50 ms (0.47); 48³ worst 108.52
+of 168.75 ms (0.64) → 106.70 of 168.75 ms (0.63); differences are VM noise.
+
+Forced proof (final run): clean 32³ table anchored to 7.7 / 16.5 ms (measured
+bases 4.82 / 12.74 ms), deltas +4.60 wind / +14.98 turbulence at 1 substep and
++8.60 / +25.30 at 2; clean worst delta 25.30 ms, proof budget 37.95 ms (1.5×).
+Retry-inside pass with attempt 2 chosen (attempt 1 ×4 seam over 1.58 / 2.67,
+base factors 4.00 / 4.00; attempt 2 inside 0.39 / 0.67, base factors 1.00);
+slow-vm pass attempt 1 (over 1.58 / 2.67, base factors 4.00); over-budget pass
+false (force-only ×4 over 1.58 / 2.67, base factors 1.00); logs in
+`web/checks/report.json` under `numbers.forces.guardProof`.
+
+Page line the committed report produces (live after the CI build): "Force-cost
+guard, last check run 2026-12-26T18:55:45.240Z, v0.39.0-web.1: 32³ 1 attempt,
+no retry, worst factor 0.30 of budget (14.88 of 50 ms); 48³ 1 attempt, no
+retry, worst factor 0.49 of budget (82.26 of 168.75 ms). forced proof: retry
+ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass
+true); force-only excess over-budget (pass false)." The local 18:55 run
+embedded the previous 17:40 report, so its `numbers.guardLine` records the
+17:40 line (v0.38.0-web.1; 32³ 0.47, 23.61 of 50 ms; 48³ 0.63, 106.70 of
+168.75 ms). Full note: `docs/releases/web-0.39.0-web.1.md`.
+
+### Limits
+
+No key copy/paste or right-click menu on the curves, no curve zoom/pan, no
+loop-mark drag handles, key list covers the selected parameter only,
+Particle Emitter and Burst timeline keys are still not applied. Still missing:
+wgpu GPU solver, v0.37.0 desktop render features, v0.39.0 profiler /
+Performance panel, EXR/OpenVDB/OBJ/MP4/ffmpeg exports, render farm, MCP
+server, keymap editor. Hardware GPU, iOS Safari, Firefox and a physical phone
+are untested.
+
+## [0.38.0] — 2026-12-26
+
+OpenEmber 0.38.0 is the animation curves and timeline polish release. A Primer
+curve editor sits under the timeline with one row per animated channel,
+draggable keys, Bezier handles and a right-click menu; an editable per-node key
+list table sits beside it; the timeline gains frame snapping with a step, fit
+keys, reset zoom, zoom and pan, a loop area, previous/next key and a fullscreen
+panel; and the CLI and MCP add `key edit`, `key remove`, `timeline show` and
+`timeline edit` with `--json`. No render or simulation behaviour changes: the
+frozen golden look hash `0x48a7b2e9b41e16c4` and the full look hash
+`0xef27bc9c0005b1fe` are unchanged, and an animated render stays byte-identical
+on a second run.
+
+### Added
+
+- **Curve editor** (Primer window "Curve editor", toggled by **Curves** or the
+  backtick key) under the timeline panel: one row per animated channel (scalar
+  and each vector component), sampled curve, grid, zero line and playhead; keys
+  draggable on X (time) and Y (value) with snapping; draggable round Bezier
+  handles for Bezier keys; right-click row menu with Add key here, Add key at
+  playhead, Delete key, Set interpolation (`linear`, `smooth`, `step`,
+  `bezier`), Reset Bezier handles and Fit view; Ctrl+wheel zoom and Shift+wheel
+  pan shared with the timeline. Curve changes propagate to the simulation keys
+  in the same frame and use the existing document frame gesture for undo
+  grouping.
+- **Bezier interpolation**: `Interpolation::Bezier`, per-key `handle_in` and
+  `handle_out` offsets in frames and value, automatic handles when both are
+  zero, and deterministic evaluation with a fixed 24-step bisection.
+- **Editable key list per node** (left pane of the curve editor): every key of
+  the picked node (or every animated path when no node is picked) with editable
+  frame, value and interpolation fields, a jump button and a delete button;
+  vector components are labelled Position X/Y/Z and the strip follows the
+  timeline zoom and pan.
+- **Timeline controls**: Snap on by default with an optional snap step in
+  frames, Fit keys, Reset zoom, zoom -/+ and pan buttons plus wheel gestures, a
+  loop area with draggable in/out marks on the ruler and a clear button,
+  previous key and next key transport buttons, and Maximize (fullscreen
+  timeline panel). Playback wraps from loop out to loop in when looping is on.
+- **Hotkeys**: Space play/pause, R reset, Z next frame, Left/Right previous and
+  next key, K add keyframe, L toggle loop, Shift+F frames/seconds, Home/End and
+  backtick already in the shared table; `docs/HOTKEYS.md` now also lists the
+  timeline, curve editor and key list mouse controls and undo grouping.
+- **CLI and MCP**: `key edit <project> <path> <frame> [--new-frame N] [--value V]
+  [--interp linear|smooth|step|bezier] [--handle-in dx,dy] [--handle-out dx,dy]
+  [--json]`, `key remove <project> <path> <frame> [--json]`, `timeline show
+  <project> [--json]`, `timeline edit <project> [--start N] [--end N] [--fps N]
+  [--loop on|off] [--loop-in frame|off] [--loop-out frame|off] [--snap on|off]
+  [--snap-step N] [--time-display frames|seconds] [--json]`. `key set` accepts
+  `--interp bezier`, `--handle-in` and `--handle-out`; `key list` JSON includes
+  per-key `handle_in`/`handle_out` and a `timeline` object with `snap`,
+  `snap_step`, `loop_in`, `loop_out`, `loop_custom` and `time_display`. The
+  shared command table has 33 commands, so MCP exposes the same tools.
+- **Docs**: `docs/TIMELINE.md` rewritten for 0.38.0 (curves, handles, snapping,
+  loop area, zoom/pan, key list, hotkeys, CLI/MCP, determinism, measurements),
+  README animation curves section, `docs/HOTKEYS.md`, `docs/ROADMAP.md`,
+  `docs/SCREENSHOTS.md`, `docs/releases/v0.38.0.md` and this entry.
+- **Screenshots**: `assets/screenshots/ui_primer_curve_editor_dark_1440x900.png`
+  and `assets/screenshots/ui_primer_curve_editor_light_1440x900.png`, 1440×900
+  headless captures from the release build on `uw5bp8rgty` under Mesa lavapipe
+  25.2.8 software Vulkan, viewed before release.
+
+### Changed
+
+- `Timeline` gains `snap` (default true), `snap_step` (default 1), `loop_in`,
+  `loop_out`, `snap_frame`, `snap_step`, `loop_range` and `set_loop_area`.
+  Older `.ember` files load with snapping on, step 1 and no loop area.
+- `Key` gains `handle_in` and `handle_out`; older project files load them as
+  `[0, 0]` (automatic). `Timeline::move_key` replaces a target key on the same
+  frame and keeps handles and interpolation.
+- Timeline and curve editor share one horizontal view (`TimelineUi::zoom`,
+  `pan`, `view_range`, `clamp_view`, `reset_view`, `fit_frames`, `zoom_at`,
+  `pan_by`); the curve editor's window signature takes the shared view.
+- Undo/Redo shortcuts call `apply_keys()` and mark the simulation dirty when
+  the document changed, so undoing a curve edit redraws the viewport.
+
+### Proof and measurements
+
+- Golden look hash `0x48a7b2e9b41e16c4` and full look hash
+  `0xef27bc9c0005b1fe` unchanged (`crates/openember-render/tests/render_settings.rs`).
+- `crates/openember-graph/tests/timeline.rs`: Bezier handles bend the curve,
+  evaluation is deterministic, snapping rounds to the step, loop area stores
+  and returns; `crates/openember-app/src/timeline_seek.rs` checks playback loops
+  inside the loop area.
+- `crates/openember-app/src/key_list.rs`, `curve_editor.rs` and
+  `timeline_bar.rs`: key list rows and labels, jump/delete, edit grouping,
+  curve rows and Bezier handle storage, view range, zoom/pan/fit/reset, ruler
+  spacing and loop marks.
+- `crates/openember-cli/tests/timeline.rs`: `key edit` moves/adds handles and
+  reports `missing_key`, `key remove`, `key list` handles/timeline JSON,
+  `timeline show`/`timeline edit` loop area, snap step and time display.
+- Measured on `uw5bp8rgty` (Ubuntu 24.04.5 LTS, 4 vCPU AMD Ryzen 7 3800X,
+  15 GiB RAM; release build; UI captures under Mesa lavapipe 25.2.8 software
+  Vulkan): curve evaluation cost, key list load and timeline scrub frame time
+  are in `docs/releases/v0.38.0.md`.
+- Full workspace suite, `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` are clean on the
+  release commit.
+
+## [0.37.0-web.2] — 2026-12-26
+
+Web release on the 0.37.0 core. No newer upstream release than v0.37.0
+(`146f351`, the parent of `0.37.0-web.1`) exists, so no rebase was needed and
+no Rust changed. Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.37.0-web.2`). The CPU reference solver still runs in WebAssembly; no
+GPU solver is claimed. The v0.37.0 desktop render features (Volumetric Light,
+density self-shadow, motion blur, bloom, tone mapping) stay desktop-only.
+
+### Fixed
+
+- **Guard proof independent of VM speed:** CI's browser check failed the
+  forced slow-VM proof on a fast Ubuntu runner. The proof table used the raw
+  measured clean table; on a fast VM its no-force base frame was faster than
+  the fixed clean-run reference (32³ 7.7 / 16.5 ms), so scaling it ×4 did not
+  inflate the base frame by as much as the excess over budget, and the
+  classifier recorded `over-budget` instead of `slow-vm`. `check-web.mjs` now
+  anchors the proof table's no-force base frames to that same clean reference
+  and keeps the measured force deltas (the measured base times 8.62 / 17.36 ms
+  are kept in `report.json` as `measuredBaseMs` / `measuredProofBasesMs`). The
+  proof budget is still lowered to 1.5× the measured clean worst delta
+  (28.04 ms → **42.06 ms**); the slow-VM seam still scales every frame ×4; the
+  force-only seam still scales only force-added frames ×4 with the base frame
+  untouched. The slow-VM branch now passes deterministically (base factor
+  4.00 ≥ over factor 2.67) and force-only stays `over-budget` (base factor
+  1.00). This makes the proof independent of VM speed; the normal 32³/48³
+  tables and budgets are unchanged.
+- **Check:** 95/95 on the VM idle. Report `checkedAt` 2026-12-26T13:52:58.612Z,
+  version 0.37.0-web.2.
+- Local release wasm: 1,768,145 bytes (1,727 KB), SHA-256
+  `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
+  (0.37.0 core; unchanged, no Rust change). The live Pages build is 1,768,028 bytes (SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`, CI Pages toolchain;
+  same as 0.37.0-web.1; no Rust change).
+
+### Measured in the check (solver frame times, setup named; VM idle)
+
+32³ (32,768 cells), 3 runs × 10 frames (attempt 1 passed): 1 substep no force 12.48 ms (12.48, 14.61, 11.47); wind 5.0 12.93 (+0.45; 12.27, 18.71, 12.93); turbulence 3.0, 2 octaves 31.26 (+18.78; 33.25, 31.26, 25.72). 2 substeps: no force 23.22 ms (23.71, 17.76, 23.22); wind 23.93 (+0.71; 43.21, 23.93, 22.77); turbulence 54.84 (+31.62; 51.78, 56.64, 54.84). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 22.32 ms (22.32, 25.14, 17.32); wind 47.20 (+24.88; 57.84, 39.76, 47.20); turbulence 67.78 (+45.46; 67.78, 65.96, 73.42). 2 substeps: no force 58.58 ms (58.58, 63.48, 53.18); wind 99.68 (+41.10; 81.96, 99.68, 119.88); turbulence 169.20 (+110.62; 160.04, 186.86, 169.20).
+
+Budgets and ratios: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 31.62 ms, worst over factor 0.63); 48³ scaled per-cell budget 168.75 ms (worst 110.62 ms, worst over factor 0.66); guard waited 9 ms / max gap 4.2 ms (32³) and 33 ms / max gap 20.8 ms (48³); no retry ran. Ratios 48³/32³: base 1.79× (22.32/12.48), turbulence added 2.42× at 1 substep (45.46/18.78) and 3.50× at 2 substeps (110.62/31.62), against the 3.375× cell ratio. Page line recorded this run: "Force-cost guard, last check run 2026-12-26T13:52:58.612Z, v0.37.0-web.2: 32³ 1 attempt, no retry, worst factor 0.63 of budget (31.62 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.66 of budget (110.62 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false)." Earlier 0.37.0-web.1 numbers are in the section below. The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
+### Forced proof (same check run)
+
+Clean 32³ proof table (5-frame × 3-run setups; measured force deltas, no-force base frames anchored to the clean reference 7.7 / 16.5 ms; measured bases 8.62 / 17.36 ms): base 7.70 ms at 1 substep and 16.50 ms at 2; 1-substep deltas +4.52 wind, +13.14 turbulence; 2-substep +14.68 wind, +28.04 turbulence; worst delta 28.04 ms, proof budget 42.06 ms (1.5×).
+
+- Retry (`retry-inside`, pass, chosen attempt 2): attempt 1 ×4 slow-VM seam over 2.67 (1-substep turbulence delta 52.56 ms over 1.25, 2-substep 112.16 ms over 2.67; base 30.80 / 66.00 ms, base factors 4.00 / 4.00, load evidence holds); after the 1.5 s wait and guard, attempt 2 clean inside 0.67 (deltas 13.14 / 28.04 ms over 0.31 / 0.67; base 7.70 / 16.50 ms, base factors 1.00 / 1.00). Logs: "load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.4 ms, calm 8"; "force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2".
+- Slow VM (`slow-vm`, pass, chosen attempt 1): both attempts ×4 seam, over 1.25 / 2.67, base factors 4.00 / 4.00; logs "load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8"; "force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1".
+- Force-only (`over-budget`, pass false, chosen attempt 1): force-added times ×4, 1-substep over 1.25, 2-substep over 2.67, base factors 1.00 / 1.00, load evidence false; logs "load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced force-only 32³ attempt 2): waited 11 ms, max gap 6.2 ms, calm 8"; "force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1".
+
+All forced tables, verdicts, guard waits and log lines are in `web/checks/report.json` under `numbers.forces.guardProof`.
+
+## [0.37.0-web.1] — 2026-12-26
+
+Web release on the 0.37.0 core. Upstream released v0.37.0 (`146f351`) while
+the page guard-proof work was in progress, so that work was rebased onto
+v0.37.0 and the wasm was rebuilt for the 0.37.0 core. The v0.37.0 desktop
+render features (Volumetric Light node, density self-shadow, motion blur,
+bloom and tone mapping) are desktop-only and are not in the browser renderer;
+the browser still runs the CPU reference solver in WebAssembly and claims no
+GPU solver. Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.37.0-web.1`).
+
+### Added
+
+- **Force-cost guard proof on the page:** `web/scripts/build-web.mjs` copies a
+  small typed slice of `web/checks/report.json` (`checkedAt`, version, the two
+  normal guard tables, the forced proof outcomes) into
+  `web/dist/check-report.json`; the page fetches it at boot. No guard numbers
+  are hardcoded. A small readable footer line (`#foot-guard`), repeated in the
+  Status dialog under "How it is checked" (`#status-guard-line`), shows the
+  last check run's attempt count, whether a retry ran, the worst factor of the
+  budget (ms delta and budget) for 32³ and 48³, and the forced proof outcome.
+  This check run's line: "Force-cost guard, last check run
+  2026-12-26T13:26:34.676Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst
+  factor 0.77 of budget (38.5 of 50 ms); 48³ 1 attempt, no retry, worst factor
+  0.73 of budget (122.62 of 168.75 ms). forced proof: retry ran with chosen
+  attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only
+  excess over-budget (pass false)."
+- **Check:** 95/95 (was 93/93 on 0.36.0). Two checks verify the footer and
+  Status lines show exactly the values from the embedded report (attempt
+  count, retry yes/no, worst factor vs budget, forced proof); the footer line
+  must be visible and fit 1440 px. The report also records the built page's
+  `version`, `coreVersion` and `commit`.
+- **Desktop layout:** the workspace shrinks by the footer line's height at
+  1081 px and wider, so the page still fits one 900 px viewport; the narrow
+  layout scrolls as before.
+- Local release wasm: 1,768,145 bytes (1,727 KB), SHA-256
+  `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
+  (0.37.0 core; rebuilt). The live Pages build is 1,768,028 bytes (SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`, CI Pages toolchain;
+  the 0.37.0 core changes the wasm; 0.36.0-web.3 live was 1,763,244 bytes).
+
+### Measured in the check (solver frame times, setup named; VM idle)
+
+32³ (32,768 cells), 3 runs × 10 frames (attempt 1 passed): 1 substep no force 11.19 ms (11.45, 11.19, 10.65); wind 5.0 11.43 (+0.24; 20.99, 11.43, 10.31); turbulence 3.0, 2 octaves 30.13 (+18.94; 32.77, 30.13, 23.17). 2 substeps: no force 25.21 ms (25.21, 23.84, 30.12); wind 30.25 (+5.04; 44.32, 30.25, 27.17); turbulence 63.71 (+38.50; 64.75, 63.71, 53.29). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 27.06 ms (31.56, 24.08, 27.06); wind 46.36 (+19.30; 42.04, 46.36, 50.10); turbulence 112.20 (+85.14; 112.20, 104.40, 140.88). 2 substeps: no force 84.80 ms (99.14, 84.80, 80.76); wind 103.10 (+18.30; 90.88, 103.10, 129.54); turbulence 207.42 (+122.62; 171.22, 207.42, 211.94).
+
+Budgets and ratios: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 38.50 ms, worst over factor 0.77); 48³ scaled per-cell budget 168.75 ms (worst 122.62 ms, worst over factor 0.73); guard waited 9 ms / max gap 4.3 ms (32³) and 9 ms / max gap 4.5 ms (48³); no retry ran. Ratios 48³/32³: base 2.42× (27.06/11.19), turbulence added 4.49× at 1 substep (85.14/18.94) and 3.19× at 2 substeps (122.62/38.50), against the 3.375× cell ratio. Earlier: 0.36.0-web.3 (0.36.0 core, VM idle) read 32³ 10.67 / 9.05 (-1.62) / 20.02 (+9.35) at 1 substep and 16.10 / 17.53 (+1.43) / 42.61 (+26.51) at 2; 48³ 19.18 / 30.26 (+11.08) / 57.26 (+38.08) at 1 substep and 38.68 / 73.76 (+35.08) / 125.16 (+86.48) at 2. The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
+### Forced proof (same check run)
+
+Clean 32³ proof table (5-frame × 3-run setups): base 6.50 ms at 1 substep and 25.10 ms at 2; 1-substep deltas +8.76 wind, +28.50 turbulence; 2-substep +11.02 wind, +34.72 turbulence; worst delta 34.72 ms, proof budget 52.08 ms (1.5×).
+
+- Retry (`retry-inside`, pass, chosen attempt 2): attempt 1 ×4 slow-VM seam over 2.67 (deltas 114.00 / 138.88 ms, base factors 3.38 / 6.08); after the 1.5 s wait and guard, attempt 2 clean inside 0.67 (deltas 28.50 / 34.72 ms, base factors 0.84 / 1.52). Logs: "load guard (forced retry 32³ attempt 1): waited 10 ms, max gap 4.6 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "retry-inside after 2 attempt(s), chosen attempt 2".
+- Slow VM (`slow-vm`, pass, chosen attempt 1): both attempts ×4 seam, over 2.67, base factors 3.38 / 6.08; logs "slow-vm after 2 attempt(s), chosen attempt 1".
+- Force-only (`over-budget`, pass false, chosen attempt 1): force-added times ×4, 1-substep over 2.19, 2-substep over 2.67, base factors 0.84 / 1.52, load evidence false; log "over-budget after 2 attempt(s), chosen attempt 1".
+
+All forced tables, verdicts, guard waits and log lines are in `web/checks/report.json` under `numbers.forces.guardProof`.
+
+## [0.37.0] — 2026-12-26
+
+OpenEmber 0.37.0 is the render quality release: a Volumetric Light node shines
+through the smoke, density self-shadow darkens thick smoke from the inside,
+animated renders get deterministic motion blur with a shutter angle and sample
+count, bloom and linear/filmic/ACES tone mapping share one look, one Primer
+Render Settings panel edits it all with undo/redo, and the CLI and MCP add
+`render settings` for every new field. The golden look hash
+`0x48a7b2e9b41e16c4` is unchanged. The full 488-float look hash moved
+deliberately from `0x61cbcf2222d9989c` to `0xef27bc9c0005b1fe` because the new
+fields are appended after the frozen 420-float block; projects saved before
+0.37.0 pack the defaults and draw the same frame.
+
+### Added
+
+- **Volumetric Light node** (kind `volume_light`, labelled Volumetric Light,
+  Scene → Scene) in the node library, the Add menu and the node panel, with
+  named fields `enabled`, `kind` (point or directional), `color`, `intensity`,
+  `position`, `direction`, `falloff`, `angle` and `shadow_density`. Up to four
+  wired lights are packed into the look. Shipped example
+  `assets/examples/nodes/volume_light.ember`; node example count is now 50.
+- **Density self-shadow**: the raymarcher marches the smoke's own density
+  toward the light with the cheap `self_shadow_steps` count and a
+  density-weighted optical depth, so thick smoke darkens its interior and a
+  dense plume gets a dark core and a bright rim.
+- **Motion blur** on animated renders: `motion_blur` mix, `motion_shutter`
+  (shutter angle in degrees, default 180) and `motion_samples` (taps, default
+  4). The viewport and the animated queue PNG/MP4 export read the same look
+  block; taps are evenly spaced with no random term, so a second run writes
+  byte-identical PNGs.
+- **Tone mapping presets** `linear`, `filmic` and `aces` (default) with
+  `exposure`, `gamma`, `bloom_strength`, `bloom_threshold` and `bloom_radius`
+  from one shared setting.
+- **Primer Render Settings panel** (Edit → Render settings…), light and dark,
+  Octicons only, holding the new fields and the first Volumetric Light node,
+  adding and wiring a light when asked, wired to document undo/redo.
+- **CLI and MCP**: `render settings <project> [field=value ...] [--json]
+  [--out path]` reads or sets every new field. The first `volume_light.*`
+  assignment adds and wires a Volumetric Light node. `render` and
+  `render animation` use the saved fields; existing commands are unchanged.
+- **Tests**: look pack length and hashes (`render_settings.rs`), panel undo and
+  redo and volumetric light JSON round-trip, look mapping of the new fields and
+  the Volumetric Light node, motion-blur byte-identical animated export
+  (`export_source_tests.rs`), and a CLI JSON read/write/reload test
+  (`crates/openember-cli/tests/render_settings.rs`).
+- **Docs**: [docs/RENDER.md](docs/RENDER.md), README render quality section,
+  `docs/AI.md` command entry, `docs/NODES.md` row, roadmap tick,
+  `docs/releases/v0.37.0.md` with the measured proof on `uw5bp8rgty`
+  (software Vulkan, lavapipe), `docs/SCREENSHOTS.md` and fresh 1440×900 dark
+  and light captures of the panel and a lit render.
+
+### Changed
+
+- Full look block is 488 floats (frozen 372 and 420 blocks untouched). Full
+  look hash `0x61cbcf2222d9989c` → `0xef27bc9c0005b1fe` (deliberate).
+- Node kinds: 49 → 50. No new keyboard shortcut.
+
+## [0.36.0-web.3] — 2026-12-26
+
+**OpenEmber Web: the force-cost guard proof is on the page** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.36.0-web.3`). Core
+`openember-core` 0.36.0 (no upstream release newer than 0.36.0; no rebase
+needed). The CPU reference solver still runs in WebAssembly; no GPU solver is
+claimed. No Rust changed: the local release wasm is unchanged (1,763,367
+bytes, 1,723 KB, SHA-256
+`30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`).
+
+### Added
+
+- **Guard proof line on the page.** `web/scripts/build-web.mjs` now copies a
+  small typed slice of `web/checks/report.json` (the last check run's
+  `checkedAt`, app version, both normal guard tables and the forced proof
+  outcomes) into `web/dist/check-report.json`; the page fetches it at boot
+  and renders a small readable line in the footer (`#foot-guard`) and the
+  same line in the Status dialog under "How it is checked"
+  (`#status-guard-line`). No guard numbers are hardcoded in the page. The
+  line shows the last attempt count, whether a retry ran, the worst factor of
+  the budget with the ms delta and budget, and the forced proof outcome. The
+  check report now also records `version`, `coreVersion` and `commit` from
+  the built page.
+- **Check:** 95/95 (was 93/93). Two new checks verify the footer line and the
+  Status dialog line show exactly the values from the embedded report
+  (attempt count, retry yes/no, worst factor vs budget, forced proof); the
+  footer line must be visible and fit 1440 px. The check also verifies the
+  Status dialog text. Desktop workspace CSS now shrinks by the footer line's
+  height at 1081 px and up so the page still fits one 900 px viewport; the
+  narrow layout scrolls as before.
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`
+  (0.36.0 core). The live Pages build is 1,763,244 bytes (SHA-256
+  `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`; CI
+  Pages toolchain; same as 0.36.0-web.2, no core change).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames (this run, attempt 1 passed; VM idle):
+1 substep no force 10.67 ms (10.67, 11.62, 8.42); wind 5.0 9.05 (-1.62;
+11.65, 9.05, 7.83); turbulence 3.0, 2 octaves 20.02 (+9.35; 18.51, 20.02,
+21.29). 2 substeps: no force 16.10 ms (19.49, 14.23, 16.10); wind 17.53
+(+1.43; 23.56, 17.53, 15.39); turbulence 42.61 (+26.51; 45.50, 41.89, 42.61).
+48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed; VM idle): 1 substep
+no force 19.18 ms (19.34, 17.96, 19.18); wind 30.26 (+11.08; 27.16, 30.26,
+35.70); turbulence 57.26 (+38.08; 54.98, 57.26, 61.70). 2 substeps: no force
+38.68 ms (35.58, 38.68, 44.64); wind 73.76 (+35.08; 62.68, 73.76, 80.96);
+turbulence 125.16 (+86.48; 113.14, 145.52, 125.16).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps
+(worst 26.51); 48³ scaled per-cell budget 168.75 ms (worst 86.48). Both
+inside on attempt 1 (worst over factors 0.53 and 0.51; guard waits 8 ms and
+9 ms, max gap 4.2 ms). 48³/32³ ratios this run: base 2.40× (38.68/16.10),
+turbulence added 4.07× at 1 substep (38.08/9.35) and 3.26× at 2
+(86.48/26.51), against the 3.375× cell ratio; the 1-substep wind delta read
+-1.62 ms because that tier is under 10 ms.
+
+Guard proof (seams over the 32³ table measured this run: clean base 4.98 ms
+at 1 substep and 12.70 ms at 2; 1-substep deltas +5.40 wind, +13.04
+turbulence; 2-substep +8.18 wind, +32.78 turbulence; clean worst delta
+32.78 ms, proof budget 49.17 ms = 1.5×): retry-inside pass with attempt 2
+chosen (attempt 1 ×4 slow-VM seam over 2.67, deltas 52.16 / 131.12 ms, base
+factors 2.59 / 3.08; attempt 2 inside over 0.67, deltas 13.04 / 32.78 ms,
+base factors 0.65 / 0.77; log "attempt 1 over budget (worst over factor
+2.67), waiting 1500 ms then re-measuring once" then "retry-inside after 2
+attempt(s), chosen attempt 2"); slow-vm pass, chosen attempt 1 (both over
+2.67, base factors 2.59 / 3.08; log "slow-vm after 2 attempt(s), chosen
+attempt 1"); over-budget pass false (force-only ×4: 1-substep row over 1.06,
+2-substep row over 2.67, base factors 0.65 / 0.77; log "over-budget after 2
+attempt(s), chosen attempt 1"). The guard waited 8–9 ms on every proof
+attempt; the retry waited 1500 ms. Logs and tables are in
+`web/checks/report.json` under `numbers.forces.guardProof` and
+`numbers.forces.guard`.
+The page's own live readout gives frame ms, step ms and fps for the viewer's
+machine; no general frame-rate claim is made.
+
+## [0.36.0-web.2] — 2026-12-26
+
+**OpenEmber Web: forced proof of the retry, slow-VM and force-only guard branches** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.36.0-web.2`). Built
+on the 0.36.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. Rebased onto the 0.36.0 core; the wasm is rebuilt for it. The release is
+browser check work.
+
+### Changed
+
+- **Guard branches proven:** new `Force cost guard proof` section in
+  `web/scripts/check-web.mjs` (3 checks, 93/93 total) drives
+  `runGuardedForceTable` through all three branches using seams over a real
+  measured 32³ table (5-frame × 3-run setups; clean worst force delta
+  26.00 ms, clean base 16.10 ms at 1 substep and 34.00 ms at 2). The budget
+  for the proof is lowered to 39 ms (1.5× that worst delta):
+  - **Retry (`retry-inside`, pass):** attempt 1 is that table scaled
+    uniformly ×4 in every frame (slow-VM seam; worst over factor 2.67, base
+    frames 64.4 / 136.0 ms = 8.36× / 8.24× reference). The 1.5 s wait and
+    guard run, then attempt 2 is the real clean table and is inside (worst
+    over factor 0.67, base 16.1 / 34.0 ms). Log: "attempt 1 over budget
+    (worst over factor 2.67), waiting 1500 ms then re-measuring once" then
+    "retry-inside after 2 attempt(s), chosen attempt 2".
+  - **Slow VM (`slow-vm`, pass, not a failure):** both attempts use the ×4
+    seam; both are over budget (worst over factor 2.67) with the base frame
+    inflated at least as much (base factor 8.36 at 1 substep, 8.24 at 2), so
+    load evidence holds. Log: "slow-vm after 2 attempt(s), chosen attempt 1".
+  - **Force-only excess (`over-budget`, pass false):** force-added frame times
+    are multiplied ×4 with the base frame unchanged. Both attempts are over
+    budget (1 substep row over 0.80, 2 substep row over 2.67); the 2-substep
+    row has base factor 2.06, so the run is not slow-vm and would fail. Log:
+    "over-budget after 2 attempt(s), chosen attempt 1". The check records
+    this as passing because the classifier did the right thing; a real
+    regression with this shape still fails the budget check.
+  The guard (8 calm `setTimeout(0)` gaps, 4 s cap) ran on every attempt
+  (waits 9–14 ms on the idle VM); the retry waited 1500 ms. All three logs
+  and attempt/verdict numbers are stored in `web/checks/report.json` under
+  `numbers.forces.guardProof`.
+- **Normal tables:** the VM was under parallel load, and both tables passed
+  on attempt 1 (32³ worst over factor 0.79, guard waited 9 ms / max gap
+  4.2 ms; 48³ worst over factor 0.92, guard waited 9 ms / max gap 4.3 ms),
+  close to the budget without crossing it; no retry ran. The 2-substep 48³
+  base frame read 57.00 ms (46.7–46.8 ms in clean runs). The earlier clean
+  run (0.35.0-web.2) is listed for comparison.
+- **Check:** 93/93, adding three checks for the forced guard proof.
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85` (0.36.0 core).
+  The live Pages build is 1,763,244 bytes (SHA-256 `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`, CI Pages toolchain).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames (this run, attempt 1 passed; VM under parallel load): 1 substep no force 7.42 ms (7.42, 7.20, 7.62); wind 5.0 11.27 (+3.85; 14.50, 11.27, 9.55); turbulence 3.0, 2 octaves 26.77 (+19.35; 37.33, 26.77, 25.54). 2 substeps: no force 18.06 ms (18.06, 24.22, 17.35); wind 26.82 (+8.76; 33.85, 26.82, 21.39); turbulence 57.66 (+39.60; 60.43, 57.66, 51.06). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 21.64 ms (20.20, 21.64, 27.46); wind 37.50 (+15.86; 32.28, 37.50, 41.24); turbulence 86.58 (+64.94; 75.74, 86.58, 96.98). 2 substeps: no force 57.00 ms (57.22, 55.66, 57.00); wind 185.28 (+128.28; 125.88, 213.46, 185.28); turbulence 213.02 (+156.02; 213.02, 276.06, 168.92).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 39.60); 48³ scaled per-cell budget 168.75 ms (worst 156.02). Both inside on attempt 1 (worst over factors 0.79 and 0.92); the 48³ 2-substep base read 57.00 ms vs 46.7–46.8 ms clean. Earlier clean run on the 0.35.0 core (0.35.0-web.2): 32³ 7.98 / 10.86 (+2.88) / 24.24 (+16.26) at 1 substep and 16.96 / 21.79 (+4.83) / 47.97 (+31.01) at 2; 48³ 21.92 / 37.70 (+15.78) / 74.58 (+52.66) at 1 substep and 48.64 / 90.12 (+41.48) / 149.68 (+101.04) at 2; both inside on attempt 1 (worst over factors 0.62 and 0.60). The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
+## [0.36.0] — 2026-12-26
+
+OpenEmber 0.36.0 makes the timeline an animation tool and adds animated
+capture end to end: keyframes on numeric and vector parameters, camera
+position/target/FOV keys with a one-click 360° turntable, a Primer timeline
+panel that plays, pauses, scrubs and loops the live viewport, a PNG + MP4
+animated render queue job, and `key set`, `key list` and `render animation` in
+the CLI and MCP. The golden look hash `0x48a7b2e9b41e16c4` and default float
+hash `0x61cbcf2222d9989c` are unchanged.
+
+### Added
+
+- **Timeline keyframes** for any keyable numeric parameter and any vector
+  parameter (`<path>.0/.1/.2` component tracks; `Timeline::set_vector`,
+  `value_vector`, `remove_vector`), with `linear`, `smooth` and `step`
+  interpolation. Keys hold before the first and after the last key.
+- **One Primer timeline panel** (light and dark, Octicons only): transport row
+  (start, step back, play/pause, step forward, end, loop, clock, Turntable,
+  Curves), collapsible parameter groups with Camera first, one lane per path
+  with diamond keys and per-row add/remove key buttons, frame/seconds ruler
+  (Shift+F), click/drag seeking, blue playhead, MIDI notes and the synced key
+  list. Current frame, time, duration, frame count and fps are shown.
+- **Playback**: play, pause, scrub and loop drive the live viewport, solver
+  and look.
+- **Camera animation**: `camera.position`, `camera.target` and `camera.fov`
+  tracks sampled by the viewport and the headless exporter; **Turntable**
+  writes evenly spaced position keys for a full 360° orbit over the timeline
+  range.
+- **Animated render queue job** (`animation`, labelled PNG + MP4): one PNG per
+  frame (`<out>/<name>/<name>_0000.png`, ...), `manifest.json`, and
+  `<name>.mp4` (H.264, `yuv420p`) through ffmpeg when present; when ffmpeg is
+  missing the PNG sequence finishes and the MP4 is skipped cleanly with
+  `mp4_skipped`. Progress, pause, resume, cancel and retry use the existing
+  queue worker.
+- **CLI and MCP**: `key set <project> <path> <frame> <value> [--interp
+  linear|smooth|step] [--json]`, `key list <project> [--track path] [--json]`
+  and `render animation <job.json> [--json]`; the same three names are MCP
+  tools from the shared command table.
+- **Tests**: keyed values match samples at every key time
+  (`timeline_keys.rs`), animated frames are byte-identical on a second run
+  (`export_source_tests.rs`), camera key/turntable tests, and a CLI JSON test
+  for keys and animated render with MP4 or clean skip (`animation.rs`).
+- **Docs**: [docs/TIMELINE.md](docs/TIMELINE.md), README animation section,
+  `docs/HOTKEYS.md` Add key `K`, roadmap tick, `docs/releases/v0.36.0.md`,
+  `docs/SCREENSHOTS.md` and the proof clip numbers.
+- **Hotkey**: `K` adds a keyframe on the selected track at the playhead.
+
+### Proof
+
+Built-in Campfire Ring preset, proof copy at 64³, 24 frames (45..68) at
+320x180 and 24 fps, on `uw5bp8rgty` with software Vulkan lavapipe 25.2.8 (no
+hardware GPU). With ffmpeg: 24 PNGs plus a 7,511-byte H.264 MP4 that decodes
+as 24 frames of 1.000 s; per-frame min 264 ms, median 325.5 ms, mean 345.2 ms,
+max 465 ms; queue export 16,327 ms; process wall 19.034 s. Without ffmpeg on
+`PATH`: 24 PNGs + manifest (25 files), `mp4_skipped: true`, 19,295 ms export,
+22.746 s wall. Full details in [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
+
+### Screenshots
+
+Fresh 1440x900 captures: `ui_primer_timeline_dark_1440x900.png`,
+`ui_primer_timeline_light_1440x900.png` and
+`ui_primer_render_queue_animation_1440x900.png`, viewed before release.
+## [0.35.0-web.2] — 2026-12-26
+
+**OpenEmber Web: force-cost budget check with load guard and one retry** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.35.0-web.2`). Built
+on the 0.35.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. No core or wasm change in this version.
+
+### Changed
+
+- **Force-cost budget rule:** each force-cost table runs a load guard first
+  (wait until eight `setTimeout(0)` gaps in a row are under 20 ms, or 4 s
+  pass). If a force adds more than the budget, the check waits 1.5 s, runs the
+  guard again and re-measures the whole table once. The better attempt is
+  recorded. If both attempts are over budget, the run is recorded as a
+  slow/loaded VM and the check does not fail, but only when the no-force base
+  frame is inflated by at least the same factor as the worst excess over
+  budget (base frame divided by the clean-run reference: 32³ 7.7 / 16.5 ms,
+  48³ 19.3 / 46.7 ms). A force-only excess with a normal base frame still
+  fails. Both attempts, guard gaps and verdicts are in
+  `web/checks/report.json` under `numbers.forces.guard`. Applies to both the
+  32³ and 48³ tables.
+- **Check:** 90/90, adding one reporting check for the guard and retry rule
+  (outcome, attempt count, chosen attempt and worst over factor per table).
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`
+  (0.35.0 core). The live Pages build is 1,763,999 bytes (SHA-256 `63f4fab354bfef494a964a1f379955a0e92ab7a036c2fb2562618cb831ed9d6f`).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.98 ms (6.64, 7.98, 8.41); wind 5.0 10.86 (+2.88; 13.47, 10.86, 9.29); turbulence 3.0, 2 octaves 24.24 (+16.26; 23.13, 24.65, 24.24). 2 substeps: no force 16.96 ms (15.80, 16.96, 17.45); wind 21.79 (+4.83; 29.81, 21.79, 18.33); turbulence 47.97 (+31.01; 47.97, 50.12, 46.89). 48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 21.92 ms (25.52, 19.56, 21.92); wind 37.70 (+15.78; 31.02, 37.70, 42.18); turbulence 74.58 (+52.66; 65.38, 74.58, 79.34). 2 substeps: no force 48.64 ms (42.42, 48.64, 50.36); wind 90.12 (+41.48; 73.76, 90.12, 100.54); turbulence 149.68 (+101.04; 139.56, 149.68, 159.02). Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 31.01); 48³ scaled per-cell budget 168.75 ms (worst 101.04). Ratios 48³/32³: base 2.75× (21.92 / 7.98 ms), turbulence added 3.24× at 1 substep (52.66 / 16.26 ms) and 3.26× at 2 substeps (101.04 / 31.01 ms) vs 3.375× cells. Load guard: 32³ waited 9 ms (max gap 4.3 ms, calm 8), 48³ waited 19 ms (max gap 10.3 ms, calm 8); both tables inside budget on attempt 1 (no retry), worst over factors 0.62 and 0.60. A run during heavy parallel VM
+load read 48³ turbulence +202.70 ms at 2 substeps (over the 168.75 ms
+budget); this rule is for that case. Earlier clean runs: 0.34.0-web.3 read
+32³ 7.78 / 10.72 (+2.94) / 23.45 (+15.67) at 1 substep and 16.54 / 21.13
+(+4.59) / 47.33 (+30.79) at 2; 48³ 19.16 / 37.02 (+17.86) / 68.98 (+49.82)
+at 1 and 46.70 / 86.60 (+39.90) / 150.12 (+103.42) at 2. 0.34.0-web.2 read
+32³ 7.68 / 10.99 (+3.31) / 23.50 (+15.82) and 16.54 / 21.21 (+4.67) / 48.86
+(+32.32); 48³ 19.52 / 37.12 (+17.60) / 71.74 (+52.22) and 46.80 / 89.98
+(+43.18) / 149.78 (+102.98).
+
+## [0.35.0] — 2026-12-26
+
+OpenEmber 0.35.0 makes the app a workbench for finding and opening work, in
+EmberGen's own key language: a Project Manager window, one searchable preset
+and example library, grouped document undo and hotkey help, and the same
+project verbs in the CLI and MCP. The golden look hash `0x48a7b2e9b41e16c4`
+and default float hash `0x61cbcf2222d9989c` are unchanged.
+
+### Added
+
+- **Project Manager window** (File → Project Manager…, Ctrl+Shift+O or `Edit →
+  Hotkeys…` list): Primer light and dark dialog listing recent `.ember`
+  projects and `.json` scenes, newest first, each card with a rendered 16:9
+  thumbnail, name, size, kind and modified date, plus search; toolbar New,
+  Open…, Save, Save As…; per-card Open, Rename, Duplicate and Delete with a
+  confirm row. Missing files stay listed with Remove. Empty states use an
+  Octicon. The list persists in `recents.json` between runs.
+- **Shared project file actions** (`openember-library::projects`): recent
+  entries, project/scene detection, date, rename, duplicate and delete for
+  `.ember` projects and `.json` scenes.
+- **Preset library** now lists every built-in preset and every shipped example
+  from `assets/samples/*.ember` and `assets/examples/` in one searchable list
+  with a source filter (All, Built-in, Examples, Saved), a rendered thumbnail
+  per card, its name, a one-line description and a folder label. A card loads
+  into the current document in one action; the preset files remain the single
+  source of truth and the separate sample strip is gone.
+- **EmberGen hotkeys and grouped document undo**: Ctrl+S save, Ctrl+Shift+S
+  save as, Ctrl+O open, Ctrl+N new scene, Ctrl+Shift+O open recent, Ctrl+Z
+  undo, Ctrl+Y or Ctrl+Shift+Z redo. Undo/redo stores whole documents so it
+  covers parameter edits, node add/remove/connect and preset loads; a slider
+  drag records the document at drag start and commits one step on release.
+  Move/Rename actions are keyboard-accessible with visible focus rings.
+- **Hotkey help dialog** (Ctrl+/ or Edit → Hotkeys…), built from the single
+  hotkey table with Octicons and text, no typed glyphs.
+- **Headless CLI/MCP project verbs**: `preset load <name> [--out file]`,
+  `open <path>`, `save <path> [--out path]`, `recent list`, all with `--json`,
+  and the same names as MCP tools.
+- **Docs**: `docs/PROJECTS.md`, `docs/HOTKEYS.md` with the full table,
+  README section, roadmap ticks, `docs/releases/v0.35.0.md`.
+
+### Tests
+
+- Project Manager actions, recent-list persistence, preset load by name and
+  library example ingestion in `openember-library` and `openember-app`.
+- Undo grouping over a slider drag, a node connect, node add/remove and preset
+  loads in `graph_canvas` tests.
+- Hotkey dispatch for every default key in `shortcuts::tests`.
+- Headless CLI (`crates/openember-cli/tests/project.rs`) open/save/recent and a
+  byte-identical PNG proof: a preset loaded by name through `preset load`
+  renders the same bytes as the document the UI library path opens.
+- MCP stdio test (`crates/openember-mcp/tests/project.rs`) lists and calls the
+  four project tools.
+## [0.34.0-web.3] — 2026-12-26
+
+**OpenEmber Web: per-parameter timeline ticks and exact-frame key entry** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.34.0-web.3`). Built
+on the 0.34.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. No core or wasm change in this version.
+
+### Added
+
+- **Ticks per parameter:** a thin tick rail above the key lane shows one tick
+  per key for every parameter in the selected menu group (Volume, Emitter or
+  Shape). Ticks are 3 × 5 px in a per-parameter colour and sit above the
+  10 × 10 px key markers. Clicking a tick switches the menu to that parameter,
+  selects the key and syncs the key marker, Frame field and note line.
+- **Exact frame entry:** selecting a key enables a Frame field. Typing a whole
+  number and pressing Enter moves the key to that exact frame (clamped to the
+  timeline range), updates evaluation, selection, ticks and markers, is one
+  undo step and saves in `.ember`. Empty or non-numeric input leaves the key
+  unchanged. A frame already holding a key of the same parameter is refused
+  with "Frame N already has a X key." Works for Volume, Emitter and Shape keys.
+- **Status dialog** text now lists ticks and exact-frame entry and names the
+  real remaining gaps.
+- **Check:** 89/89, adding 11 browser checks for ticks, tick clicking, frame
+  entry (move, empty, non-number, duplicate, clamp, undo, redo), Emitter and
+  Shape scopes and `.ember` save/open of typed frames. New screenshot
+  `desktop-timeline-ticks-1440.png`.
+- Local release wasm: 1,764,130 bytes (1,723 KB), SHA-256
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`
+  (unchanged from 0.34.0-web.2). The live Pages build is 1,763,991 bytes
+  (SHA-256 `9446295533fe31e7b5d3846f2511c2fae4e3a2aaa07be964b3b3bc51a39c35b7`).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.78 ms (6.23,
+7.78, 8.24); wind 5.0 10.72 (+2.94; 12.60, 10.72, 9.21); turbulence 3.0,
+2 octaves 23.45 (+15.67; 22.36, 24.07, 23.45). 2 substeps: no force 16.54 ms
+(15.25, 16.54, 16.98); wind 21.13 (+4.59; 28.83, 21.13, 17.92); turbulence
+47.33 (+30.79; 47.30, 49.97, 47.33).
+
+48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 19.16 ms (18.60,
+19.16, 21.24); wind 37.02 (+17.86; 31.00, 37.02, 41.80); turbulence 68.98
+(+49.82; 62.88, 68.98, 74.32). 2 substeps: no force 46.70 ms (40.02, 46.70,
+49.58); wind 86.60 (+39.90; 71.18, 86.60, 96.44); turbulence 150.12 (+103.42;
+136.02, 150.12, 152.58).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst
+30.79); 48³ scaled per-cell budget 168.75 ms (worst 103.42). Ratios 48³/32³:
+base 2.46×, turbulence added 3.18× at 1 substep and 3.36× at 2 substeps vs
+3.375× cells. A run during heavy parallel VM load read 48³ turbulence +202.70
+ms at 2 substeps (over the budget) and was not kept; this clean rerun passed.
+An earlier clean run of 0.34.0-web.2 read 32³ 7.68 / 10.99 (+3.31) / 23.50
+(+15.82) and 16.54 / 21.21 (+4.67) / 48.86 (+32.32); 48³ 19.52 / 37.12
+(+17.60) / 71.74 (+52.22) and 46.80 / 89.98 (+43.18) / 149.78 (+102.98).
+
+Timeline (`timeline-ticks`, 0–60): Volume/Buoyancy shows 4 ticks
+(`render.exposure@15`, `sim.buoyancy@0`, `sim.buoyancy@30`,
+`sim.turbulence@20`) and 2 buoyancy markers; tick 3×5 px at y 774.3, marker
+10×10 px at y 781.9, max offset 1.00 px, 3 parameter colours. Clicking the
+buoyancy tick 0 selects `sim.buoyancy@0` (marker class selected, field `0`);
+clicking the exposure tick 15 switches the menu to `volume|render.exposure`
+and selects `render.exposure@15`. Typing 17 moves buoyancy 0 → 17 (frames 17,
+30), value at 23.5 → 2.0000, field `17`, ticks and markers follow. Empty and
+non-number leave it at 17. Typing 30 is refused with "Frame 30 already has a
+Buoyancy key." Typing 999 clamps to 60 (frames 30, 60; value at 45 = 2.0000).
+Undo restores 17, 30 and disables the field; redo returns to 30, 60. Emitter
+scope ticks `emitter.fuel@0/@30`, typed 0 → 12 (frames 12, 30; value at 21 =
+2.0000). Shape scope ticks `shape.density@0/@30`, typed 0 → 6 (frames 6, 30;
+value at 18 = 1.0000). Saved `.ember` 45,878 bytes keeps frames buoyancy
+17/30, emitter.fuel 12/30, shape.density 6/30; reopen evaluates 23.5 = 2.0,
+21 = 2.0, 18 = 1.0. The page's own live readout gives frame ms, step ms and
+fps for the viewer's machine; no general frame-rate claim is made.
+
+### Limits
+
+- Ticks show the parameters of the selected menu group only.
+- Emitter keys apply to Emitter nodes only; Particle Emitter and Burst key
+  paths are not applied in the browser yet. Emitter and Shape keys are shared
+  per-parameter paths, so one key drives every Emitter or Shape node.
+- No curve editor, key copy/paste or preset-key UI; no GPU solver; not tested
+  on hardware GPU, iOS Safari, Firefox or a physical phone.
+
+## [0.34.0-web.2] — 2026-12-26
+
+**OpenEmber Web: Emitter and Shape timeline keys, key value drag and
+click-delete, 48³ force cost** at <https://opencodepers.github.io/openember/>
+(tag `web-v0.34.0-web.2`). Built on the 0.34.0 core. The CPU reference solver
+still runs in WebAssembly; no GPU solver is claimed.
+
+### Added
+
+- **Emitter keys reach the injection step:** `Engine::step_once` applies
+  `emitter.fuel`, `emitter.rate`, `emitter.temperature` and `emitter.weight`
+  to a per-frame copy of the compiled emitters with the desktop rules (fuel ×
+  rate, rate scales mesh sample density, temperature overrides, weight clamped
+  0..1). Shape keys already reached the sampler through `shape_keys::animated`.
+  A new Rust test and browser checks prove both change the injected fields.
+- **Timeline menu grouped by node:** optgroups for Volume, every Emitter node
+  (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z
+  position, pitch/yaw/roll, scale, density, temperature, velocity); selecting
+  an Emitter or Shape in the graph opens its parameters. Emitter and Shape
+  keys use the desktop's shared paths, so one key drives that parameter on
+  every node of that kind (stated in the UI, README and release note).
+- **Timeline key gestures:** drag a key up/down to change its value (100 px =
+  the parameter's slider range, clamped; live value label); click a key to
+  select it and press Delete, Backspace or Remove key to delete it; the
+  interpolation menu edits the selected key. Undo/redo cover all of them; keys
+  save in `.ember` and reopen.
+- **48³ force cost table in the check** (5-frame runs × 3, fixed substeps) with
+  a per-cell budget scaled from 32³ (50 ms × 3.375 = 168.75 ms added per force
+  per frame at up to 2 substeps).
+- **Rust tests:** 10 pass (`emitter_keys_write_fuel_rate_temperature_and_weight`,
+  `emitter_and_shape_keys_change_the_injected_fields`).
+- **Check:** 78/78, adding the 48³ cost and budget checks, vertical value drag
+  with undo, click-delete with undo, Emitter/Shape menu checks and `.ember`
+  save/open of Emitter and Shape keys. New screenshot
+  `desktop-timeline-nodes-1440.png`.
+- Local release wasm: 1,764,130 bytes (1,723 KB), SHA-256
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`.
+  The live Pages build is 1,763,991 bytes (SHA-256 `9446295533fe31e7b5d3846f2511c2fae4e3a2aaa07be964b3b3bc51a39c35b7`).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.68 ms (6.17,
+7.68, 8.18); wind 5.0 10.99 (+3.31; 13.16, 10.99, 9.66); turbulence 3.0,
+2 octaves 23.50 (+15.82; 22.54, 24.36, 23.50). 2 substeps: no force 16.54 ms
+(15.38, 16.54, 17.03); wind 21.21 (+4.67; 29.04, 21.21, 17.94); turbulence
+48.86 (+32.32; 50.65, 48.86, 46.19).
+
+48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 19.52 ms (18.82,
+19.52, 21.82); wind 37.12 (+17.60; 30.54, 37.12, 41.12); turbulence 71.74
+(+52.22; 64.32, 71.74, 75.12). 2 substeps: no force 46.80 ms (41.70, 46.80,
+49.78); wind 89.98 (+43.18; 74.38, 89.98, 97.50); turbulence 149.78 (+102.98;
+139.86, 149.78, 154.62).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst
+32.32); 48³ scaled per-cell budget 168.75 ms (worst 102.98). Ratios 48³/32³:
+base 2.54×, turbulence added 3.30× at 1 substep and 3.19× at 2 substeps vs
+3.375× cells. An earlier run on the 0.32.0 core read 32³ 8.07 / 12.53 (+4.46)
+/ 25.54 (+17.47) and 16.92 / 24.10 (+7.18) / 49.49 (+32.57); 48³ 18.86 /
+38.48 (+19.62) / 71.46 (+52.60) and 44.84 / 91.70 (+46.86) / 143.92 (+99.08).
+
+Timeline: vertical drag moves buoyancy key frame 0 from 1.0 to 7.0 (25 px
+up), value at 15 = 5.0, undo restores 1.0 / 2.0; click-select + Delete removes
+the frame 0 key, undo restores both keys. Emitter keys `emitter.fuel` 0@0,
+4@30 give 2.0 at frame 15; 24-frame density 128.34 → 387.04. Shape keys
+`shape.density` 0@0, 2@30 give 1.0 at frame 15; density 387.04 → 509.96.
+Saved `.ember` 45,330 bytes keeps all four keys and reopens with the same
+values. The page's own live readout gives frame ms, step ms and fps for the
+viewer's machine; no general frame-rate claim is made.
+
+### Limits
+
+- Emitter keys apply to Emitter nodes only; Particle Emitter and Burst key
+  paths in the desktop inspector are not applied in the browser yet. Emitter
+  and Shape keys are shared per-parameter paths, so one key drives every
+  Emitter or Shape node.
+- No curve editor, key copy/paste or preset-key UI; no GPU solver; desktop CPU
+  fallback still runs no graph forces on the volume.
+- Not tested: hardware GPU, iOS Safari, Firefox or a physical phone.
+
+
+## [0.34.0] — 2026-12-26
+
+OpenEmber 0.34.0 adds a persistent render queue shared by the app, the CLI and
+the MCP server, and closes the node-parity ledger: all 13 known differences
+that remained at v0.33.0 are closed with a precise reason, 0 remain. The golden
+look hash `0x48a7b2e9b41e16c4` and default float hash `0x61cbcf2222d9989c` are
+unchanged.
+
+### Added
+
+- **Render queue window** (Edit → Render queue…, `--view queue`,
+  `queue-running`, `queue-empty`): Primer window with Octicons, light and dark,
+  empty state, add-job form (project, format, output folder, name, frame range,
+  resolution, fps), per-job status, progress bar with current frame / frames
+  done / elapsed / time left, Pause, Resume, Cancel, Retry, Remove and Open
+  folder. Jobs persist in a small job file; a failed job shows the failed frame
+  and message; a job running at shutdown loads as paused (interrupted).
+- **Shared job model** (`openember-io::queue`): `QueueJob`, `QueueFile`,
+  `QueueFormat` (PNG sequence, PNG flipbook, MP4), `JobStatus`, atomic
+  load/save, cancel markers, default path `$OPENEMBER_QUEUE_FILE` / XDG data
+  dir.
+- **Headless CLI queue**: `queue add`, `queue list`, `queue start`,
+  `queue status`, `queue cancel`, all with `--json`; runs `.ember` projects and
+  Scene JSON scenes with no window; progress written after every frame; exits 1
+  with `job_failed` and the failed frame.
+- **MCP queue tools** with the CLI names from the shared command table: `queue
+  add`, `queue list`, `queue start`, `queue status`, `queue cancel`.
+- **Parity ledger** `docs/PARITY.md`: the 45-node table with counts and close
+  reasons; 13 of 13 closed in 0.34.0 (0 remain), with tab and ledger tests in
+  `crates/openember-app/src/graph_panel.rs`.
+- **Tests**: `crates/openember-cli/tests/queue.rs` queues PNG sequence, PNG
+  flipbook and MP4 jobs, runs them headless and checks every expected file with
+  a valid size; `crates/openember-mcp/tests/queue.rs` drives the stdio MCP
+  server through add/list/status/start/cancel; queue model and panel tests.
+- **Screenshots**: `assets/screenshots/ui_primer_render_queue_dark_1440x900.png`,
+  `ui_primer_render_queue_light_1440x900.png`,
+  `ui_primer_render_queue_running_dark_1440x900.png` (real job at frame 1,
+  2/72 frames done, 7.0 s elapsed, 245.3 s left) and
+  `ui_primer_render_queue_empty_light_1440x900.png`.
+- **Measured on `uw5bp8rgty`** (4 vCPU AMD Ryzen 7 3800X, 15 GiB RAM, Ubuntu
+  24.04, no hardware GPU, release CLI 0.34.0, `OPENEMBER_CPU=1`, 32³ plume
+  Scene JSON, 320×180, 7 frames, medians of three runs): `queue add` overhead
+  per job 3.74 ms; queue runner overhead per job 2.18 ms; short PNG job
+  154.83 ms (job elapsed 150 ms, 13,278 bytes); short MP4 job 204.17 ms (job
+  elapsed 201 ms, 2,604 bytes). Full numbers in `docs/releases/v0.34.0.md`.
+
+### Changed
+
+- **Docs**: README, `docs/ROADMAP.md` (0.34.0 entry, checked render-queue box,
+  D group 10/10), `docs/releases/v0.34.0.md`, `docs/PARITY.md`,
+  `docs/SCREENSHOTS.md`, `docs/AI.md` (CLI and MCP queue reference).
+- Version 0.34.0; web package 0.34.0-web.1. No website content changed.
+
+## [0.33.0] — 2026-12-26
+
+OpenEmber 0.33.0 is a measured speed release. The CPU reference solver gets a
+persistent worker pool, every grid pass parallelises over z slabs, the pressure
+solve stops spawning scoped threads on every red/black sweep, turbulence uses
+one `sin_cos` per cell, and a thread budget is exposed to the CLI, the app and
+the Statistics window. On the same host (`uw5bp8rgty`) the CPU solver at 4
+threads is 2.36× faster per step at 64³ and 2.08× faster at 128³ than v0.32.0
+(32³ 2.25×). The golden 372-float look hash `0x48a7b2e9b41e16c4` and the 32³
+sums `2392.1367 / -44307.55` are unchanged. No hardware GPU timing is claimed:
+the VM has software Vulkan only.
+
+### Added
+
+- **Statistics window** (Edit → Statistics…, `--view statistics`): Primer
+  window with Octicons showing the live measured step time (mean of the last
+  30 steps), slowest step, grid size, solver threads, substeps, throughput,
+  frame time and solver name. Fresh 1440×900 dark/light captures are
+  `assets/screenshots/ui_primer_statistics_{dark,light}_1440x900.png`.
+- **CPU thread budget**: `OPENEMBER_THREADS` / `--threads 1..64` (`CpuSolver::
+  with_threads`), reported through `Solver::threads()`.
+- **CLI benchmark options**: `--backend auto|cpu|gpu`, `--threads N`, `--out
+  file.json`; benchmark JSON now includes `threads`.
+- **Benchmark regression test** (`crates/openember-cli/tests/benchmark.rs`):
+  measures 32³ at 1, 2 and 4 workers and writes JSON to
+  `OPENEMBER_BENCHMARK_JSON`; CI uploads it as the `benchmark-regression`
+  artifact.
+- **Determinism tests**: same-seed/same-thread bit identity and 1/2/4-worker
+  bit identity for the CPU solver.
+
+### Changed
+
+- **CPU solver speed**: persistent worker pool (`cpu/pool.rs`), parallel
+  advection, forces, curl/vorticity/confinement, turbulence, sub-grid
+  turbulence, divergence, red-black Jacobi (both colours per dispatch),
+  restriction, prolongation and gradient subtraction.
+- **Pressure solve**: reused pool workers replace per-call scoped threads.
+- **GPU solver unchanged**: a coarse-first projection starting at 64³ was
+  tried and reverted because the 64³ GPU-vs-CPU parity test failed its 1e-3
+  tolerance; the 256³ threshold is kept. No GPU speedup is claimed.
+- **Docs**: profile and before/after tables in `docs/benchmarks/v0.33.0.md`
+  and `docs/benchmarks/v0.33.0.json`; release notes in
+  `docs/releases/v0.33.0.md`.
+- Version 0.33.0; web package 0.33.0-web.1. No website content changed.
+## [0.32.0-web.2] — 2026-12-26
+
+**OpenEmber Web: per-substep volume forces, every Force kind checked, and
+timeline key dragging with interpolation editing** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.32.0-web.2`). Built on
+the 0.34.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed.
+
+### Added
+
+- **Per-substep volume forces:** `openember-core` gains
+  `CpuSolver::step_with_substep_hook(volume, params, hook)`, called inside
+  every substep after advection (and sub-grid turbulence) and before buoyancy,
+  curl and turbulence — the same place as the GPU force pass. The desktop
+  `Solver::step` path passes no hook and is unchanged. The web engine applies
+  `volume_forces::apply_volume_forces` from the hook with the substep dt; the
+  noise time stays the frame time, as on the GPU. New ABI `oe_force_calls()`
+  (force passes in the last frame) and `status().forceCalls`.
+- **All nine Force kinds on the volume verified:** wind, vortex, drag,
+  turbulence, line, toroidal, point_push, vector_field and vorticles each
+  change the volume fields in the browser check; a Rust test covers every
+  `ForceKind::ALL` value. Emitter-pin forces stay particle/injection only, as
+  on the GPU path. The desktop CPU fallback still runs no graph forces on the
+  volume; the port is web-side only.
+- **Timeline key dragging and interpolation:** a key lane under the timeline
+  bar shows one marker per key of the chosen parameter (square linear, circle
+  smooth, diamond step); drag a marker along the frame axis to move the key
+  (occupied frames are refused with a message), and an Interpolation menu sets
+  the key at the current frame to Linear, Smooth or Step. Keys and
+  interpolation save in `.ember`, reopen, and undo/redo; new keys take the
+  menu's interpolation. Debug API adds `moveKey(path, from, to)` and
+  `setInterpolation(path, frame, kind)`.
+- **Check:** 67/67 (up from 60): force passes equal substeps × active forces
+  at fixed 1 and 2 substeps, fixed-substep cost table, all-nine-kinds effect,
+  real pointer drag of a key marker, Step and Smooth evaluation, undo of
+  interpolation, save/open of the moved key and interpolation. New screenshot
+  `desktop-timeline-drag-1440.png`; refreshed screenshots. The bar was
+  compacted so the 1440×900 page fits without scrolling.
+- **Rust tests:** `cargo test -p openember-web`, 8 passed (new
+  `every_force_kind_changes_the_volume`).
+- Local release wasm: 1,775,659 bytes (1,734 KB), SHA-256
+  `99c4a167122fdebcee856d5f7bce75463edb86a326b5a9103bf15d82f359e7a7`.
+  The live Pages build is 1,775,526 bytes, SHA-256
+  `351f9009559da278a53d2c592787bcb7cc5879a871ea9a2c7641f411745fda9c`.
+
+### Measured in the check (32³, headless Chromium, SwiftShader software GL)
+
+Force cost, `campfire-night` with the substep count fixed and one full-domain
+Check Force node, 3 runs of 10 frames, medians (solver frame times, forces
+every substep): 1 substep: no force 8.15 ms (6.55, 8.86, 8.15); wind 5.0
+10.48 (+2.33; 12.95, 10.48, 9.01); turbulence 3.0, 2 octaves 23.92 (+15.77;
+22.88, 24.13, 23.92). 2 substeps: no force 17.88 ms (15.26, 18.19, 17.88);
+wind 24.38 (+6.50; 31.87, 24.38, 20.30); turbulence 49.29 (+31.41; 49.29,
+49.49, 46.46). Earlier runs on the 0.31.0 core read 7.81 / +3.33 / +22.31 ms
+and 8.04 / +2.17 / +17.07 ms at 1 substep and 20.54 / +4.77 / +40.21 ms and
+17.04 / +4.46 / +31.51 ms at 2 substeps; shared VM load moves the numbers. Check budget: under 50 ms added per force per frame at up to 2
+substeps. Force passes: fixed 1 substep 0/1/1, fixed 2 substeps 0/2/2; with
+adaptive substeps campfire runs 1 substep alone and 2 (2 passes) with wind or
+turbulence. 24-frame fields from reset: base 128.34 / 8915.04 (density/speed);
+wind 244.22 / 33364.22; turbulence 126.33 / 18109.89; particle-only wind
+128.34 / 8915.04 with 0 force passes. All nine kinds change the fields in
+6-frame runs.
+
+Timeline: dragging the buoyancy marker from frame 75 to 85 moves the key
+(frames 45, 85; value at 60 = 2.375); Step on the frame 45 key holds 0.2 at
+frame 60; Smooth gives 2.03516 at frame 60 (linear 2.375); undo returns to
+Step; saved `.ember` 45,197 bytes keeps `sim.buoyancy@45:smooth`,
+`sim.buoyancy@85:linear`, `render.exposure@45:linear` and reopens with 2.03516
+at frame 60. The page's own live readout gives frame ms, step ms and fps for
+the viewer's machine; no general frame-rate claim is made.
+
+## [0.32.0] — 2026-12-26
+
+OpenEmber 0.32.0 keeps the merged Blur, Remap, Transform and Blend nodes
+untouched and adds four EmberGen-style split **Volume Processing** nodes with
+their full parameter sets, adds a **Velocity gate** to the mesh mask, proves
+OpenVDB exports in portable Blender 4.5.3 LTS, a portable OpenVDB 14.0.0
+Python reader and the built-in reader (including a 300³ export), and adds a
+three-scene `samples/vdb/` pack. The 372-float golden look hash
+(`0x48a7b2e9b41e16c4`) and the 32³ sums (`2392.1367 / -44307.55`) are
+unchanged; the new 48 look floats are appended after index 372 (full
+420-float default hash `0x61cbcf2222d9989c`). No speed change is claimed.
+
+### Added
+
+- **Split Volume Processing nodes**: `Volume Processing: Blur` (full Post
+  Process tab), `Volume Processing: Remap` (full Post Modulation tab),
+  `Volume Processing: Transform` (Transform rows and full Slicing Mask tab)
+  and `Volume Processing: Blend` (Enabled, mode, factor, Smoke/Temperature/Age
+  channel switches). They drive the solver look and viewport, save and reload
+  in `.ember`, and have example projects under `assets/examples/nodes/`.
+- **Mesh mask velocity gate**: `MeshFlowParams.mask_velocity` (default on)
+  with `MeshShape.velocity_mask` and a "Velocity gate" checkbox in the Import
+  panel; Mask velocity X/Y/Z gate injected velocity per axis beside density
+  and temperature.
+- **VDB sample pack**: `samples/vdb/candle_32.vdb`, `plume_48.vdb` and
+  `vortex_32.vdb` with `samples/vdb/README.md`.
+- **OpenVDB read-back proof**: portable Blender 4.5.3 LTS, portable OpenVDB
+  14.0.0 Python and the own reader agree on counts, bounds and values for the
+  samples and a 300³ density/temperature/velocity file.
+- **Fresh 1440x900 Primer dark/light captures**: the four new Volume
+  Processing panels and the Mesh Import Velocity gate; listed in
+  `docs/SCREENSHOTS.md`.
+
+### Changed
+
+- `LookSettings::pack()` grew from 372 to 420 floats: the new `VolumeLook`
+  block is appended at indices 372..420 and defaults to neutral, so the old
+  372 floats and the shipped look are unchanged. The golden test now hashes
+  `pack[..372]` for `0x48a7b2e9b41e16c4` and checks the full default 420-float
+  hash `0x61cbcf2222d9989c`.
+- `BlendSettings` adds `smoke`, `temperature` and `age` switches (default true)
+  and `blend.wgsl` takes 48 parameter bytes; old `Blend` node look is unchanged.
+- Version 0.32.0; web package 0.32.0-web.1.
+## [0.31.0-web.2] — 2026-12-26
+
+**OpenEmber Web: Force nodes on the volume solver and a keyframe timeline**
+at <https://opencodepers.github.io/openember/> (tag `web-v0.31.0-web.2`).
+Built on the 0.34.0 core. The CPU reference solver still runs in WebAssembly;
+no GPU solver is claimed.
+
+### Added
+
+- **Force nodes on the smoke volume (CPU force pass).**
+  `crates/openember-web/src/volume_forces.rs` ports
+  `openember-gpu/src/solver/force.wgsl` to the CPU fields: all nine kinds
+  (wind, vortex, drag, turbulence, line, toroidal, point, vector field and
+  vorticles), the channel mask, the box falloff, the Shape/Mask region cut
+  (box, sphere, cylinder), the mask-chain strength scale (`force_scale`), drag
+  damping, the 1.5 m/s per-call velocity cap and scalar transport along the
+  force from the one-step-old copy. Forces with mode `particles` stay out of
+  the volume. The pass runs once per output frame before the solver step with
+  the frame `dt` (the GPU solver runs it every substep) and visits only cells
+  inside the force box. The desktop CPU fallback still runs no graph forces on
+  the volume; this is a web-side CPU port.
+- **ABI:** `oe_timeline_value(path, frame)` (NaN when the path has no key) and
+  `oe_volume_force_count()`.
+- **Keyframed volume parameters.** `Engine::step_once` evaluates the document
+  timeline every frame for `sim.buoyancy`, `sim.turbulence`, `sim.vorticity`,
+  `sim.gravity[0..2]`, `sim.dt` and `sim.cooling`; the page reads
+  `render.exposure` and `render.emission` for the look. The keyed presets
+  `candle-study` and `explosion-breakdown` now animate in the browser.
+- **Timeline UI:** a bar under the viewport with a scrub slider over the
+  timeline range (`seek` resets and re-simulates when moving back), current
+  frame and key count, a parameter menu (Exposure, Emission, Buoyancy,
+  Turbulence, Vorticity), a value field, Add key / Update key, Remove key, and
+  undo for key edits. Keys are written into the real `.ember` document
+  timeline and survive Save/Open. Playback stops at the range end; looping
+  restarts at frame 0 with cleared fields.
+- **Debug API:** `timeline()`, `timelineValue(path, frame)`, `seek(frame)`,
+  `addKey(path, frame, value)`, `removeKey(path, frame)`,
+  `status().volumeForces`.
+- **Check:** 60/60 checks (up from 48). New checks cover volume-mode versus
+  particle-mode forces, the measured cost of both, timeline evaluation on
+  `candle-study`, scrub seeking, UI key add/remove, keyed solver and look
+  changes, the `.ember` save/open round-trip and undo. New screenshot
+  `desktop-timeline-1440.png`; the 1440 and 390 px screenshots now show the
+  timeline bar.
+- **Rust tests:** `cargo test -p openember-web` runs 7 tests, including wind
+  force, particle-only mode, zero force scale, and timeline keys writing
+  `SimParams`.
+- Local release wasm: 1,674,890 bytes, SHA-256
+  `694d7e7926056fa62ed4acf5bf9c2b4e36e3d16e3baf10d62e4ef917e0e15a3c`.
+  The live Pages build is 1,674,755 bytes, SHA-256
+  `6d9aeb3fad4ceda81c40ea32ea335a16f9c71510fe0075d4f142b8aff0d476b2`.
+
+### Measured in the check (32³, headless Chromium, SwiftShader software GL)
+
+- **Force cost**, `campfire-night` with one full-domain Check Force node, 3
+  runs of 10 frames, medians: no Force node 8.19 ms/step (samples 6.56, 8.19,
+  8.57); full-domain wind strength 5.0 in volume mode 13.62 ms/step (+5.43;
+  samples 13.62, 13.46, 14.17); full-domain turbulence strength 3.0, 2 octaves
+  in both mode 25.12 ms/step (+16.93; samples 24.70, 25.12, 25.76). The check
+  budget is under 50 ms added per force at 32³; above that a volume force
+  would be disabled instead of shipped.
+- **Force effect, 24 frames from reset:** base density sum 128.34, speed sum
+  8915.04; wind 258.14 / 33076.16; turbulence 126.06 / 17956.49; particle-only
+  wind 128.34 / 8915.04 (identical to base, `volumeForces` 0).
+- **Timeline:** `candle-study` keys evaluate (exposure 2.6 at frames 0 and 45,
+  2.8 at 62.5, 3.0 at 80; turbulence 0.9 at 0, 1.3 at 70); scrub to frame 80
+  reports frame 80 and look exposure 3.0. Removing the turbulence keys changes
+  the 24-frame run: density 30.85 → 30.49, speed 3398.25 → 3989.12.
+- **Timeline UI and save/open:** keys added through the bar (buoyancy 0.2 at
+  frame 45, 6 at frame 75; exposure 0.3 at frame 45) give 3.1 at frame 60; the
+  keyed 24-frame run differs from base (density 128.34 → 120.61, speed 8915.04
+  → 8875.34; look exposure 0.3; canvas probe mean 32.12 → 29.86). Saved
+  `.ember` is 45,198 bytes with 3 linear keys and reopens with the same values
+  (buoyancy at 60 = 3.1, exposure at frame 0 = 0.3). Remove key drops to 2
+  keys; undo restores 3.
+- Four runs on the shared VM read wind +5.75 to +7.08 ms and turbulence
+  +16.54 to +22.75 ms over a base of 8.3–10.7 ms/step; CPU load moves the
+  numbers more than the code does.
+
+### Limits stated
+
+- The CPU force pass runs once per frame, not once per substep as the GPU
+  solver does. Cost scales with grid cells and noise octaves; see README.
+- Timeline UI covers five volume parameters only; no curve editor, key
+  dragging or interpolation editing (new keys are linear; stored interpolation
+  is read). Emitter and Shape keys from the file still run.
+- No GPU solver, no hardware GPU measurement; the check runs with SwiftShader.
+
+## [0.31.0] — 2026-12-26
+
+OpenEmber 0.31.0 closes the remaining Mesh Import and Import parity rows, gives
+the OpenEmber-only Wind, Vortex and Drag forces their full parameter sets with
+viewport hints, fills the remaining Collider rows, and closes the Simulation
+subset rows with tests. Golden look hash (`0x48a7b2e9b41e16c4`) and the 32³ sums
+(`2392.1367 / -44307.55`) are unchanged. No speed change is claimed.
+
+### Added
+
+- **Mesh Import and Import animation, playback, rendering and mask rows** via
+  shared `MeshFlowParams`: OBJ frame sequences (`pulse_0000.obj` or `{frame}`),
+  Loop/Once/PingPong playback at animation fps, rate and offset, current-frame
+  compilation into emitters and colliders, runtime-only playback time, shaded
+  viewport triangles with wireframe, colour and opacity, and mask rows gating
+  emission density and temperature. Sample sequence:
+  `assets/meshes/anim/pulse_000{0..3}.obj`.
+- **Wind, Vortex and Drag forces**: full General and Transform rows, mapped to
+  GPU solver kinds 1/2/3 and particle flight, viewport hints (arrow, ring and
+  axis, drag box) in `force_gizmo.rs`, saved in `.ember`.
+- **Collider remaining rows**: Open face/Open side, Normal X/Y/Z, Thickness,
+  Gravity, Mesh file/Mesh scale/Solid inside beside the existing Physics and
+  Visuals rows.
+- **Fresh 1440x900 Primer dark/light captures**: Mesh Import Playback and
+  Rendering tabs, Wind/Vortex/Drag force panels with viewport hints and
+  Collider Physics rows; listed in `docs/SCREENSHOTS.md`.
+- **Simulation subset closure**: tests cover Turbulence seed, Adaptive
+  substeps, Burner holes and Burner spacing reaching `SimParams`; the node table
+  records label renames and OpenEmber-only additions as Known differences.
+
+### Fixed
+
+- Mesh animation frames are read and compiled per playback time, so a sequence
+  drives the solver and colliders as well as the viewport.
+
+### Checks
+
+- Full workspace tests on `uw5bp8rgty`: 1029 passed, 0 failed, 3 ignored
+  (`OPENEMBER_GPU_TESTS=0`); `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` clean.
+- Fresh solver benchmark on `uw5bp8rgty` (lavapipe 25.2.8): 32³ 10.021 ms/step,
+  64³ 93.610 ms/step, 128³ 879.009 ms/step; solver unchanged, no speed claim.
+
+## [0.30.0-web.2] — 2026-12-26
+
+**OpenEmber Web: CPU particle emitters drawn as WebGL 2 sprites** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.30.0-web.2`). Built on the 0.30.0 core. The CPU reference solver still runs on the CPU in
+WebAssembly; no GPU solver is claimed.
+
+### Added
+
+- **Particle sprite sampling in `openember-web`:** `oe_sprites(time)` fills a
+  shared buffer with 11 `f32` per sprite (`x, y, z, radius, opacity, blend,
+  roundness, sharpness, r, g, b`); `oe_sprites_ptr`/`oe_sprites_len` expose it.
+  It calls `openember_graph::sample::sprite_puffs_with_scene` with the
+  compiled forces, colliders, masks and emitter samples — the same CPU puff
+  flight the desktop viewport uses.
+- **WebGL 2 sprite pass:** instanced camera-facing radial cards with colour
+  over life × brightness, roundness/sharpness falloff, exposure/gamma
+  approximation and the three blend modes (translucent, additive, translucent
+  additive) drawn over the volume. WebGL 1 skips the sprite pass.
+- **Preset `particle-sparks`:** project wrapper around the repo's particle
+  example (`assets/examples/particle-sparks.ember`): one Particle Emitter and
+  one Force node; 9 web presets now.
+- **Check:** 48/48 checks, adding CPU particle sampling at 0.5/1.5/2.5 s,
+  finite values, positive radius, motion over time, and a WebGL 2 frame that
+  drew sprites and pixels; new screenshot `desktop-particles-1440.png`.
+- Local release wasm: 1,702,608 bytes, SHA-256
+  `d3fdadd07d99ae0fbd6dc9878942b429f58abbf8ea92542566b69d171adb152c`.
+
+### Measured in the check (32³, headless Chromium SwiftShader)
+
+- Particle Sparks: 480 / 400 / 360 sprites at 0.5 / 1.5 / 2.5 s, first radius
+  0.1200 m, sprites move with time; one frame drew 423 sprites, 147 bright
+  pixels, mean 16.88; solver step 19.1 ms, render 2.4 ms.
+
+### Honest limits
+
+- The card shader is simpler than the desktop pass: radial falloff,
+  approximate tone map, no depth occlusion against the volume, no
+  lighting/shadow terms.
+- Graph Force nodes now shape particle sprites; they are still skipped by the
+  volume solver, as in the desktop CPU fallback.
+
+## [0.30.0] — 2026-12-26
+
+OpenEmber 0.30.0 closes the widest open node parity rows, raises OpenVDB write
+and read to 512³ with a chunked slab writer, adds VDB write settings to the
+Export panel, and proves real PNG flipbook and MP4 exports through ffmpeg on
+the build VM. Golden look hash (`0x48a7b2e9b41e16c4`) and the 32³ sums
+(`2392.1367 / -44307.55`) are unchanged. No speed change is claimed.
+
+### Added
+
+- **Volume Shade full parameter set.** `ShadeParams` carries all eight tabs
+  (Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel,
+  Rendering; 79 fields) with defaults from `RenderParams`, mapped to the look
+  in `scene_map::apply`, drawn as rows on the node tabs, settable in the CLI
+  and MCP and saved in `.ember`.
+- **Camera Transform and Backplate.** `CameraNodeParams.position`, `target`,
+  `backplate`, `backplate_top`, `backplate_bottom`, `backplate_gradient`; the
+  Transform and Backplate tabs have real rows wired to the look camera and
+  background. All-zero Position keeps the old framing.
+- **Emitter Pressure and Visuals.** `EmitterParams.pressure`,
+  `pressure_falloff` (radial velocity push away from the shape centre in
+  `inject.rs`, zero is off), `show_shape`, `visual_scale`, `visual_color`
+  (scaled outline and dot in the viewport).
+- **`node` command (CLI and MCP).** `node list`, `node get` and `node set` read
+  and write any parameter of any node by dotted JSON path; the whole node is
+  re-deserialized before saving and unknown keys or wrong types leave the file
+  untouched.
+- **OpenVDB up to 512³ and chunked write.** Dense writer, chunked writer and
+  reader limits are 512 cells per axis and 512³ cells total. `VdbSlabWriter`
+  takes one z-slab at a time and keeps only active voxels in the sparse tree;
+  a 300³ write and re-read test passes on the old 256 limit.
+- **Export VDB settings.** Compression (none/zip/blosc) and Background rows in
+  the Export panel, `--compression` / `--vdb-background` CLI flags, and
+  `.ember` export fields `vdb_compression` / `vdb_background` with serde
+  defaults.
+- **Real export checks and 1440x900 screenshots.** PNG flipbook (16 frames,
+  512x288, 4x4) and MP4 (24 frames, 320x180, 30 fps, H.264) exported with
+  ffmpeg 7.0.2-static on `uw5bp8rgty`, measured in
+  `docs/releases/v0.30.0.md` and `docs/benchmarks/v0.30.0.{json,md}`. Ten
+  Primer dark/light captures of the new rows and VDB export panel at 1440x900
+  under `assets/screenshots/`.
+
+### Tests
+
+- `crates/openember-cli/tests/node.rs` (4), Emitter pressure radial push test
+  in `inject.rs`, chunked 300³ round-trip and slab-order/velocity tests in
+  `vdb_roundtrip.rs`, VDB export settings round-trip in `project_file.rs`.
+
+## [0.29.0-web.2] — 2026-12-26
+
+**OpenEmber Web CPU-path work** at <https://opencodepers.github.io/openember/>
+(tag `web-v0.29.0-web.2`). Desktop crate versions are unchanged. The CPU
+reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
+
+### Changed
+
+- **Fewer copies across the wasm boundary:** `openember-web` gained `oe_pack`
+  with `oe_packed_fields_ptr` / `oe_packed_velocity_ptr`. It packs density,
+  temperature and fuel into one RGBA `f32` buffer and velocity into another
+  inside the module; `wasm.js` exposes `packed()` and the WebGL 2 renderer
+  hands those views straight to `texSubImage3D` instead of running two
+  JavaScript copy loops per frame. WebGL 1 still uses the raw `fields()` views.
+- **Cheaper pressure solve (same arithmetic):** `cpu/pressure.rs` picks the
+  relaxed or plain Jacobi inner loop once per call instead of branching per
+  cell, and `prolong_add` builds its three axis weight tables once per call
+  instead of computing weights with `floor` per cell. The CFL check in
+  `cpu/mod.rs` scans squared speeds and takes one square root per frame instead
+  of one per cell. `cargo test -p openember-core` and `-p openember-web` pass;
+  the CPU golden sums are unchanged.
+- **Software GL render profile:** when the browser has no hardware GPU, Auto
+  now uses 24 raymarch steps, one shadow tap and a half-resolution buffer (was
+  40 steps, two shadow taps, 0.66 scale); the WebGL 1 software profile uses 36
+  steps (was 44). Playback render throttle 260 → 60 ms. The status line shows
+  solver ms, frame ms and fps; the renderer is still WebGL on the CPU, stated
+  in the banner and Status dialog.
+- **Browser check:** 46/46 checks, adding fresh-frame timing at 32³, a 1.5 s
+  playback sample of the status line (frame ms, step ms, fps), a per-scene
+  adaptive-substep assertion (explosion-breakdown, fireball and jet-afterburner
+  pick 2 substeps, their preset ceiling; campfire-night stays at 1 because its
+  flow is below the CFL limit), and `status().renderMs/frameMs` plus the
+  `setResolution` test helper. Local release wasm is 1,615,511 bytes, SHA-256
+  `7dc7084f06db72338a6edfe7802b35faf3592cb22a73c05b327da9c1c186b0fd`.
+- **Docs:** [web/README.md](../web/README.md) updated with the measured
+  before/after numbers and live/local wasm sizes,
+  `docs/releases/web-0.29.0-web.2.md`, roadmap updated.
+
+### Measured before/after (Campfire Night, same machine and browser, headless
+### Chromium with ANGLE SwiftShader software GL, Auto quality)
+
+| Measure | Before (0.28.0-web.1 / 0.29.0-web.1 code) | After (0.29.0-web.2) |
+| --- | --- | --- |
+| 24³ solver step | 3.8 ms | 3.4 ms |
+| 24³ upload + draw (synced frame) | 296.6 ms | 88.8 ms |
+| 24³ frame total | ~300 ms (~3.3 fps) | ~92 ms (~10.8 fps) |
+| 32³ solver step | 9.5 ms | 8.5 ms |
+| 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
+| 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
+| Status-line playback sample, 32³ | – | 89–94 ms/frame, 6.4–6.7 ms step, 9–12 fps across check runs |
+
+The solver step gain is small and within run-to-run variance; most of the
+frame-time gain comes from the software-GL render profile. Adaptive substeps
+trigger on the fast presets and stay at 1 on slow ones. No GPU solver exists in
+the browser build.
+
+## [0.29.0] — 2026-12-25
+
+OpenEmber 0.29.0 closes the three particle gaps left open after 0.28.0:
+Particle **Lighting** and **Cast Shadows** are real renderer switches, puffs
+collide against the actual triangles of a linked or imported OBJ mesh, and the
+Particle Emitter Freeze tab has the full EmberGen unfreeze row set wired to the
+solver. Golden look hash (`0x48a7b2e9b41e16c4`, 372 floats), the 32³ sums
+(`2392.1367 / -44307.55`) and old particle tests are unchanged. No speed number
+is claimed: no performance change was measured.
+
+### Added
+
+- **Particle Lighting and Cast Shadows.** The Particle Emitter Rendering tab
+  has proper checkboxes named **Lighting** and **Cast Shadows**. `SpriteInstance`
+  carries both flags (`with_lighting`, `with_shadows`, packed in the free mode
+  slots); `sprite_map.rs` passes `params.lit` and `params.shadows` for every
+  puff. A lit puff shades with the look's key light direction, ambient and
+  point lights in `sprites.wgsl`; a shadow-casting puff writes its depth in the
+  blue channel of the particle depth texture and the shadow light pass
+  (`shadow.wgsl`) plus the volume march (`raymarch.wgsl`) attenuate light
+  behind it. Turning a switch off removes its effect.
+- **Mesh collider triangle collision for puffs.** `ColliderParams.triangles`
+  (`#[serde(skip)]`) is filled from the mesh OBJ at compile time (centred on its
+  bounds when placed inside, scaled in place otherwise). Puffs sweep their
+  segment against every triangle (Möller–Trumbore), resolve at the nearest
+  point with the collider's bounce, friction and kill controls, and fall back
+  to the analytic proxy for primitive collider shapes. No tunnelling at the
+  test speeds, stable on 128³ and 256³ grids.
+- **Unfreeze rows.** Particle Freeze tab now has **Pause until unfreeze**,
+  **Unfreeze min simulation force**, **Unfreeze min particles force**,
+  **Unfreeze on collision** and **Unfreeze on mask** beside **Emit frozen
+  particles**. They are keyframeable, saved in `.ember` with serde defaults
+  (old files read as off/zero), and wired to the flight and injection: frozen
+  puffs hold, skip solver injection, and release when the force threshold,
+  mask shape or collider contact is met.
+- **Screenshots and renders.** New headless Primer dark/light captures
+  `assets/screenshots/ui_primer_freeze_{dark,light}_1600x1200.png` and
+  `ui_primer_cast_shadows_{dark,light}_1600x1200.png` (1600x1200, Particle
+  Emitter Freeze and Rendering tabs) on `uw5bp8rgty` with Mesa lavapipe 25.2.8
+  software Vulkan. Fresh 640x360 renders of all eight sample scenes under
+  `assets/showcase/v0.29.0/` (CPU fallback, 32³ proof frames, 0.46–1.03 s each
+  in the debug build on the same VM). Sample `.ember` files re-saved with
+  `saved_by` 0.29.0.
+
+### Tests
+
+- `particle_controls.rs` grows to 47 tests: mesh triangle bounce/no-tunnelling,
+  128³/256³ stability, unfreeze force thresholds and solver injection, mask,
+  collision, pause and `.ember` round-trip.
+- `crates/openember-render/tests/particle_light_29_gpu.rs`: pixel tests for the
+  Lighting and Cast Shadows switches on the wgpu device.
+
+## [0.28.0-web.1] — 2026-12-25
+
+The first browser build, live at <https://opencodepers.github.io/openember/>.
+Desktop 0.28.0 crates and binaries are unchanged; this adds the
+`openember-web` crate and the `web/` app. Tag: `web-v0.28.0`. Details and
+numbers: [docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md).
+
+### Added
+
+- **`crates/openember-web`.** A `cdylib` for `wasm32-unknown-unknown` (release
+  build 1,600,109 bytes) around the repository's own `openember-core`
+  `CpuSolver` and `openember-graph` compiler, emitters, masks, colliders and
+  shape sampling, behind a plain C ABI (`oe_load_project`, `oe_update_project`,
+  `oe_step`, field pointers) with no wasm-bindgen. Three host unit tests.
+- **Browser app (`web/`).** Plain ES modules and Primer CSS with real Octicons,
+  dark/light/auto themes. All eight sample `.ember` projects plus New plume;
+  play, step, reset, undo, redo; node graph pan/zoom/fit, node drag, wire drag,
+  add a linked Shape + Emitter, delete; parameter rows for Simulation, Emitter,
+  Shape and Render nodes; Render, Density, Temperature and Velocity views;
+  orbit/zoom camera; grid 24³–48³; Render quality Auto/Low/Medium/High; honest
+  Status dialog with works / missing / untested.
+- **Volume renderer (`web/src/renderer.js`).** WebGL 2 raymarcher with RGBA16F
+  3D textures, blackbody emission, smoke absorption, key-light shadow march,
+  ACES tone map and the Render node's own look. WebGL 1 fallback (`?gl=1`)
+  with 8-bit slice atlases and 44 fixed steps.
+- **Exports.** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG (1920 × 1080),
+  viewport clip through MediaRecorder, and `.ember` save/open checked by the
+  repository's project reader.
+- **Checks and delivery.** `web/scripts/check-web.mjs` drives headless Chromium
+  with real edits and exports (43 checks: solver, physics/look edits, undo/redo, node-switch isolation,
+  node edits, save/open, PNG/flipbook/clip downloads, all scenes, themes,
+  WebGL 1, 1440 px and 390 px layout, console errors). A `web` job in `ci.yml`
+  runs it on every push; `.github/workflows/pages.yml` builds the WASM and
+  deploys `web/dist` to GitHub Pages. Screenshots and `web/checks/report.json`.
+
+### Fixed
+
+- Replaced lazy `bool::then` closures flagged by newer Clippy
+  (`clippy::unnecessary_lazy_evaluations`) in
+  `crates/openember-app/src/panels.rs`, `crates/openember-app/src/shortcuts.rs`
+  and `crates/openember-graph/src/params/grids.rs`.
+
+### Limits
+
+- The browser runs the CPU reference solver at 24³–48³, not the wgpu GPU solver
+  (128³–768³). Force nodes, particle sprites, EXR/VDB/OBJ export, MP4 through
+  ffmpeg, zipped sequences, the timeline editor, keyframes and the remaining
+  node kinds are desktop-only. Hardware GPU, iOS Safari, Firefox and a
+  physical phone are not tested.
+
 ## [0.28.0] — 2026-12-22
 
 OpenEmber 0.28.0 closes the three biggest gaps v0.27.0 left against

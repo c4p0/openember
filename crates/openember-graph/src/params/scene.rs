@@ -246,6 +246,84 @@ impl AmbientParams {
     }
 }
 
+/// A volumetric light that shines through the smoke.
+///
+/// A point light sits at `position` and reaches `falloff` metres; a
+/// directional light travels along `direction` and reaches across the box.
+/// `angle` is an optional cone half angle in degrees, zero for a full sphere
+/// (point) or a full sky (directional). `shadow_density` scales how strongly
+/// the smoke between the light and a sample blocks it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VolumeLightParams {
+    /// Off keeps the node wired but dark.
+    pub enabled: bool,
+    /// `point` or `directional`.
+    pub kind: String,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Centre of a point light, in metres from the box centre.
+    pub position: [f32; 3],
+    /// Direction a directional light travels, toward the smoke.
+    pub direction: [f32; 3],
+    /// Reach of a point light in metres.
+    pub falloff: f32,
+    /// Cone half angle in degrees; zero is no cone.
+    pub angle: f32,
+    /// How strongly smoke shadows this light, zero for none, one for full.
+    pub shadow_density: f32,
+}
+
+impl Default for VolumeLightParams {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            kind: "point".to_string(),
+            color: [1.0, 0.72, 0.42],
+            intensity: 2.5,
+            position: [0.0, 0.1, 0.0],
+            direction: [0.35, -1.0, 0.2],
+            falloff: 2.0,
+            angle: 0.0,
+            shadow_density: 1.0,
+        }
+    }
+}
+
+impl VolumeLightParams {
+    /// True when the light travels in one direction.
+    pub fn directional(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("directional")
+    }
+
+    /// The travel direction, normalised; the default is straight down.
+    pub fn unit_direction(&self) -> [f32; 3] {
+        let [x, y, z] = self.direction;
+        let length = (x * x + y * y + z * z).sqrt();
+        if length < 1.0e-5 {
+            [0.0, -1.0, 0.0]
+        } else {
+            [x / length, y / length, z / length]
+        }
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} volumetric light {:.2}, shadow {:.2}",
+            if self.directional() {
+                "directional"
+            } else {
+                "point"
+            },
+            self.intensity,
+            self.shadow_density
+        )
+    }
+}
+
 /// The lens the viewport and the export look through.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +340,19 @@ pub struct CameraNodeParams {
     pub exposure: f32,
     /// Off when the viewport keeps its own framing.
     pub enabled: bool,
+    /// Camera position in metres from the box centre. All zeros keeps the
+    /// viewport's own framing.
+    pub position: [f32; 3],
+    /// The point the camera aims at, in metres from the box centre.
+    pub target: [f32; 3],
+    /// True draws the backplate colour behind the volume.
+    pub backplate: bool,
+    /// Top colour of the backplate, 0 to 1 per channel.
+    pub backplate_top: [f32; 3],
+    /// Bottom colour of the backplate, 0 to 1 per channel.
+    pub backplate_bottom: [f32; 3],
+    /// True blends top to bottom; false draws the top colour flat.
+    pub backplate_gradient: bool,
 }
 
 impl Default for CameraNodeParams {
@@ -273,6 +364,12 @@ impl Default for CameraNodeParams {
             focus_distance: 4.0,
             exposure: 0.0,
             enabled: true,
+            position: [0.0; 3],
+            target: [0.0; 3],
+            backplate: false,
+            backplate_top: [0.02, 0.03, 0.05],
+            backplate_bottom: [0.08, 0.09, 0.12],
+            backplate_gradient: true,
         }
     }
 }
@@ -295,10 +392,22 @@ impl CameraNodeParams {
         (base / half.tan().max(1.0e-4)).clamp(0.05, 20.0)
     }
 
+    /// True when the Transform tab places the camera: a position away from the
+    /// box centre.
+    pub fn placed(&self) -> bool {
+        self.position.iter().any(|value| value.abs() > 1.0e-6)
+    }
+
     /// One line for the read-only panel.
     pub fn summary(&self) -> String {
+        let placed = if self.placed() {
+            format!(", at {:?}", self.position)
+        } else {
+            String::new()
+        };
+        let plate = if self.backplate { ", backplate" } else { "" };
         format!(
-            "{} mm, f{:.1}, {:.0}° fov, focus {:.2} m",
+            "{} mm, f{:.1}, {:.0}° fov, focus {:.2} m{placed}{plate}",
             self.focal_length as i32,
             self.aperture,
             self.fov_degrees(),

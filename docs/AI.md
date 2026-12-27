@@ -49,6 +49,23 @@ CommandSpec {
 and `--help` use this table; they do not keep a second copy. `MAX_VOXELS` is
 2,097,152 (128³).
 
+The `key` command (0.36.0) sets and lists animation keys on an `.ember`
+project: `key set <project> <path> <frame> <value> [--interp linear|smooth|step]
+[--json]` and `key list <project> [--track path] [--json]`. Vector paths take
+`x,y,z`. `render animation <job.json> [--project --out --resolution --fps]
+[--json]` runs an animated queue job (PNG frames plus MP4 or a clean skip) from
+a job file. See [TIMELINE.md](TIMELINE.md).
+
+The `render settings` command (0.37.0) reads or sets the render quality fields
+of an `.ember` project: `render settings <project> [field=value ...] [--json]
+[--out path]`. It covers `exposure`, `gamma`, `tonemap`, `bloom_strength`,
+`bloom_threshold`, `bloom_radius`, `shadows`, `shadow_strength`, `self_shadow`,
+`self_shadow_strength`, `shadow_steps`, `self_shadow_steps`, `scattering`,
+`scatter_amount`, `motion_blur`, `motion_shutter`, `motion_samples`, and
+`volume_light.enabled|kind|color|intensity|position|direction|falloff|angle|shadow_density`.
+The first `volume_light.*` assignment adds and wires a Volumetric Light node.
+`render` and `render animation` use the saved fields. See [RENDER.md](RENDER.md).
+
 The `render` command is the headless farm path. It takes `--project`,
 `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`,
 `--resolution`, `--bit-depth` and `--samples`. It prints one progress line per
@@ -66,6 +83,64 @@ path as `render --format vdb`), `openember_to_blender.py` and
 `blender --python openember_to_blender.py`. Details are in
 [BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
 
+The `queue` command is the persistent render queue, and the app's Render queue
+window (Edit → Render queue…) reads the same job file. Jobs hold a scene (an
+`.ember` project or a Scene JSON file), a format, an output folder, a name, an
+inclusive frame range, a pixel size and an fps; the grid size is `--res` for
+Scene JSON jobs and the Render node resolution for `.ember` jobs.
+
+```sh
+openember-cli queue add scene.json --format png --start 0 --end 47 \
+  --out renders --name plume_turn --resolution 640x360 --res 32 \
+  --queue ~/.local/share/openember/queue.json --json
+openember-cli queue list --queue ~/.local/share/openember/queue.json --json
+openember-cli queue start --queue ~/.local/share/openember/queue.json --json
+openember-cli queue status --id 1 --queue ~/.local/share/openember/queue.json --json
+openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --json
+```
+
+- Formats: `png` writes `<name>_0000.png` … plus `manifest.json`; `flipbook`
+  writes one PNG atlas, its `.json` sidecar and `manifest.json`; `mp4` writes
+  `<name>.mp4` through ffmpeg plus `manifest.json`; `animation` (0.36.0) writes
+  one PNG per frame plus `<name>.mp4` when ffmpeg is present and records
+  `mp4_skipped` when ffmpeg is missing. Files land in `<out>/<name>/`.
+- `queue add [scene] [--format png|flipbook|mp4|animation] [--start N] [--end N]
+  [--out folder] [--name name] [--resolution WxH] [--fps N] [--res N]
+  [--queue file] [--json]` adds a job in status `queued` and prints its id.
+- `queue start [--id N] [--queue file] [--json]` runs every queued or paused
+  job headlessly, one at a time, and exits 1 with `job_failed` and the failing
+  frame when a job fails. A cancel marker stops a running job at the next
+  frame. Jobs write their progress (current frame, frames done, elapsed,
+  remaining) to the job file after every frame.
+- `queue list` prints every job and the counts; `queue status [--id N]` reads
+  progress for one job or all jobs; `queue cancel [--id N]` cancels one job or
+  every open job.
+- The job file defaults to `$OPENEMBER_QUEUE_FILE`, then
+  `$XDG_DATA_HOME/openember/queue.json`, then
+  `~/.local/share/openember/queue.json`. A job that was `running` when the app
+  or CLI stopped loads as `paused` with an "interrupted" note, so it can be
+  resumed or retried.
+
+The project commands work without a window and share the app's library lookup
+and recent list. `preset load <name> [--out file.ember] [--json]` finds a
+built-in preset, sample scene or shipped example by id, title, file stem or
+slug (case does not matter), opens it through the same library call the card
+uses, saves it as `.ember`, adds it to recents and prints the id, title,
+source, path and byte size. `open <path> [--json]` reads a `.ember` project or
+`.json` scene (the project envelope is tried first), prints its name, kind,
+node count and byte size and touches recents. `save <path> [--out path]
+[--json]` writes the project or scene in place or to another path; the
+extension picks the form. `recent list [--json]` prints name, path, kind, size
+and modified date, newest first. The recent list lives in
+`$XDG_DATA_HOME/openember/recents.json` (else `~/.local/share/openember`).
+
+```sh
+openember-cli preset load "Campfire Night" --out campfire.ember --json
+openember-cli open campfire.ember --json
+openember-cli save campfire.ember --out campfire.json --json
+openember-cli recent list --json
+```
+
 The `vdb` command reads and writes OpenVDB without simulating:
 `openember-cli vdb read <file.vdb> [--out volume.json] [--json]` decodes the
 float `density` and `temperature` grids and prints their metadata and
@@ -79,6 +154,21 @@ The `emitters` command lists the Emitter and Particle Emitter nodes of an
 project.ember Flame=0.25 Embers=0.75 [--out copy.ember] [--json]`. Several
 emitters on one Simulation mix in proportion to their weights (0 to 1, default
 1.0); see [EMITTERS.md](EMITTERS.md).
+
+The `node` command reads and edits any parameter of any node in an `.ember`
+project: `openember-cli node list <project> [--json]` lists every node with its
+type and parameter count; `node get <project> <node|#id> <path> [--json]` reads
+one parameter; `node set <project> <node|#id> <path>=<value> [...] [--out copy.ember] [--json]`
+sets one or more parameters by their dotted JSON path and saves the project
+after the whole node deserializes cleanly. `<value>` is read as JSON when it
+parses (numbers, true/false, arrays like `[0.1,0.2,0.3]`) and as a string
+otherwise; unknown keys and wrong types are refused and the file is left
+untouched. For example `node set project.ember "Volume Shade" ao_intensity=0.4`
+or `node set project.ember Camera backplate=true backplate_top=[0.1,0.2,0.3]`.
+Every new 0.30.0 parameter (Volume Shade's eight tabs, Camera Position/Target
+and Backplate, Emitter Pressure/Pressure falloff/Show shape/Visual scale/Display
+color) is reachable this way, and the MCP server exposes the same command as
+its `node` tool.
 
 The render tiers are 128³ for the live viewport, 256³ as the default still and
 headless render tier in the Render node (`render_resolution`), and 512³/768³
@@ -203,7 +293,9 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 
 - Tools: one per `COMMANDS` entry, with the same names (including spaces), the
   `summary` as the description, and the input schema built from the typed args
-  and flags. A call is converted to table-order tokens and run through
+  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the animation tools are `key set`, `key list`, `render animation` and `render settings`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
+  job), `queue start` (run queued jobs), `queue cancel` (cancel a job) and
+  `queue status` (read progress), the same names as the CLI. A call is converted to table-order tokens and run through
   `openember_cli::execute`, the same parser and actions as the CLI. Results
   carry `version`, `ok`, `_meta.exitCode` and `structuredContent`; a failed
   tool has `isError: true` and the usual `error.code`.

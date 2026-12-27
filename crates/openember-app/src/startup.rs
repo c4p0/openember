@@ -68,13 +68,28 @@ impl State {
                 app.preferences_ui.open = true;
             }
             ShotView::Tree => {
-                app.mode = ViewMode::Graph;
                 if std::env::var("OPENEMBER_PRESET").is_err()
                     && let Err(error) = app.open_library_preset("vortex_plume")
                 {
                     app.menu.message = Some(error);
                 }
                 app.graph_tree_open = true;
+                app.library.settings.preferences.show_minimap = true;
+                app.layout = crate::layout::Layout::default();
+                app.layout.graph_share = 0.46;
+                app.layout.top_share = 0.76;
+                app.layout.timeline = 150.0;
+                if let Some(id) = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+                    .map(|node| node.id)
+                {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
                 app.canvas_needs_fit = true;
             }
             ShotView::Filters => {
@@ -97,25 +112,45 @@ impl State {
                     app.selected_node = Some(id);
                 }
                 app.details_search = "e".to_string();
-                app.row_overrides.insert(
-                    "Rate (m/s)".to_string(),
-                    crate::node_details::Override::Timeline,
-                );
+                app.details_key_filter = openember_ui::details::KeyFilter::All;
+                app.details_menu_force = true;
                 app.row_overrides.insert(
                     "Temperature".to_string(),
                     crate::node_details::Override::Pinned,
                 );
+                app.row_overrides.insert(
+                    "Blend weight".to_string(),
+                    crate::node_details::Override::Modulated,
+                );
+                app.selected_row = Some("Temperature".to_string());
+                app.mode = ViewMode::Graph;
+                app.graph_tree_open = false;
+                app.layout = crate::layout::Layout::default();
+                app.layout.maximized = Some(crate::layout::Pane::NodeInfo);
             }
             ShotView::Commands => {
                 app.palette.open(crate::palette::Kind::Command);
                 app.palette.query = "camera".to_string();
                 app.palette.picked = 1;
+                app.library.settings.recent_commands =
+                    vec!["front".to_string(), "frame_all".to_string()];
             }
             ShotView::Parameters => {
                 if std::env::var("OPENEMBER_PRESET").is_err()
                     && let Err(error) = app.open_library_preset("vortex_plume")
                 {
                     app.menu.message = Some(error);
+                }
+                if let Some(id) = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .find(|node| matches!(node.kind, openember_graph::NodeKind::Emitter(_)))
+                    .map(|node| node.id)
+                {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
                 }
                 app.palette.open(crate::palette::Kind::Parameter);
                 app.palette.query = "rate".to_string();
@@ -143,6 +178,42 @@ impl State {
             ShotView::Particles => {
                 app.shot_particles();
             }
+            ShotView::Freeze => app.shot_particle_tab(2),
+            ShotView::CastShadows => app.shot_particle_tab(8),
+            ShotView::Shade => app.shot_shade(),
+            ShotView::CameraBackplate => app.shot_camera_backplate(),
+            ShotView::EmitterPressure => app.shot_emitter_tab(3),
+            ShotView::EmitterVisuals => app.shot_emitter_tab(5),
+            ShotView::MeshAnimation => app.shot_mesh_import(3),
+            ShotView::MeshRendering => app.shot_mesh_import(5),
+            ShotView::ForceWind => app.shot_force(openember_graph::ForceKind::Wind),
+            ShotView::ForceVortex => app.shot_force(openember_graph::ForceKind::Vortex),
+            ShotView::ForceDrag => app.shot_force(openember_graph::ForceKind::Drag),
+            ShotView::ColliderRows => app.shot_collider_rows(),
+            ShotView::VolumeBlur => app.shot_volume_processing("blur"),
+            ShotView::VolumeRemap => app.shot_volume_processing("remap"),
+            ShotView::VolumeTransform => app.shot_volume_processing("transform"),
+            ShotView::VolumeBlend => app.shot_volume_processing("blend"),
+            ShotView::MeshMaskVelocity => app.shot_mesh_mask_velocity(),
+            ShotView::Statistics => {
+                app.statistics_open = true;
+                app.show_stats = false;
+            }
+            ShotView::Profiler => {
+                app.profiler_panel_open = true;
+                app.profiler.start_capture();
+                app.profiler_note = "Capture started".to_string();
+                app.show_stats = false;
+            }
+            ShotView::Queue => {
+                app.shot_queue(false, false);
+            }
+            ShotView::QueueRunning => {
+                app.shot_queue(true, false);
+            }
+            ShotView::QueueEmpty => {
+                app.shot_queue(false, true);
+            }
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -152,10 +223,126 @@ impl State {
                     )
                 });
             }
+            ShotView::ModulatorGraph => {
+                app.mode = ViewMode::Graph;
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("oscillator_breath");
+                }
+                // Wire the modulator into the emitter so both the oscillator and
+                // the modulator show a link into the graph.
+                let modulator = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Modulator(_)).then_some(node.id)
+                });
+                let emitter = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Emitter(_)).then_some(node.id)
+                });
+                if let (Some(modulator), Some(emitter)) = (modulator, emitter) {
+                    let _ = app.document.graph.add_link(
+                        openember_graph::PinRef::new(
+                            modulator,
+                            openember_graph::Pin::output(openember_graph::PinKind::Modulator),
+                        ),
+                        openember_graph::PinRef::new(
+                            emitter,
+                            openember_graph::Pin::input(openember_graph::PinKind::Modulator),
+                        ),
+                    );
+                }
+                // A roomy two-row layout so the cards and the two wires read
+                // at the 1440x900 shot size.
+                let ids: Vec<(openember_graph::NodeId, &'static str)> = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .map(|node| {
+                        let slot = match &node.kind {
+                            openember_graph::NodeKind::Shape(_) => "shape",
+                            openember_graph::NodeKind::Emitter(_) => "emitter",
+                            openember_graph::NodeKind::Simulation(_) => "simulation",
+                            openember_graph::NodeKind::Render(_) => "render",
+                            openember_graph::NodeKind::Oscillator(_) => "oscillator",
+                            openember_graph::NodeKind::Force(_) => "force",
+                            openember_graph::NodeKind::Modulator(_) => "modulator",
+                            _ => "other",
+                        };
+                        (node.id, slot)
+                    })
+                    .collect();
+                for (id, slot) in ids {
+                    let at = match slot {
+                        "shape" => [0.0, 0.0],
+                        "emitter" => [260.0, 0.0],
+                        "simulation" => [520.0, 0.0],
+                        "render" => [780.0, 0.0],
+                        "oscillator" => [0.0, 180.0],
+                        "force" => [260.0, 180.0],
+                        "modulator" => [520.0, 180.0],
+                        _ => [780.0, 180.0],
+                    };
+                    app.document.graph.set_position(id, at);
+                }
+                let force_id = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Force(_)).then_some(node.id)
+                });
+                if let Some(id) = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Oscillator(_)).then_some(node.id)
+                }) {
+                    if let Some(force) = force_id
+                        && let Some(node) = app.document.graph.node_mut(id)
+                        && let openember_graph::NodeKind::Oscillator(params) = &mut node.kind
+                    {
+                        params.target = Some(openember_graph::ParamTarget::new(force, "strength"));
+                    }
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
+                app.ui.node_tab = 1;
+                app.graph_tree_open = false;
+                app.layout.graph_share = 0.52;
+                app.layout.top_share = 0.45;
+                app.layout.timeline = 150.0;
+                app.canvas_needs_fit = true;
+            }
+            ShotView::Overrides => {
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("vortex_plume");
+                }
+                if let Some(id) = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Emitter(_)).then_some(node.id)
+                }) {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
+                app.ui.node_tab = 2;
+                app.details_search.clear();
+                app.details_key_filter = openember_ui::details::KeyFilter::All;
+                app.row_overrides.clear();
+                app.row_overrides
+                    .insert("Fuel".to_string(), crate::node_details::Override::Timeline);
+                app.row_overrides.insert(
+                    "Temperature".to_string(),
+                    crate::node_details::Override::Pinned,
+                );
+                app.row_overrides.insert(
+                    "Blend weight".to_string(),
+                    crate::node_details::Override::Modulated,
+                );
+                app.selected_row = Some("Fuel".to_string());
+                app.mode = ViewMode::Graph;
+                app.graph_tree_open = false;
+                app.layout = crate::layout::Layout::default();
+                app.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+            }
             ShotView::Preview => {
                 app.viewport_tab = crate::app::ViewportTab::Preview;
                 app.ui.playing = false;
             }
+            ShotView::RenderSettings => app.shot_render_settings(true),
+            ShotView::RenderTab => app.shot_v046_render(0.0),
+            ShotView::RenderRamps => app.shot_v046_render(1230.0),
+            ShotView::AovExport => app.shot_v046_aov_export(),
+            ShotView::LitRender => app.shot_render_settings(false),
             ShotView::Render => {
                 app.viewport_tab = crate::app::ViewportTab::Render;
                 let view = &mut app.library.settings.view;
@@ -168,15 +355,19 @@ impl State {
                 crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
             }
             ShotView::Manager => {
-                app.project_manager.open = true;
                 app.start_state = false;
                 app.shot_manager_recents();
+                app.project_manager
+                    .shot_state("", "2 projects · 1 scene · rendered thumbnails");
             }
             ShotView::PresetCard => {
                 app.shot_saved_preset();
             }
             ShotView::KeyList => {
                 app.shot_key_list();
+            }
+            ShotView::Timeline => {
+                app.shot_timeline();
             }
             ShotView::Grids => app.shot_grids(),
             ShotView::Sizes => app.shot_sizes(),
@@ -190,12 +381,29 @@ impl State {
             ShotView::BurstSpot => app.shot_burst_spot(),
             ShotView::NodeTabs => app.shot_node_tabs(),
             ShotView::Fuel => app.shot_fuel(),
+            ShotView::PassMotion => app.shot_pass(crate::pass_kind::PassKind::MotionVector),
+            ShotView::PassSix => app.shot_pass(crate::pass_kind::PassKind::SixPoint),
+            ShotView::Gradient => app.shot_gradient(),
+            ShotView::Domains => app.shot_domains(0),
+            ShotView::DomainSingle => app.shot_domains(1),
+            ShotView::DomainList => app.shot_domains(2),
+            ShotView::DomainOrder => app.shot_domains(3),
+            ShotView::DomainBoxes => app.shot_domains(4),
             ShotView::Variations => {
-                app.variations.open = true;
-                // Four rows with the varied values the seed gives them.
-                for seed in [7u32, 19, 31, 53] {
-                    app.document.add_variation(seed);
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("vortex_plume");
                 }
+                app.document.variation_plan = openember_graph::VariationPlan::default();
+                app.variations.open = true;
+            }
+            ShotView::Solver => {
+                app.shot_solver();
+            }
+            ShotView::SolverDomain => {
+                app.shot_solver_domain();
+            }
+            ShotView::SolverRunning => {
+                app.shot_solver_running();
             }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
@@ -216,7 +424,16 @@ impl State {
     /// in their folders, two projects on disk and one path that has gone.
     fn shot_manager_recents(&mut self) {
         let root = openember_library::presets_folder();
+        self.library.reload();
         let document = self.document.clone();
+        let document_for = |id: &str| {
+            self.library
+                .document(id)
+                .unwrap_or_else(|_| self.document.clone())
+        };
+        let check_doc = document_for("candle");
+        let study_doc = document_for("vortex_plume");
+        let scene_doc = document_for("plume");
         let mut saved = Vec::new();
         for (folder, title, line, tag) in [
             (
@@ -247,14 +464,21 @@ impl State {
         let folder = std::env::temp_dir().join("openember-shots");
         let _ = std::fs::create_dir_all(&folder);
         let mut files = Vec::new();
-        for name in ["ember check", "plume study"] {
+        for (name, doc) in [("ember check", &check_doc), ("plume study", &study_doc)] {
             let path = openember_graph::project::with_project_extension(&folder.join(name));
-            if openember_graph::Project::new(document.clone())
+            if openember_graph::Project::new(doc.clone())
                 .save(&path)
                 .is_ok()
             {
                 files.push((path, name.to_string()));
             }
+        }
+        let scene_path = folder.join("candle-scene.json");
+        if openember_graph::Project::new(scene_doc.clone())
+            .save(&scene_path)
+            .is_ok()
+        {
+            files.push((scene_path, "candle-scene".to_string()));
         }
         // Newest first: the last touch sits at the top of the grid.
         self.recents = openember_library::Recents::default();
@@ -264,7 +488,12 @@ impl State {
             "project",
         );
         for (path, title) in &files {
-            self.recents.touch(path, title, "project");
+            let kind = if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+                "scene"
+            } else {
+                "project"
+            };
+            self.recents.touch(path, title, kind);
         }
         for (path, title) in &saved {
             self.recents.touch(path, title, "preset");
@@ -299,6 +528,40 @@ impl State {
 
     /// Picks the Simulation node and gives it a half and a quarter grid, so the
     /// details tab shows the grid list with its memory, for a shot.
+    /// The Simulation node Solver tab: projection presets, iterations,
+    /// MacCormack advection and sub-grid turbulence strength.
+    fn shot_solver(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            // Quality as the starting point, then a custom count that stays,
+            // MacCormack advection and three octaves of sub-grid curl noise.
+            params.set_projection_preset(openember_core::ProjectionPreset::High);
+            params.set_pressure_iterations(48);
+            params.set_advection_scheme(openember_graph::DomainAdvection::MacCormack);
+            params.subgrid_strength = 0.5;
+            params.subgrid_scale = 2.5;
+            params.subgrid_octaves = 3;
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
+        }
+        self.ui.node_tab = 3;
+        self.details_search.clear();
+        self.details_key_filter = openember_ui::details::KeyFilter::All;
+        // The Solver tab is the subject: maximize Node Info, like the
+        // overrides shot, so the full panel reads at 1440x900.
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+    }
+
     fn shot_grids(&mut self) {
         self.shot_node("vortex_plume", "", |kind| {
             matches!(kind, openember_graph::NodeKind::Simulation(_))
@@ -451,6 +714,77 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// The v0.43.0 pass dropdown shot: the Render tab open with one pass kind
+    /// chosen, and the viewport showing that kind's real image.
+    fn shot_pass(&mut self, kind: crate::pass_kind::PassKind) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        self.viewport_tab = crate::app::ViewportTab::Render;
+        let view = &mut self.library.settings.view;
+        if kind == crate::pass_kind::PassKind::MotionVector {
+            crate::pass_kind::set_kind(view, "beauty", crate::pass_kind::PassKind::Combined);
+            crate::pass_kind::set_kind(view, "velocity", kind);
+            crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
+            self.pass = openember_render::Pass::Velocity;
+        } else {
+            crate::pass_kind::set_kind(view, "beauty", kind);
+            crate::pass_kind::set_kind(view, "velocity", crate::pass_kind::PassKind::MotionVector);
+            crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
+            self.pass = openember_render::Pass::SixPoint;
+        }
+        self.ui.playing = false;
+    }
+
+    /// The v0.43.0 gradient editor shot: the Render Settings panel with both
+    /// ramps on and the emission ramp set to a bright, readable gradient.
+    fn shot_gradient(&mut self) {
+        self.shot_render_settings(true);
+        let render_id = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Render(_)))
+            .map(|node| node.id);
+        if let Some(render_id) = render_id
+            && let Some(node) = self.document.graph.node_mut(render_id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.emission_ramp_on = true;
+            params.emission_source = "temperature".to_string();
+            params.emission_ramp = [
+                [0.06, 0.02, 0.32, 0.0],
+                [0.90, 0.16, 0.62, 0.34],
+                [1.0, 0.55, 0.18, 0.68],
+                [1.0, 0.96, 0.86, 1.0],
+            ];
+            params.density_ramp_on = true;
+            params.density_ramp = [
+                [0.08, 0.10, 0.16, 0.0],
+                [0.20, 0.46, 0.66, 0.35],
+                [0.72, 0.82, 0.86, 0.70],
+                [1.0, 0.99, 0.96, 1.0],
+            ];
+            params.scatter_color = [0.92, 0.96, 1.0];
+            params.scatter_anisotropy = 0.35;
+        }
+        if let Some(render_id) = render_id
+            && let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(render_id).map(|node| &node.kind)
+        {
+            let render = params.clone();
+            crate::render_sync::sync_emission_ramp_to_shade(&mut self.document, &render);
+            let mut look = crate::look_map::look_from(&render);
+            crate::scene_map::apply(&self.document.graph, &mut look);
+            crate::look_map::apply_render_settings(&mut look, &render);
+            self.ui.look = look;
+        }
+        self.render_settings_open = true;
+        self.render_settings_scroll = Some(240.0);
+        self.ui.playing = false;
+    }
+
     /// Opens the 0.16.0 Burst + Spot light example with the Node Details tabs
     /// open, and selects the Spot light to show its Light and Shading tabs.
     fn shot_burst_spot(&mut self) {
@@ -513,6 +847,19 @@ impl State {
 
     /// Opens the 0.20.0 particle example and leaves the viewport large, so the
     /// picture shows the soft round sprites with their colour and size over life.
+    /// Picks a Particle Emitter tab for a shot of the 0.29.0 rows.
+    fn shot_particle_tab(&mut self, tab: usize) {
+        self.shot_particles();
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.20;
+        self.library.settings.splits.timeline = 130.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     fn shot_particles(&mut self) {
         if let Err(error) =
             self.open_scene_path(std::path::Path::new("assets/examples/particles.ember"))
@@ -596,8 +943,349 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// Picks the Volume Shade node of dusk_plume and sets the AO rows, for a
+    /// 0.30.0 shot of the full Volume Shade parameter set.
+    fn shot_shade(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::VolumeShade(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::VolumeShade(params) = &mut node.kind
+        {
+            params.ao_active = 1;
+            params.ao_intensity = 0.45;
+            params.ao_radius = 1.2;
+            params.ao_direct_scale = 0.6;
+            params.ao_direct_max = 0.8;
+            params.ao_emissive_scale = 0.5;
+            params.ao_emissive_max = 0.7;
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Camera node of dusk_plume and sets its Transform and
+    /// Backplate rows, for a 0.30.0 shot.
+    fn shot_camera_backplate(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Camera(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Camera(params) = &mut node.kind
+        {
+            params.backplate = true;
+            params.backplate_top = [0.10, 0.14, 0.28];
+            params.backplate_bottom = [0.55, 0.32, 0.20];
+            params.backplate_gradient = true;
+        }
+        self.ui.node_tab = 4;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Emitter node of dusk_plume and opens its Pressure or Visuals
+    /// tab with the 0.30.0 rows set, for a shot.
+    /// Opens the Mesh Import example, points it at the animated pulse sequence
+    /// and picks a tab, for a 0.31.0 shot.
+    fn shot_mesh_import(&mut self, tab: usize) {
+        self.shot_example("assets/examples/nodes/mesh_import.ember", |kind| {
+            matches!(kind, openember_graph::NodeKind::MeshImport(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::MeshImport(params) = &mut node.kind
+        {
+            params.mesh.path = "assets/meshes/anim/pulse.obj".to_string();
+            params.mesh.mode = openember_graph::MeshMode::Collide;
+            params.mesh.scale = 2.0;
+            params.flow.animation_frames = 4;
+            params.flow.frame_padding = 4;
+            params.flow.animation_fps = 24.0;
+            params.flow.preview_time = 0.125;
+            params.flow.playback_rate = 1.5;
+            params.flow.mesh_color = [0.36, 0.68, 0.98];
+            params.flow.opacity = 0.42;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens the Force example, sets one of the OpenEmber-only kinds and picks
+    /// its General tab, so the rows and the viewport hint are both shown.
+    fn shot_force(&mut self, kind: openember_graph::ForceKind) {
+        self.shot_example("assets/examples/nodes/force.ember", |node| {
+            matches!(node, openember_graph::NodeKind::Force(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.kind = kind;
+            params.mode = openember_graph::ForceMode::Both;
+            params.strength = 2.4;
+            params.size = [2.2, 2.2, 2.2];
+            params.falloff = 0.65;
+            params.position = [0.0, 0.1, 0.0];
+            match kind {
+                openember_graph::ForceKind::Wind => {
+                    params.direction = [1.0, 0.2, 0.0];
+                    params.rotation = [0.0, 0.0, 10.0];
+                }
+                openember_graph::ForceKind::Vortex => {
+                    params.axis = [0.0, 1.0, 0.0];
+                    params.radius = 0.9;
+                    params.pull = 0.35;
+                }
+                _ => {
+                    params.strength = 3.2;
+                    params.mask = openember_graph::ChannelMask::velocity_only();
+                }
+            }
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens the Collider example on its Physics tab with the remaining rows.
+    fn shot_collider_rows(&mut self) {
+        self.shot_example("assets/examples/nodes/collider.ember", |kind| {
+            matches!(kind, openember_graph::NodeKind::Collider(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Collider(params) = &mut node.kind
+        {
+            params.bounce = 0.35;
+            params.friction = 0.45;
+            params.gravity = 0.6;
+            params.thickness = 0.06;
+            params.one_way = true;
+            params.normal = [0.0, 1.0, 0.0];
+            params.preview = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Swaps the old volume processing node of an example for one of the
+    /// 0.32.0 split nodes, sets its rows and opens its tab, for a shot.
+    fn shot_volume_processing(&mut self, which: &str) {
+        let path = match which {
+            "remap" => "assets/examples/nodes/remap.ember",
+            "transform" => "assets/examples/nodes/transform.ember",
+            "blend" => "assets/examples/nodes/blend.ember",
+            _ => "assets/examples/nodes/blur.ember",
+        };
+        self.shot_example(path, |kind| match which {
+            "remap" => matches!(kind, openember_graph::NodeKind::Remap(_)),
+            "transform" => matches!(kind, openember_graph::NodeKind::Transform(_)),
+            "blend" => matches!(kind, openember_graph::NodeKind::Blend(_)),
+            _ => matches!(kind, openember_graph::NodeKind::Blur(_)),
+        });
+        let mut tab = 0usize;
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+        {
+            match which {
+                "blur" => {
+                    node.name = "Volume Processing: Blur".to_string();
+                    node.kind =
+                        openember_graph::NodeKind::VolumeBlur(openember_graph::VolumeBlurParams {
+                            post_process: openember_graph::PostProcessMode::None,
+                            motion_blur_intensity: 0.75,
+                            smoke_style: openember_graph::ChannelStyle::Gaussian,
+                            temperature_style: openember_graph::ChannelStyle::Gaussian,
+                            sharpen: [0.45, -0.20, 0.30, 0.10, 0.25],
+                            dilate: [0.35, 0.20, 0.15, 0.10, 0.05],
+                            dilate_softness: 0.25,
+                            ..openember_graph::VolumeBlurParams::default()
+                        });
+                }
+                "remap" => {
+                    node.name = "Volume Processing: Remap".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeRemap(
+                        openember_graph::VolumeRemapParams {
+                            active: true,
+                            source: openember_graph::ModSource::Smoke,
+                            noise_scale: 2.0,
+                            noise_speed: 0.5,
+                            noise_octaves: 4,
+                            target: openember_graph::ModTarget::Smoke,
+                            operator: openember_graph::ModOperator::Multiply,
+                            target_range: [0.2, 1.0],
+                            remapping_curve: [0.0, 0.2, 0.8, 1.0],
+                            masking_source: openember_graph::ModSource::None,
+                            masking_range: [0.05, 0.5],
+                            ..openember_graph::VolumeRemapParams::default()
+                        },
+                    );
+                }
+                "transform" => {
+                    node.name = "Volume Processing: Transform".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeTransform(
+                        openember_graph::VolumeTransformParams {
+                            slice_on: true,
+                            slice_offset: 0.18,
+                            slice_width: 0.25,
+                            slice_ramp: 1.4,
+                            slice_axis: openember_graph::SliceAxis::X,
+                            ..openember_graph::VolumeTransformParams::default()
+                        },
+                    );
+                    tab = 1;
+                }
+                "blend" => {
+                    node.name = "Volume Processing: Blend".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeBlend(
+                        openember_graph::VolumeBlendParams {
+                            mode: openember_graph::VolumeBlend::Multiply,
+                            factor: 0.65,
+                            blend_smoke: true,
+                            blend_temperature: true,
+                            blend_age: false,
+                            ..openember_graph::VolumeBlendParams::default()
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.32;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Opens the mesh import example on its Mask tab with the velocity gate on
+    /// and the Y axis unchecked, for a 0.32.0 shot.
+    fn shot_mesh_mask_velocity(&mut self) {
+        self.shot_mesh_import(7);
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::MeshImport(params) = &mut node.kind
+        {
+            params.flow.mask_velocity = true;
+            params.flow.mask.velocity = [true, false, true];
+            params.flow.mask.density = true;
+            params.flow.mask.temperature = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 7;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens one example file and selects its first matching node.
+    fn shot_example(&mut self, path: &str, pick: impl Fn(&openember_graph::NodeKind) -> bool) {
+        if std::env::var("OPENEMBER_PRESET").is_err() {
+            // The node examples are project files (`format: ember-project`),
+            // so open the wrapped document rather than a bare scene.
+            let result = openember_graph::Project::load(std::path::Path::new(path))
+                .map_err(|error| error.to_string())
+                .and_then(|project| {
+                    self.document_path = Some(std::path::PathBuf::from(path));
+                    self.open_document(project.document)
+                });
+            if let Err(error) = result {
+                self.menu.message = Some(error);
+            }
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| pick(&node.kind))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.details_search = String::new();
+        self.library.settings.splits.graph = 0.34;
+        self.library.settings.splits.top = 0.30;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+    }
+
+    fn shot_emitter_tab(&mut self, tab: usize) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Emitter(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Emitter(params) = &mut node.kind
+        {
+            params.pressure = 2.5;
+            params.pressure_falloff = 0.25;
+            params.show_shape = true;
+            params.visual_scale = 1.5;
+            params.visual_color = [0.96, 0.52, 0.16];
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     /// Opens the Export window on VDB with the extra grids of the node listed,
     /// each off, for a shot.
+    /// Prepares the render queue window for a headless capture. The running
+    /// shot starts a real job on the worker and waits for its first frames.
+    fn shot_queue(&mut self, running: bool, empty: bool) {
+        let path = std::env::temp_dir().join(format!(
+            "openember-queue-shot-{}-{}.json",
+            std::process::id(),
+            if running {
+                "run"
+            } else if empty {
+                "empty"
+            } else {
+                "jobs"
+            }
+        ));
+        let _ = std::fs::remove_file(&path);
+        self.queue_ui = crate::queue_panel::QueueUi::at_path(path);
+        let scene = std::path::PathBuf::from("assets/samples/campfire-night.ember");
+        self.queue_ui.shot_prepare(empty, running, &scene);
+        self.queue_ui.open = true;
+    }
+
     fn shot_export(&mut self) {
         self.shot_grids();
         let format = std::env::var("OPENEMBER_EXPORT")
@@ -605,6 +1293,12 @@ impl State {
             .and_then(|name| openember_io::export::Format::from_name(&name))
             .unwrap_or(openember_io::export::Format::Vdb);
         self.export.open_on(format);
+        if format == openember_io::export::Format::Vdb {
+            let mut settings = self.export.settings().clone();
+            settings.vdb_compression = openember_io::VdbCompression::Zip;
+            settings.vdb_background = 0.25;
+            self.export.set_settings(settings);
+        }
         // The window sits at the left of the viewport, clear of the details.
         self.library.settings.splits.graph = 0.3;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
@@ -636,14 +1330,402 @@ impl State {
         for (frame, value) in [(0u32, 0.4f32), (30, 1.1), (60, 0.7), (90, 1.6)] {
             self.document.timeline.set_key("sim.buoyancy", frame, value);
         }
-        // The window sits over the viewport, where the picture is quiet.
+        self.document.timeline.set_interpolation(
+            "sim.buoyancy",
+            30,
+            openember_graph::Interpolation::Bezier,
+        );
+        self.document
+            .timeline
+            .set_handle("sim.buoyancy", 30, true, [11.0, 0.9]);
+        self.document
+            .timeline
+            .set_handle("sim.buoyancy", 30, false, [-9.0, 0.15]);
+        // A second and third channel give the curve editor more than one row.
+        for (frame, value) in [(0u32, 1.4f32), (30, 2.2), (60, 2.6), (90, 1.8)] {
+            self.document
+                .timeline
+                .set_key("sim.temperature", frame, value);
+        }
+        self.document.timeline.set_interpolation(
+            "sim.temperature",
+            30,
+            openember_graph::Interpolation::Smooth,
+        );
+        for (frame, value) in [(0u32, 0.9f32), (45, 1.6), (90, 1.1)] {
+            self.document.timeline.set_key("sim.fuel", frame, value);
+        }
+        self.document.timeline.set_loop_area(Some(15), Some(105));
+        self.document.timeline.snap_step = 5;
+        self.timeline_ui.curve_selected = Some(("sim.buoyancy".to_string(), 30));
+        self.ui.frame = 45;
+        self.apply_keys();
+        // The window sits above the timeline, over the quiet viewport.
         self.library.settings.splits.timeline = 210.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
+    /// Fills the timeline panel with camera, simulation and render tracks, a
+    /// turntable orbit, and keys with linear, smooth and step curves.
+    fn shot_timeline(&mut self) {
+        if std::env::var("OPENEMBER_PRESET").is_err()
+            && let Err(error) = self.open_library_preset("vortex_plume")
+        {
+            self.menu.message = Some(error);
+        }
+        let timeline = &mut self.document.timeline;
+        timeline.start = 0;
+        timeline.end = 119;
+        timeline.fps = 60;
+        timeline.looping = true;
+        timeline.set_key("sim.buoyancy", 0, 0.4);
+        timeline.set_key("sim.buoyancy", 40, 3.2);
+        timeline.set_interpolation("sim.buoyancy", 0, openember_graph::Interpolation::Smooth);
+        timeline.set_key("sim.buoyancy", 80, 1.0);
+        timeline.set_key("render.exposure", 10, 0.6);
+        timeline.set_key("render.exposure", 70, 2.4);
+        timeline.set_interpolation("render.exposure", 10, openember_graph::Interpolation::Step);
+        timeline.set_key("emitter.fuel", 0, 0.8);
+        timeline.set_key("emitter.fuel", 60, 2.4);
+        timeline.set_key("camera.fov", 0, 42.0);
+        timeline.set_key("camera.fov", 90, 58.0);
+        self.add_turntable();
+        self.ui.frame = 45;
+        // The preset load marks the canvas edited for undo; the capture must
+        // keep frame 45 instead of rebuilding the scene on the first frame.
+        self.graph_dirty = false;
+        self.canvas.edited = false;
+        self.ui.playing = false;
+        self.timeline_ui.selected = Some("sim.buoyancy".to_string());
+        self.timeline_ui.show_seconds = false;
+        self.apply_keys();
+        self.library.settings.splits.timeline = 380.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.layout.maximized = Some(crate::layout::Pane::Timeline);
     }
 
     /// Opens a preset and picks the first node of a kind, for a headless shot.
     /// A filter is typed into the node details, so its rows sit at the top of
     /// the panel instead of under the scene groups.
+    /// The 0.37.0 render quality shot: a smoke preset with a Volumetric
+    /// Light wired in, and the Render Settings panel open or closed.
+    /// The v0.46.0 render shots: the Render node's Render tab with the new
+    /// render settings, lighting, scattering, colour mapping and ramps set,
+    /// and a Reinhard grade so the live preview shows it.
+    fn shot_v046_render(&mut self, scroll: f32) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.render_resolution = 512;
+            params.render_samples = 32;
+            params.render_quality = "high".to_string();
+            params.tonemap = "reinhard".to_string();
+            params.exposure = 1.4;
+            params.gamma = 2.2;
+            params.light_azimuth = 24.0;
+            params.light_elevation = 52.0;
+            params.ambient_light = 0.08;
+            params.shadow_softness = 0.55;
+            params.self_shadow_distance = 1.1;
+            params.scatter_albedo = [0.88, 0.8, 0.72];
+            params.multiple_scattering = 0.65;
+            params.emission_ramp_on = true;
+            params.emission_temperature_ramp = vec![
+                [0.75, 0.12, 0.03, 0.0, 0.25],
+                [1.0, 0.55, 0.14, 0.35, 1.1],
+                [1.0, 0.9, 0.7, 0.7, 2.2],
+                [0.92, 0.96, 1.0, 1.0, 3.4],
+            ];
+            params.emission_density_ramp = vec![
+                [0.85, 0.9, 1.0, 0.0, 0.6],
+                [1.0, 1.0, 1.0, 0.5, 1.2],
+                [1.0, 0.96, 0.9, 1.0, 1.6],
+            ];
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.details_search.clear();
+        self.ui.details_scroll = scroll;
+        self.ui.playing = false;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+    }
+
+    /// The v0.46.0 AOV export shot: the export window on EXR layers with the
+    /// ten core AOVs ticked over a Render viewport showing the Shadow pass.
+    fn shot_v046_aov_export(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        self.document.graph.set_export_all_passes(true);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.export.shot_aov_layers();
+        self.viewport_tab = crate::app::ViewportTab::Render;
+        self.pass = openember_render::Pass::Shadow;
+        let view = &mut self.library.settings.view;
+        crate::pass_kind::set_kind(view, "beauty", crate::pass_kind::PassKind::Combined);
+        self.ui.playing = false;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::Graph);
+    }
+
+    fn shot_render_settings(&mut self, panel: bool) {
+        // The panel view uses a smoke preset with no particle dots, so no
+        // viewport overlay lands on the panel; the lit view uses the dense
+        // dusk plume.
+        let preset = if panel { "thin_haze" } else { "dusk_plume" };
+        self.shot_node(preset, "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        let render_id = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Render(_)))
+            .map(|node| node.id);
+        if let Some(render_id) = render_id {
+            if !self
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .any(|node| matches!(node.kind, openember_graph::NodeKind::VolumeLight(_)))
+            {
+                let params = openember_graph::VolumeLightParams {
+                    enabled: true,
+                    kind: "directional".to_string(),
+                    color: [1.0, 0.58, 0.24],
+                    intensity: 10.0,
+                    position: [-0.55, 0.35, 0.85],
+                    direction: [1.0, -0.4, 0.25],
+                    falloff: 2.6,
+                    angle: 14.0,
+                    shadow_density: 2.4,
+                };
+                if let Ok(id) = self
+                    .document
+                    .graph
+                    .add_node(openember_graph::NodeKind::VolumeLight(params))
+                {
+                    let _ = self.document.graph.add_link(
+                        openember_graph::PinRef::new(
+                            id,
+                            openember_graph::Pin::output(openember_graph::PinKind::Scene),
+                        ),
+                        openember_graph::PinRef::new(
+                            render_id,
+                            openember_graph::Pin::input(openember_graph::PinKind::Scene),
+                        ),
+                    );
+                    let render_pos = self
+                        .document
+                        .graph
+                        .node(render_id)
+                        .and_then(|node| node.position);
+                    if let Some([x, y]) = render_pos {
+                        self.document.graph.set_position(id, [x - 250.0, y + 80.0]);
+                    }
+                }
+            }
+            if let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(render_id).map(|node| &node.kind)
+            {
+                let mut look = crate::look_map::look_from(params);
+                crate::scene_map::apply(&self.document.graph, &mut look);
+                self.ui.look = look;
+            }
+        }
+        self.render_settings_open = panel;
+        self.library.settings.splits.graph = 0.31;
+        self.library.settings.splits.top = 0.24;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// The v0.44.0 domain captures: a two-domain scene in the Simulation
+    /// view with the Domains tab, one domain alone, the Domains list open in
+    /// Node Details, or the composite with the list order changed.
+    fn shot_domains(&mut self, mode: usize) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.ui.resolution = Resolution::Draft;
+        self.picked_resolution = Resolution::Draft;
+        let seed = self.ui.sim.turbulence_seed;
+        if let Some(node) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(node)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut core = openember_graph::SimDomain::main(24, 2, None).with_name("Core");
+            core.bounds_min = [0.16, 0.04, 0.16];
+            core.bounds_max = [0.84, 0.96, 0.84];
+            core.projection = openember_graph::DomainProjection::Fast;
+            core.blend = openember_graph::DomainBlend::Replace;
+            core.seed = seed.wrapping_add(11);
+            let mut embers = openember_graph::SimDomain::main(16, 1, None).with_name("Embers");
+            embers.bounds_min = [0.28, 0.10, 0.28];
+            embers.bounds_max = [0.72, 0.86, 0.72];
+            embers.projection = openember_graph::DomainProjection::Fast;
+            embers.blend = openember_graph::DomainBlend::Add;
+            embers.step_scale = 1.2;
+            embers.seed = seed.wrapping_add(29);
+            params.turbulence = 0.15;
+            params.buoyancy = 1.1;
+            params.domains = if mode == 3 {
+                vec![embers, core]
+            } else {
+                vec![core, embers]
+            };
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+        self.ui.domain_selected = 0;
+        self.ui.playing = false;
+        match mode {
+            1 => {
+                self.ui.domain_view = openember_ui::DomainView::Single(0);
+                self.ui.domain_selected = 0;
+                self.mode = ViewMode::Viewport;
+                self.library.settings.splits.graph = 0.36;
+                self.library.settings.splits.top = 0.42;
+                self.library.settings.splits.timeline = 120.0;
+            }
+            2 => {
+                self.ui.domain_view = openember_ui::DomainView::Composite;
+                self.mode = ViewMode::Graph;
+                self.library.settings.splits.graph = 0.34;
+                self.library.settings.splits.top = 0.30;
+                self.library.settings.splits.timeline = 120.0;
+                self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+                self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+            }
+            _ => {
+                self.ui.domain_view = if mode == 4 {
+                    openember_ui::DomainView::Boxes
+                } else {
+                    openember_ui::DomainView::Composite
+                };
+                self.mode = ViewMode::Viewport;
+                self.library.settings.splits.graph = 0.36;
+                self.library.settings.splits.top = 0.42;
+                self.library.settings.splits.timeline = 120.0;
+            }
+        }
+        if !matches!(mode, 2) {
+            self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+        self.reset_domains();
+    }
+
+    /// The v0.45.0 Domains tab with two domains on different presets,
+    /// pressure counts, advection schemes and sub-grid octaves.
+    fn shot_solver_domain(&mut self) {
+        self.shot_domains(2);
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            if let Some(core) = params.domains.get_mut(0) {
+                core.set_projection(openember_core::ProjectionPreset::High);
+                core.pressure_iterations = 48;
+                core.projection_relax = 0.9;
+                core.advection = openember_graph::DomainAdvection::MacCormack;
+                core.subgrid_strength = 0.5;
+                core.subgrid_scale = 2.5;
+                core.subgrid_octaves = 3;
+            }
+            if let Some(embers) = params.domains.get_mut(1) {
+                embers.set_projection(openember_core::ProjectionPreset::Normal);
+                embers.advection = openember_graph::DomainAdvection::MacCormack;
+                embers.subgrid_strength = 0.25;
+                embers.subgrid_scale = 3.5;
+                embers.subgrid_octaves = 2;
+            }
+        }
+        self.ui.node_tab = 0;
+        self.ui.domain_selected = 0;
+        self.ui.details_scroll = 0.0;
+        self.mode = ViewMode::Graph;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.18;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        self.reset_domains();
+    }
+
+    /// The v0.45.0 two-domain scene running with MacCormack and three octaves
+    /// of sub-grid curl noise, the Solver tab open beside it.
+    fn shot_solver_running(&mut self) {
+        self.shot_domains(0);
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.set_projection_preset(openember_core::ProjectionPreset::High);
+            params.set_pressure_iterations(48);
+            params.set_advection_scheme(openember_graph::DomainAdvection::MacCormack);
+            params.subgrid_strength = 0.5;
+            params.subgrid_scale = 2.5;
+            params.subgrid_octaves = 3;
+            if let Some(core) = params.domains.get_mut(0) {
+                core.set_projection(openember_core::ProjectionPreset::High);
+                core.pressure_iterations = 48;
+                core.projection_relax = 0.9;
+                core.advection = openember_graph::DomainAdvection::MacCormack;
+                core.subgrid_strength = 0.5;
+                core.subgrid_scale = 2.5;
+                core.subgrid_octaves = 3;
+            }
+            if let Some(embers) = params.domains.get_mut(1) {
+                embers.set_projection(openember_core::ProjectionPreset::Normal);
+                embers.advection = openember_graph::DomainAdvection::MacCormack;
+                embers.subgrid_strength = 0.25;
+                embers.subgrid_scale = 3.5;
+                embers.subgrid_octaves = 2;
+            }
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
+        }
+        self.ui.node_tab = 3;
+        self.ui.details_scroll = 0.0;
+        self.ui.domain_selected = 0;
+        self.ui.playing = false;
+        self.ui.domain_view = openember_ui::DomainView::Composite;
+        self.mode = ViewMode::Viewport;
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.42;
+        self.library.settings.splits.timeline = 120.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+        self.reset_domains();
+    }
+
     fn shot_node(
         &mut self,
         preset: &str,
@@ -752,8 +1834,12 @@ impl State {
         } else {
             egui::ThemePreference::Dark
         });
-        egui_ctx.set_style_of(egui::Theme::Dark, theme.style());
-        egui_ctx.set_style_of(egui::Theme::Light, openember_ui::theme::light_style());
+        let mut dark_style = theme.style();
+        openember_ui::adopt::apply(&mut dark_style, false);
+        let mut light_style = openember_ui::theme::light_style();
+        openember_ui::adopt::apply(&mut light_style, true);
+        egui_ctx.set_style_of(egui::Theme::Dark, dark_style);
+        egui_ctx.set_style_of(egui::Theme::Light, light_style);
         let egui_renderer = egui_wgpu::Renderer::new(
             &parts.device,
             parts.format,
@@ -803,17 +1889,30 @@ impl State {
             recents: openember_library::Recents::load(&openember_library::recents_path()),
             start_state: false,
             grids: crate::multigrid::ExtraGrids::default(),
+            domains: openember_core::DomainRuntime::new(),
+            domain_volume: None,
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
+            turntable_requested: false,
             timing: crate::timing::Timing::default(),
             stats: crate::stats::Stats::default(),
             adaptive: crate::stats::Adaptive::default(),
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
+            statistics_open: false,
+            profiler: openember_core::Profiler::new(),
+            profiler_panel_open: false,
+            profiler_note: String::new(),
+            last_ui_ms: 0.0,
+            pending_profile: None,
+            render_settings_open: false,
+            render_settings_scroll: None,
+            queue_ui: crate::queue_panel::QueueUi::new(),
             picked_resolution,
             particle_count: 0,
             library,
             keys,
             shortcuts: crate::shortcuts::ShortcutsUi::default(),
+            hotkeys: crate::shortcuts::HelpUi::default(),
             preferences_ui: crate::preferences::PreferencesUi::default(),
             autosave_clock: std::time::Instant::now(),
             hover: None,
@@ -824,10 +1923,13 @@ impl State {
             view_menu_open: false,
             graph_search: String::new(),
             graph_tree_open: true,
+            graph_tree: crate::graph_toolbar::TreeState::default(),
             graph_message: String::new(),
             details_search: String::new(),
-            details_keys_only: false,
+            details_key_filter: openember_ui::details::KeyFilter::All,
+            details_menu_force: false,
             row_overrides: crate::node_details::States::new(),
+            selected_row: None,
             graph_area: egui::Rect::NOTHING,
             graph_search_focus: false,
             details_search_focus: false,

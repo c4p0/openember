@@ -23,6 +23,9 @@ pub enum Format {
     Gif,
     /// One H.264 file per run, written through `ffmpeg`.
     Mp4,
+    /// One PNG per frame plus one H.264 file through `ffmpeg`. Without
+    /// `ffmpeg` the PNG sequence is still written and the MP4 is skipped.
+    Animation,
 }
 
 impl Format {
@@ -36,6 +39,7 @@ impl Format {
             Self::Flipbook => "flipbook",
             Self::Gif => "gif",
             Self::Mp4 => "mp4",
+            Self::Animation => "animation",
         }
     }
 
@@ -49,6 +53,7 @@ impl Format {
             Self::Flipbook => "Flipbook",
             Self::Gif => "Animated GIF",
             Self::Mp4 => "MP4 (needs ffmpeg)",
+            Self::Animation => "PNG sequence + MP4",
         }
     }
 
@@ -58,7 +63,7 @@ impl Format {
     }
 
     /// Every format, in menu order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Png,
         Self::Exr,
         Self::ExrLayers,
@@ -66,6 +71,7 @@ impl Format {
         Self::Flipbook,
         Self::Gif,
         Self::Mp4,
+        Self::Animation,
     ];
 
     /// True when the format writes an EXR file.
@@ -77,6 +83,175 @@ impl Format {
     pub fn joins_frames(self) -> bool {
         matches!(self, Self::Flipbook | Self::Gif | Self::Mp4)
     }
+}
+
+/// One additional beauty-channel pass written beside the beauty sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Aov {
+    /// The graded beauty image.
+    Beauty,
+    /// The light the volume emits.
+    Emission,
+    /// Density field as a greyscale image.
+    Density,
+    /// Temperature field as a greyscale image.
+    Temperature,
+    /// Flow velocity as red, green and blue.
+    Velocity,
+    /// Screen-biased motion vector as red and green.
+    MotionVector,
+    /// Distance to the first dense sample.
+    Depth,
+    /// Density gradient normal, mapped to 0..1.
+    Normal,
+    /// Shadow transmittance, one is fully lit.
+    Shadow,
+    /// Light scattered by the smoke, with no emission.
+    Scattering,
+    /// Fuel field as a greyscale image.
+    Fuel,
+    /// Pressure field of the projection solve.
+    Pressure,
+    /// Six-point lighting terms as red, green and blue pairs.
+    SixPoint,
+}
+
+impl Aov {
+    /// Every AOV, in write order. The first ten are the v0.46.0 render AOV set.
+    pub const ALL: [Self; 13] = [
+        Self::Beauty,
+        Self::Emission,
+        Self::Density,
+        Self::Temperature,
+        Self::Velocity,
+        Self::MotionVector,
+        Self::Depth,
+        Self::Normal,
+        Self::Shadow,
+        Self::Scattering,
+        Self::Fuel,
+        Self::Pressure,
+        Self::SixPoint,
+    ];
+
+    /// Stable name used on the command line, in the manifest and in file names.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Beauty => "beauty",
+            Self::Emission => "emission",
+            Self::Density => "density",
+            Self::Temperature => "temperature",
+            Self::Velocity => "velocity",
+            Self::MotionVector => "motion-vector",
+            Self::Depth => "depth",
+            Self::Normal => "normal",
+            Self::Shadow => "shadow",
+            Self::Scattering => "scattering",
+            Self::Fuel => "fuel",
+            Self::Pressure => "pressure",
+            Self::SixPoint => "six-point",
+        }
+    }
+
+    /// Layer name in a multi-layer EXR, using underscores.
+    pub fn layer_name(self) -> &'static str {
+        match self {
+            Self::MotionVector => "motion_vector",
+            Self::SixPoint => "six_point",
+            other => other.name(),
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Beauty => "Beauty",
+            Self::Emission => "Emission",
+            Self::Density => "Density",
+            Self::Temperature => "Temperature",
+            Self::Velocity => "Velocity (RGB)",
+            Self::MotionVector => "Motion Vector",
+            Self::Depth => "Depth",
+            Self::Normal => "Normal",
+            Self::Shadow => "Shadow",
+            Self::Scattering => "Scattering",
+            Self::Fuel => "Fuel",
+            Self::Pressure => "Pressure",
+            Self::SixPoint => "Six Point terms",
+        }
+    }
+
+    /// One line about the channels of the image.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Beauty => "graded beauty: R, G, B colour and A coverage",
+            Self::Emission => "emitted light: R, G, B colour and A coverage",
+            Self::Density => "density field, one channel copied to RGB",
+            Self::Temperature => "temperature field, one channel copied to RGB",
+            Self::Velocity => "flow velocity: red is X, green is Y, blue is Z",
+            Self::MotionVector => "motion vector: red is X, green is Y, blue is depth",
+            Self::Depth => "distance to the first dense sample: R (near is dark)",
+            Self::Normal => "density gradient normal: X red, Y green, Z blue, each 0 to 1",
+            Self::Shadow => "shadow transmittance: R, white is lit and black is shadowed",
+            Self::Scattering => "scattered light with no emission: R, G, B colour",
+            Self::Fuel => "fuel field, one channel copied to RGB",
+            Self::Pressure => "pressure field of the projection solve",
+            Self::SixPoint => {
+                "six point lighting terms: red top/bottom, green left/right, blue back/front"
+            }
+        }
+    }
+
+    /// Parses [`Aov::name`]. Underscore aliases are accepted.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "beauty" => Some(Self::Beauty),
+            "emission" => Some(Self::Emission),
+            "density" => Some(Self::Density),
+            "temperature" => Some(Self::Temperature),
+            "velocity" => Some(Self::Velocity),
+            "motion-vector" | "motion_vector" | "motionvector" => Some(Self::MotionVector),
+            "depth" => Some(Self::Depth),
+            "normal" => Some(Self::Normal),
+            "shadow" => Some(Self::Shadow),
+            "scattering" => Some(Self::Scattering),
+            "fuel" => Some(Self::Fuel),
+            "pressure" => Some(Self::Pressure),
+            "six-point" | "six_point" => Some(Self::SixPoint),
+            _ => None,
+        }
+    }
+}
+
+/// Expands `--aov` arguments into stable AOV names in write order. `all` stands
+/// for every AOV; repeats are removed and the first asking position is kept.
+pub fn expand_aovs(names: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in names {
+        for part in raw
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
+            if part.eq_ignore_ascii_case("all") {
+                for aov in Aov::ALL {
+                    if !out.iter().any(|name| name == aov.name()) {
+                        out.push(aov.name().to_string());
+                    }
+                }
+                continue;
+            }
+            let aov = Aov::from_name(part).ok_or_else(|| {
+                format!(
+                    "unknown AOV {part:?}; use density, temperature, fuel, velocity, pressure, six-point or all"
+                )
+            })?;
+            if !out.iter().any(|name| name == aov.name()) {
+                out.push(aov.name().to_string());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Every setting of one run.
@@ -121,6 +296,12 @@ pub struct ExportSettings {
     /// `velocity` to `motion-vector`. A pass that is not here keeps the kind
     /// its name gives it, so a velocity pass still writes motion vectors.
     pub pass_kinds: std::collections::BTreeMap<String, String>,
+    /// Additional AOVs written beside the beauty pass, by stable name.
+    pub aovs: Vec<String>,
+    /// OpenVDB write compression: none, zip or blosc.
+    pub vdb_compression: crate::VdbCompression,
+    /// Scalar background value of a written OpenVDB grid.
+    pub vdb_background: f32,
 }
 
 impl Default for ExportSettings {
@@ -144,11 +325,34 @@ impl Default for ExportSettings {
             bit_depth: 32,
             pass_kinds: std::collections::BTreeMap::new(),
             extra_grids: Vec::new(),
+            aovs: Vec::new(),
+            vdb_compression: crate::VdbCompression::None,
+            vdb_background: 0.0,
         }
     }
 }
 
 impl ExportSettings {
+    /// The AOVs this run writes, expanded and in write order. Unknown names
+    /// are reported by [`ExportSettings::validate`].
+    pub fn resolved_aovs(&self) -> Vec<Aov> {
+        let mut out = Vec::new();
+        for raw in &self.aovs {
+            if raw.eq_ignore_ascii_case("all") {
+                for aov in Aov::ALL {
+                    if !out.contains(&aov) {
+                        out.push(aov);
+                    }
+                }
+            } else if let Some(aov) = Aov::from_name(raw)
+                && !out.contains(&aov)
+            {
+                out.push(aov);
+            }
+        }
+        out
+    }
+
     /// Numbers of the frames this run writes.
     pub fn frame_numbers(&self) -> Vec<u32> {
         if self.end < self.start {
@@ -174,6 +378,13 @@ impl ExportSettings {
                 "the end frame {} is before the start frame {}",
                 self.end, self.start
             )));
+        }
+        for raw in &self.aovs {
+            if !raw.eq_ignore_ascii_case("all") && Aov::from_name(raw).is_none() {
+                return Err(ExportFailure::Settings(format!(
+                    "unknown AOV {raw:?}; use density, temperature, fuel, velocity, pressure, six-point or all"
+                )));
+            }
         }
         if self.width == 0 || self.height == 0 {
             return Err(ExportFailure::Settings(
