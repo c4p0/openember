@@ -17,11 +17,13 @@ use openember_io::export::{
     ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
 };
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, default_queue_path, load_queue,
-    save_queue, write_variation_manifest,
+    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, RunLock, cancel_requested,
+    clear_cancel_marker, default_queue_path, load_queue, request_cancel, save_queue,
+    write_variation_manifest,
 };
 use openember_ui::{icons, theme};
 
+use crate::background::Background;
 use crate::export_source::SceneSource;
 
 /// One worker event sent back to the window.
@@ -50,10 +52,13 @@ enum Event {
 /// The job the worker thread is running now.
 struct Active {
     id: u64,
-    cancel: Arc<AtomicBool>,
+    /// Stops the job when the window goes away, so no worker outlives it.
+    thread: Background,
     pause: Arc<AtomicBool>,
     receiver: Receiver<Event>,
     finished: bool,
+    /// Tells the CLI that this job has a worker.
+    _lock: RunLock,
 }
 
 /// What the Add job form holds.
@@ -98,6 +103,8 @@ pub struct QueueUi {
     message: String,
     active: Option<Active>,
     auto_run: bool,
+    /// When the open window last read the job file.
+    pulled: Instant,
 }
 
 impl Default for QueueUi {
@@ -125,6 +132,7 @@ impl QueueUi {
             message,
             active: None,
             auto_run: false,
+            pulled: Instant::now(),
         }
     }
 
@@ -133,6 +141,28 @@ impl QueueUi {
         if let Ok(queue) = load_queue(&self.path) {
             self.queue = queue;
         }
+    }
+
+    /// Takes over what the CLI changed in the job file. Runs before every change
+    /// here, or saving this copy would undo it. The job of this window's own
+    /// worker is newest in memory.
+    fn pull(&mut self) {
+        self.pulled = Instant::now();
+        if !self.path.is_file() {
+            return;
+        }
+        let Ok(mut disk) = load_queue(&self.path) else {
+            return;
+        };
+        if let Some(active) = &self.active
+            && let Some(own) = self.queue.find(active.id).cloned()
+        {
+            match disk.find_mut(own.id) {
+                Some(slot) => *slot = own,
+                None => disk.jobs.push(own),
+            }
+        }
+        self.queue = disk;
     }
 
     /// Adds one variation batch job to the queue and asks the worker to start
@@ -193,6 +223,7 @@ impl QueueUi {
             ..QueueJob::default()
         };
         job.validate()?;
+        self.pull();
         let id = self.queue.add(job)?;
         self.save();
         self.open = true;
@@ -659,6 +690,7 @@ impl QueueUi {
             status: JobStatus::Queued,
             ..QueueJob::default()
         };
+        self.pull();
         match self.queue.add(job) {
             Ok(id) => {
                 self.save();
@@ -670,13 +702,14 @@ impl QueueUi {
     }
 
     fn apply(&mut self, action: Action) {
+        self.pull();
         match action {
             Action::Pause(id) => {
-                if let Some(active) = &self.active
-                    && active.id == id
-                {
-                    active.pause.store(true, Ordering::Relaxed);
-                }
+                let Some(active) = self.active.as_ref().filter(|active| active.id == id) else {
+                    self.message = format!("Job #{id} runs in another process");
+                    return;
+                };
+                active.pause.store(true, Ordering::Relaxed);
                 if let Some(job) = self.queue.find_mut(id)
                     && job.status == JobStatus::Running
                 {
@@ -710,9 +743,18 @@ impl QueueUi {
                 if let Some(active) = &self.active
                     && active.id == id
                 {
-                    active.cancel.store(true, Ordering::Relaxed);
+                    active.thread.cancel();
                     active.pause.store(false, Ordering::Relaxed);
                     self.message = format!("Cancelling job #{id}");
+                } else if self
+                    .queue
+                    .find(id)
+                    .is_some_and(|job| job.status == JobStatus::Running)
+                {
+                    self.message = match request_cancel(&self.path, id) {
+                        Ok(_) => format!("Asked the other process to cancel job #{id}"),
+                        Err(error) => format!("Cannot cancel job #{id}: {error}"),
+                    };
                 } else if let Some(job) = self.queue.find_mut(id)
                     && job.is_open()
                 {
@@ -760,6 +802,22 @@ impl QueueUi {
         for event in events {
             self.apply_event(event);
         }
+        if let Some(active) = &self.active
+            && cancel_requested(&self.path, active.id)
+        {
+            // From `queue cancel` in another process.
+            clear_cancel_marker(&self.path, active.id);
+            active.thread.cancel();
+            active.pause.store(false, Ordering::Relaxed);
+        }
+        if self.open {
+            // Shows what the CLI does with the same file.
+            const EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+            if self.pulled.elapsed() >= EVERY {
+                self.pull();
+            }
+            ctx.request_repaint_after(EVERY);
+        }
         if let Some(active) = &mut self.active
             && active.finished
         {
@@ -774,6 +832,7 @@ impl QueueUi {
     }
 
     fn apply_event(&mut self, event: Event) {
+        self.pull();
         match event {
             Event::Progress { id, progress } => {
                 if let Some(job) = self.queue.find_mut(id)
@@ -866,6 +925,7 @@ impl QueueUi {
         if self.active.is_some() {
             return;
         }
+        self.pull();
         let next = self
             .queue
             .jobs
@@ -904,6 +964,20 @@ impl QueueUi {
             self.save();
             return;
         }
+        let lock = match RunLock::take(&self.path, id) {
+            Ok(Some(lock)) => lock,
+            Ok(None) => {
+                self.auto_run = false;
+                self.message = format!("Job #{id} runs in another process");
+                return;
+            }
+            Err(error) => {
+                self.auto_run = false;
+                self.message = format!("Cannot start job #{id}: {error}");
+                return;
+            }
+        };
+        clear_cancel_marker(&self.path, id);
         if let Some(slot) = self.queue.find_mut(id) {
             slot.status = JobStatus::Running;
             slot.frames_total = job.frame_count();
@@ -916,22 +990,19 @@ impl QueueUi {
             slot.output_files.clear();
         }
         self.save();
-        let cancel = Arc::new(AtomicBool::new(false));
         let pause = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = channel();
-        {
-            let cancel = Arc::clone(&cancel);
-            let pause = Arc::clone(&pause);
-            std::thread::spawn(move || {
-                run_job(job, settings, sender, cancel, pause);
-            });
-        }
+        let paused = Arc::clone(&pause);
+        let thread = Background::spawn(move |cancel| {
+            run_job(job, settings, sender, cancel, paused);
+        });
         self.active = Some(Active {
             id,
-            cancel,
+            thread,
             pause,
             receiver,
             finished: false,
+            _lock: lock,
         });
     }
 }
@@ -1443,6 +1514,83 @@ mod tests {
         // so only the queued state before the worker event is asserted here.
         assert_eq!(ui.queue.find(id).expect("job").status, JobStatus::Running);
         ui.apply(Action::Cancel(id));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_save_keeps_what_the_cli_did_to_the_file() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-both-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let job = |name: &str| QueueJob {
+            scene: PathBuf::from("scene.ember"),
+            name: name.to_string(),
+            ..QueueJob::default()
+        };
+        let mut ui = QueueUi::at_path(path.clone());
+        let first = ui.queue.add(job("first")).expect("add");
+        ui.save();
+
+        // Another process cancels the first job and adds a second one.
+        let mut other = load_queue(&path).expect("load");
+        other.find_mut(first).expect("job").status = JobStatus::Cancelled;
+        let second = other.add(job("second")).expect("add");
+        save_queue(&path, &other).expect("save");
+
+        ui.form.scene = "scene.ember".to_string();
+        ui.form.name = "third".to_string();
+        ui.add_from_form();
+        let back = load_queue(&path).expect("load");
+        let names: Vec<&str> = back.jobs.iter().map(|job| job.name.as_str()).collect();
+        assert_eq!(names, ["first", "second", "third"]);
+        assert_eq!(back.find(first).unwrap().status, JobStatus::Cancelled);
+        assert_ne!(back.jobs[2].id, second);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_cancel_from_the_cli_reaches_the_worker() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut ui = QueueUi::at_path(path.clone());
+        let id = ui
+            .queue
+            .add(QueueJob {
+                scene: PathBuf::from("scene.ember"),
+                ..QueueJob::default()
+            })
+            .expect("add");
+        ui.save();
+        // A worker that ends only when it is told to.
+        let (sender, receiver) = channel();
+        let thread = Background::spawn(move |cancel| {
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            let _ = sender.send(Event::Cancelled { id, elapsed_ms: 1 });
+        });
+        ui.queue.find_mut(id).expect("job").status = JobStatus::Running;
+        ui.save();
+        ui.active = Some(Active {
+            id,
+            thread,
+            pause: Arc::new(AtomicBool::new(false)),
+            receiver,
+            finished: false,
+            _lock: RunLock::take(&path, id).expect("lock").expect("free"),
+        });
+        request_cancel(&path, id).expect("marker");
+        let ctx = egui::Context::default();
+        let started = Instant::now();
+        while ui.active.is_some() && started.elapsed().as_secs() < 10 {
+            ui.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(ui.queue.find(id).unwrap().status, JobStatus::Cancelled);
+        assert!(!cancel_requested(&path, id), "the marker is used up");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

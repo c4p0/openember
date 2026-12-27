@@ -13,8 +13,8 @@ use std::time::Instant;
 use openember_core::SimParams;
 use openember_io::export::{ExportFailure, ExportSettings, Frame, FrameSource, Progress, export};
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, cancel_requested, clear_cancel_marker,
-    default_queue_path, load_queue, request_cancel, save_queue, variation_frames,
+    JobStatus, QueueFile, QueueFormat, QueueJob, RunLock, cancel_requested, clear_cancel_marker,
+    default_queue_path, is_running, load_queue, request_cancel, save_queue, variation_frames,
     write_variation_manifest,
 };
 use serde_json::{Value, json};
@@ -232,12 +232,13 @@ pub fn cancel(parsed: &Parsed) -> Result<Output, CliError> {
             continue;
         }
         match job.status {
-            JobStatus::Running => {
+            // A paused job of the app still has its worker, which must hear it.
+            JobStatus::Running | JobStatus::Paused if is_running(&path, job.id) => {
                 request_cancel(&path, job.id).map_err(|error| CliError::io(&path, error))?;
                 requested.push(job.id);
                 cancelled.push(job.id);
             }
-            JobStatus::Queued | JobStatus::Paused => {
+            JobStatus::Queued | JobStatus::Paused | JobStatus::Running => {
                 job.status = JobStatus::Cancelled;
                 job.error = Some("cancelled".to_string());
                 job.remaining_ms = None;
@@ -486,9 +487,18 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
     for id in &ids {
         // Reload before each job so a cancel written by another process is seen.
         let mut latest = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
-        if latest.find(*id).map(|job| job.status) == Some(JobStatus::Cancelled) {
+        if !latest
+            .find(*id)
+            .is_some_and(|job| matches!(job.status, JobStatus::Queued | JobStatus::Paused))
+        {
             continue;
         }
+        // Held until the final state is in the file, so a reader never takes
+        // the job for one that was left behind.
+        let Some(_lock) = RunLock::take(&path, *id).map_err(|error| CliError::io(&path, error))?
+        else {
+            continue;
+        };
         if let Some(job) = latest.find_mut(*id) {
             job.status = JobStatus::Running;
             job.frames_total = job.frame_count();
