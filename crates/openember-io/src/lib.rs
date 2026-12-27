@@ -6,6 +6,7 @@
 
 pub mod export;
 mod png_export;
+pub mod queue;
 mod scene;
 mod vdb;
 mod vdb_read;
@@ -18,12 +19,18 @@ pub use export::{
     ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
 };
 pub use png_export::{density_front, write_density_png, write_rgba_png, write_sheet_png};
+pub use queue::{
+    JobStatus, QUEUE_FILE_ENV, QUEUE_VERSION, QueueFile, QueueFormat, QueueJob, QueueVariation,
+    VariationManifest, VariationManifestEntry, VariationManifestFile, cancel_marker,
+    cancel_requested, clear_cancel_marker, default_queue_path, load_queue, now_ms, request_cancel,
+    save_queue, variation_frames, write_variation_manifest,
+};
 pub use scene::{
     PRESET_NAMES, SCENE_VERSION, Scene, SceneRender, SceneSim, load_preset, load_scene,
     parse_scene, preset_path, save_scene,
 };
 pub use vdb::{
-    VdbCompression, VdbExporter, encode_vdb, encode_vdb_with_options, write_vdb,
+    VdbCompression, VdbExporter, VdbSlabWriter, encode_vdb, encode_vdb_with_options, write_vdb,
     write_vdb_with_background, write_vdb_with_options,
 };
 pub use vdb_read::{VdbGridInfo, VdbLevelSet, VdbVolume, decode_vdb, read_vdb};
@@ -78,7 +85,7 @@ pub enum ExportError {
     },
     /// The grid is larger than this writer supports.
     #[error(
-        "grid {size:?} is too large for this writer; the maximum is 256 cells on one axis and 256^3 cells in total"
+        "grid {size:?} is too large for this writer; the maximum is 512 cells on one axis and 512^3 cells in total"
     )]
     GridTooLarge {
         /// Grid size.

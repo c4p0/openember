@@ -79,6 +79,16 @@ fn schema(kind: ArgKind, help: &str, default: Option<&str>) -> Value {
 }
 
 fn flag_schema(flag: &FlagSpec) -> Value {
+    if flag.name == "--aov" {
+        // `--aov` repeats: one name or an array of names, including `all`.
+        return json!({
+            "oneOf": [
+                {"type": "string"},
+                {"type": "array", "items": {"type": "string"}},
+            ],
+            "description": flag.help,
+        });
+    }
     match flag.kind {
         Some(kind) => schema(kind, flag.help, flag.default),
         None => json!({"type": "boolean", "description": flag.help}),
@@ -184,6 +194,18 @@ fn tool_error(command: &str, fault: &Fault) -> Value {
 fn update_state(server: &mut Server, name: &str, arguments: &Map<String, Value>, value: &Value) {
     let scene_path = match name {
         "new" | "set" => arguments.get("scene").and_then(Value::as_str),
+        "open" => value
+            .get("path")
+            .and_then(Value::as_str)
+            .or_else(|| arguments.get("path").and_then(Value::as_str)),
+        "save" => value
+            .get("out")
+            .and_then(Value::as_str)
+            .or_else(|| arguments.get("path").and_then(Value::as_str)),
+        "preset load" => value
+            .get("out")
+            .and_then(Value::as_str)
+            .or(Some("preset.ember")),
         "preset apply" => value
             .get("path")
             .and_then(Value::as_str)
@@ -238,8 +260,17 @@ fn tokens(
                 }
             },
             Some(kind) => {
-                tokens.push(flag.name.to_owned());
-                tokens.push(scalar(value, kind, key)?);
+                if let Value::Array(values) = value
+                    && flag.name == "--aov"
+                {
+                    for item in values {
+                        tokens.push(flag.name.to_owned());
+                        tokens.push(scalar(item, kind, key)?);
+                    }
+                } else {
+                    tokens.push(flag.name.to_owned());
+                    tokens.push(scalar(value, kind, key)?);
+                }
             }
         }
     }

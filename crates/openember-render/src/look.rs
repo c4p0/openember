@@ -14,7 +14,169 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 372;
+pub const LOOK_FLOATS: usize = 488;
+/// Size of the v0.46.0 uniform block: the frozen 488 floats plus the
+/// variable emission ramps and the self-shadow reach.
+pub const LOOK_FLOATS_V046: usize = 620;
+/// Most stops one variable emission ramp can hold.
+pub const EMISSION_RAMP_MAX: usize = 8;
+
+/// How many volumetric lights the look carries.
+pub const MAX_VOLUME_LIGHTS: usize = 4;
+
+/// One volumetric light that shines through the smoke.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookVolumeLight {
+    /// Off keeps the light dark.
+    pub enabled: bool,
+    /// True for a directional light, false for a point light.
+    pub directional: bool,
+    /// Centre of a point light in metres from the box centre.
+    pub position: [f32; 3],
+    /// Travel direction of a directional light, normalised by the packer.
+    pub direction: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Reach of a point light in metres.
+    pub falloff: f32,
+    /// Cone half angle in degrees, zero for no cone.
+    pub angle: f32,
+    /// How strongly smoke shadows this light.
+    pub shadow_density: f32,
+}
+
+impl LookVolumeLight {
+    /// A light that is off.
+    pub const OFF: Self = Self {
+        enabled: false,
+        directional: false,
+        position: [0.0; 3],
+        direction: [0.0, -1.0, 0.0],
+        intensity: 0.0,
+        color: [1.0; 3],
+        falloff: 1.0,
+        angle: 0.0,
+        shadow_density: 0.0,
+    };
+}
+
+/// The added state of the four EmberGen-style split Volume Processing nodes.
+///
+/// The block sits after the 372-float frame of 0.22.0 to 0.31.0, so those
+/// floats and their golden hash stay exactly as they were. Every field is
+/// neutral in `Default`, so a scene without one of the new nodes renders the
+/// same pixels as before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VolumeLook {
+    /// 0 none, 1 motion blur, 2 sharpen, 3 dilate.
+    pub blur_mode: u32,
+    /// Reach of the motion blur along the velocity.
+    pub motion_blur: f32,
+    /// Blur style per channel: smoke, temperature, fuel, flames (0 none, 1 box, 2 gaussian).
+    pub styles: [u32; 4],
+    /// Sharpen amount for smoke, temperature, flames, fuel and colors.
+    pub sharpen: [f32; 5],
+    /// Dilate amount for smoke, temperature, flames, fuel and colored smoke.
+    pub dilate: [f32; 5],
+    /// How much the dilation is damped.
+    pub dilate_softness: f32,
+    /// True when the Post Modulation runs.
+    pub mod_active: u32,
+    /// Source code, see `ModSource::code`.
+    pub mod_source: u32,
+    /// Target code, see `ModTarget::code`.
+    pub mod_target: u32,
+    /// Operator code, see `ModOperator::code`.
+    pub mod_operator: u32,
+    /// Interpolation code, see `CurveInterp::code`.
+    pub mod_interp: u32,
+    /// Input range of the source.
+    pub mod_source_range: [f32; 2],
+    /// Output range of the remapping curve.
+    pub mod_target_range: [f32; 2],
+    /// Remapping curve points at 0, 1/3, 2/3 and 1.
+    pub mod_curve: [f32; 4],
+    /// Masking source code; 0 means no mask.
+    pub mod_masking: u32,
+    /// Input range of the masking source.
+    pub mod_masking_range: [f32; 2],
+    /// Noise seed.
+    pub noise_seed: u32,
+    /// Size of the noise pattern.
+    pub noise_scale: f32,
+    /// Centre of the noise pattern, in metres.
+    pub noise_position: [f32; 3],
+    /// Animation speed of the noise.
+    pub noise_speed: f32,
+    /// Number of summed noise octaves.
+    pub noise_octaves: u32,
+    /// Frequency multiplier between noise octaves.
+    pub noise_lacunarity: f32,
+    /// Amplitude multiplier between noise octaves.
+    pub noise_gain: f32,
+    /// Constant source amplitude.
+    pub constant: f32,
+    /// True when the Slicing Mask crops the volume.
+    pub slice_on: u32,
+    /// Crop start from the chosen wall, 0 to 1.
+    pub slice_offset: f32,
+    /// Width of the slice transition, 0 to 1.
+    pub slice_width: f32,
+    /// Gamma of the slice transition.
+    pub slice_ramp: f32,
+    /// Wall axis: 0 X, 1 Y, 2 Z.
+    pub slice_axis: u32,
+}
+
+impl Default for VolumeLook {
+    fn default() -> Self {
+        Self {
+            blur_mode: 0,
+            motion_blur: 0.0,
+            styles: [0; 4],
+            sharpen: [0.0; 5],
+            dilate: [0.0; 5],
+            dilate_softness: 0.0,
+            mod_active: 0,
+            mod_source: 1,
+            mod_target: 1,
+            mod_operator: 4,
+            mod_interp: 0,
+            mod_source_range: [0.0, 1.0],
+            mod_target_range: [0.0, 1.0],
+            mod_curve: [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0],
+            mod_masking: 0,
+            mod_masking_range: [0.0, 1.0],
+            noise_seed: 1,
+            noise_scale: 1.0,
+            noise_position: [0.0; 3],
+            noise_speed: 0.0,
+            noise_octaves: 3,
+            noise_lacunarity: 2.0,
+            noise_gain: 0.5,
+            constant: 1.0,
+            slice_on: 0,
+            slice_offset: 0.0,
+            slice_width: 0.1,
+            slice_ramp: 1.0,
+            slice_axis: 0,
+        }
+    }
+}
+
+impl VolumeLook {
+    /// True when anything in the split nodes changes the volume.
+    pub fn is_active(&self) -> bool {
+        (self.blur_mode != 0
+            && (self.motion_blur > 0.0
+                || self.sharpen.iter().any(|v| v.abs() > 1.0e-6)
+                || self.dilate.iter().any(|v| v.abs() > 1.0e-6)))
+            || self.mod_active > 0
+            || self.slice_on > 0
+    }
+}
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +212,7 @@ pub struct LookSettings {
     /// True selects the blackbody temperature ramp of the LOOK SPEC; false
     /// uses the packed artist `ramp` points.
     pub ramp_blackbody: u32,
-    /// 0 is the ACES fit, 1 is the filmic curve.
+    /// 0 is the ACES fit, 1 is the filmic curve, 2 is linear.
     pub tonemap: u32,
     /// Exposure in stops before the tone curve.
     pub exposure: f32,
@@ -168,6 +330,8 @@ pub struct LookSettings {
     pub xform_rotation: [f32; 3],
     /// How much the volume grows about each axis.
     pub xform_scale: [f32; 3],
+    /// State of the four EmberGen-style split Volume Processing nodes.
+    pub volume_processing: VolumeLook,
     /// True runs the light march, so the smoke casts shadows on itself.
     pub shadows_on: u32,
     /// How dark the shadow side goes, 1 keeps the full shadow.
@@ -176,12 +340,19 @@ pub struct LookSettings {
     pub self_shadow: u32,
     /// How dark the self shadow goes, 1 keeps the full shadow.
     pub self_shadow_strength: f32,
+    /// Cheap steps of the density self-shadow march; 0 turns it off.
+    pub self_shadow_steps: u32,
     /// Extra absorption per metre, on top of the density term.
     pub smoke_absorption: f32,
     /// True lets the smoke scatter the key light.
     pub scatter_on: u32,
     /// Multiplier on the scattered light.
     pub scatter_amount: f32,
+    /// Colour of the light the smoke scatters; white leaves the albedo alone.
+    pub scatter_color: [f32; 3],
+    /// Forward/backward scattering anisotropy, -1 to 1. Zero keeps the
+    /// symmetric phase the look shipped with.
+    pub scatter_anisotropy: f32,
     /// Steps of the short light march, 0 picks them from the quality.
     pub light_steps: u32,
     /// True colours the emission with [`LookSettings::emission_ramp`].
@@ -190,6 +361,22 @@ pub struct LookSettings {
     pub emission_source: u32,
     /// Emission control points as `[r, g, b, position]`, position 0 to 1.
     pub emission_ramp: [[f32; 4]; RAMP_POINTS],
+    /// Variable emission intensity ramp over temperature, as
+    /// `[r, g, b, position, intensity]` stops. A zero count keeps `emission_ramp`.
+    pub emission_temperature_ramp: [[f32; 5]; EMISSION_RAMP_MAX],
+    /// Number of temperature stops in use, 0 to [`EMISSION_RAMP_MAX`].
+    pub emission_temperature_count: u32,
+    /// Variable emission intensity ramp over density, as
+    /// `[r, g, b, position, intensity]` stops. A zero count keeps `emission_ramp`.
+    pub emission_density_ramp: [[f32; 5]; EMISSION_RAMP_MAX],
+    /// Number of density stops in use, 0 to [`EMISSION_RAMP_MAX`].
+    pub emission_density_count: u32,
+    /// Reach of the density self-shadow march as a fraction of the box.
+    pub self_shadow_distance: f32,
+    /// True colours the smoke from [`LookSettings::density_ramp`].
+    pub density_ramp_on: u32,
+    /// Density control points as `[r, g, b, position]`, position 0 to 1.
+    pub density_ramp: [[f32; 4]; RAMP_POINTS],
     // ---- Scene node: the grade of the frame ----
     /// Colour vibrance, 0 leaves the colours alone.
     pub vibrance: f32,
@@ -409,6 +596,12 @@ pub struct LookSettings {
     pub fuel_color: [f32; 3],
     /// Blurs the volume along its velocity, 0 keeps it sharp.
     pub motion_blur: f32,
+    /// Shutter angle in degrees, 180 is a half frame.
+    pub motion_shutter: f32,
+    /// Taps along the velocity per ray sample, 1 to 16.
+    pub motion_samples: u32,
+    /// Volumetric lights that shine through the smoke.
+    pub volume_lights: [LookVolumeLight; MAX_VOLUME_LIGHTS],
     // ---- 0.22.0 phase 3: soot and clean smoke ----
     /// Colour of the soot the smoke carries near the flame.
     pub soot_albedo: [f32; 3],
@@ -465,6 +658,17 @@ pub fn emission_stops() -> [[f32; 4]; RAMP_POINTS] {
         [1.0, 0.28, 0.05, 0.35],
         [1.0, 0.62, 0.18, 0.70],
         [1.0, 0.95, 0.85, 1.0],
+    ]
+}
+
+/// The density ramp the render settings ship with: thin smoke dark and cool,
+/// dense smoke pale and neutral.
+pub fn density_stops() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [0.06, 0.07, 0.09, 0.0],
+        [0.42, 0.46, 0.52, 0.35],
+        [0.82, 0.85, 0.90, 0.70],
+        [1.0, 1.0, 1.0, 1.0],
     ]
 }
 
@@ -614,17 +818,28 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            volume_processing: VolumeLook::default(),
             shadows_on: 1,
             shadow_strength: 1.0,
             self_shadow: 1,
             self_shadow_strength: 1.0,
+            self_shadow_steps: 8,
             smoke_absorption: 0.0,
             scatter_on: 1,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_anisotropy: 0.0,
             light_steps: 0,
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            emission_temperature_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_temperature_count: 0,
+            emission_density_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_density_count: 0,
+            self_shadow_distance: 0.65,
+            density_ramp_on: 0,
+            density_ramp: density_stops(),
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -729,6 +944,9 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
+            volume_lights: [LookVolumeLight::OFF; MAX_VOLUME_LIGHTS],
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.0,
@@ -818,17 +1036,28 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            volume_processing: VolumeLook::default(),
             shadows_on: 1,
             shadow_strength: 1.0,
             self_shadow: 1,
             self_shadow_strength: 1.0,
+            self_shadow_steps: 8,
             smoke_absorption: 2.0,
             scatter_on: 1,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_anisotropy: 0.0,
             light_steps: 40,
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            emission_temperature_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_temperature_count: 0,
+            emission_density_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_density_count: 0,
+            self_shadow_distance: 0.65,
+            density_ramp_on: 0,
+            density_ramp: density_stops(),
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -933,6 +1162,9 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
+            volume_lights: [LookVolumeLight::OFF; MAX_VOLUME_LIGHTS],
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.45,
@@ -1030,10 +1262,29 @@ impl LookSettings {
         if self.emission_ramp_on == 0 {
             return [0.0; 3];
         }
-        emission_at(
-            &self.emission_ramp,
-            self.emission_position(temperature, density),
-        )
+        let temp_count = (self.emission_temperature_count as usize).min(EMISSION_RAMP_MAX);
+        let dens_count = (self.emission_density_count as usize).min(EMISSION_RAMP_MAX);
+        let mut colour = if temp_count > 0 {
+            emission_at_value(
+                &self.emission_temperature_ramp[..temp_count],
+                (temperature / 4.0).clamp(0.0, 1.0),
+            )
+        } else {
+            emission_at(
+                &self.emission_ramp,
+                self.emission_position(temperature, density),
+            )
+        };
+        if dens_count > 0 {
+            let density_colour = emission_at_value(
+                &self.emission_density_ramp[..dens_count],
+                density.clamp(0.0, 1.0),
+            );
+            for channel in 0..3 {
+                colour[channel] *= density_colour[channel];
+            }
+        }
+        colour
     }
 
     /// Steps of the short light march: the picked count, or the quality one.
@@ -1135,6 +1386,12 @@ impl LookSettings {
         out[147] = self.smoke_absorption.max(0.0);
         out[163] = f32::from(u8::from(self.scatter_on > 0));
         out[167] = self.scatter_amount.max(0.0);
+        // Scattering colour as a tint offset from white and the anisotropy,
+        // in spare lanes of the frozen block so the default hash is unchanged.
+        out[341] = self.scatter_color[0] - 1.0;
+        out[342] = self.scatter_color[1] - 1.0;
+        out[343] = self.scatter_color[2] - 1.0;
+        out[334] = self.scatter_anisotropy.clamp(-1.0, 1.0);
         out[103] = self.light_steps.min(256) as f32;
         out[168] = f32::from(u8::from(self.emission_ramp_on > 0));
         out[169] = self.emission_source as f32;
@@ -1142,6 +1399,27 @@ impl LookSettings {
             let base = 172 + index * 4;
             out[base..base + 4].copy_from_slice(stop);
         }
+        // Density ramp: off writes zeros so the default hash holds, on packs the
+        // four stops into spare lanes of the frozen uniform block.
+        out[339] = f32::from(u8::from(self.density_ramp_on > 0));
+        let density = if self.density_ramp_on > 0 {
+            self.density_ramp
+        } else {
+            [[0.0; 4]; RAMP_POINTS]
+        };
+        out[288..292].copy_from_slice(&density[0]);
+        out[221] = density[1][0];
+        out[222] = density[1][1];
+        out[223] = density[1][2];
+        out[230] = density[1][3];
+        out[231] = density[2][0];
+        out[237] = density[2][1];
+        out[238] = density[2][2];
+        out[239] = density[2][3];
+        out[247] = density[3][0];
+        out[251] = density[3][1];
+        out[269] = density[3][2];
+        out[270] = density[3][3];
         // The scene grade and the output rows follow the ramp.
         out[188] = self.vibrance;
         out[189] = self.brightness.max(0.0);
@@ -1283,8 +1561,169 @@ impl LookSettings {
         out[369] = self.detail_scale.clamp(2.0, 4.0);
         out[370] = self.detail_speed.max(0.0);
         out[371] = self.detail_interior.clamp(0.0, 1.0);
+        // 0.32.0: the split Volume Processing block, 12 vec4s after the
+        // frozen 372-float frame.
+        let vp = &self.volume_processing;
+        out[372..376].copy_from_slice(&[
+            vp.blur_mode as f32,
+            vp.motion_blur.max(0.0),
+            vp.styles[0] as f32,
+            vp.styles[1] as f32,
+        ]);
+        out[376..380].copy_from_slice(&[
+            vp.styles[2] as f32,
+            vp.styles[3] as f32,
+            vp.sharpen[0],
+            vp.sharpen[1],
+        ]);
+        out[380..384].copy_from_slice(&[vp.sharpen[2], vp.sharpen[3], vp.sharpen[4], vp.dilate[0]]);
+        out[384..388].copy_from_slice(&[vp.dilate[1], vp.dilate[2], vp.dilate[3], vp.dilate[4]]);
+        out[388..392].copy_from_slice(&[
+            vp.dilate_softness.max(0.0),
+            vp.mod_active as f32,
+            vp.mod_source as f32,
+            vp.mod_target as f32,
+        ]);
+        out[392..396].copy_from_slice(&[
+            vp.mod_operator as f32,
+            vp.mod_interp as f32,
+            vp.mod_masking as f32,
+            vp.mod_source_range[0],
+        ]);
+        out[396..400].copy_from_slice(&[
+            vp.mod_source_range[1],
+            vp.mod_target_range[0],
+            vp.mod_target_range[1],
+            vp.mod_curve[0],
+        ]);
+        out[400..404].copy_from_slice(&[
+            vp.mod_curve[1],
+            vp.mod_curve[2],
+            vp.mod_curve[3],
+            vp.mod_masking_range[0],
+        ]);
+        out[404..408].copy_from_slice(&[
+            vp.mod_masking_range[1],
+            vp.noise_scale.max(1.0e-4),
+            vp.noise_speed,
+            vp.noise_position[0],
+        ]);
+        out[408..412].copy_from_slice(&[
+            vp.noise_position[1],
+            vp.noise_position[2],
+            vp.noise_lacunarity.max(1.0e-4),
+            vp.noise_gain.max(0.0),
+        ]);
+        out[412..416].copy_from_slice(&[
+            vp.constant,
+            vp.noise_seed as f32,
+            vp.noise_octaves.clamp(1, 8) as f32,
+            vp.slice_on as f32,
+        ]);
+        out[416..420].copy_from_slice(&[
+            vp.slice_offset,
+            vp.slice_width.max(1.0e-4),
+            vp.slice_ramp.max(0.05),
+            vp.slice_axis as f32,
+        ]);
+        // 0.37.0: render quality block, 17 vec4s after the 420-float frame.
+        out[420] = self.self_shadow_steps.min(32) as f32;
+        out[421] = self.motion_shutter.clamp(0.0, 360.0);
+        out[422] = self.motion_samples.clamp(1, 16) as f32;
+        let active = self
+            .volume_lights
+            .iter()
+            .filter(|light| light.enabled && light.intensity > 0.0)
+            .count()
+            .min(MAX_VOLUME_LIGHTS);
+        out[423] = active as f32;
+        for (index, light) in self.volume_lights.iter().enumerate() {
+            let base = 424 + index * 16;
+            let [dx, dy, dz] = light.direction;
+            let length = (dx * dx + dy * dy + dz * dz).sqrt();
+            let direction = if length > 1.0e-5 {
+                [dx / length, dy / length, dz / length]
+            } else {
+                [0.0, -1.0, 0.0]
+            };
+            out[base..base + 4].copy_from_slice(&[
+                light.position[0],
+                light.position[1],
+                light.position[2],
+                f32::from(u8::from(light.directional)),
+            ]);
+            out[base + 4..base + 8].copy_from_slice(&[
+                direction[0],
+                direction[1],
+                direction[2],
+                light.intensity.max(0.0),
+            ]);
+            out[base + 8..base + 12].copy_from_slice(&[
+                light.color[0],
+                light.color[1],
+                light.color[2],
+                light.falloff.max(1.0e-3),
+            ]);
+            out[base + 12..base + 16].copy_from_slice(&[
+                light.angle.clamp(0.0, 89.0),
+                light.shadow_density.clamp(0.0, 4.0),
+                0.0,
+                0.0,
+            ]);
+        }
         out
     }
+
+    /// The v0.46.0 uniform block: the frozen 488 floats of [`Self::pack`] and
+    /// the appended self-shadow reach and variable emission ramps.
+    pub fn pack_v046(&self) -> [f32; LOOK_FLOATS_V046] {
+        let base = self.pack();
+        let mut out = [0.0f32; LOOK_FLOATS_V046];
+        out[..LOOK_FLOATS].copy_from_slice(&base);
+        out[LOOK_FLOATS] = self.self_shadow_distance.clamp(0.05, 4.0);
+        let temperature = (self.emission_temperature_count as usize).min(EMISSION_RAMP_MAX);
+        let density = (self.emission_density_count as usize).min(EMISSION_RAMP_MAX);
+        out[LOOK_FLOATS + 1] = temperature as f32;
+        out[LOOK_FLOATS + 2] = density as f32;
+        for (index, stop) in self
+            .emission_temperature_ramp
+            .iter()
+            .take(temperature)
+            .enumerate()
+        {
+            let at = LOOK_FLOATS + 4 + index * 8;
+            out[at..at + 4].copy_from_slice(&[stop[0], stop[1], stop[2], stop[4]]);
+            out[at + 4] = stop[3];
+        }
+        for (index, stop) in self.emission_density_ramp.iter().take(density).enumerate() {
+            let at = LOOK_FLOATS + 68 + index * 8;
+            out[at..at + 4].copy_from_slice(&[stop[0], stop[1], stop[2], stop[4]]);
+            out[at + 4] = stop[3];
+        }
+        out
+    }
+}
+
+/// The colour and intensity of a variable `[r, g, b, position, intensity]`
+/// ramp at `position`.
+pub fn emission_at_value(stops: &[[f32; 5]], position: f32) -> [f32; 3] {
+    if stops.is_empty() {
+        return [0.0; 3];
+    }
+    let position = position.clamp(0.0, 1.0);
+    let mut colour = [stops[0][0], stops[0][1], stops[0][2]];
+    let mut value = stops[0][4];
+    for index in 1..stops.len() {
+        let point = stops[index];
+        let previous = stops[index - 1][3];
+        let span = (point[3] - previous).max(1.0e-5);
+        let t = ((position - previous) / span).clamp(0.0, 1.0);
+        for channel in 0..3 {
+            colour[channel] += (point[channel] - colour[channel]) * t;
+        }
+        value += (point[4] - value) * t;
+    }
+    [colour[0] * value, colour[1] * value, colour[2] * value]
 }
 
 /// Primary and shadow step counts for one frame, from the quality setting.

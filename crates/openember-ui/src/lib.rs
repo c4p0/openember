@@ -4,6 +4,7 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
+pub mod adopt;
 pub mod details;
 pub mod fonts;
 pub mod icons;
@@ -950,6 +951,29 @@ impl ShadingTab {
 /// The three alpha blending modes of the Render node, by saved value.
 pub const ALPHA_BLEND_MODES: [&str; 3] = ["Opaque", "Alpha", "Straight Alpha"];
 
+/// What the viewport shows when the Simulation node has domains.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DomainView {
+    /// The composite of every enabled domain in list order.
+    #[default]
+    Composite,
+    /// One domain alone, by list index.
+    Single(usize),
+    /// Every domain as a bounding box.
+    Boxes,
+}
+
+impl DomainView {
+    /// A short name for the picker and the status line.
+    pub fn label(self) -> String {
+        match self {
+            Self::Composite => "Composite".to_string(),
+            Self::Single(index) => format!("Domain {}", index + 1),
+            Self::Boxes => "Boxes".to_string(),
+        }
+    }
+}
+
 /// The state the panel edits and reads.
 #[derive(Clone, Debug)]
 pub struct UiState {
@@ -1015,6 +1039,10 @@ pub struct UiState {
     /// Where the details tab starts scrolled, in points. Zero keeps it at the
     /// top; a capture sets it to bring a lower row into the picture.
     pub details_scroll: f32,
+    /// The selected row of the Simulation node's Domains list.
+    pub domain_selected: usize,
+    /// What the viewport shows for the domains: one, composite or boxes.
+    pub domain_view: DomainView,
     touched: Vec<&'static str>,
 }
 
@@ -1050,6 +1078,8 @@ impl Default for UiState {
             frame_ms: 0.0,
             cells_per_s: 0.0,
             details_scroll: 0.0,
+            domain_selected: 0,
+            domain_view: DomainView::Composite,
             touched: Vec::new(),
         }
     }
@@ -2375,7 +2405,7 @@ fn emission_group(ui: &mut Ui, state: &mut UiState) {
         }
     });
     state.touch("emission_source");
-    for index in 0..4 {
+    for (index, stop_id) in EMISSION_STOP_IDS.iter().enumerate() {
         let label = format!("Stop {}", index + 1);
         if !details::row_visible(ui, &label) {
             continue;
@@ -2426,7 +2456,7 @@ fn emission_group(ui: &mut Ui, state: &mut UiState) {
             }
             details::arrived(ui, &label);
         });
-        state.touch(EMISSION_STOP_IDS[index]);
+        state.touch(stop_id);
     }
     state.extras.apply(&mut state.look);
     if reset {

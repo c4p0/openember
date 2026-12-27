@@ -1,0 +1,1364 @@
+//! Browser engine for OpenEmber.
+//!
+//! This crate is the bridge between the browser page and the real OpenEmber
+//! code. It wraps the reference CPU solver in `openember-core` and the graph
+//! compiler, emitter sampler and mask code in `openember-graph` behind a small
+//! C ABI that a plain JavaScript loader calls. Every step, sample and
+//! projection is the same Rust code the desktop CPU fallback runs.
+//!
+//! Two additions ride on that reference path: graph Force nodes set to volume
+//! or both are applied to the fields every substep through
+//! [`volume_forces::apply_volume_forces`] (a CPU port of the GPU solver's force
+//! pass, called from the solver's substep hook), and the document timeline is
+//! evaluated every frame for the keyed
+//! volume parameters (`sim.buoyancy`, `sim.turbulence`, `sim.vorticity`,
+//! `sim.gravity`, `sim.cooling`, `sim.dt` and the render exposure/emission keys
+//! the page reads).
+//!
+//! The interface is deliberately free of `wasm-bindgen` and of any dependency
+//! that is not already used by the solver crates, so the module builds for
+//! `wasm32-unknown-unknown` with `cargo build --release -p openember-web`.
+//!
+//! Calls take a project JSON in the shared input buffer and return `0` on
+//! success. On failure they return `1` and write a plain message that the page
+//! reads with [`oe_message_ptr`] and [`oe_message_len`].
+
+// The workspace warns on `unsafe_code`; this crate has no unsafe blocks. The
+// only unsafe syntax is the `#[unsafe(no_mangle)]` attribute that edition 2024
+// requires on every exported C ABI symbol.
+#![allow(unsafe_code)]
+
+use std::cell::RefCell;
+
+use openember_core::{CpuSolver, Grid, SimParams, Volume};
+use openember_graph::sample::sprite_puffs_with_scene;
+use openember_graph::{
+    ColliderParams, CompiledForce, CompiledMask, EmitterSource, NodeKind, ParticleRender, Project,
+    Timeline, apply_masks, emitter_fields_over, force_scale,
+};
+
+mod volume_forces;
+
+/// World edge length in metres, the same 2.16 m box the desktop app and the CLI
+/// use at every resolution.
+const WORLD_SIZE: f32 = 2.16;
+/// Lowest and highest grid resolution the browser wrapper accepts per axis.
+const MIN_RES: u32 = 8;
+const MAX_RES: u32 = 64;
+
+/// Which node kind a compiled source came from; the keyed rules differ.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmitterKind {
+    Emitter,
+    Particle,
+    Burst,
+}
+
+/// Base values of an Emitter, Particle Emitter or Burst node before timeline
+/// keys. The compiled `EmitterSource` has already multiplied fuel by rate, so
+/// the keyed rules (desktop `keyed_params::apply_emitter_keys`) need the raw
+/// values.
+#[derive(Clone)]
+struct EmitterBase {
+    kind: EmitterKind,
+    fuel: f32,
+    rate: f32,
+    weight: f32,
+    mesh_density: f32,
+    heat: f32,
+}
+
+/// Everything one open project needs to step and to hand its fields to the
+/// renderer.
+struct Engine {
+    project: Project,
+    grid: Grid,
+    /// Parameters compiled from the project, before timeline keys.
+    base_sim: SimParams,
+    /// Parameters used by the next step: `base_sim` with the frame's keys.
+    sim: SimParams,
+    emitters: Vec<EmitterSource>,
+    emitter_bases: Vec<Option<EmitterBase>>,
+    forces: Vec<CompiledForce>,
+    /// Product of the force-channel masks, the same scale the GPU pass uses.
+    force_scale: f32,
+    colliders: Vec<ColliderParams>,
+    masks: Vec<CompiledMask>,
+    solids: Vec<Vec<f32>>,
+    timeline: Timeline,
+    solver: CpuSolver,
+    volume: Volume,
+    frame: u32,
+    /// Substeps in the last output frame.
+    substeps: u32,
+    /// Force passes that ran in the last output frame (substeps × active forces).
+    force_calls: u32,
+}
+
+impl Engine {
+    fn new(project: Project, resolution: u32) -> Result<Self, String> {
+        let res = resolution.clamp(MIN_RES, MAX_RES);
+        let compiled = project
+            .document
+            .compile()
+            .map_err(|error| format!("compile: {error}"))?;
+        let grid = Grid {
+            size: [res; 3],
+            cell_size: WORLD_SIZE / res as f32,
+        };
+        let solids = openember_graph::colliders::voxelise(grid, &compiled.colliders, None)
+            .map_err(|error| format!("colliders: {error}"))?;
+        let solver = CpuSolver::new(grid).map_err(|error| format!("solver: {error}"))?;
+        let volume = empty(grid);
+        let emitter_bases = emitter_bases(&project, &compiled.emitters);
+        Ok(Self {
+            timeline: project.document.timeline.clone(),
+            project,
+            grid,
+            base_sim: compiled.params,
+            sim: compiled.params,
+            emitters: compiled.emitters,
+            emitter_bases,
+            forces: compiled.forces,
+            force_scale: force_scale(&compiled.masks),
+            colliders: compiled.colliders,
+            masks: compiled.masks,
+            solids,
+            solver,
+            volume,
+            frame: 0,
+            substeps: 1,
+            force_calls: 0,
+        })
+    }
+
+    /// Recompiles a changed project. The fields, the clock and the solver stay
+    /// when the grid size is the same, so a slider change updates the running
+    /// simulation without restarting it.
+    fn update(&mut self, project: Project) -> Result<(), String> {
+        let compiled = project
+            .document
+            .compile()
+            .map_err(|error| format!("compile: {error}"))?;
+        let solids = openember_graph::colliders::voxelise(self.grid, &compiled.colliders, None)
+            .map_err(|error| format!("colliders: {error}"))?;
+        self.timeline = project.document.timeline.clone();
+        self.project = project;
+        self.base_sim = compiled.params;
+        self.sim = compiled.params;
+        self.emitter_bases = emitter_bases(&self.project, &compiled.emitters);
+        self.emitters = compiled.emitters;
+        self.forces = compiled.forces;
+        self.force_scale = force_scale(&compiled.masks);
+        self.colliders = compiled.colliders;
+        self.masks = compiled.masks;
+        self.solids = solids;
+        Ok(())
+    }
+
+    /// Samples every particle emitter at `time` seconds with the core's CPU
+    /// puff flight (`openember_graph::sample::sprite_puffs_with_scene`).
+    /// Returns flat records of 11 f32 values per sprite:
+    /// `[x, y, z, radius, opacity, blend, roundness, sharpness, r, g, b]`.
+    /// The same forces, colliders and masks shape the flight as on desktop.
+    fn sprites(&self, time: f32) -> Vec<f32> {
+        let mut out = Vec::new();
+        for emitter in &self.emitters {
+            let Some(params) = emitter.particles.as_ref() else {
+                continue;
+            };
+            if !params.render_particles
+                || params.brightness <= 0.0
+                || (!params.continuous_emission && !params.burst_emission)
+                || params.opacity <= 0.0
+            {
+                continue;
+            }
+            let mut local_forces: Vec<CompiledForce> = self.forces.clone();
+            for force in &emitter.forces {
+                if !local_forces.iter().any(|f| f.node == force.node) {
+                    local_forces.push(force.clone());
+                }
+            }
+            for puff in sprite_puffs_with_scene(
+                params,
+                time,
+                &emitter.samples,
+                &local_forces,
+                &self.colliders,
+                None,
+                &emitter.masks,
+            ) {
+                let (radius, roundness, sharpness) = match params.render {
+                    ParticleRender::Point => {
+                        (puff.radius * params.size_scale.max(0.0) * 0.35, 0.1, 1.0)
+                    }
+                    ParticleRender::Sprite => (
+                        puff.radius * params.size_scale.max(0.0),
+                        params.roundness,
+                        params.sharpness,
+                    ),
+                };
+                out.extend_from_slice(&[
+                    puff.at[0],
+                    puff.at[1],
+                    puff.at[2],
+                    radius,
+                    puff.opacity,
+                    puff.blend.code(),
+                    roundness,
+                    sharpness,
+                    puff.colour[0] * params.brightness,
+                    puff.colour[1] * params.brightness,
+                    puff.colour[2] * params.brightness,
+                ]);
+            }
+        }
+        out
+    }
+
+    /// Clears the fields and starts again at frame 0 with the same project.
+    fn reset(&mut self) -> Result<(), String> {
+        let solver = CpuSolver::new(self.grid).map_err(|error| format!("solver: {error}"))?;
+        self.solver = solver;
+        self.volume = empty(self.grid);
+        self.frame = 0;
+        self.substeps = 1;
+        self.force_calls = 0;
+        Ok(())
+    }
+
+    /// One output frame: evaluate the timeline keys for the volume solver,
+    /// sample the emitters, apply masks, inject, clear collider cells and step
+    /// the solver. The solver calls back inside each substep to apply the
+    /// volume-mode Force nodes after advection, the same place as the GPU
+    /// force pass. This is the same order as the CLI's `CpuRunner::step`, plus
+    /// that CPU force pass.
+    fn step_once(&mut self) -> Result<(), String> {
+        let frame = self.frame;
+        let time = frame as f32 * self.base_sim.dt;
+        self.sim = self.base_sim;
+        apply_sim_keys(&self.timeline, frame as f32, &mut self.sim);
+        // Emitter keys use the desktop inspector paths (`emitter.fuel`,
+        // `emitter.rate`, `emitter.temperature`, `emitter.weight`); Particle
+        // Emitters use `particle.*` and Bursts use `burst.*`. Only clone the
+        // sources when one of those keys exists, so unkeyed scenes keep the
+        // compiled list untouched.
+        let emitter_keyed = self.timeline.keys.iter().any(|key| {
+            key.path.starts_with("emitter.")
+                || key.path.starts_with("particle.")
+                || key.path.starts_with("burst.")
+        });
+        let mut keyed_emitters;
+        let sources: &[EmitterSource] = if emitter_keyed {
+            keyed_emitters = self.emitters.clone();
+            apply_emitter_keys(
+                &self.timeline,
+                frame as f32,
+                &mut keyed_emitters,
+                &self.emitter_bases,
+            );
+            &keyed_emitters
+        } else {
+            &self.emitters
+        };
+        let mut fields = emitter_fields_over(
+            self.grid,
+            sources,
+            &self.timeline,
+            frame as f32,
+            self.sim.substeps,
+            time,
+        );
+        apply_masks(&mut fields, self.grid, &self.masks);
+        let [nx, ny, nz] = self.grid.size;
+        if !fields.size.contains(&0) {
+            for z in 0..fields.size[2] {
+                for y in 0..fields.size[1] {
+                    for x in 0..fields.size[0] {
+                        let cx = fields.min[0] + x;
+                        let cy = fields.min[1] + y;
+                        let cz = fields.min[2] + z;
+                        if cx >= nx || cy >= ny || cz >= nz {
+                            continue;
+                        }
+                        let source = x as usize
+                            + fields.size[0] as usize
+                                * (y as usize + fields.size[1] as usize * z as usize);
+                        let index = (cx + nx * (cy + ny * cz)) as usize;
+                        let w = fields.weight[source].clamp(0.0, 1.0);
+                        self.volume.density[index] +=
+                            (fields.density[source] - self.volume.density[index]) * w;
+                        self.volume.temperature[index] +=
+                            (fields.temperature[source] - self.volume.temperature[index]) * w;
+                        for axis in 0..3 {
+                            self.volume.velocity[index][axis] += (fields.velocity[source][axis]
+                                - self.volume.velocity[index][axis])
+                                * w;
+                        }
+                    }
+                }
+            }
+        }
+        for solid in &self.solids {
+            for (index, value) in solid.iter().enumerate() {
+                if *value > 0.5 {
+                    self.volume.density[index] = 0.0;
+                    self.volume.temperature[index] = 0.0;
+                    self.volume.velocity[index] = [0.0; 3];
+                }
+            }
+        }
+        // The GPU solver runs its force pass once per substep after advection.
+        // The CPU solver's hook runs in that same place and hands us the
+        // substep dt; the force noise time stays the frame time, as on the GPU.
+        let forces = &self.forces;
+        let force_scale = self.force_scale;
+        let cell = self.grid.cell_size;
+        let size = [nx as usize, ny as usize, nz as usize];
+        let mut force_steps = 0u32;
+        let substeps = self
+            .solver
+            .step_with_substep_hook(&mut self.volume, &self.sim, |vol, dt| {
+                if volume_forces::apply_volume_forces(
+                    vol,
+                    forces,
+                    force_scale,
+                    time,
+                    dt,
+                    cell,
+                    size,
+                ) > 0
+                {
+                    force_steps += 1;
+                }
+            })
+            .map_err(|error| format!("step: {error}"))?;
+        self.force_calls = force_steps;
+        self.substeps = substeps;
+        self.frame += 1;
+        Ok(())
+    }
+}
+
+/// Writes the keyed simulation parameters into the live `SimParams` for one
+/// frame. Paths match the desktop inspector (`sim.buoyancy`, `sim.turbulence`,
+/// `sim.vorticity`, `sim.gravity[0..2]`, `sim.dt`, `sim.cooling`); a path with
+/// no key leaves the compiled value alone.
+fn apply_sim_keys(timeline: &Timeline, frame: f32, sim: &mut SimParams) {
+    if let Some(value) = timeline.value("sim.buoyancy", frame) {
+        sim.buoyancy = value;
+    }
+    if let Some(value) = timeline.value("sim.vorticity", frame) {
+        sim.vorticity = value;
+    }
+    for (axis, path) in ["sim.gravity[0]", "sim.gravity[1]", "sim.gravity[2]"]
+        .iter()
+        .enumerate()
+    {
+        if let Some(value) = timeline.value(path, frame) {
+            sim.gravity[axis] = value;
+        }
+    }
+    if let Some(value) = timeline.value("sim.dt", frame) {
+        sim.dt = value;
+    }
+    if let Some(value) = timeline.value("sim.cooling", frame) {
+        sim.cooling = value;
+    }
+    if let Some(value) = timeline.value("sim.turbulence", frame) {
+        sim.turbulence = value;
+    }
+}
+
+/// Raw node values for each compiled source: Emitter, Particle Emitter, or
+/// Burst. Other sources get None.
+fn emitter_bases(project: &Project, emitters: &[EmitterSource]) -> Vec<Option<EmitterBase>> {
+    emitters
+        .iter()
+        .map(|source| {
+            let node = project.document.graph.node(source.node)?;
+            match &node.kind {
+                NodeKind::Emitter(params) => Some(EmitterBase {
+                    kind: EmitterKind::Emitter,
+                    fuel: params.fuel,
+                    rate: params.rate,
+                    weight: params.weight,
+                    mesh_density: params.shape.mesh.density,
+                    heat: params.temperature,
+                }),
+                NodeKind::ParticleEmitter(params) => Some(EmitterBase {
+                    kind: EmitterKind::Particle,
+                    fuel: params.fuel,
+                    rate: params.rate,
+                    weight: params.weight,
+                    mesh_density: params.shape.mesh.density,
+                    heat: params.heat,
+                }),
+                NodeKind::Burst(params) => Some(EmitterBase {
+                    kind: EmitterKind::Burst,
+                    fuel: params.fuel,
+                    rate: 1.0,
+                    weight: source.weight,
+                    mesh_density: 0.0,
+                    heat: params.heat,
+                }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// Writes keyed Emitter, Particle Emitter and Burst parameters onto a frame's
+/// copy of the compiled emitters, with the same paths and rules as the desktop
+/// inspector.
+///
+/// Emitter (`emitter.fuel`, `emitter.rate`, `emitter.temperature`,
+/// `emitter.weight`): fuel and rate multiply, rate also scales the mesh sample
+/// density, temperature overrides the compiled heat and weight is clamped to
+/// 0..1.
+///
+/// Particle Emitter (`particle.fuel`, `particle.rate`, `particle.heat`,
+/// `particle.weight`): the values go into the cloned `ParticleParams` and the
+/// source mirrors fuel and heat. As on the desktop, the particle rate (puffs
+/// per second) does not scale fuel.
+///
+/// Burst (`burst.fuel`, `burst.heat`, `burst.weight`): fuel and heat override
+/// the compiled burst and the source mirrors them; weight is clamped to 0..1.
+///
+/// A path with no key leaves the compiled value alone.
+fn apply_emitter_keys(
+    timeline: &Timeline,
+    frame: f32,
+    emitters: &mut [EmitterSource],
+    bases: &[Option<EmitterBase>],
+) {
+    for (source, base) in emitters.iter_mut().zip(bases) {
+        let Some(base) = base else {
+            continue;
+        };
+        match base.kind {
+            EmitterKind::Emitter => {
+                let fuel = timeline.value("emitter.fuel", frame).unwrap_or(base.fuel);
+                let rate = timeline.value("emitter.rate", frame).unwrap_or(base.rate);
+                source.fuel = fuel * rate;
+                if let Some(temperature) = timeline.value("emitter.temperature", frame) {
+                    source.temperature = temperature;
+                }
+                source.weight = timeline
+                    .value("emitter.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.sample_density = base.mesh_density * rate;
+            }
+            EmitterKind::Particle => {
+                let fuel = timeline.value("particle.fuel", frame).unwrap_or(base.fuel);
+                let rate = timeline.value("particle.rate", frame).unwrap_or(base.rate);
+                let heat = timeline.value("particle.heat", frame).unwrap_or(base.heat);
+                let weight = timeline
+                    .value("particle.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.fuel = fuel;
+                source.temperature = heat;
+                source.weight = weight;
+                source.sample_density = base.mesh_density;
+                if let Some(params) = source.particles.as_mut() {
+                    params.fuel = fuel;
+                    params.heat = heat;
+                    params.rate = rate;
+                    params.weight = weight;
+                }
+            }
+            EmitterKind::Burst => {
+                let fuel = timeline.value("burst.fuel", frame).unwrap_or(base.fuel);
+                let heat = timeline.value("burst.heat", frame).unwrap_or(base.heat);
+                let weight = timeline
+                    .value("burst.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.fuel = fuel;
+                source.temperature = heat;
+                source.weight = weight;
+                if let Some(burst) = source.burst.as_mut() {
+                    burst.fuel = fuel;
+                    burst.heat = heat;
+                }
+            }
+        }
+    }
+}
+
+fn empty(grid: Grid) -> Volume {
+    let cells = grid.cell_count();
+    Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    engine: Option<Engine>,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    message: Vec<u8>,
+    packed_fields: Vec<f32>,
+    packed_velocity: Vec<f32>,
+    sprites: Vec<f32>,
+}
+
+thread_local! {
+    static SHARED: RefCell<Shared> = RefCell::new(Shared::default());
+}
+
+fn set_message(text: &str) {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.message.clear();
+        shared.message.extend_from_slice(text.as_bytes());
+    });
+}
+
+fn finish(result: Result<(), String>) -> i32 {
+    match result {
+        Ok(()) => {
+            set_message("");
+            0
+        }
+        Err(error) => {
+            set_message(&error);
+            1
+        }
+    }
+}
+
+fn input_text(len: u32) -> Result<String, String> {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let len = len as usize;
+        if len > shared.input.len() {
+            return Err(format!(
+                "input length {len} is larger than the buffer ({})",
+                shared.input.len()
+            ));
+        }
+        std::str::from_utf8(&shared.input[..len])
+            .map(str::to_owned)
+            .map_err(|error| format!("input is not UTF-8: {error}"))
+    })
+}
+
+fn parse_project(text: &str) -> Result<Project, String> {
+    Project::parse_json(text).map_err(|error| format!("project: {error}"))
+}
+
+/// Reserves `len` bytes in the shared input buffer and returns the address.
+/// The page writes the project JSON there, then calls a function with `len`.
+///
+/// # Safety
+///
+/// The returned pointer is valid until the next call that resizes the input
+/// buffer. The caller must not write more than `len` bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_input_ptr(len: u32) -> u32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.input.resize(len as usize, 0);
+        shared.input.as_mut_ptr() as usize as u32
+    })
+}
+
+/// Creates a new empty project with the built-in plume and stores its JSON in
+/// the output buffer, ready to pass to [`oe_load_project`]. The input buffer
+/// holds the project name.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_new_project(len: u32, _resolution: u32) -> i32 {
+    let name = match input_text(len) {
+        Ok(name) => name,
+        Err(error) => return finish(Err(error)),
+    };
+    let name = if name.trim().is_empty() {
+        "untitled".to_string()
+    } else {
+        name
+    };
+    let project = Project::new_empty(&name);
+    match project.to_json() {
+        Ok(json) => {
+            SHARED.with(|shared| {
+                shared.borrow_mut().output = json.into_bytes();
+            });
+            finish(Ok(()))
+        }
+        Err(error) => finish(Err(format!("project: {error}"))),
+    }
+}
+
+/// Parses a project from the input buffer and starts a fresh run at
+/// `resolution` cells per axis.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_load_project(len: u32, resolution: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        let engine = Engine::new(project, resolution)?;
+        SHARED.with(|shared| shared.borrow_mut().engine = Some(engine));
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Parses a changed project from the input buffer and keeps the running fields
+/// and solver when the grid size does not change.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_update_project(len: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            let shared = &mut *shared;
+            let Some(engine) = shared.engine.as_mut() else {
+                return Err("no project is loaded".to_string());
+            };
+            engine.update(project)
+        })
+    })();
+    finish(result)
+}
+
+/// Rebuilds the solver at a new resolution with the current project and clears
+/// the fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_set_resolution(resolution: u32) -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_ref() else {
+            return Err("no project is loaded".to_string());
+        };
+        let project = engine.project.clone();
+        let rebuilt = Engine::new(project, resolution)?;
+        shared.engine = Some(rebuilt);
+        Ok(())
+    });
+    finish(result)
+}
+
+/// Clears the fields and restarts at frame 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_reset() -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        match shared.engine.as_mut() {
+            Some(engine) => engine.reset(),
+            None => Err("no project is loaded".to_string()),
+        }
+    });
+    finish(result)
+}
+
+/// Advances the simulation by `frames` output frames.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_step(frames: u32) -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_mut() else {
+            return Err("no project is loaded".to_string());
+        };
+        for _ in 0..frames {
+            engine.step_once()?;
+        }
+        Ok(())
+    });
+    finish(result)
+}
+
+/// Parses the project in the input buffer with the real project reader and
+/// writes the canonical `.ember` JSON to the output buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_normalize_project(len: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        let json = project
+            .to_json()
+            .map_err(|error| format!("project: {error}"))?;
+        SHARED.with(|shared| {
+            shared.borrow_mut().output = json.into_bytes();
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Evaluates a timeline path (read from the input buffer, e.g.
+/// `sim.buoyancy`) at `frame`, returning NaN when the path has no keys.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_timeline_value(len: u32, frame: f32) -> f32 {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let Ok(path) = input_text_borrowed(&shared, len) else {
+            return f32::NAN;
+        };
+        let Some(engine) = shared.engine.as_ref() else {
+            return f32::NAN;
+        };
+        engine.timeline.value(&path, frame).unwrap_or(f32::NAN)
+    })
+}
+
+/// Number of Force nodes linked to the Simulation node that act on the smoke
+/// volume (`volume` or `both` mode).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_volume_force_count() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .forces
+            .iter()
+            .filter(|force| force.mode.hits_volume())
+            .count() as u32,
+        None => 0,
+    })
+}
+
+fn input_text_borrowed(shared: &Shared, len: u32) -> Result<String, String> {
+    let len = len as usize;
+    if len > shared.input.len() {
+        return Err(format!(
+            "input length {len} is larger than the buffer ({})",
+            shared.input.len()
+        ));
+    }
+    std::str::from_utf8(&shared.input[..len])
+        .map(str::to_owned)
+        .map_err(|error| format!("input is not UTF-8: {error}"))
+}
+
+/// Samples every particle emitter of the loaded project at `time` seconds
+/// with the core's CPU puff flight. Returns the sprite count; each sprite is
+/// 11 f32 values at [`oe_sprites_ptr`] (see `Engine::sprites`).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites(time: f32) -> u32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let list = match shared.engine.as_ref() {
+            Some(engine) => engine.sprites(time),
+            None => Vec::new(),
+        };
+        let count = (list.len() / 11) as u32;
+        shared.sprites = list;
+        count
+    })
+}
+
+/// Address of the sprite buffer filled by [`oe_sprites`], as a float index.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().sprites.as_ptr() as usize as u32)
+}
+
+/// Number of f32 values in the sprite buffer (11 per sprite).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().sprites.len() as u32)
+}
+
+/// Address of the output buffer written by [`oe_new_project`] and
+/// [`oe_normalize_project`].
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_output_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().output.as_ptr() as usize as u32)
+}
+
+/// Byte length of the output buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_output_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().output.len() as u32)
+}
+
+/// Address of the last error message, as UTF-8 bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_message_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().message.as_ptr() as usize as u32)
+}
+
+/// Byte length of the last error message.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_message_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().message.len() as u32)
+}
+
+/// Cells per axis of the current grid, or 0 before a project loads.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_res() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.grid.size[0],
+        None => 0,
+    })
+}
+
+/// Total cells in the current grid.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_cells() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.grid.cell_count() as u32,
+        None => 0,
+    })
+}
+
+/// Output frames stepped since the last reset.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_frame() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.frame,
+        None => 0,
+    })
+}
+
+/// Substeps the solver chose from the CFL limit on the last step.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_last_substeps() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.substeps,
+        None => 0,
+    })
+}
+
+/// Number of Force-node passes that ran in the last output frame: one per
+/// active volume force per substep.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_force_calls() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.force_calls,
+        None => 0,
+    })
+}
+
+/// Address of the smoke density field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_density_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.density.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the temperature field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_temperature_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.temperature.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the velocity field, three `f32` per cell (x, y, z).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_velocity_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.velocity.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the solver's fuel field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_fuel_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.solver.fuel().as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Packs density, temperature and fuel into one RGBA buffer and velocity into
+/// a second RGBA buffer inside the module, ready for `texSubImage3D`. The page
+/// no longer copies the fields in JavaScript. Returns 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_pack() -> i32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let cells = match shared.engine.as_ref() {
+            Some(engine) => engine.volume.density.len(),
+            None => return 1,
+        };
+        let mut fields = std::mem::take(&mut shared.packed_fields);
+        let mut velocity = std::mem::take(&mut shared.packed_velocity);
+        fields.clear();
+        fields.resize(cells * 4, 0.0);
+        velocity.clear();
+        velocity.resize(cells * 4, 0.0);
+        if let Some(engine) = shared.engine.as_ref() {
+            let fuel = engine.solver.fuel();
+            for i in 0..cells {
+                fields[i * 4] = engine.volume.density[i];
+                fields[i * 4 + 1] = engine.volume.temperature[i];
+                fields[i * 4 + 2] = fuel.get(i).copied().unwrap_or(0.0);
+                let v = engine.volume.velocity[i];
+                velocity[i * 4] = v[0];
+                velocity[i * 4 + 1] = v[1];
+                velocity[i * 4 + 2] = v[2];
+            }
+        }
+        shared.packed_fields = fields;
+        shared.packed_velocity = velocity;
+        0
+    })
+}
+
+/// Address of the packed RGBA fields buffer written by [`oe_pack`], four
+/// `f32` per cell: density, temperature, fuel, 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_packed_fields_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().packed_fields.as_ptr() as usize as u32)
+}
+
+/// Address of the packed RGBA velocity buffer written by [`oe_pack`], four
+/// `f32` per cell: vx, vy, vz, 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_packed_velocity_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().packed_velocity.as_ptr() as usize as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put_input(text: &str) -> u32 {
+        let ptr = oe_input_ptr(text.len() as u32);
+        // The test runs on the host: write through the address the buffer
+        // returned. The buffer is a `Vec<u8>` inside `SHARED`.
+        SHARED.with(|shared| shared.borrow_mut().input.copy_from_slice(text.as_bytes()));
+        ptr
+    }
+
+    fn output_text() -> String {
+        SHARED.with(|shared| String::from_utf8(shared.borrow().output.clone()).expect("utf-8"))
+    }
+
+    fn message_text() -> String {
+        SHARED.with(|shared| String::from_utf8(shared.borrow().message.clone()).expect("utf-8"))
+    }
+
+    #[test]
+    fn a_new_project_loads_steps_and_fills_the_fields() {
+        put_input("web-test");
+        assert_eq!(oe_new_project(8, 16), 0);
+        let json = output_text();
+        assert!(json.contains("\"format\": \"ember-project\""));
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 16),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_res(), 16);
+        assert_eq!(oe_cells(), 4096);
+        for _ in 0..12 {
+            assert_eq!(oe_step(1), 0, "{}", message_text());
+        }
+        assert_eq!(oe_frame(), 12);
+        let sums = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            let engine = shared.engine.as_ref().expect("engine");
+            let density: f32 = engine.volume.density.iter().sum();
+            let temperature: f32 = engine.volume.temperature.iter().sum();
+            (density, temperature)
+        });
+        assert!(sums.0 > 0.0, "density sum was {}", sums.0);
+        assert!(sums.1 > 0.0, "temperature sum was {}", sums.1);
+        assert!(oe_density_ptr() != 0);
+        assert!(oe_last_substeps() >= 1);
+    }
+
+    #[test]
+    fn an_update_keeps_the_run_and_a_reset_clears_it() {
+        put_input("web-update");
+        assert_eq!(oe_new_project(10, 0), 0);
+        let json = output_text();
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 12),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_step(6), 0, "{}", message_text());
+        assert_eq!(oe_frame(), 6);
+        // Change the project name only: the fields and frame must survive.
+        let edited = json.replacen("\"name\": \"web-update\"", "\"name\": \"renamed\"", 1);
+        assert_ne!(edited, json);
+        put_input(&edited);
+        assert_eq!(
+            oe_update_project(edited.len() as u32),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_frame(), 6);
+        let density: f32 = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            shared
+                .engine
+                .as_ref()
+                .expect("engine")
+                .volume
+                .density
+                .iter()
+                .sum()
+        });
+        assert!(density > 0.0);
+        assert_eq!(oe_reset(), 0);
+        assert_eq!(oe_frame(), 0);
+        let cleared: f32 = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            shared
+                .engine
+                .as_ref()
+                .expect("engine")
+                .volume
+                .density
+                .iter()
+                .sum()
+        });
+        assert_eq!(cleared, 0.0);
+        assert_eq!(oe_set_resolution(14), 0, "{}", message_text());
+        assert_eq!(oe_res(), 14);
+        assert_eq!(oe_frame(), 0);
+    }
+
+    #[test]
+    fn timeline_keys_write_the_live_sim_params() {
+        let mut timeline = Timeline::default();
+        timeline.set_key("sim.buoyancy", 0, 0.5);
+        timeline.set_key("sim.buoyancy", 10, 2.5);
+        timeline.set_key("sim.turbulence", 0, 1.0);
+        timeline.set_key("sim.gravity[1]", 0, -3.0);
+        let mut sim = SimParams::default();
+        apply_sim_keys(&timeline, 0.0, &mut sim);
+        assert!((sim.buoyancy - 0.5).abs() < 1.0e-6);
+        assert!((sim.turbulence - 1.0).abs() < 1.0e-6);
+        assert!((sim.gravity[1] + 3.0).abs() < 1.0e-6);
+        apply_sim_keys(&timeline, 5.0, &mut sim);
+        assert!(
+            (sim.buoyancy - 1.5).abs() < 1.0e-6,
+            "buoyancy {}",
+            sim.buoyancy
+        );
+        // A path with no key leaves the compiled value alone.
+        let mut untouched = SimParams::default();
+        apply_sim_keys(&timeline, 5.0, &mut untouched);
+        assert!((untouched.vorticity - SimParams::default().vorticity).abs() < 1.0e-6);
+    }
+
+    fn keyed_engine(keys: &[(&str, u32, f32)]) -> Engine {
+        let mut project = Project::new_empty("keys");
+        for (path, frame, value) in keys {
+            project.document.timeline.set_key(path, *frame, *value);
+        }
+        Engine::new(project, 12).expect("engine")
+    }
+
+    fn density_sum(engine: &Engine) -> f32 {
+        engine.volume.density.iter().sum()
+    }
+
+    #[test]
+    fn emitter_keys_write_fuel_rate_temperature_and_weight() {
+        let base = keyed_engine(&[]);
+        let bases = base.emitter_bases.clone();
+        let mut emitters = base.emitters.clone();
+        let params = bases
+            .iter()
+            .find_map(|base| base.as_ref())
+            .expect("plume has an Emitter");
+        let mut timeline = Timeline::default();
+        timeline.set_key("emitter.fuel", 0, 0.0);
+        timeline.set_key("emitter.fuel", 10, 2.0);
+        timeline.set_key("emitter.rate", 0, 0.0);
+        timeline.set_key("emitter.rate", 10, 1.0);
+        timeline.set_key("emitter.temperature", 0, 5.0);
+        timeline.set_key("emitter.weight", 0, 3.0);
+        apply_emitter_keys(&timeline, 5.0, &mut emitters, &bases);
+        let source = emitters
+            .iter()
+            .zip(&bases)
+            .find_map(|(source, base)| base.as_ref().map(|_| source))
+            .expect("keyed emitter");
+        assert!((source.fuel - 0.5).abs() < 1.0e-5, "fuel {}", source.fuel);
+        assert!((source.temperature - 5.0).abs() < 1.0e-5);
+        assert!((source.weight - 1.0).abs() < 1.0e-5);
+        assert!((source.sample_density - params.mesh_density * 0.5).abs() < 1.0e-5);
+        // A path with no key leaves the compiled value alone.
+        let plain = keyed_engine(&[]);
+        let mut untouched = plain.emitters.clone();
+        let empty_timeline = Timeline::default();
+        apply_emitter_keys(&empty_timeline, 5.0, &mut untouched, &plain.emitter_bases);
+        for (a, b) in untouched.iter().zip(&plain.emitters) {
+            assert!((a.fuel - b.fuel).abs() < 1.0e-6);
+            assert!((a.weight - b.weight).abs() < 1.0e-6);
+        }
+    }
+
+    fn particle_and_burst_engine(with_burst: bool, keys: &[(&str, u32, f32)]) -> Engine {
+        let document = openember_graph::presets::graph_preset("sparks").expect("sparks preset");
+        let mut project = Project::new(document);
+        if with_burst {
+            let sim = project.document.graph.simulation().expect("simulation").id;
+            let burst = project
+                .document
+                .graph
+                .add_node(NodeKind::Burst(openember_graph::BurstParams {
+                    fuel: 1.0,
+                    heat: 2.0,
+                    ..openember_graph::BurstParams::default()
+                }))
+                .expect("burst node");
+            project
+                .document
+                .graph
+                .add_link(
+                    openember_graph::PinRef::new(
+                        burst,
+                        openember_graph::Pin::output(openember_graph::PinKind::Emitter),
+                    ),
+                    openember_graph::Graph::sim_emitter_input(sim),
+                )
+                .expect("burst link");
+        }
+        for (path, frame, value) in keys {
+            project.document.timeline.set_key(path, *frame, *value);
+        }
+        Engine::new(project, 12).expect("engine")
+    }
+
+    fn temp_sum(engine: &Engine) -> f32 {
+        engine.volume.temperature.iter().sum()
+    }
+
+    #[test]
+    fn particle_and_burst_keys_write_their_fields() {
+        let base = particle_and_burst_engine(true, &[]);
+        let mut emitters = base.emitters.clone();
+        let particle_index = emitters
+            .iter()
+            .position(|source| source.particles.is_some())
+            .expect("particle emitter");
+        let burst_index = emitters
+            .iter()
+            .position(|source| source.burst.is_some())
+            .expect("burst");
+        let mut timeline = Timeline::default();
+        timeline.set_key("particle.fuel", 0, 2.0);
+        timeline.set_key("particle.rate", 0, 1.5);
+        timeline.set_key("particle.heat", 0, 3.0);
+        timeline.set_key("particle.weight", 0, 2.0);
+        timeline.set_key("burst.fuel", 0, 0.5);
+        timeline.set_key("burst.heat", 0, 4.0);
+        timeline.set_key("burst.weight", 0, -1.0);
+        apply_emitter_keys(&timeline, 0.0, &mut emitters, &base.emitter_bases);
+        let particles = &emitters[particle_index];
+        let params = particles.particles.as_ref().expect("particle params");
+        assert!(
+            (particles.fuel - 2.0).abs() < 1.0e-6,
+            "fuel {}",
+            particles.fuel
+        );
+        assert!((params.fuel - 2.0).abs() < 1.0e-6);
+        assert!((params.rate - 1.5).abs() < 1.0e-6, "rate {}", params.rate);
+        assert!((params.heat - 3.0).abs() < 1.0e-6);
+        assert!((params.weight - 1.0).abs() < 1.0e-6);
+        assert!((particles.temperature - 3.0).abs() < 1.0e-6);
+        assert!((particles.weight - 1.0).abs() < 1.0e-6);
+        let burst = &emitters[burst_index];
+        let bparams = burst.burst.as_ref().expect("burst params");
+        assert!((burst.fuel - 0.5).abs() < 1.0e-6);
+        assert!((burst.temperature - 4.0).abs() < 1.0e-6);
+        assert!((burst.weight - 0.0).abs() < 1.0e-6);
+        assert!((bparams.fuel - 0.5).abs() < 1.0e-6);
+        assert!((bparams.heat - 4.0).abs() < 1.0e-6);
+        // No keys: every value stays as compiled.
+        let plain = particle_and_burst_engine(true, &[]);
+        let mut untouched = plain.emitters.clone();
+        apply_emitter_keys(
+            &Timeline::default(),
+            0.0,
+            &mut untouched,
+            &plain.emitter_bases,
+        );
+        for (a, b) in untouched.iter().zip(&plain.emitters) {
+            assert!((a.fuel - b.fuel).abs() < 1.0e-6);
+            assert!((a.temperature - b.temperature).abs() < 1.0e-6);
+            assert!((a.weight - b.weight).abs() < 1.0e-6);
+        }
+    }
+
+    #[test]
+    fn particle_and_burst_keys_change_the_injected_fields() {
+        // Particle Emitter alone: fuel, rate, heat and weight keys act on the puffs.
+        let mut puffs = particle_and_burst_engine(false, &[]);
+        puffs.step_once().expect("step");
+        let puff_density = density_sum(&puffs);
+        let puff_heat = temp_sum(&puffs);
+        assert!(puff_density > 0.0, "puffs inject {puff_density}");
+        assert!(puff_heat > 0.0, "puffs heat {puff_heat}");
+
+        let mut puff_nofuel = particle_and_burst_engine(false, &[("particle.fuel", 0, 0.0)]);
+        puff_nofuel.step_once().expect("step");
+        assert_eq!(
+            density_sum(&puff_nofuel),
+            0.0,
+            "particle.fuel 0 stops the puffs"
+        );
+
+        let mut puff_noweight = particle_and_burst_engine(false, &[("particle.weight", 0, 0.0)]);
+        puff_noweight.step_once().expect("step");
+        assert_eq!(
+            density_sum(&puff_noweight),
+            0.0,
+            "particle.weight 0 drops the source"
+        );
+
+        let mut puff_noheat = particle_and_burst_engine(false, &[("particle.heat", 0, 0.0)]);
+        puff_noheat.step_once().expect("step");
+        assert!(
+            temp_sum(&puff_noheat) < puff_heat * 0.05,
+            "particle.heat 0 removes the puff heat: {} vs {puff_heat}",
+            temp_sum(&puff_noheat)
+        );
+
+        // Burst alone: the particle puffs are turned off first.
+        let quiet_puffs: &[(&str, u32, f32)] =
+            &[("particle.fuel", 0, 0.0), ("particle.heat", 0, 0.0)];
+        let mut burst = particle_and_burst_engine(true, quiet_puffs);
+        burst.step_once().expect("step");
+        let burst_density = density_sum(&burst);
+        let burst_heat = temp_sum(&burst);
+        assert!(burst_density > 0.0, "burst injects {burst_density}");
+        assert!(burst_heat > 0.0, "burst heat {burst_heat}");
+
+        let mut burst_nofuel = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.fuel", 0, 0.0),
+            ],
+        );
+        burst_nofuel.step_once().expect("step");
+        assert_eq!(
+            density_sum(&burst_nofuel),
+            0.0,
+            "burst.fuel 0 stops the burst"
+        );
+
+        let mut burst_noweight = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.weight", 0, 0.0),
+            ],
+        );
+        burst_noweight.step_once().expect("step");
+        assert_eq!(
+            density_sum(&burst_noweight),
+            0.0,
+            "burst.weight 0 drops the burst"
+        );
+
+        let mut burst_noheat = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.heat", 0, 0.0),
+            ],
+        );
+        burst_noheat.step_once().expect("step");
+        assert!(
+            temp_sum(&burst_noheat) < burst_heat * 0.05,
+            "burst.heat 0 removes the burst heat: {} vs {burst_heat}",
+            temp_sum(&burst_noheat)
+        );
+    }
+
+    #[test]
+    fn emitter_and_shape_keys_change_the_injected_fields() {
+        let mut base = keyed_engine(&[]);
+        for _ in 0..3 {
+            base.step_once().expect("step");
+        }
+        let plain_density = density_sum(&base);
+        assert!(plain_density > 0.0, "plume injects {plain_density}");
+
+        let mut no_fuel = keyed_engine(&[("emitter.fuel", 0, 0.0)]);
+        for _ in 0..3 {
+            no_fuel.step_once().expect("step");
+        }
+        assert_eq!(
+            density_sum(&no_fuel),
+            0.0,
+            "emitter.fuel 0 stops the source"
+        );
+
+        let mut no_density = keyed_engine(&[("shape.density", 0, 0.0)]);
+        for _ in 0..3 {
+            no_density.step_once().expect("step");
+        }
+        assert_eq!(
+            density_sum(&no_density),
+            0.0,
+            "shape.density 0 stops the source"
+        );
+
+        let mut moved = keyed_engine(&[("shape.position.0", 0, 0.9)]);
+        for _ in 0..3 {
+            moved.step_once().expect("step");
+        }
+        let moved_density = density_sum(&moved);
+        assert!(
+            (moved_density - plain_density).abs() > 1.0e-4,
+            "moved shape density {moved_density} vs {plain_density}"
+        );
+    }
+
+    #[test]
+    fn a_broken_project_is_reported_and_leaves_the_run_alone() {
+        put_input("web-bad");
+        assert_eq!(oe_new_project(7, 0), 0);
+        let json = output_text();
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 10),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_step(2), 0, "{}", message_text());
+        put_input("{ not json");
+        assert_eq!(oe_update_project(10), 1);
+        assert!(!message_text().is_empty());
+        assert_eq!(oe_frame(), 2);
+        assert_eq!(oe_normalize_project(10), 1);
+        // Unknown fields are ignored by the project reader; canonical output
+        // drops them.
+        let extra = json.replacen(
+            "\"format\": \"ember-project\",",
+            "\"format\": \"ember-project\",\n  \"web\": {\"look\": {\"exposure\": 1.0}},",
+            1,
+        );
+        put_input(&extra);
+        assert_eq!(
+            oe_normalize_project(extra.len() as u32),
+            0,
+            "{}",
+            message_text()
+        );
+        let canonical = output_text();
+        assert!(!canonical.contains("\"web\""));
+        assert!(canonical.contains("\"format\": \"ember-project\""));
+    }
+}

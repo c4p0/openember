@@ -54,9 +54,15 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         .iter()
         .map(|emitter| match (&emitter.burst, &emitter.particles) {
             (Some(burst), _) => burst_puffs(burst, time),
-            (None, Some(params)) => {
-                puffs_with_env(params, time, &emitter.samples, &emitter.forces, &[], None)
-            }
+            (None, Some(params)) => puffs_with_env(
+                params,
+                time,
+                &emitter.samples,
+                &emitter.forces,
+                &[],
+                None,
+                &emitter.masks,
+            ),
             _ => Vec::new(),
         })
         .collect();
@@ -177,6 +183,7 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
             radius: particle.radius,
             life: particle.life,
             velocity: particle.velocity,
+            frozen: false,
         })
         .collect()
 }
@@ -192,6 +199,10 @@ fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleP
     ];
     let sharpness = params.sharpness.clamp(0.0, 1.0);
     for puff in cloud {
+        // A frozen puff injects nothing until it unfreezes.
+        if puff.frozen {
+            continue;
+        }
         let colour = params.colour_at(puff.life);
         let heat =
             params.heat.max(0.0) * (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]);
@@ -326,7 +337,35 @@ fn cell_source(
         let axis = unit(emitter.velocity);
         for (channel, slot) in target.iter_mut().enumerate() {
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
-            *slot += axis[channel] * speed * w;
+            *slot += axis[channel] * speed * w * emitter.shape.mesh.velocity_mask[channel];
+        }
+        // Emitter pressure: a radial push away from the shape centre that fades
+        // to zero at the shape edge plus the falloff distance. Zero is off, so
+        // a default emitter injects exactly what it did before.
+        if emitter.pressure != 0.0 {
+            let offset = [
+                point[0] - emitter.shape.position[0],
+                point[1] - emitter.shape.position[1],
+                point[2] - emitter.shape.position[2],
+            ];
+            let distance =
+                (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
+            let extent = emitter
+                .shape
+                .radius
+                .max(emitter.shape.size[0] * 0.5)
+                .max(emitter.shape.size[1] * 0.5)
+                .max(emitter.shape.size[2] * 0.5)
+                .max(0.05);
+            let outer = extent + emitter.pressure_falloff.max(0.0);
+            let falloff = (1.0 - distance / outer).clamp(0.0, 1.0);
+            if falloff > 0.0 {
+                let direction = unit(offset);
+                let push = emitter.pressure * falloff * w;
+                for (channel, slot) in target.iter_mut().enumerate() {
+                    *slot += direction[channel] * push;
+                }
+            }
         }
         sum += w;
         weight = weight.max(cover);

@@ -48,6 +48,10 @@ pub struct RenderParams {
     /// Cells along one axis for a headless render. The live viewport keeps its
     /// own tier, so a 256³ preset still previews at 128³.
     pub render_resolution: u32,
+    /// Samples accumulated per exported or still frame, 1 to 1024.
+    pub render_samples: u32,
+    /// Render quality tier: `draft`, `balanced` or `high`.
+    pub render_quality: String,
     /// Position on the blackbody ramp where emission starts, in temperature
     /// units.
     pub blackbody_ramp_position: f32,
@@ -60,7 +64,7 @@ pub struct RenderParams {
     /// Colour ramp preset: `blackbody` (default) or the artist ramps `fire`,
     /// `smoke` or `ember`.
     pub ramp: String,
-    /// Tone curve: `aces` or `filmic`.
+    /// Tone curve preset: `aces`, `filmic` or `linear`.
     pub tonemap: String,
     /// Gamma applied after the tone curve.
     pub gamma: f32,
@@ -99,14 +103,26 @@ pub struct RenderParams {
     pub self_shadow: bool,
     /// How dark the self shadow goes, 1 keeps the full shadow.
     pub self_shadow_strength: f32,
+    /// Reach of the density self-shadow march as a fraction of the box
+    /// diagonal. 0.65 is the v0.37.0 reach.
+    pub self_shadow_distance: f32,
     /// Extra absorption per metre on the light march, on top of the density.
     pub smoke_absorption: f32,
     /// True lets the smoke scatter the key light.
     pub scattering: bool,
     /// Multiplier on the scattered light.
     pub scatter_amount: f32,
+    /// Colour of the light the smoke scatters, usually white.
+    pub scatter_color: [f32; 3],
+    /// Single-scatter albedo of the smoke, per channel.
+    pub scatter_albedo: [f32; 3],
+    /// Forward/backward scattering anisotropy, -1 to 1. Zero is the
+    /// symmetric phase the look shipped with.
+    pub scatter_anisotropy: f32,
     /// Steps of the short light march, 0 picks them from the quality setting.
     pub shadow_steps: u32,
+    /// Cheap steps of the density self-shadow march; 0 turns it off.
+    pub self_shadow_steps: u32,
     /// Multiple scattering fill, 0 keeps the single-scattered shadow.
     pub multiple_scattering: f32,
     /// True colours the emission with [`Self::emission_ramp`].
@@ -117,10 +133,30 @@ pub struct RenderParams {
     /// stops match `openember_render::emission_stops`; this crate does not
     /// depend on the renderer, so they are written out here.
     pub emission_ramp: [[f32; 4]; 4],
+    /// Variable emission intensity ramp over temperature, as
+    /// `[r, g, b, position, intensity]` stops. Empty keeps the four fixed
+    /// [`Self::emission_ramp`] stops.
+    pub emission_temperature_ramp: Vec<[f32; 5]>,
+    /// Variable emission intensity ramp over density, as
+    /// `[r, g, b, position, intensity]` stops. Empty keeps the fixed stops.
+    pub emission_density_ramp: Vec<[f32; 5]>,
+    /// True colours the smoke with [`Self::density_ramp`] over its density.
+    pub density_ramp_on: bool,
+    /// Density control points as `[r, g, b, position]`, position 0 to 1.
+    pub density_ramp: [[f32; 4]; 4],
     /// Angle around the up axis of the key light, in degrees.
     pub light_azimuth: f32,
     /// Angle of the key light above the ground, in degrees.
     pub light_elevation: f32,
+    /// Explicit direction the key light travels. When all three are zero the
+    /// azimuth and elevation choose the direction.
+    pub key_direction: [f32; 3],
+    /// Explicit key light colour, 0 to 1 per channel. When all three are zero
+    /// [`Self::key_temperature`] chooses the colour.
+    pub key_color: [f32; 3],
+    /// Explicit ambient light colour. When all three are zero the cool 8000 K
+    /// ambient colour is used.
+    pub ambient_color: [f32; 3],
     /// Scene grade, style and output.
     pub vibrance: f32,
     pub brightness: f32,
@@ -164,6 +200,10 @@ pub struct RenderParams {
     pub fuel_range_max: f32,
     pub fuel_color: [f32; 3],
     pub motion_blur: f32,
+    /// Shutter angle of the motion blur in degrees, 180 is a half-frame.
+    pub motion_shutter: f32,
+    /// Taps along the velocity per ray sample, 1 to 16.
+    pub motion_samples: u32,
     /// Shading node, Lighting advanced.
     pub volumetric_shadow_intensity: f32,
     pub shapes_shadow_intensity: f32,
@@ -256,6 +296,8 @@ impl Default for RenderParams {
     fn default() -> Self {
         Self {
             render_resolution: 256,
+            render_samples: 8,
+            render_quality: "high".to_string(),
             blackbody_ramp_position: 1.6,
             emission_strength: 0.0,
             ambient_light: 0.04,
@@ -279,10 +321,15 @@ impl Default for RenderParams {
             shadow_strength: 1.0,
             self_shadow: true,
             self_shadow_strength: 1.0,
+            self_shadow_distance: 0.65,
             smoke_absorption: 2.0,
             scattering: true,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_albedo: [0.88, 0.92, 0.96],
+            scatter_anisotropy: 0.0,
             shadow_steps: 40,
+            self_shadow_steps: 8,
             emission_ramp_on: false,
             emission_source: "temperature".to_string(),
             emission_ramp: [
@@ -291,8 +338,20 @@ impl Default for RenderParams {
                 [1.0, 0.62, 0.18, 0.70],
                 [1.0, 0.95, 0.85, 1.0],
             ],
+            emission_temperature_ramp: Vec::new(),
+            emission_density_ramp: Vec::new(),
+            density_ramp_on: false,
+            density_ramp: [
+                [0.06, 0.07, 0.09, 0.0],
+                [0.42, 0.46, 0.52, 0.35],
+                [0.82, 0.85, 0.90, 0.70],
+                [1.0, 1.0, 1.0, 1.0],
+            ],
             light_azimuth: -38.0,
             light_elevation: 46.0,
+            key_direction: [0.0; 3],
+            key_color: [0.0; 3],
+            ambient_color: [0.0; 3],
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -333,6 +392,8 @@ impl Default for RenderParams {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
             volumetric_shadow_intensity: 1.0,
             shapes_shadow_intensity: 1.0,
             shadow_density_clamp: 0.8,
@@ -403,7 +464,18 @@ impl RenderParams {
     /// The layers an EXR export writes, in order.
     pub fn export_layers(&self) -> Vec<&'static str> {
         if self.export_all_passes {
-            vec!["beauty", "density", "temperature", "velocity", "pressure"]
+            vec![
+                "beauty",
+                "emission",
+                "density",
+                "temperature",
+                "velocity",
+                "motion_vector",
+                "depth",
+                "normal",
+                "shadow",
+                "scattering",
+            ]
         } else {
             vec!["beauty"]
         }
@@ -413,7 +485,8 @@ impl RenderParams {
     pub fn pass_name(&self) -> &str {
         match self.pass.as_str() {
             "density" | "temperature" | "velocity" | "pressure" | "matte" | "depth"
-            | "isosurface" | "shaded" | "six-point" | "fuel" => self.pass.as_str(),
+            | "isosurface" | "shaded" | "six-point" | "fuel" | "emission" | "motion_vector"
+            | "normal" | "shadow" | "scattering" => self.pass.as_str(),
             _ => "beauty",
         }
     }

@@ -33,8 +33,14 @@ Two layouts are used:
   OpenVDB disables Zip on fog-volume grids; Blosc and none keep class
   `fog volume`.
 
-Limits: grids up to 256 cells on one axis and 256^3 cells in total. Writing
-level-set grids is not supported. Details and samples are in `docs/VDB.md`.
+Limits: grids up to **512 cells on one axis and 512^3 cells in total** (writer and
+reader). `VdbSlabWriter` is the chunked writer: `create`, one `write_slab` per z
+(and `write_velocity_slab` when velocity is on), then `finish`; it keeps only
+non-background voxels in the sparse tree, so the caller never builds a dense
+volume. The `.ember` export block stores `vdb_compression` (`none`, `zip`,
+`blosc`; default `none`) and `vdb_background` (default 0.0), and the VDB export
+writes through `write_vdb_with_options` with them. Writing level-set grids is
+not supported. Details and samples are in `docs/VDB.md`.
 
 ### Reading
 
@@ -314,6 +320,15 @@ builds one factor field per mask chain over the whole grid, and the app hands
 them to `GpuSolver::apply_masks`, which multiplies density, temperature or a
 velocity component by the factor. A force mask has no per-cell path, so the app
 scales the compiled force strength by `masks::force_scale`.
+
+### Particle 0.29.0 fields
+
+A Particle Emitter node saves `lit` and `shadows` on its rendering parameters,
+and `pause_until_unfreeze`, `unfreeze_min_sim_force`,
+`unfreeze_min_particles_force`, `unfreeze_on_collision` and
+`unfreeze_on_mask` on its particle parameters. All default to false/zero, so
+old `.ember` files load unchanged. Mesh collider triangles are rebuilt from the
+collider's OBJ path and scale at compile time and are not stored in the file.
 
 ### Render look
 

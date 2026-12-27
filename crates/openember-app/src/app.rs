@@ -70,6 +70,11 @@ pub(crate) struct State {
     pub(crate) second: Option<GpuSolver>,
     /// The extra grids of the Simulation node and their solvers.
     pub(crate) grids: crate::multigrid::ExtraGrids,
+    /// The dynamic simulation domains and their solvers, when more than one
+    /// domain or a custom domain is active.
+    pub(crate) domains: openember_core::DomainRuntime,
+    /// The composited or picked domain volume the viewport draws.
+    pub(crate) domain_volume: Option<openember_core::Volume>,
     /// Forces, masks and colliders wired to the second Simulation node.
     pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,
@@ -129,10 +134,30 @@ pub(crate) struct State {
     pub(crate) adaptive: crate::stats::Adaptive,
     /// True while the stats overlay is on.
     pub(crate) show_stats: bool,
+    /// True while the Statistics window is open.
+    pub(crate) statistics_open: bool,
+    /// The frame profiler: ring buffer, active capture and budget.
+    pub(crate) profiler: openember_core::Profiler,
+    /// True while the Performance panel is open.
+    pub(crate) profiler_panel_open: bool,
+    /// Last status line the Performance panel wrote.
+    pub(crate) profiler_note: String,
+    /// UI layout and tessellation time of the last egui frame.
+    pub(crate) last_ui_ms: f32,
+    /// The profile record the current frame is assembling.
+    pub(crate) pending_profile: Option<openember_core::FrameRecord>,
+    pub(crate) render_settings_open: bool,
+    /// Capture-only scroll offset for the Render Settings panel, so the
+    /// gradient editor shot shows the ramps without scrolling by hand.
+    pub(crate) render_settings_scroll: Option<f32>,
+    /// The render queue window and its job file.
+    pub(crate) queue_ui: crate::queue_panel::QueueUi,
     /// One key map for the whole app, with the EmberGen bindings.
     pub(crate) keys: crate::shortcuts::KeyMap,
     /// The Keybindings window.
     pub(crate) shortcuts: crate::shortcuts::ShortcutsUi,
+    /// The small Ctrl+/ hotkey help dialog.
+    pub(crate) hotkeys: crate::shortcuts::HelpUi,
     /// The Preferences window.
     pub(crate) preferences_ui: crate::preferences::PreferencesUi,
     /// When the last recovery autosave ran; the Preferences row sets the
@@ -146,14 +171,20 @@ pub(crate) struct State {
     pub(crate) graph_search: String,
     /// True while the node tree shows.
     pub(crate) graph_tree_open: bool,
+    /// The tree's folded sections, filter and scroll offset.
+    pub(crate) graph_tree: crate::graph_toolbar::TreeState,
     /// The line under the graph tools: what the last button did.
     pub(crate) graph_message: String,
     /// Text of the node details search box.
     pub(crate) details_search: String,
-    /// True when the details panel shows only rows with a key.
-    pub(crate) details_keys_only: bool,
+    /// Which rows the Node Details key filter keeps.
+    pub(crate) details_key_filter: openember_ui::details::KeyFilter,
+    /// Opens the details reset / randomize menu for one headless frame.
+    pub(crate) details_menu_force: bool,
     /// The override state of every row, by row label.
     pub(crate) row_overrides: crate::node_details::States,
+    /// The last Node Details row clicked, for the pin hotkey.
+    pub(crate) selected_row: Option<String>,
     /// The graph canvas as it was drawn last, for the keys that need it.
     pub(crate) graph_area: egui::Rect,
     /// True for one frame, to put the cursor in the graph search box.
@@ -186,6 +217,8 @@ pub(crate) struct State {
     /// The viewport stays in interactive quality until this instant after the
     /// last camera or timeline input.
     pub(crate) interaction_until: Option<std::time::Instant>,
+    /// True for one frame after the viewport's Turntable button was pressed.
+    pub(crate) turntable_requested: bool,
 }
 
 /// The tabs of the node info panel.
@@ -306,16 +339,34 @@ pub(crate) enum ShotView {
     Particles,
     /// The Oscillator node picked.
     Oscillator,
+    /// The v0.40.0 node graph with an oscillator and a modulator wired.
+    ModulatorGraph,
+    /// The v0.40.0 Node Details with all four override states.
+    Overrides,
     /// The Render tab with its per-pass dropdowns.
     Render,
-    /// The export variations window with four rows.
+    /// The 0.37.0 Render Settings panel over a lit smoke preset.
+    RenderSettings,
+    /// The v0.46.0 Render tab at the top, with render settings and lighting.
+    RenderTab,
+    /// The v0.46.0 Render tab scrolled to scattering, colour mapping and ramps.
+    RenderRamps,
+    /// The v0.46.0 export window with the AOV set as EXR layers.
+    AovExport,
+    /// The same lit smoke scene with the panel closed.
+    LitRender,
+    /// The export variations window with the seeded plan and preview list.
     Variations,
+    /// The Simulation node Solver tab with presets and tuning rows.
+    Solver,
     /// The Project manager window with recent projects and presets.
     Manager,
     /// The library with a saved preset, whose card names its folder.
     PresetCard,
     /// The timeline key list beside the curves, with keys on one parameter.
     KeyList,
+    /// The timeline panel alone, with camera, simulation and render tracks.
+    Timeline,
     /// The grid list of the Simulation node, with a half and a quarter grid.
     Grids,
     /// The grid size list, with the large sizes and the memory each needs.
@@ -345,9 +396,74 @@ pub(crate) enum ShotView {
     NodeTabs,
     /// The 0.18.0 Fuel tab open with the Six Point pass in the viewport.
     Fuel,
+    /// The 0.29.0 Particle Emitter Freeze section with the unfreeze rows.
+    Freeze,
+    /// The 0.29.0 Particle Emitter Rendering section with Lighting and Cast Shadows.
+    CastShadows,
     /// The 0.28.0 Preview tab with its live density, temperature and velocity
     /// channel tiles.
     Preview,
+    /// The 0.30.0 Volume Shade node on its AO tab, with the rows set.
+    Shade,
+    /// The 0.30.0 Camera node on its Backplate tab, with the rows set.
+    CameraBackplate,
+    /// The 0.30.0 Emitter node on its Pressure tab, with the rows set.
+    EmitterPressure,
+    /// The 0.30.0 Emitter node on its Visuals tab, with the rows set.
+    EmitterVisuals,
+    /// The 0.31.0 Mesh Import node on its Playback tab with an animated mesh.
+    MeshAnimation,
+    /// The 0.31.0 Mesh Import node on its Rendering tab, shaded in the viewport.
+    MeshRendering,
+    /// The 0.31.0 Wind force on its General tab with the arrow in the viewport.
+    ForceWind,
+    /// The 0.31.0 Vortex force on its General tab with the ring in the viewport.
+    ForceVortex,
+    /// The 0.31.0 Drag force on its General tab with its box in the viewport.
+    ForceDrag,
+    /// The 0.31.0 Collider Physics tab with the remaining rows.
+    ColliderRows,
+    /// The 0.32.0 split Volume Processing Blur node with its Post Process rows.
+    VolumeBlur,
+    /// The 0.32.0 split Volume Processing Remap node with its Post Modulation rows.
+    VolumeRemap,
+    /// The 0.32.0 split Volume Processing Transform node on its Slicing Mask tab.
+    VolumeTransform,
+    /// The 0.32.0 split Volume Processing Blend node with its Blend rows.
+    VolumeBlend,
+    /// The 0.32.0 Mesh Import Mask tab with the velocity gate on.
+    MeshMaskVelocity,
+    /// The 0.33.0 Statistics window with live step time, grid and threads.
+    Statistics,
+    /// The 0.34.0 render queue window with finished, failed and queued jobs.
+    Queue,
+    /// The 0.34.0 render queue window with a real job running at progress.
+    QueueRunning,
+    /// The 0.34.0 render queue window with no jobs.
+    QueueEmpty,
+    /// The 0.39.0 Performance panel with a live capture, sparklines and
+    /// steady-state aggregates.
+    Profiler,
+    /// The v0.43.0 Render tab with the Motion Vector pass chosen.
+    PassMotion,
+    /// The v0.43.0 Render tab with the Six Point pass chosen.
+    PassSix,
+    /// The v0.43.0 Render Settings panel with both ramp gradient editors on.
+    Gradient,
+    /// The v0.45.0 Domains tab with two domains on different solver settings.
+    SolverDomain,
+    /// The v0.45.0 two-domain scene running with the Solver tab open.
+    SolverRunning,
+    /// The v0.44.0 two-domain scene in the Simulation view.
+    Domains,
+    /// The same two domains drawn as bounding boxes only.
+    DomainBoxes,
+    /// The v0.44.0 single-domain picker view.
+    DomainSingle,
+    /// The v0.44.0 Domains list open in Node Details.
+    DomainList,
+    /// The v0.44.0 composite with the domain order changed.
+    DomainOrder,
 }
 
 /// What one drawn frame asked the app to do.
@@ -367,6 +483,8 @@ pub(crate) struct DrawOut {
     pub(crate) palette_action: Option<crate::palette::Action>,
     /// What the Project manager asked for this frame.
     pub(crate) manager_action: Option<crate::project_manager::Action>,
+    /// True when the curve editor changed the timeline this frame.
+    pub(crate) curve_changed: bool,
 }
 
 /// What the central area shows.
@@ -470,6 +588,8 @@ pub(crate) enum MenuAction {
     NewProject,
     /// Open the Project manager window.
     OpenManager,
+    /// Show the small hotkey help dialog.
+    HotkeyHelp,
     SavePreset,
     LoadPreset(&'static str),
     LoadGraphPreset(&'static str),

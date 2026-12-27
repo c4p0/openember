@@ -23,6 +23,7 @@ pub fn dusk_plume_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.6,
         vorticity_confinement: 2.4,
         turbulence: 1.1,
@@ -89,6 +90,7 @@ pub fn dusk_plume_document() -> Document {
         focus_distance: 3.0,
         exposure: 0.2,
         enabled: true,
+        ..CameraNodeParams::default()
     };
     let tone = ToneCurveParams {
         exposure: 0.4,

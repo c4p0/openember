@@ -2,11 +2,17 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   OPENEMBER_CPU: "1"
+  OPENEMBER_BENCHMARK_JSON: ${{ github.workspace }}/benchmark-regression.json
   # Tests that need a GPU adapter are opt-in: each one returns early unless
   # OPENEMBER_GPU_TESTS=1 is set. They are gate-able this way because a hosted
   # Windows or macOS runner has no Vulkan or Metal adapter, so those tests
@@ -71,4 +77,53 @@ jobs:
           OPENEMBER_GPU_TESTS: "1"
       - name: Headless CLI end-to-end
         run: cargo test -p openember-cli --test e2e
+      - name: Upload the benchmark regression record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-regression
+          path: benchmark-regression.json
       - run: cargo build --release
+
+  web:
+    name: Web app (WASM solver + browser check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the WebAssembly solver
+        run: cargo build --release -p openember-web --target wasm32-unknown-unknown
+
+      - name: Install web dependencies and Chromium
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Build the browser app
+        run: node web/scripts/build-web.mjs
+
+      # Serves web/dist and drives real Chromium: scenes, edits, undo/redo,
+      # save and open, PNG/flipbook/clip exports, 1440 and 390 px, dark and
+      # light, the WebGL 1 fallback and the console. Fails on any missed check.
+      - name: Browser check
+        run: node web/scripts/check-web.mjs
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-checks
+          path: web/checks/

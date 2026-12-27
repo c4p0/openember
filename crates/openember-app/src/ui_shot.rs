@@ -71,12 +71,33 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "import" => ShotView::Import,
                     "particles" => ShotView::Particles,
                     "oscillator" => ShotView::Oscillator,
+                    "modulator-graph" => ShotView::ModulatorGraph,
+                    "overrides" => ShotView::Overrides,
                     "render" => ShotView::Render,
+                    "render-settings" => ShotView::RenderSettings,
+                    "render-tab" => ShotView::RenderTab,
+                    "render-ramps" => ShotView::RenderRamps,
+                    "aov-export" => ShotView::AovExport,
+                    "pass-motion" => ShotView::PassMotion,
+                    "pass-six" => ShotView::PassSix,
+                    "gradient" => ShotView::Gradient,
+                    "domains" => ShotView::Domains,
+                    "domain-single" => ShotView::DomainSingle,
+                    "domain-list" => ShotView::DomainList,
+                    "domain-order" => ShotView::DomainOrder,
+                    "domain-boxes" => ShotView::DomainBoxes,
+                    "lit-render" => ShotView::LitRender,
+                    "freeze" => ShotView::Freeze,
+                    "cast-shadows" => ShotView::CastShadows,
                     "preview" => ShotView::Preview,
                     "variations" => ShotView::Variations,
+                    "solver" => ShotView::Solver,
+                    "solver-domain" => ShotView::SolverDomain,
+                    "solver-running" => ShotView::SolverRunning,
                     "manager" => ShotView::Manager,
                     "preset-card" => ShotView::PresetCard,
-                    "key-list" => ShotView::KeyList,
+                    "key-list" | "curve-editor" => ShotView::KeyList,
+                    "timeline" => ShotView::Timeline,
                     "grids" => ShotView::Grids,
                     "sizes" => ShotView::Sizes,
                     "export" => ShotView::Export,
@@ -89,12 +110,34 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "burst-spot" => ShotView::BurstSpot,
                     "node-tabs" => ShotView::NodeTabs,
                     "fuel" => ShotView::Fuel,
+                    "shade" => ShotView::Shade,
+                    "camera-backplate" => ShotView::CameraBackplate,
+                    "emitter-pressure" => ShotView::EmitterPressure,
+                    "emitter-visuals" => ShotView::EmitterVisuals,
+                    "mesh-animation" => ShotView::MeshAnimation,
+                    "mesh-rendering" => ShotView::MeshRendering,
+                    "force-wind" => ShotView::ForceWind,
+                    "force-vortex" => ShotView::ForceVortex,
+                    "force-drag" => ShotView::ForceDrag,
+                    "collider-rows" => ShotView::ColliderRows,
+                    "volume-blur" => ShotView::VolumeBlur,
+                    "volume-remap" => ShotView::VolumeRemap,
+                    "volume-transform" => ShotView::VolumeTransform,
+                    "volume-blend" => ShotView::VolumeBlend,
+                    "mesh-mask-velocity" => ShotView::MeshMaskVelocity,
+                    "statistics" => ShotView::Statistics,
+                    "profile" | "profiler" => ShotView::Profiler,
+                    "queue" => ShotView::Queue,
+                    "queue-running" => ShotView::QueueRunning,
+                    "queue-empty" => ShotView::QueueEmpty,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
-                             projects, import, particles, oscillator, render, variations, \
-                             manager, preset-card, node-tabs, interactive or fuel"
+                             projects, import, particles, oscillator, render, render-tab, render-ramps, \
+                             aov-export, variations, \
+                             manager, preset-card, node-tabs, interactive, fuel, shade, \
+                             camera-backplate, emitter-pressure or emitter-visuals"
                         );
                         return None;
                     }
@@ -140,6 +183,13 @@ pub fn run(options: &Options) -> Result<(), String> {
     {
         state.seek(target);
     }
+    if matches!(options.view, ShotView::Profiler) {
+        // Fill the profiler ring and the 120-frame sparklines with measured
+        // frames before the captured frame is drawn.
+        state
+            .warm_profiler(options.size[0], options.size[1], 40)
+            .map_err(|error| error.to_string())?;
+    }
     if matches!(
         options.view,
         ShotView::Library | ShotView::PresetCard | ShotView::Manager
@@ -160,7 +210,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 /// Renders the thumbnails that are not in the cache yet, so the grid is full.
 fn warm(state: &State) -> Result<(), String> {
     let mut pending: Vec<(String, openember_graph::Document)> = Vec::new();
-    for preset in &state.library.library.presets {
+    for preset in state.library.presets() {
         let Ok(document) = state.library.document(&preset.id) else {
             continue;
         };
@@ -169,6 +219,11 @@ fn warm(state: &State) -> Result<(), String> {
             pending.push((key, document));
         }
     }
+    // The manager has its own pictures for the recent project files.
+    state
+        .project_manager
+        .warm(&state.recents)
+        .map_err(|error| error.to_string())?;
     if pending.is_empty() {
         return Ok(());
     }

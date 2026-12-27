@@ -41,13 +41,13 @@ pub fn panel(
             let mut changed = library_changed;
             match tab {
                 0 => {
-                    section(ui, "Domain", "grid, voxel count and burners");
-                    changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
+                    // The Domains list and its per-domain rows draw in
+                    // `domain_panel` before this inspector; the solver rows of
+                    // the node stay on their own tabs.
                 }
                 1 => {
-                    section(ui, "Simulation", "advection and substeps");
+                    section(ui, "Simulation", "substeps and time step control");
                     changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
-                    changed |= bool_row(ui, "Voxel Advection method", &mut params.mac_cormack);
                     changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
                 }
                 2 => {
@@ -59,34 +59,7 @@ pub fn panel(
                     }
                 }
                 3 => {
-                    section(ui, "Projection", "pressure solve");
-                    changed |= int_row(
-                        ui,
-                        "Projection Iterations",
-                        &mut params.pressure_iterations,
-                        1..=128,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Smooth weight",
-                        &mut params.projection_relax,
-                        0.01,
-                        0.0..=2.0,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Hourglass Filter Strength",
-                        &mut params.subgrid_strength,
-                        0.01,
-                        0.0..=2.0,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Subgrid scale",
-                        &mut params.subgrid_scale,
-                        0.01,
-                        0.1..=4.0,
-                    );
+                    changed |= solver_tab(ui, params);
                 }
                 4 => {
                     section(ui, "Combustion", "ignition and ambient temperature");
@@ -188,6 +161,201 @@ pub fn panel(
             let mut changed = false;
             match tab {
                 0 => {
+                    section(
+                        ui,
+                        "Render Settings",
+                        "resolution, samples and the render quality tier",
+                    );
+                    changed |= int_row(ui, "Resolution", &mut params.render_resolution, 16..=1024);
+                    changed |= int_row(ui, "Samples", &mut params.render_samples, 1..=1024);
+                    changed |= choice_row(
+                        ui,
+                        "Render quality",
+                        &mut params.render_quality,
+                        &["draft", "balanced", "high"],
+                    );
+                    section(
+                        ui,
+                        "Lighting",
+                        "key light direction and colour, ambient, shadows and self-shadowing",
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Key azimuth",
+                        &mut params.light_azimuth,
+                        0.5,
+                        -180.0..=180.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Key elevation",
+                        &mut params.light_elevation,
+                        0.5,
+                        -90.0..=90.0,
+                    );
+                    if xyz_row(ui, "Key direction", &mut params.key_direction) {
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Key temperature",
+                        &mut params.key_temperature,
+                        10.0,
+                        1000.0..=40_000.0,
+                    );
+                    let mut key_colour = if params.key_color.iter().any(|v| *v != 0.0) {
+                        params.key_color
+                    } else {
+                        [1.0, 0.6949, 0.431]
+                    };
+                    if color_row(ui, "Key colour", &mut key_colour) {
+                        params.key_color = key_colour;
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Ambient light",
+                        &mut params.ambient_light,
+                        0.005,
+                        0.0..=4.0,
+                    );
+                    let mut ambient_colour = if params.ambient_color.iter().any(|v| *v != 0.0) {
+                        params.ambient_color
+                    } else {
+                        [0.8675, 0.9011, 1.0]
+                    };
+                    if color_row(ui, "Ambient colour", &mut ambient_colour) {
+                        params.ambient_color = ambient_colour;
+                        changed = true;
+                    }
+                    changed |= bool_row(ui, "Shadows", &mut params.shadows);
+                    changed |= num_row(
+                        ui,
+                        "Shadow strength",
+                        &mut params.shadow_strength,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Shadow softness",
+                        &mut params.shadow_softness,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= bool_row(ui, "Self shadow", &mut params.self_shadow);
+                    changed |= num_row(
+                        ui,
+                        "Self-shadow strength",
+                        &mut params.self_shadow_strength,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Self-shadow distance",
+                        &mut params.self_shadow_distance,
+                        0.01,
+                        0.05..=4.0,
+                    );
+                    section(
+                        ui,
+                        "Scattering",
+                        "single-scatter albedo, anisotropy and the multiple-scatter fill",
+                    );
+                    changed |= bool_row(ui, "Scattering", &mut params.scattering);
+                    changed |= num_row(
+                        ui,
+                        "Scatter amount",
+                        &mut params.scatter_amount,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    let mut albedo = params.scatter_albedo;
+                    if color_row(ui, "Scatter albedo", &mut albedo) {
+                        params.scatter_albedo = albedo;
+                        changed = true;
+                    }
+                    let mut scatter_tint = params.scatter_color;
+                    if color_row(ui, "Scatter tint", &mut scatter_tint) {
+                        params.scatter_color = scatter_tint;
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Scatter anisotropy",
+                        &mut params.scatter_anisotropy,
+                        0.005,
+                        -0.99..=0.99,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Multiple scattering",
+                        &mut params.multiple_scattering,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    section(ui, "Colour mapping", "exposure, gamma and the tone map");
+                    changed |= num_row(
+                        ui,
+                        "Exposure adjustment",
+                        &mut params.exposure,
+                        0.01,
+                        -8.0..=8.0,
+                    );
+                    changed |= num_row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+                    changed |= choice_row(
+                        ui,
+                        "Tone map",
+                        &mut params.tonemap,
+                        &["linear", "aces", "reinhard", "filmic"],
+                    );
+                    section(
+                        ui,
+                        "Emission intensity ramps",
+                        "colour and value stops over temperature and over density",
+                    );
+                    changed |= bool_row(ui, "Emission ramp", &mut params.emission_ramp_on);
+                    ui.add_enabled_ui(params.emission_ramp_on, |ui| {
+                        changed |= crate::ramp_editor::gradient(
+                            ui,
+                            "node_emission_ramp",
+                            &mut params.emission_ramp,
+                        );
+                        ui.label(
+                            RichText::new("Temperature ramp (colour and value)")
+                                .size(theme::FONT_SMALL)
+                                .color(theme::muted()),
+                        );
+                        let fallback: Vec<[f32; 5]> = params
+                            .emission_ramp
+                            .iter()
+                            .map(|stop| [stop[0], stop[1], stop[2], stop[3], 1.0])
+                            .collect();
+                        changed |= crate::ramp_editor::value_gradient(
+                            ui,
+                            "node_emission_temperature_ramp",
+                            &mut params.emission_temperature_ramp,
+                            &fallback,
+                        );
+                        ui.label(
+                            RichText::new("Density ramp (colour and value)")
+                                .size(theme::FONT_SMALL)
+                                .color(theme::muted()),
+                        );
+                        let density_fallback = [
+                            [1.0, 1.0, 1.0, 0.0, 0.2],
+                            [1.0, 1.0, 1.0, 0.35, 0.55],
+                            [1.0, 1.0, 1.0, 0.70, 0.85],
+                            [1.0, 1.0, 1.0, 1.0, 1.0],
+                        ];
+                        changed |= crate::ramp_editor::value_gradient(
+                            ui,
+                            "node_emission_density_ramp",
+                            &mut params.emission_density_ramp,
+                            &density_fallback,
+                        );
+                    });
                     section(ui, "Render Passes", "the output pass and its layers");
                     changed |= pass_row(ui, &mut params.pass);
                     changed |= num_row(
@@ -403,7 +571,27 @@ pub fn panel(
                         &mut params.ramp,
                         &["blackbody", "fire", "smoke", "ember"],
                     );
-                    changed |= choice_row(ui, "Tone map", &mut params.tonemap, &["aces", "filmic"]);
+                    changed |= choice_row(
+                        ui,
+                        "Tone map",
+                        &mut params.tonemap,
+                        &["linear", "aces", "reinhard", "filmic"],
+                    );
+                    changed |= int_row(
+                        ui,
+                        "Self-shadow steps",
+                        &mut params.self_shadow_steps,
+                        0..=32,
+                    );
+                    changed |= num_row(ui, "Motion blur", &mut params.motion_blur, 0.01, 0.0..=4.0);
+                    changed |= num_row(
+                        ui,
+                        "Shutter angle",
+                        &mut params.motion_shutter,
+                        1.0,
+                        0.0..=360.0,
+                    );
+                    changed |= int_row(ui, "Motion samples", &mut params.motion_samples, 1..=16);
                     changed |= choice_row(
                         ui,
                         "Background",
@@ -419,6 +607,231 @@ pub fn panel(
         }
         _ => false,
     }
+}
+
+/// The Solver tab: projection quality presets, pressure iteration count,
+/// MacCormack advection and sub-grid turbulence strength, with Octicon badges
+/// and the shared row chips.
+pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationParams) -> bool {
+    use openember_core::ProjectionPreset;
+    let mut changed = false;
+    section(
+        ui,
+        "Solver tuning",
+        "projection quality, advection and sub-grid turbulence",
+    );
+    ui.horizontal_wrapped(|ui| {
+        for (preset, icon, tip) in [
+            (
+                ProjectionPreset::Draft,
+                "rocket",
+                "Fast: 6 iterations, relaxation 1.0, 1 sweep per level",
+            ),
+            (
+                ProjectionPreset::Normal,
+                "sliders",
+                "Balanced: 20 iterations, relaxation 1.0, 2 sweeps per level",
+            ),
+            (
+                ProjectionPreset::High,
+                "beaker",
+                "Quality: 64 iterations, relaxation 0.9, 4 sweeps per level",
+            ),
+        ] {
+            let selected = params.projection_preset() == Some(preset);
+            let colour = if selected {
+                theme::accent()
+            } else {
+                theme::text()
+            };
+            let response = openember_ui::icons::icon_text_button(
+                ui,
+                icon,
+                14.0,
+                preset.label(),
+                theme::FONT_LABEL,
+                colour,
+                &format!("{} ({})", tip, preset.summary()),
+            );
+            if selected {
+                openember_ui::icons::icon(ui, "check", 11.0, theme::accent());
+            }
+            if response.clicked() {
+                params.set_projection_preset(preset);
+                changed = true;
+            }
+        }
+    });
+    let summary = match params.projection_preset() {
+        Some(preset) => format!("{} · {}", preset.label(), preset.summary()),
+        None => format!(
+            "Custom · {} iterations, relaxation {:.2}",
+            params.pressure_iterations, params.projection_relax
+        ),
+    };
+    ui.label(
+        RichText::new(summary)
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+    );
+    // Pressure iterations: a slider for the sweep and a number field for the
+    // exact value. Both clamp to 1 through 128. A preset writes the starting
+    // value; an edit here stays until a preset is pressed again.
+    if openember_ui::details::row_visible(ui, "Pressure iterations") {
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(ui, "hash", 14.0, theme::muted());
+            ui.label(
+                RichText::new("Pressure iterations")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::text()),
+            );
+            ui.add_space(theme::SPACE_8);
+            let slider = ui.add(
+                egui::Slider::new(&mut params.pressure_iterations, 1..=128)
+                    .clamping(egui::SliderClamping::Always)
+                    .show_value(false),
+            );
+            let number = ui.add(
+                egui::DragValue::new(&mut params.pressure_iterations)
+                    .speed(1.0)
+                    .range(1..=128),
+            );
+            if slider.changed() || number.changed() {
+                params.set_pressure_iterations(params.pressure_iterations);
+                changed = true;
+            }
+            openember_ui::details::chip(ui, "Pressure iterations");
+        });
+    }
+    changed |= icon_num_row(
+        ui,
+        "sliders",
+        "Projection relaxation",
+        &mut params.projection_relax,
+        0.01,
+        0.1..=1.0,
+    );
+    if openember_ui::details::row_visible(ui, "Advection scheme") {
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(ui, "workflow", 14.0, theme::muted());
+            ui.label(
+                RichText::new("Advection scheme")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::text()),
+            );
+            ui.add_space(theme::SPACE_8);
+            egui::ComboBox::from_id_salt("openember_node_advection")
+                .selected_text(
+                    RichText::new(params.advection_scheme().label()).size(theme::FONT_SMALL),
+                )
+                .width(130.0)
+                .show_ui(ui, |ui| {
+                    for scheme in openember_graph::DomainAdvection::ALL {
+                        if ui
+                            .selectable_label(params.advection_scheme() == scheme, scheme.label())
+                            .on_hover_text(match scheme {
+                                openember_graph::DomainAdvection::SemiLagrangian => {
+                                    "first-order backtrace; the default"
+                                }
+                                openember_graph::DomainAdvection::MacCormack => {
+                                    "second-order correction, limited to the local stencil"
+                                }
+                            })
+                            .clicked()
+                            && params.advection_scheme() != scheme
+                        {
+                            params.set_advection_scheme(scheme);
+                            changed = true;
+                        }
+                    }
+                });
+            openember_ui::details::chip(ui, "Advection scheme");
+        });
+    }
+    changed |= icon_num_row(
+        ui,
+        "graph",
+        "Sub-grid strength",
+        &mut params.subgrid_strength,
+        0.01,
+        0.0..=2.0,
+    );
+    changed |= icon_num_row(
+        ui,
+        "diamond",
+        "Sub-grid scale",
+        &mut params.subgrid_scale,
+        0.01,
+        0.1..=4.0,
+    );
+    changed |= icon_int_row(
+        ui,
+        "graph",
+        "Sub-grid octaves",
+        &mut params.subgrid_octaves,
+        1..=4,
+    );
+    ui.label(
+        RichText::new("Semi-Lagrangian advection and zero sub-grid strength are the defaults; the golden solver hashes hold there.")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn icon_num_row(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::text()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+fn icon_int_row(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    value: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::text()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(1.0).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
 }
 
 fn section(ui: &mut Ui, title: &str, hint: &str) {
@@ -529,6 +942,24 @@ fn xyz_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
     changed
 }
 
+fn color_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui.color_edit_button_rgb(value).changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
 fn choice_row(ui: &mut Ui, label: &str, value: &mut String, choices: &[&str]) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -568,6 +999,11 @@ fn pass_row(ui: &mut Ui, value: &mut String) -> bool {
             "shaded",
             "six-point",
             "fuel",
+            "emission",
+            "motion-vector",
+            "normal",
+            "shadow",
+            "scattering",
         ] {
             if ui.selectable_label(value == choice, choice).clicked() {
                 *value = choice.to_string();

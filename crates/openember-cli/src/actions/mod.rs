@@ -6,12 +6,22 @@
 mod bench;
 mod blender;
 mod doctor;
+mod domains;
 mod emitters;
 mod export;
+mod graph;
+mod keys;
+mod node;
 mod presets;
+mod prof;
+mod project;
+mod queue;
 mod render;
 mod render_farm;
+mod render_settings;
 mod sim_cmds;
+mod timeline;
+mod variations;
 mod vdb;
 
 use std::path::PathBuf;
@@ -38,20 +48,44 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
     match parsed.spec.name {
         "doctor" => doctor::doctor(),
         "new" => presets::new(parsed),
+        "open" => project::open(parsed),
+        "save" => project::save(parsed),
+        "recent list" => project::recent_list(parsed),
+        "preset load" => project::preset_load(parsed),
         "run" => sim_cmds::run(parsed),
+        "variations plan" => variations::plan(parsed),
+        "variations run" => variations::run(parsed),
         "step" => sim_cmds::step(parsed),
         "set" => sim_cmds::set(parsed),
         "export vdb" => export::export_vdb(parsed),
         "vdb" => vdb::vdb(parsed),
         "export flipbook" => export::export_flipbook(parsed),
+        "key set" => keys::set(parsed),
+        "key list" => keys::list(parsed),
+        "key edit" => keys::edit(parsed),
+        "key remove" => keys::remove(parsed),
+        "timeline show" => timeline::show(parsed),
+        "timeline edit" => timeline::edit(parsed),
         "render still" => render::render_still(parsed),
+        "render settings" => render_settings::render_settings(parsed),
+        "render animation" => queue::render_animation(parsed),
         "render" => render_farm::render_farm(parsed),
+        "queue add" => queue::add(parsed),
+        "queue list" => queue::list(parsed),
+        "queue start" => queue::start(parsed),
+        "queue status" => queue::status(parsed),
+        "queue cancel" => queue::cancel(parsed),
         "blender" => blender::blender(parsed),
         "emitters" => emitters::emitters(parsed),
+        "node" => node::node(parsed),
+        "graph tree" => graph::tree(parsed),
+        "domains list" => domains::list(parsed),
+        "domains set" => domains::set(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),
         "benchmark" => bench::benchmark(parsed),
+        "profile" => prof::profile(parsed),
         other => Err(CliError::usage(format!("command {other} has no handler"))),
     }
 }
@@ -122,4 +156,90 @@ fn backend_text(backend: &Backend, res: u32) -> String {
         text.push_str(note);
     }
     text
+}
+
+/// Applies the solver tuning flags shared by `run` and `benchmark` to a
+/// mutable set of simulation fields, described by closures.
+pub(crate) fn apply_solver_flags(
+    parsed: &Parsed,
+    sim: &mut openember_core::SimParams,
+) -> Result<(), CliError> {
+    if let Some(text) = parsed.flag("--projection") {
+        let preset = openember_core::ProjectionPreset::parse(text).ok_or_else(|| {
+            CliError::usage(format!(
+                "--projection must be fast, balanced or quality, got {text:?}"
+            ))
+        })?;
+        sim.pressure_iterations = preset.iterations();
+        sim.projection_relax = preset.relax();
+    }
+    if let Some(text) = parsed.flag("--pressure-iterations") {
+        let value: u32 = text.parse().map_err(|_| {
+            CliError::usage("--pressure-iterations needs a whole number from 1 to 128")
+        })?;
+        sim.pressure_iterations = openember_core::clamp_pressure_iterations(value);
+    }
+    if let Some(text) = parsed.flag("--projection-relax") {
+        let value = parse_tuning_f32("--projection-relax", text)?;
+        if !(0.1..=1.0).contains(&value) {
+            return Err(CliError::usage(
+                "--projection-relax must be from 0.1 to 1.0",
+            ));
+        }
+        sim.projection_relax = value;
+    }
+    if let Some(text) = parsed.flag("--advection") {
+        let scheme = openember_core::AdvectionScheme::parse(text).ok_or_else(|| {
+            CliError::usage(format!(
+                "--advection must be semi-lagrangian or mac-cormack, got {text:?}"
+            ))
+        })?;
+        sim.mac_cormack = scheme.mac_cormack();
+    }
+    if parsed.switch("--mac-cormack") && parsed.switch("--no-mac-cormack") {
+        return Err(CliError::usage(
+            "--mac-cormack and --no-mac-cormack cannot be used together",
+        ));
+    }
+    if parsed.switch("--mac-cormack") {
+        sim.mac_cormack = true;
+    }
+    if parsed.switch("--no-mac-cormack") {
+        sim.mac_cormack = false;
+    }
+    if let Some(text) = parsed.flag("--subgrid-strength") {
+        let value = parse_tuning_f32("--subgrid-strength", text)?;
+        if !(0.0..=2.0).contains(&value) {
+            return Err(CliError::usage("--subgrid-strength must be from 0 to 2"));
+        }
+        sim.subgrid_strength = value;
+    }
+    if let Some(text) = parsed.flag("--subgrid-scale") {
+        let value = parse_tuning_f32("--subgrid-scale", text)?;
+        if !(0.1..=4.0).contains(&value) {
+            return Err(CliError::usage("--subgrid-scale must be from 0.1 to 4"));
+        }
+        sim.subgrid_scale = value;
+    }
+    if let Some(text) = parsed.flag("--subgrid-octaves") {
+        let value: u32 = text
+            .parse()
+            .map_err(|_| CliError::usage("--subgrid-octaves needs a whole number from 1 to 4"))?;
+        if !(1..=4).contains(&value) {
+            return Err(CliError::usage("--subgrid-octaves must be from 1 to 4"));
+        }
+        sim.subgrid_octaves = value;
+    }
+    Ok(())
+}
+
+/// Parses a finite tuning number.
+pub(crate) fn parse_tuning_f32(flag: &str, text: &str) -> Result<f32, CliError> {
+    let value: f32 = text
+        .parse()
+        .map_err(|_| CliError::usage(format!("{flag} needs a number, got {text:?}")))?;
+    if !value.is_finite() {
+        return Err(CliError::usage(format!("{flag} must be finite")));
+    }
+    Ok(value)
 }

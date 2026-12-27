@@ -5,9 +5,8 @@
 //! Red-black passes touch one colour at a time, so a slab split is safe and
 //! deterministic: every cell writes only its own output.
 
-use std::sync::OnceLock;
-
 use super::Dims;
+use super::pool::Pool;
 
 /// Largest divergence, in grid units, that the solver accepts.
 const MAX_DIVERGENCE: f32 = 1.0e4;
@@ -15,8 +14,6 @@ const MAX_DIVERGENCE: f32 = 1.0e4;
 const MAX_PRESSURE: f32 = 1.0e6;
 /// Coarsest grid size; recursion stops at or below this on every axis.
 const COARSEST: u32 = 4;
-/// Jacobi sweeps before and after the coarse correction at every level.
-const SWEEPS: u32 = 2;
 
 /// One preallocated multigrid level.
 pub(crate) struct PressureLevel {
@@ -28,6 +25,10 @@ pub(crate) struct PressureLevel {
     pub(crate) next: Vec<f32>,
     /// Restricted right-hand side (unused at level 0).
     pub(crate) rhs: Vec<f32>,
+    /// Prolongation weights along x, y and z from the next coarser level.
+    weights_x: Vec<(usize, usize, f32)>,
+    weights_y: Vec<(usize, usize, f32)>,
+    weights_z: Vec<(usize, usize, f32)>,
 }
 
 impl PressureLevel {
@@ -42,6 +43,9 @@ impl PressureLevel {
                 pressure: vec![0.0; cells],
                 next: vec![0.0; cells],
                 rhs: vec![0.0; cells],
+                weights_x: Vec::new(),
+                weights_y: Vec::new(),
+                weights_z: Vec::new(),
             });
             if current.nx <= COARSEST as usize
                 && current.ny <= COARSEST as usize
@@ -51,8 +55,64 @@ impl PressureLevel {
             }
             current = current.coarse();
         }
+        // The interpolation weights depend only on the two level sizes, so
+        // build them once here instead of on every prolongation.
+        for index in 0..levels.len().saturating_sub(1) {
+            let fine = levels[index].dims;
+            let coarse = levels[index + 1].dims;
+            levels[index].weights_x = prolong_weights(coarse.nx, fine.nx);
+            levels[index].weights_y = prolong_weights(coarse.ny, fine.ny);
+            levels[index].weights_z = prolong_weights(coarse.nz, fine.nz);
+        }
         levels
     }
+}
+
+/// Weights of one prolongation axis: low index, high index and blend.
+fn prolong_weights(count: usize, target: usize) -> Vec<(usize, usize, f32)> {
+    (0..target)
+        .map(|position| {
+            let g = position as f32 * 0.5 - 0.25;
+            let low = g.floor();
+            let high = low + 1.0;
+            let t = (g - low).clamp(0.0, 1.0);
+            let low = (low.max(0.0) as usize).min(count - 1);
+            let high = (high.max(0.0) as usize).min(count - 1);
+            (low, high, t)
+        })
+        .collect()
+}
+
+/// Options for the CPU pressure projection.
+///
+/// The default (`warm_start` off, `tolerance` zero, one cycle) is the exact
+/// fixed-sweep solve every release before 0.39.0 ran. Turning warm start on
+/// keeps the previous pressure as the starting guess; a positive tolerance
+/// runs further V-cycles up to `max_cycles` until the largest pressure
+/// residual is at or below the tolerance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PressureOptions {
+    pub warm_start: bool,
+    pub tolerance: f32,
+    pub max_cycles: u32,
+}
+
+impl Default for PressureOptions {
+    fn default() -> Self {
+        Self {
+            warm_start: false,
+            tolerance: 0.0,
+            max_cycles: 1,
+        }
+    }
+}
+
+/// What one projection did: V-cycles run and the final residual when the
+/// convergence control measured it (zero otherwise).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct PressureOutcome {
+    pub cycles: u32,
+    pub residual: f32,
 }
 
 /// Makes `velocity` divergence free with a recursive V-cycle.
@@ -61,7 +121,11 @@ impl PressureLevel {
 /// velocity becomes a displacement of cells per substep. Solid walls use a
 /// zero normal velocity and a zero normal pressure gradient. The top uses a
 /// zero pressure and an open outflow.
+///
 /// Makes `velocity` divergence free, with a relaxation per Jacobi sweep.
+/// With [`PressureOptions::default`] this is the fixed-sweep path and gives
+/// the same numbers as before; the options add an opt-in warm start and a
+/// residual-driven cycle limit.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn project_with_relax(
     velocity: &mut [[f32; 3]],
@@ -72,14 +136,118 @@ pub(crate) fn project_with_relax(
     iterations: u32,
     relax: f32,
     k: f32,
-) {
-    let coarse_sweeps = if iterations <= 2 { 1 } else { SWEEPS };
-    compute_divergence(velocity, grid_velocity, divergence, d, k);
-    levels[0].pressure.fill(0.0);
-    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps, relax);
-    subtract_gradient(velocity, grid_velocity, &levels[0].pressure, d, 1.0 / k);
+    pool: &Pool,
+    options: PressureOptions,
+) -> PressureOutcome {
+    let sweeps = crate::level_sweeps(iterations, relax).clamp(1, 8);
+    // One or two iterations keep the pre-0.45 one coarse sweep, so the
+    // low-iteration path used by the physics tests stays bit-identical.
+    let coarse_sweeps = if iterations <= 2 { 1 } else { sweeps };
+    compute_divergence(velocity, grid_velocity, divergence, d, k, pool);
+    let max_cycles = options.max_cycles.max(1);
+    let measure = options.tolerance > 0.0;
+    if !options.warm_start {
+        levels[0].pressure.fill(0.0);
+        for level in levels.iter_mut().skip(1) {
+            level.pressure.fill(0.0);
+        }
+    }
+    let mut cycles = 0u32;
+    let mut residual = 0.0f32;
+    // Warm start keeps the fine-grid pressure from the previous frame, but
+    // each V-cycle still starts its coarse correction from zero. Measured
+    // convergence always clears the coarse levels so the residual falls.
+    let clear_levels = !options.warm_start || measure;
+    if !options.warm_start && !measure && max_cycles == 1 {
+        vcycle(
+            levels,
+            0,
+            divergence,
+            sweeps,
+            coarse_sweeps,
+            relax,
+            pool,
+            clear_levels,
+            measure,
+        );
+        cycles = 1;
+    } else {
+        loop {
+            vcycle(
+                levels,
+                0,
+                divergence,
+                sweeps,
+                coarse_sweeps,
+                relax,
+                pool,
+                clear_levels,
+                measure,
+            );
+            cycles += 1;
+            if !measure {
+                if cycles >= max_cycles {
+                    break;
+                }
+                continue;
+            }
+            residual = residual_max(&levels[0].pressure, divergence, d);
+            if residual <= options.tolerance || cycles >= max_cycles {
+                break;
+            }
+        }
+    }
+    subtract_gradient(
+        velocity,
+        grid_velocity,
+        &levels[0].pressure,
+        d,
+        1.0 / k,
+        pool,
+    );
+    PressureOutcome {
+        cycles,
+        residual: if measure { residual } else { 0.0 },
+    }
 }
 
+/// Largest absolute pressure residual `rhs - A p` over the grid.
+///
+/// The stencil matches the Jacobi smoother: clamped x and z neighbours, a
+/// zero pressure above the open top, and `rhs` at level 0 is the divergence.
+fn residual_max(pressure: &[f32], rhs: &[f32], d: &Dims) -> f32 {
+    let mut max = 0.0f32;
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            for x in 0..d.nx {
+                let i = d.index(x, y, z);
+                let xm = if x > 0 { i - 1 } else { i };
+                let xp = if x + 1 < d.nx { i + 1 } else { i };
+                let ym = if y > 0 { i - d.sy } else { i };
+                let yp = if y + 1 < d.ny {
+                    pressure[i + d.sy]
+                } else {
+                    0.0
+                };
+                let zm = if z > 0 { i - d.sz } else { i };
+                let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                let sum =
+                    pressure[xm] + pressure[xp] + pressure[ym] + yp + pressure[zm] + pressure[zp];
+                // The smoother's fixed point is A p = -rhs with A p = 6p - sum, so the
+                // residual of that equation is -rhs - (6p - sum).
+                let residual = -(rhs[i] + (6.0 * pressure[i] - sum));
+                if residual.is_finite() {
+                    max = max.max(residual.abs());
+                } else {
+                    return f32::INFINITY;
+                }
+            }
+        }
+    }
+    max
+}
+
+#[allow(clippy::too_many_arguments)]
 fn vcycle(
     levels: &mut [PressureLevel],
     level: usize,
@@ -87,6 +255,9 @@ fn vcycle(
     root_sweeps: u32,
     coarse_sweeps: u32,
     relax: f32,
+    pool: &Pool,
+    clear_coarse: bool,
+    corrected: bool,
 ) {
     let last = levels.len() - 1;
     let sweeps = if level == 0 {
@@ -101,15 +272,16 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, sweeps, relax, pool);
     } else {
         let PressureLevel {
             dims,
             pressure,
             next,
             rhs,
+            ..
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
 
     if level < last {
@@ -123,9 +295,13 @@ fn vcycle(
                 &mut rest[0].rhs,
                 &fine.dims,
                 &rest[0].dims,
+                pool,
+                corrected,
             );
         }
-        levels[level + 1].pressure.fill(0.0);
+        if clear_coarse {
+            levels[level + 1].pressure.fill(0.0);
+        }
         vcycle(
             levels,
             level + 1,
@@ -133,16 +309,30 @@ fn vcycle(
             root_sweeps,
             coarse_sweeps,
             relax,
+            pool,
+            clear_coarse,
+            corrected,
         );
         {
             let (current, rest) = levels.split_at_mut(level + 1);
-            let fine = &mut current[level];
+            let PressureLevel {
+                dims: fine_dims,
+                pressure: fine_pressure,
+                weights_x,
+                weights_y,
+                weights_z,
+                ..
+            } = &mut current[level];
             let coarse = &rest[0];
             prolong_add(
-                &mut fine.pressure,
+                fine_pressure,
                 &coarse.pressure,
-                &fine.dims,
+                fine_dims,
                 &coarse.dims,
+                weights_x,
+                weights_y,
+                weights_z,
+                pool,
             );
         }
     }
@@ -154,25 +344,34 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, sweeps, relax, pool);
     } else {
         let PressureLevel {
             dims,
             pressure,
             next,
             rhs,
+            ..
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn smooth(pressure: &mut [f32], next: &mut [f32], rhs: &[f32], d: Dims, sweeps: u32, relax: f32) {
+fn smooth(
+    pressure: &mut [f32],
+    next: &mut [f32],
+    rhs: &[f32],
+    d: Dims,
+    sweeps: u32,
+    relax: f32,
+    pool: &Pool,
+) {
     for sweep in 0..sweeps {
         if sweep.is_multiple_of(2) {
-            jacobi(pressure, next, rhs, &d, relax);
+            jacobi(pressure, next, rhs, &d, relax, pool);
         } else {
-            jacobi(next, pressure, rhs, &d, relax);
+            jacobi(next, pressure, rhs, &d, relax, pool);
         }
     }
 }
@@ -183,8 +382,9 @@ fn compute_divergence(
     divergence: &mut [f32],
     d: &Dims,
     k: f32,
+    pool: &Pool,
 ) {
-    parallel_rows2(d, w, divergence, |z_start, w, divergence| {
+    parallel_rows2(d, w, divergence, pool, |z_start, w, divergence| {
         let rows = w.len() / d.sz;
         for local in 0..rows {
             let z = z_start + local;
@@ -228,41 +428,64 @@ fn compute_divergence(
 
 /// Red-black Jacobi: each colour writes only its own cells and reads the old
 /// pressure, so two colours fill the next buffer without a race.
-fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32) {
-    for color in 0..2u32 {
-        parallel_rows(d, next, |z_start, out| {
-            let rows = out.len() / d.sz;
-            for local in 0..rows {
-                let z = z_start + local;
-                for y in 0..d.ny {
-                    let start = ((color as usize) ^ ((y + z) & 1)) & 1;
-                    for x in (start..d.nx).step_by(2) {
-                        let i = d.index(x, y, z);
+fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32, pool: &Pool) {
+    // A relaxation below one keeps the sweep from overshooting; one is the
+    // plain sweep. Pick the inner loop once per call instead of per cell; the
+    // arithmetic is the same either way.
+    if relax < 1.0 {
+        jacobi_impl::<true>(pressure, next, rhs, d, relax, pool);
+    } else {
+        jacobi_impl::<false>(pressure, next, rhs, d, relax, pool);
+    }
+}
+
+#[inline(always)]
+fn jacobi_impl<const RELAXED: bool>(
+    pressure: &[f32],
+    next: &mut [f32],
+    rhs: &[f32],
+    d: &Dims,
+    relax: f32,
+    pool: &Pool,
+) {
+    let (nx, ny, nz) = (d.nx, d.ny, d.nz);
+    let (sy, sz) = (d.sy, d.sz);
+    // Both colours read the old pressure and write disjoint cells of `next`,
+    // so one slab loop fills both and pays one dispatch per sweep.
+    parallel_rows(d, next, pool, |z_start, out| {
+        let rows = out.len() / sz;
+        for local in 0..rows {
+            let z = z_start + local;
+            let row = local * sz;
+            for y in 0..ny {
+                let base = row + y * sy;
+                // Neighbours are read from the whole-grid pressure and
+                // right-hand side, so index those with the global z.
+                let global = z * sz + y * sy;
+                let has_y_plus = y + 1 < ny;
+                let start_red = ((y + z) & 1) & 1;
+                for color in 0..2usize {
+                    let start = start_red ^ color;
+                    for x in (start..nx).step_by(2) {
+                        let i = global + x;
                         let xm = if x > 0 { i - 1 } else { i };
-                        let xp = if x + 1 < d.nx { i + 1 } else { i };
-                        let ym = if y > 0 { i - d.sy } else { i };
-                        let yp = if y + 1 < d.ny {
-                            pressure[i + d.sy]
-                        } else {
-                            0.0
-                        };
-                        let zm = if z > 0 { i - d.sz } else { i };
-                        let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                        let xp = if x + 1 < nx { i + 1 } else { i };
+                        let ym = if y > 0 { i - sy } else { i };
+                        let yp = if has_y_plus { pressure[i + sy] } else { 0.0 };
+                        let zm = if z > 0 { i - sz } else { i };
+                        let zp = if z + 1 < nz { i + sz } else { i };
                         let sum = pressure[xm]
                             + pressure[xp]
                             + pressure[ym]
                             + yp
                             + pressure[zm]
                             + pressure[zp];
-                        // A relaxation below one keeps the sweep from
-                        // overshooting; one is the plain sweep, and the
-                        // expression is unchanged then.
                         let mut value = (sum - rhs[i]) / 6.0;
-                        if relax < 1.0 {
+                        if RELAXED {
                             let old = pressure[i];
                             value = old + relax * (value - old);
                         }
-                        out[(z - z_start) * d.sz + y * d.sy + x] = if value.is_finite() {
+                        out[base + x] = if value.is_finite() {
                             value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
                         } else {
                             0.0
@@ -270,12 +493,20 @@ fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32)
                     }
                 }
             }
-        });
-    }
+        }
+    });
 }
 
-fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims, c: &Dims) {
-    parallel_rows(c, coarse, |z_start, out| {
+fn restrict_residual(
+    pressure: &[f32],
+    rhs: &[f32],
+    coarse: &mut [f32],
+    d: &Dims,
+    c: &Dims,
+    pool: &Pool,
+    corrected: bool,
+) {
+    parallel_rows(c, coarse, pool, |z_start, out| {
         let rows = out.len() / c.sz;
         for local in 0..rows {
             let cz = z_start + local;
@@ -316,7 +547,11 @@ fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims
                                         + yp
                                         + pressure[zm]
                                         + pressure[zp]);
-                                sum += rhs[i] - applied;
+                                sum += if corrected {
+                                    applied + rhs[i]
+                                } else {
+                                    rhs[i] - applied
+                                };
                                 count += 1.0;
                             }
                         }
@@ -328,35 +563,45 @@ fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims
     });
 }
 
-fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims) {
-    parallel_rows(d, pressure, |z_start, out| {
+#[allow(clippy::too_many_arguments)]
+fn prolong_add(
+    pressure: &mut [f32],
+    coarse: &[f32],
+    d: &Dims,
+    c: &Dims,
+    wx: &[(usize, usize, f32)],
+    wy: &[(usize, usize, f32)],
+    wz: &[(usize, usize, f32)],
+    pool: &Pool,
+) {
+    parallel_rows(d, pressure, pool, |z_start, out| {
         let rows = out.len() / d.sz;
-        let weights = |position: usize, count: usize| {
-            let g = position as f32 * 0.5 - 0.25;
-            let low = g.floor();
-            let high = low + 1.0;
-            let t = (g - low).clamp(0.0, 1.0);
-            let low = (low.max(0.0) as usize).min(count - 1);
-            let high = (high.max(0.0) as usize).min(count - 1);
-            (low, high, t)
-        };
+        let (sy, sz) = (d.sy, d.sz);
         for local in 0..rows {
             let z = z_start + local;
-            for y in 0..d.ny {
-                for x in 0..d.nx {
-                    let sample = |x: usize, y: usize, z: usize| {
-                        coarse[c.index(x.min(c.nx - 1), y.min(c.ny - 1), z.min(c.nz - 1))]
-                    };
-                    let (x0, x1, tx) = weights(x, c.nx);
-                    let (y0, y1, ty) = weights(y, c.ny);
-                    let (z0, z1, tz) = weights(z, c.nz);
-                    let c00 = sample(x0, y0, z0) * (1.0 - tx) + sample(x1, y0, z0) * tx;
-                    let c10 = sample(x0, y1, z0) * (1.0 - tx) + sample(x1, y1, z0) * tx;
-                    let c01 = sample(x0, y0, z1) * (1.0 - tx) + sample(x1, y0, z1) * tx;
-                    let c11 = sample(x0, y1, z1) * (1.0 - tx) + sample(x1, y1, z1) * tx;
+            let (z0, z1, tz) = wz[z];
+            let z0 = z0 * c.sz;
+            let z1 = z1 * c.sz;
+            for (y, &(y0, y1, ty)) in wy.iter().enumerate() {
+                let y0 = y0 * c.sy;
+                let y1 = y1 * c.sy;
+                let row = (z - z_start) * sz + y * sy;
+                for (x, &(x0, x1, tx)) in wx.iter().enumerate() {
+                    let s0 = coarse[z0 + y0 + x0];
+                    let s1 = coarse[z0 + y0 + x1];
+                    let c00 = s0 * (1.0 - tx) + s1 * tx;
+                    let s2 = coarse[z0 + y1 + x0];
+                    let s3 = coarse[z0 + y1 + x1];
+                    let c10 = s2 * (1.0 - tx) + s3 * tx;
+                    let s4 = coarse[z1 + y0 + x0];
+                    let s5 = coarse[z1 + y0 + x1];
+                    let c01 = s4 * (1.0 - tx) + s5 * tx;
+                    let s6 = coarse[z1 + y1 + x0];
+                    let s7 = coarse[z1 + y1 + x1];
+                    let c11 = s6 * (1.0 - tx) + s7 * tx;
                     let c0 = c00 * (1.0 - ty) + c10 * ty;
                     let c1 = c01 * (1.0 - ty) + c11 * ty;
-                    out[(z - z_start) * d.sz + y * d.sy + x] += c0 * (1.0 - tz) + c1 * tz;
+                    out[row + x] += c0 * (1.0 - tz) + c1 * tz;
                 }
             }
         }
@@ -369,8 +614,9 @@ fn subtract_gradient(
     pressure: &[f32],
     d: &Dims,
     inverse: f32,
+    pool: &Pool,
 ) {
-    parallel_rows(d, velocity, |z_start, out| {
+    parallel_rows(d, velocity, pool, |z_start, out| {
         let rows = out.len() / d.sz;
         for local in 0..rows {
             let z = z_start + local;
@@ -413,33 +659,22 @@ fn subtract_gradient(
     });
 }
 
-fn thread_count() -> usize {
-    static COUNT: OnceLock<usize> = OnceLock::new();
-    *COUNT.get_or_init(|| {
-        std::thread::available_parallelism()
-            .map_or(1, |value| value.get())
-            .min(4)
-    })
-}
-
 /// Runs `body` over contiguous z slabs. Every slab writes a disjoint range of
 /// `out`, so the result does not depend on the thread count.
 fn parallel_rows<T: Copy + Default + Send>(
     d: &Dims,
     out: &mut [T],
+    pool: &Pool,
     body: impl Fn(usize, &mut [T]) + Sync,
 ) {
-    let threads = thread_count();
-    if threads == 1 || d.cells() < 64 * 64 * 64 {
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
         body(0, out);
         return;
     }
-    let rows = d.nz.div_ceil(threads);
-    std::thread::scope(|scope| {
-        for (index, slab) in out.chunks_mut(rows * d.sz).enumerate() {
-            let body = &body;
-            scope.spawn(move || body(index * rows, slab));
-        }
+    let rows = d.nz.div_ceil(threads * 4).max(1);
+    pool.for_each_chunk(out, rows * d.sz, |index, slab| {
+        body(index * rows, slab);
     });
 }
 
@@ -448,22 +683,16 @@ fn parallel_rows2<A: Copy + Default + Send, B: Copy + Default + Send>(
     d: &Dims,
     first: &mut [A],
     second: &mut [B],
+    pool: &Pool,
     body: impl Fn(usize, &mut [A], &mut [B]) + Sync,
 ) {
-    let threads = thread_count();
-    if threads == 1 || d.cells() < 64 * 64 * 64 {
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
         body(0, first, second);
         return;
     }
-    let rows = d.nz.div_ceil(threads);
-    std::thread::scope(|scope| {
-        let mut first = first.chunks_mut(rows * d.sz);
-        let mut second = second.chunks_mut(rows * d.sz);
-        let mut index = 0;
-        while let (Some(a), Some(b)) = (first.next(), second.next()) {
-            let body = &body;
-            scope.spawn(move || body(index * rows, a, b));
-            index += 1;
-        }
+    let rows = d.nz.div_ceil(threads * 4).max(1);
+    pool.for_each_chunk2(first, second, rows * d.sz, |index, a, b| {
+        body(index * rows, a, b);
     });
 }

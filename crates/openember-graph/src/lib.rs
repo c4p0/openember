@@ -15,6 +15,7 @@
 //! ```
 
 pub mod camera;
+pub mod camera_keys;
 pub mod colliders;
 mod compile;
 mod graph;
@@ -43,7 +44,7 @@ pub use compile::{
     CompiledForce, CompiledGraph, CompiledSim, EmitterSource, compile, compile_for,
     compile_with_root, emitters_for,
 };
-pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document};
+pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document, OverrideState};
 pub use graph::{Graph, Link};
 pub use mask_keys::MASK as MASK_KEYS;
 pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, mask_fields};
@@ -51,12 +52,14 @@ pub use node::{Node, NodeId, NodeKind};
 pub use params::MeshMode;
 pub use params::curve_value;
 pub use params::modulator::{
-    Write as ModulatorWrite, WritePath, WriteTarget, curve as modulator_curve,
-    value as modulator_value, wave, writes as modulator_writes,
+    GenericWrite as ModulatorGenericWrite, Write as ModulatorWrite, WritePath, WriteTarget,
+    apply_generic as apply_modulation, curve as modulator_curve, generic_writes,
+    has_generic_modulation, remap as modulator_remap, value as modulator_value, wave,
+    writes as modulator_writes,
 };
 pub use params::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
-    SpotLightParams, ToneCurveParams, TonePreset,
+    SpotLightParams, ToneCurveParams, TonePreset, VolumeLightParams,
 };
 pub use params::{
     BlendParams, BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,
@@ -78,9 +81,15 @@ pub use params::{
     ShapeParams, SimulationParams, VolumeMaskParams, role_index,
 };
 pub use params::{
+    ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,
+    VolumeBlendParams, VolumeBlurParams, VolumeRemapParams, VolumeTransformParams, curve_sample,
+};
+pub use params::{DomainAdvection, DomainBlend, DomainProjection, SimDomain};
+pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,
 };
 pub use params::{OscillatorParams, ParticleRender, particle_step};
+pub use params::{ParamTarget, numeric_paths, read_param, read_target, write_param, write_target};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use project::{
     HISTORY_LIMIT, InteractiveScale, PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION,
@@ -92,7 +101,10 @@ pub use shape_keys::SHAPE as SHAPE_KEYS;
 pub mod shape_keys;
 pub use timeline::{Interpolation, Key, Timeline};
 pub use turbulence::{TURBULENCE_PRESETS, TurbulencePreset};
-pub use variations::Variation;
+pub use variations::{
+    VARIATION_PARAMS, Variation, VariationAxis, VariationMode, VariationParam, VariationPlan,
+    VariationRow, variation_param,
+};
 
 /// A graph rule that a link or a document breaks.
 #[derive(Debug, Error)]

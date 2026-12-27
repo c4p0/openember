@@ -13,10 +13,11 @@ members = [
     "crates/openember-app",
     "crates/openember-library",
     "crates/openember-mesh",
+    "crates/openember-web",
 ]
 
 [workspace.package]
-version = "0.28.0"
+version = "0.46.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"

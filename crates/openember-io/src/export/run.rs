@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::flipbook;
 use super::frames::{ExportFailure, FrameSource, Outcome, Progress};
-use super::manifest::{self, Manifest, ManifestFile};
+use super::manifest::{self, Manifest, ManifestAov, ManifestFile};
 use super::naming;
 use super::settings::{ExportSettings, Format};
 use super::writer;
@@ -30,8 +30,15 @@ pub fn export(
     let extension = writer::extension(settings.format);
     let mut files: Vec<PathBuf> = Vec::new();
     let mut tiles: Vec<Vec<u8>> = Vec::new();
+    let mut aov_paths: Vec<(String, Vec<String>)> = settings
+        .resolved_aovs()
+        .into_iter()
+        .map(|aov| (aov.name().to_string(), Vec::new()))
+        .collect();
     let mut cancelled = false;
+    let mut mp4_skipped = false;
     let started = Instant::now();
+    let animation = settings.format == Format::Animation;
 
     for (done, frame_number) in numbers.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -39,13 +46,30 @@ pub fn export(
             break;
         }
         let frame = source.frame(*frame_number)?;
-        if settings.format.joins_frames() {
-            tiles.push(frame.rgba8);
-        } else {
+        if settings.format.joins_frames() || animation {
+            tiles.push(frame.rgba8.clone());
+        }
+        if !settings.format.joins_frames() {
             let name =
                 naming::file_name(&settings.pattern, &settings.name, *frame_number, extension);
             let path = folder.join(name);
             files.extend(writer::write_frame(settings, &frame, &path)?);
+        }
+        // AOVs are their own PNG sequences beside the beauty pass, for every
+        // format so a joined run still gets per-frame AOV images.
+        if !aov_paths.is_empty() {
+            for (aov, path) in writer::write_aovs(settings, &frame, &folder, *frame_number)? {
+                let relative = path
+                    .strip_prefix(&folder)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .into_owned();
+                if let Some((_, paths)) = aov_paths.iter_mut().find(|(name, _)| name == aov.name())
+                {
+                    paths.push(relative);
+                }
+                files.push(path);
+            }
         }
         let done = done as u32 + 1;
         let elapsed = started.elapsed();
@@ -77,13 +101,31 @@ pub fn export(
             _ => {}
         }
     }
+    if animation && !cancelled && mp4::available() {
+        let mut movie = settings.clone();
+        movie.format = Format::Mp4;
+        movie.pattern = "{name}.{ext}".to_string();
+        let path = mp4::write(&movie, &tiles, &folder)?;
+        files.push(path);
+    }
+    if animation && !mp4::available() {
+        mp4_skipped = true;
+    }
 
     let mut written: Vec<ManifestFile> = Vec::new();
     for path in &files {
         written.push(manifest::describe(path, &numbers, settings)?);
     }
     let manifest_path = folder.join("manifest.json");
-    let manifest = Manifest::new(settings, &written, cancelled);
+    let mut manifest = Manifest::new(settings, &written, cancelled, mp4_skipped);
+    manifest.aovs = aov_paths
+        .into_iter()
+        .map(|(name, paths)| ManifestAov {
+            name,
+            frames: paths.len() as u32,
+            paths,
+        })
+        .collect();
     manifest::write(&manifest_path, &manifest)?;
 
     let elapsed = started.elapsed();
@@ -100,6 +142,7 @@ pub fn export(
         cancelled,
         elapsed,
         bytes,
+        mp4_skipped,
     })
 }
 

@@ -72,6 +72,15 @@ impl Request {
                 settings.pattern = "{name}.{ext}".to_string();
                 Format::Mp4
             }
+            "animation" => {
+                settings.name = "plume_animation".to_string();
+                settings.start = 0;
+                settings.end = 23;
+                settings.width = 320;
+                settings.height = 180;
+                settings.fps = 30;
+                Format::Animation
+            }
             "flipbook" => {
                 settings.name = "plume_4x4".to_string();
                 settings.end = 15;
@@ -82,7 +91,7 @@ impl Request {
             }
             other => {
                 return Err(format!(
-                    "unknown export kind {other}, use sequence, gif, mp4, exr, exr-layers, vdb or flipbook"
+                    "unknown export kind {other}, use sequence, gif, mp4, animation, exr, exr-layers, vdb or flipbook"
                 ));
             }
         };
@@ -148,6 +157,17 @@ impl Request {
         }
         if let Some(resolution) = number("OPENEMBER_EXPORT_RESOLUTION") {
             request.resolution = Some(resolution.max(2));
+        }
+        if let Ok(aovs) = std::env::var("OPENEMBER_EXPORT_AOVS")
+            && !aovs.trim().is_empty()
+        {
+            let parts: Vec<String> = aovs
+                .split([',', ' ', ';'])
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect();
+            settings.aovs = openember_io::export::expand_aovs(&parts)?;
         }
         if let Ok(path) = std::env::var("OPENEMBER_EXPORT_PROJECT")
             && !path.is_empty()

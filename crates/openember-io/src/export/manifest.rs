@@ -25,6 +25,17 @@ pub struct ManifestFile {
     pub checksum: String,
 }
 
+/// One AOV sequence written beside the beauty pass.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ManifestAov {
+    /// Stable AOV name, for example `density`.
+    pub name: String,
+    /// Number of frames written for this AOV.
+    pub frames: u32,
+    /// Paths relative to the run folder, in frame order.
+    pub paths: Vec<String>,
+}
+
 /// The manifest written at the end of a run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -63,13 +74,24 @@ pub struct Manifest {
     pub file_count: usize,
     /// True when the run was stopped early.
     pub cancelled: bool,
+    /// True when an animation run skipped its MP4 because ffmpeg is missing.
+    #[serde(default)]
+    pub mp4_skipped: bool,
     /// Every file, in write order.
     pub files: Vec<ManifestFile>,
+    /// AOV sequences written beside the beauty pass. Empty when none were asked.
+    #[serde(default)]
+    pub aovs: Vec<ManifestAov>,
 }
 
 impl Manifest {
     /// A manifest from the settings and the files that were written.
-    pub fn new(settings: &ExportSettings, files: &[ManifestFile], cancelled: bool) -> Self {
+    pub fn new(
+        settings: &ExportSettings,
+        files: &[ManifestFile],
+        cancelled: bool,
+        mp4_skipped: bool,
+    ) -> Self {
         Self {
             name: settings.name.clone(),
             start: settings.start,
@@ -88,7 +110,9 @@ impl Manifest {
             frames: settings.frames(),
             file_count: files.len(),
             cancelled,
+            mp4_skipped,
             files: files.to_vec(),
+            aovs: Vec::new(),
         }
     }
 }
@@ -132,6 +156,10 @@ pub fn describe(
         .unwrap_or_default();
     let frame = numbers.iter().copied().find(|frame| {
         naming::file_name(&settings.pattern, &settings.name, *frame, &extension) == file_name
+            || settings.resolved_aovs().into_iter().any(|aov| {
+                naming::aov_file_name(&settings.pattern, &settings.name, aov.name(), *frame)
+                    == file_name
+            })
     });
     Ok(ManifestFile {
         path: relative(path, &settings.run_folder()),
@@ -162,7 +190,7 @@ fn relative(path: &Path, folder: &Path) -> String {
 /// The extension one format writes.
 pub fn extension_of(format: Format) -> &'static str {
     match format {
-        Format::Png | Format::Flipbook => "png",
+        Format::Png | Format::Flipbook | Format::Animation => "png",
         Format::Exr | Format::ExrLayers => "exr",
         Format::Vdb => "vdb",
         Format::Gif => "gif",
