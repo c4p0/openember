@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -17,7 +18,8 @@ use crate::export::{ExportSettings, Format};
 /// Version written into the queue file.
 pub const QUEUE_VERSION: u32 = 1;
 
-/// Most frames one job writes, the longest range the CLI takes elsewhere.
+/// Longest frame range of one job, as the CLI takes elsewhere. Each variation of
+/// a batch may write this many.
 pub const MAX_FRAMES: u32 = 100_001;
 
 /// Frames one variation writes: its `frames` value when present, else the
@@ -286,7 +288,7 @@ impl QueueJob {
                 .variations
                 .iter()
                 .map(|row| variation_frames(row, fallback))
-                .sum();
+                .fold(0, u32::saturating_add);
         }
         if self.end < self.start {
             0
@@ -591,21 +593,29 @@ pub fn save_queue(path: &Path, queue: &QueueFile) -> std::io::Result<()> {
     // The app and the CLI may save at the same time, so each has its own file.
     let temporary = sibling(path, &format!("{}.tmp", std::process::id()));
     let result =
-        fs::write(&temporary, format!("{text}\n")).and_then(|()| fs::rename(&temporary, path));
+        write_new(&temporary, &format!("{text}\n")).and_then(|()| fs::rename(&temporary, path));
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
     result
 }
 
+/// Writes a new file in place of what has this name. A link with this name is
+/// replaced, so nothing is written to where it leads.
+fn write_new(path: &Path, text: &str) -> std::io::Result<()> {
+    let _ = fs::remove_file(path);
+    fs::File::create_new(path)?.write_all(text.as_bytes())
+}
+
 /// The first file beside the queue file, `queue.json.<suffix>`, that is a link.
 /// This module makes none, and would write through it to another place.
 pub fn linked_sibling(queue_path: &Path) -> std::io::Result<Option<PathBuf>> {
-    let folder = match queue_path.parent() {
+    let start = sibling(queue_path, "");
+    // The folder the siblings go to, which for `folder/..` is not `folder`.
+    let folder = match start.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
-    let start = sibling(queue_path, "");
     let start = start.file_name().unwrap_or_default().as_encoded_bytes();
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -714,13 +724,22 @@ fn gate(queue_path: &Path) -> Option<fs::File> {
 /// True while a process holds the [`RunLock`] of this job.
 pub fn is_running(queue_path: &Path, id: u64) -> bool {
     let _gate = gate(queue_path);
-    probe(queue_path, id)
+    probe(queue_path, id).unwrap_or(false)
 }
 
-/// [`is_running`] for a caller that has the gate.
-fn probe(queue_path: &Path, id: u64) -> bool {
-    fs::File::open(run_file(queue_path, id))
-        .is_ok_and(|file| matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock)))
+/// [`is_running`] for a caller that has the gate. An error means that the lock
+/// cannot tell, as on a disk without locks.
+fn probe(queue_path: &Path, id: u64) -> std::io::Result<bool> {
+    let file = match fs::File::open(run_file(queue_path, id)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(fs::TryLockError::Error(error)) => Err(error),
+    }
 }
 
 /// The marker a running job polls for a cancel request from another process.
@@ -730,13 +749,17 @@ pub fn cancel_marker(queue_path: &Path, id: u64) -> PathBuf {
 
 /// Asks the worker of a job to stop at the next frame boundary. False when the
 /// job has no worker, and then nothing is left behind.
+///
+/// Also false when the locks cannot tell. The request is then written all the
+/// same: a worker that is there stops, and else the next run removes it.
 pub fn request_cancel(queue_path: &Path, id: u64) -> std::io::Result<bool> {
     let _gate = gate(queue_path);
-    if !probe(queue_path, id) {
+    let running = probe(queue_path, id);
+    if matches!(running, Ok(false)) {
         return Ok(false);
     }
-    fs::write(cancel_marker(queue_path, id), b"cancel\n")?;
-    Ok(true)
+    write_new(&cancel_marker(queue_path, id), "cancel\n")?;
+    Ok(running.is_ok())
 }
 
 /// True when another process asked this job to stop.
@@ -933,6 +956,61 @@ mod tests {
             assert_eq!(fs::read_to_string(&other).expect("read"), "keep");
         }
         assert!(linked_sibling(&path).expect("read").is_some());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_written_through_a_link() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-through-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let path = root.join("queue.json");
+        let other = root.join("other");
+        fs::write(&other, "keep").expect("write");
+        let _lock = RunLock::take(&path, 1).expect("lock").expect("free");
+        let temporary = sibling(&path, &format!("{}.tmp", std::process::id()));
+        for name in [cancel_marker(&path, 1), temporary] {
+            std::os::unix::fs::symlink(&other, name).expect("link");
+        }
+        assert!(request_cancel(&path, 1).expect("marker"));
+        assert!(cancel_requested(&path, 1));
+        save_queue(&path, &QueueFile::default()).expect("save");
+        assert!(load_queue(&path).expect("load").jobs.is_empty());
+        assert_eq!(fs::read_to_string(&other).expect("read"), "keep");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_found_where_the_queue_writes() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-parent-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).expect("root");
+        std::os::unix::fs::symlink(root.join("gone"), root.join("queue.json.lock")).expect("link");
+        assert!(
+            linked_sibling(&root.join("sub/.."))
+                .expect("read")
+                .is_some()
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cancel_reaches_a_worker_that_the_lock_cannot_show() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-blind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let path = root.join("queue.json");
+        // A link to itself cannot be opened, so the probe fails.
+        let run = run_file(&path, 1);
+        std::os::unix::fs::symlink(&run, &run).expect("link");
+        assert!(!request_cancel(&path, 1).expect("marker"));
+        assert!(cancel_requested(&path, 1));
         let _ = fs::remove_dir_all(&root);
     }
 }

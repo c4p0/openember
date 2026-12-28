@@ -19,7 +19,12 @@ Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/g
 - Render queue window: a change that cannot be saved is undone and reported, the
   result of a job is saved as soon as the file can be written again, and Start
   queue goes past a job that another process took.
-- MCP: a queue file with a link beside it is refused.
+- Render queue window: Remove and Retry leave a job alone that another process
+  has started again.
+- `variations run --queue` reports an error when it cannot write the result to
+  the queue file.
+- MCP: a queue file with a link beside it is refused, and a cancel request is
+  never written through a link.
 
 ## [0.55.3] - 2026-12-28
 

@@ -823,6 +823,13 @@ impl QueueUi {
                     Err(error) => self.message = format!("Cannot cancel job #{id}: {error}"),
                 }
             }
+            // The card may be older than a run that another process started.
+            Action::Retry(id) | Action::Remove(id)
+                if self.active.as_ref().is_none_or(|active| active.id != id)
+                    && is_running(&self.path, id) =>
+            {
+                self.message = format!("Job #{id} runs in another process");
+            }
             Action::Retry(id) => {
                 if let Some(job) = self.queue.find_mut(id) {
                     job.reset_for_run();
@@ -1744,6 +1751,32 @@ mod tests {
         drop(other);
         ui.apply(Action::Cancel(1));
         assert_eq!(status(), JobStatus::Cancelled);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_job_that_another_process_started_again_is_not_removed_or_retried() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut ui = QueueUi::at_path(path.clone());
+        ui.form.scene = "scene.ember".to_string();
+        ui.add_from_form();
+        ui.queue.find_mut(1).expect("job").status = JobStatus::Running;
+        ui.save();
+        let other = RunLock::take(&path, 1).expect("lock").expect("free");
+        // What the window still shows.
+        ui.queue.find_mut(1).expect("job").status = JobStatus::Failed;
+        for action in [Action::Remove(1), Action::Retry(1)] {
+            ui.apply(action);
+            assert!(ui.message.contains("another process"), "{}", ui.message);
+            let back = load_queue(&path).expect("load");
+            assert_eq!(back.jobs[0].status, JobStatus::Running);
+        }
+        drop(other);
+        ui.apply(Action::Remove(1));
+        assert!(load_queue(&path).expect("load").jobs.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 

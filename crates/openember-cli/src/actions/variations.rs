@@ -289,28 +289,38 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     let mut running = queue.find(id).cloned().unwrap_or(job);
     let result = super::queue::run_job(&queue_path, &mut running);
     let edit = EditLock::wait(&queue_path);
-    if let Ok(mut latest) = load_queue(&queue_path)
-        && let Some(slot) = latest.find_mut(id)
-    {
-        *slot = running.clone();
-        let _ = save_queue(&queue_path, &latest);
-    }
+    let saved = load_queue(&queue_path).and_then(|mut latest| {
+        if let Some(slot) = latest.find_mut(id) {
+            *slot = running.clone();
+            save_queue(&queue_path, &latest)?;
+        }
+        Ok(())
+    });
     drop(edit);
     drop(lock);
     if explicit_queue.is_none() {
         remove_queue(&queue_path, id);
     }
     result?;
+    // Without its result, the file offers the batch to the next `queue start`.
+    let unsaved = saved.err().filter(|_| explicit_queue.is_some());
     let batch_folder = running.run_folder();
     if running.status == JobStatus::Cancelled {
-        return Err(CliError::new(
-            "cancelled",
-            format!(
-                "batch #{id} was cancelled before all {} variation(s) were done; the finished files are in {}",
-                rows.len(),
-                batch_folder.display()
-            ),
-        ));
+        let mut message = format!(
+            "batch #{id} was cancelled before all {} variation(s) were done; the finished files are in {}",
+            rows.len(),
+            batch_folder.display()
+        );
+        if let Some(error) = unsaved {
+            message += &format!(
+                "; {} was not updated ({error}), so `queue start` may run the batch again",
+                queue_path.display()
+            );
+        }
+        return Err(CliError::new("cancelled", message));
+    }
+    if let Some(error) = unsaved {
+        return Err(CliError::io(&queue_path, error));
     }
     let manifest = batch_folder.join("variations.json");
     let manifest_value: Value = std::fs::read_to_string(&manifest)

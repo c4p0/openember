@@ -474,3 +474,40 @@ fn a_cancelled_batch_is_not_a_success() {
     assert_eq!(value["error"]["code"], "cancelled", "{value}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_batch_whose_result_cannot_be_saved_says_so() {
+    let root = temp_root("unsaved");
+    let scene = base_scene(&root).display().to_string();
+    let queue = root.join("queue.json");
+    let child = Command::new(binary())
+        .args(["variations", "run", &scene, "--out", "out", "--name", "b"])
+        .args(["--resolution", "16x16", "--frames", "5000", "--count", "4"])
+        .args(["--params", "subgrid_strength=0:0.2:0.1"])
+        .args(["--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("batch");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let wait = || {
+        assert!(std::time::Instant::now() < deadline, "the batch never ran");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    while !std::fs::read_to_string(&queue).is_ok_and(|text| text.contains("running")) {
+        wait();
+    }
+    // A folder in place of the file; the worker may just be writing it back.
+    while std::fs::create_dir_all(queue.join("full")).is_err() {
+        let _ = std::fs::remove_file(&queue);
+        wait();
+    }
+    std::fs::write(root.join("queue.json.cancel-1"), "cancel").expect("marker");
+    let output = child.wait_with_output().expect("wait");
+    let value = json(&output);
+    assert_eq!(value["error"]["code"], "cancelled", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("was not updated"), "{message}");
+    let _ = std::fs::remove_dir_all(&root);
+}
