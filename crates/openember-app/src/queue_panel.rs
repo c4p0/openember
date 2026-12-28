@@ -106,6 +106,9 @@ pub struct QueueUi {
     /// True while the job file cannot be read. Saving would then replace it
     /// with an old copy.
     unread: bool,
+    /// True while the job file does not have what this window's worker did. The
+    /// worker stays the owner of its job until it does.
+    unsaved: bool,
 }
 
 impl Default for QueueUi {
@@ -135,6 +138,7 @@ impl QueueUi {
             auto_run: false,
             pulled: Instant::now(),
             unread: false,
+            unsaved: false,
         }
     }
 
@@ -238,8 +242,11 @@ impl QueueUi {
         if !self.pull() {
             return Err(self.message.clone());
         }
+        let before = self.queue.clone();
         let id = self.queue.add(job)?;
-        self.save();
+        if !self.save_or_undo(before) {
+            return Err(self.message.clone());
+        }
         self.open = true;
         self.auto_run = true;
         self.message = format!("Batch job #{id} queued: {} variation(s)", rows.len());
@@ -381,14 +388,29 @@ impl QueueUi {
         }
     }
 
-    /// Saves the job file, keeping the window usable if the disk refuses.
-    fn save(&mut self) {
+    /// Saves the job file, keeping the window usable if the disk refuses. False
+    /// when it is not saved; `poll` then tries again for the worker's own job.
+    fn save(&mut self) -> bool {
         if self.unread {
-            return;
+            return false;
         }
-        if let Err(error) = save_queue(&self.path, &self.queue) {
+        let result = save_queue(&self.path, &self.queue);
+        self.unsaved = result.is_err() && self.active.is_some();
+        if let Err(error) = result {
             self.message = format!("Cannot write queue file {}: {error}", self.path.display());
+            return false;
         }
+        true
+    }
+
+    /// Saves a change the user asked for. When the disk refuses, the change is
+    /// undone and the message says why: the next read of the file would drop it.
+    fn save_or_undo(&mut self, before: QueueFile) -> bool {
+        let saved = self.save();
+        if !saved {
+            self.queue = before;
+        }
+        saved
     }
 
     /// Draws the window. `current` is the open project file, offered as the
@@ -712,11 +734,13 @@ impl QueueUi {
         if !self.pull() {
             return;
         }
+        let before = self.queue.clone();
         match self.queue.add(job) {
             Ok(id) => {
-                self.save();
-                self.form.name.clear();
-                self.message = format!("Added job #{id}");
+                if self.save_or_undo(before) {
+                    self.form.name.clear();
+                    self.message = format!("Added job #{id}");
+                }
             }
             Err(error) => self.message = error,
         }
@@ -727,6 +751,7 @@ impl QueueUi {
         if !self.pull() {
             return;
         }
+        let before = self.queue.clone();
         match action {
             Action::Pause(id) => {
                 let Some(active) = self.active.as_ref().filter(|active| active.id == id) else {
@@ -739,8 +764,9 @@ impl QueueUi {
                 {
                     job.status = JobStatus::Paused;
                     job.error = Some("paused by the user".to_string());
-                    self.save();
-                    self.message = format!("Paused job #{id}");
+                    if self.save() {
+                        self.message = format!("Paused job #{id}");
+                    }
                 }
             }
             Action::Resume(id) => {
@@ -751,15 +777,18 @@ impl QueueUi {
                     if let Some(job) = self.queue.find_mut(id) {
                         job.status = JobStatus::Running;
                         job.error = None;
-                        self.save();
-                        self.message = format!("Resumed job #{id}");
+                        if self.save() {
+                            self.message = format!("Resumed job #{id}");
+                        }
                     }
                 } else if is_running(&self.path, id) {
                     self.message = format!("Job #{id} is paused in another process");
                 } else if self.active.is_some() {
                     if let Some(job) = self.queue.find_mut(id) {
                         job.reset_for_run();
-                        self.save();
+                        if !self.save_or_undo(before) {
+                            return;
+                        }
                     }
                     self.message = format!("Job #{id} waits in the queue");
                 } else if self.start_job(id) {
@@ -786,8 +815,9 @@ impl QueueUi {
                             job.status = JobStatus::Cancelled;
                             job.error = Some("cancelled".to_string());
                             job.remaining_ms = None;
-                            self.save();
-                            self.message = format!("Cancelled job #{id}");
+                            if self.save_or_undo(before) {
+                                self.message = format!("Cancelled job #{id}");
+                            }
                         }
                     }
                     Err(error) => self.message = format!("Cannot cancel job #{id}: {error}"),
@@ -796,7 +826,9 @@ impl QueueUi {
             Action::Retry(id) => {
                 if let Some(job) = self.queue.find_mut(id) {
                     job.reset_for_run();
-                    self.save();
+                    if !self.save_or_undo(before) {
+                        return;
+                    }
                 }
                 self.auto_run = true;
                 self.message = format!("Retrying job #{id}");
@@ -804,8 +836,9 @@ impl QueueUi {
             }
             Action::Remove(id) => {
                 self.queue.jobs.retain(|job| job.id != id);
-                self.save();
-                self.message = format!("Removed job #{id}");
+                if self.save_or_undo(before) {
+                    self.message = format!("Removed job #{id}");
+                }
             }
             Action::Open(id) => {
                 if let Some(job) = self.queue.find(id) {
@@ -827,7 +860,7 @@ impl QueueUi {
                 }
             }
         }
-        let _edit = (!events.is_empty() || self.unread || self.auto_run)
+        let _edit = (!events.is_empty() || self.unread || self.unsaved || self.auto_run)
             .then(|| EditLock::wait(&self.path));
         for event in events {
             self.apply_event(event);
@@ -840,9 +873,11 @@ impl QueueUi {
             active.cancel.store(true, Ordering::Relaxed);
             active.pause.store(false, Ordering::Relaxed);
         }
-        if self.unread && self.pull() {
+        if (self.unread || self.unsaved) && self.pull() {
             // What the worker did in the meantime is only in memory.
-            self.save();
+            if self.save() {
+                self.message = format!("Saved queue file {}", self.path.display());
+            }
         }
         if self.open {
             // Shows what the CLI does with the same file.
@@ -855,6 +890,7 @@ impl QueueUi {
         if let Some(active) = &mut self.active
             && active.finished
             && !self.unread
+            && !self.unsaved
         {
             self.active = None;
         }
@@ -963,18 +999,31 @@ impl QueueUi {
         if !self.pull() {
             return;
         }
-        let next = self
+        let queued: Vec<u64> = self
             .queue
             .jobs
             .iter()
-            .find(|job| job.status == JobStatus::Queued)
-            .map(|job| job.id);
-        match next {
-            Some(id) => {
-                self.start_job(id);
+            .filter(|job| job.status == JobStatus::Queued)
+            .map(|job| job.id)
+            .collect();
+        for id in &queued {
+            // Another process may have taken a job and not said so in the file
+            // yet. The jobs after it still run here.
+            match RunLock::take(&self.path, *id) {
+                Ok(Some(lock)) => {
+                    self.start_locked(*id, lock);
+                    return;
+                }
+                Ok(None) => {
+                    self.message = format!("Job #{id} runs in another process");
+                }
+                Err(error) => {
+                    self.message = format!("Cannot start job #{id}: {error}");
+                    break;
+                }
             }
-            None => self.auto_run = false,
         }
+        self.auto_run = false;
     }
 
     /// Starts one open job on the worker. False when it did not start.
@@ -982,19 +1031,23 @@ impl QueueUi {
         if self.active.is_some() {
             return false;
         }
-        let lock = match RunLock::take(&self.path, id) {
-            Ok(Some(lock)) => lock,
+        match RunLock::take(&self.path, id) {
+            Ok(Some(lock)) => self.start_locked(id, lock),
             Ok(None) => {
                 self.auto_run = false;
                 self.message = format!("Job #{id} runs in another process");
-                return false;
+                false
             }
             Err(error) => {
                 self.auto_run = false;
                 self.message = format!("Cannot start job #{id}: {error}");
-                return false;
+                false
             }
-        };
+        }
+    }
+
+    /// [`Self::start_job`] for a caller that has the lock of the job.
+    fn start_locked(&mut self, id: u64, lock: RunLock) -> bool {
         // Read after the lock, so a job that another process cancelled or
         // finished is seen.
         if !self.pull() {
@@ -1020,7 +1073,10 @@ impl QueueUi {
                 job.start,
                 openember_io::export::mp4::MISSING
             );
-            self.save();
+            if !self.save() {
+                // The file still says queued, so the queue would try it forever.
+                self.auto_run = false;
+            }
             return false;
         }
         if let Some(slot) = self.queue.find_mut(id) {
@@ -1034,7 +1090,6 @@ impl QueueUi {
             slot.remaining_ms = None;
             slot.output_files.clear();
         }
-        self.save();
         let pause = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1053,6 +1108,7 @@ impl QueueUi {
             finished: false,
             _lock: lock,
         });
+        self.save();
         true
     }
 }
@@ -1688,6 +1744,121 @@ mod tests {
         drop(other);
         ui.apply(Action::Cancel(1));
         assert_eq!(status(), JobStatus::Cancelled);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Puts a folder where `save_queue` wants its temporary file, so that the
+    /// job file can be read but not written.
+    fn block_saves(path: &Path) -> PathBuf {
+        let block = path.with_file_name(format!("queue.json.{}.tmp", std::process::id()));
+        std::fs::create_dir_all(block.join("full")).expect("block");
+        block
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_saved_is_reported_and_undone() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut ui = QueueUi::at_path(path.clone());
+        ui.form.scene = "scene.ember".to_string();
+        ui.add_from_form();
+        let block = block_saves(&path);
+        ui.form.name = "second".to_string();
+        ui.add_from_form();
+        assert!(ui.message.contains("Cannot write"), "{}", ui.message);
+        assert_eq!(ui.queue.jobs.len(), 1);
+        assert_eq!(ui.form.name, "second", "the form keeps the job");
+        ui.apply(Action::Cancel(1));
+        assert!(ui.message.contains("Cannot write"), "{}", ui.message);
+        assert_eq!(ui.queue.jobs[0].status, JobStatus::Queued);
+        ui.apply(Action::Remove(1));
+        assert!(ui.message.contains("Cannot write"), "{}", ui.message);
+        assert_eq!(ui.queue.jobs.len(), 1);
+        std::fs::remove_dir_all(&block).expect("unblock");
+        ui.add_from_form();
+        assert_eq!(load_queue(&path).expect("load").jobs.len(), 2);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_result_that_cannot_be_saved_is_kept_until_it_is() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-late-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut ui = QueueUi::at_path(path.clone());
+        ui.form.scene = "scene.ember".to_string();
+        ui.add_from_form();
+        ui.queue.find_mut(1).expect("job").status = JobStatus::Running;
+        ui.save();
+        let (sender, receiver) = channel();
+        ui.active = Some(Active {
+            id: 1,
+            cancel: Arc::new(AtomicBool::new(false)),
+            pause: Arc::new(AtomicBool::new(false)),
+            receiver,
+            finished: false,
+            _lock: RunLock::take(&path, 1).expect("lock").expect("free"),
+        });
+        // Read often, as an open window does.
+        ui.open = true;
+        let ctx = egui::Context::default();
+        let block = block_saves(&path);
+        sender
+            .send(Event::Failed {
+                id: 1,
+                frame: 3,
+                message: "no scene".to_string(),
+                elapsed_ms: 1,
+            })
+            .expect("send");
+        for _ in 0..3 {
+            ui.pulled = Instant::now() - std::time::Duration::from_secs(2);
+            ui.poll(&ctx);
+        }
+        assert_eq!(ui.queue.jobs[0].status, JobStatus::Failed);
+        assert!(ui.message.contains("Cannot write"), "{}", ui.message);
+        assert!(
+            openember_io::queue::is_running(&path, 1),
+            "nobody else takes the job"
+        );
+        std::fs::remove_dir_all(&block).expect("unblock");
+        ui.poll(&ctx);
+        assert!(ui.active.is_none());
+        let back = load_queue(&path).expect("load");
+        assert_eq!(back.jobs[0].status, JobStatus::Failed);
+        assert_eq!(back.jobs[0].failed_frame, Some(3));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn start_queue_goes_past_a_job_that_another_process_took() {
+        let root =
+            std::env::temp_dir().join(format!("openember-panel-busy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("queue.json");
+        let mut ui = QueueUi::at_path(path.clone());
+        ui.form.scene = "scene.ember".to_string();
+        ui.add_from_form();
+        ui.add_from_form();
+        // The other process has the lock, and its status is not in the file yet.
+        let _other = RunLock::take(&path, 1).expect("lock").expect("free");
+        ui.auto_run = true;
+        ui.start_next();
+        assert_eq!(ui.active.as_ref().map(|active| active.id), Some(2));
+        assert!(ui.auto_run, "the rest of the queue still runs");
+        assert_eq!(ui.queue.find(1).unwrap().status, JobStatus::Queued);
+        let ctx = egui::Context::default();
+        let started = Instant::now();
+        while (ui.active.is_some() || ui.auto_run) && started.elapsed().as_secs() < 10 {
+            ui.poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(ui.queue.find(2).unwrap().status, JobStatus::Failed);
+        assert!(!ui.auto_run, "only the other process's job is left");
+        assert!(ui.message.contains("another process"), "{}", ui.message);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

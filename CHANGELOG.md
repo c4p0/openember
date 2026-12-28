@@ -10,6 +10,9 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
   shows it as running. Processes that change the queue file at the same time
   keep each other's changes, and a job runs only once.
 - `variations run` reports an error when its batch is cancelled.
+- Render queue window: a change that cannot be saved is undone and reported, the
+  result of a job is saved as soon as the file can be written again, and Start
+  queue goes past a job that another process took.
 
 ## [0.55.0] - 2026-12-28
 
