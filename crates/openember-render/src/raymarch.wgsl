@@ -1476,7 +1476,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // the dense smoke column above the flame (temperature 0.18 to
                 // 0.75) and drops off again inside the hot core, so the smoke
                 // occludes the sky while the core stays bright.
-                let cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temperature);
+                // 0.55.3: soot forms only in fuel-rich cool gas. Production
+                // ramps in over T 0.22..0.9 and the cooling cut-off removes it
+                // over T 1.8..2.4, so hot flame cells hold no soot (was
+                // 1 - 0.80*smoothstep(2.4, 5.0, T), which reached soot 1.0 in
+                // every hot cell at soot_density 6.0).
+                let cooling = 1.0 - smoothstep(1.8, 2.4, temperature);
                 let soot = select(
                     0.0,
                     clamp(
@@ -1691,7 +1696,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         let glow = smoothstep(0.12, 0.50, tnorm);
                         let burn = glow * (1.0 - 0.45 * clamp(soot, 0.0, 1.0));
                         let soot_absorb = exp(-soot * look.fire_a.w * 0.9);
-                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w) * 3.0;
+                        // 0.55.3: two-term mapping. The body keeps the blackbody
+                        // ramp (preset emission_strength) and fades out over the
+                        // hot gate; a separate white term gated on high
+                        // temperature (T 2.0..2.6, gain 2.5) adds the thin
+                        // white edge only in the hottest cells.
+                        let gate = smoothstep(2.0, 2.6, temperature);
+                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w)
+                            * (3.0 * (1.0 - gate));
+                        emission = emission + vec3<f32>(2.5) * gate;
                         // A blue chemiluminescence band where fresh fuel burns
                         // at the base, before the gas reaches full heat.
                         let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));
