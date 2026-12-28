@@ -14,6 +14,8 @@ use openember_ui::theme;
 
 impl State {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) -> DrawOut {
+        // Poll a running benchmark even while the Performance window is closed.
+        self.bench.poll();
         // A capture can keep the Preferences window open even after a project
         // load has rearranged the panels.
         if std::env::var("OPENEMBER_PREFERENCES").is_ok() {
@@ -116,6 +118,7 @@ impl State {
         let profiler = &mut self.profiler;
         let profiler_panel_open = &mut self.profiler_panel_open;
         let profiler_note = &mut self.profiler_note;
+        let bench = &mut self.bench;
         let mut render_settings_open = self.render_settings_open;
         let mut queue_open = queue_ui.open;
         let mut layout_changed = false;
@@ -729,6 +732,7 @@ impl State {
             profiler,
             &profiler_solver,
             profiler_note,
+            bench,
         ) {
             menu.message = Some(message);
         }
