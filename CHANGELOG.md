@@ -23,6 +23,8 @@ Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/g
   has started again.
 - `variations run --queue` and `queue start` report an error when they cannot
   write a result to the queue file, also when the job is no longer in it.
+- A job whose lock fails with a system error does not start, as another process
+  may run it. A disk without locks still runs jobs.
 - MCP: a queue file with a link beside it is refused, and a cancel request is
   never written through a link.
 

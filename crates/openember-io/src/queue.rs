@@ -653,7 +653,8 @@ pub struct RunLock {
 }
 
 impl RunLock {
-    /// Takes the lock of one job. `None` when another worker runs the job.
+    /// Takes the lock of one job. `None` when another worker runs the job, and
+    /// an error when the lock cannot tell on a disk that has locks.
     ///
     /// A cancel marker that is there now was for an earlier run, so it goes.
     /// The status in the file may be old by now: read it again after this.
@@ -663,14 +664,33 @@ impl RunLock {
         {
             fs::create_dir_all(parent)?;
         }
-        let _gate = gate(queue_path);
+        let gate = gate(queue_path);
         let file = lock_file(&run_file(queue_path, id))?;
-        if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+        let free = is_free(file.try_lock(), gate.is_some(), || {
+            probe(queue_path, id).unwrap_or(false)
+        })?;
+        if !free {
             return Ok(None);
         }
-        // A disk without locks still runs jobs, as it did before.
         clear_cancel_marker(queue_path, id);
         Ok(Some(Self { _file: file }))
+    }
+}
+
+/// Whether a job can run after the try to lock it. `gated` says that the gate,
+/// a file in the same folder, was locked just before.
+fn is_free(
+    tried: Result<(), fs::TryLockError>,
+    gated: bool,
+    running: impl FnOnce() -> bool,
+) -> std::io::Result<bool> {
+    match tried {
+        Ok(()) => Ok(true),
+        Err(fs::TryLockError::WouldBlock) => Ok(false),
+        // The disk has locks, so another worker may hold this one.
+        Err(fs::TryLockError::Error(error)) if gated => Err(error),
+        // A disk without locks still runs jobs, as it did before.
+        Err(fs::TryLockError::Error(_)) => Ok(!running()),
     }
 }
 
@@ -787,6 +807,24 @@ pub fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lock_that_fails_is_not_a_free_job() {
+        let failed = || {
+            Err(fs::TryLockError::Error(std::io::Error::other(
+                "no locks available",
+            )))
+        };
+        let busy = || Err(fs::TryLockError::WouldBlock);
+        assert!(is_free(Ok(()), true, || true).expect("locked"));
+        assert!(!is_free(busy(), true, || false).expect("busy"));
+        assert!(!is_free(busy(), false, || false).expect("busy"));
+        // The gate was locked, so the disk has locks and the error counts.
+        assert!(is_free(failed(), true, || false).is_err());
+        // A disk without locks runs the job, unless a worker is seen.
+        assert!(is_free(failed(), false, || false).expect("no locks"));
+        assert!(!is_free(failed(), false, || true).expect("worker"));
+    }
 
     fn job(format: QueueFormat) -> QueueJob {
         QueueJob {
