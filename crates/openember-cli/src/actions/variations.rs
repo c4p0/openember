@@ -290,33 +290,43 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     let result = super::queue::run_job(&queue_path, &mut running);
     let edit = EditLock::wait(&queue_path);
     let saved = load_queue(&queue_path).and_then(|mut latest| {
-        if let Some(slot) = latest.find_mut(id) {
-            *slot = running.clone();
-            save_queue(&queue_path, &latest)?;
-        }
-        Ok(())
+        let slot = latest.find_mut(id).ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("job {id} is no longer in it"),
+            )
+        })?;
+        *slot = running.clone();
+        save_queue(&queue_path, &latest)
     });
     drop(edit);
     drop(lock);
     if explicit_queue.is_none() {
         remove_queue(&queue_path, id);
     }
-    result?;
-    // Without its result, the file offers the batch to the next `queue start`.
     let unsaved = saved.err().filter(|_| explicit_queue.is_some());
+    let unsaved_note = unsaved.as_ref().map_or_else(String::new, |error| {
+        // Without its result, the file offers the batch to the next `queue start`.
+        let again = match error.kind() {
+            std::io::ErrorKind::NotFound => "",
+            _ => ", so `queue start` may run the batch again",
+        };
+        format!(
+            "; {} was not updated ({error}){again}",
+            queue_path.display()
+        )
+    });
+    if let Err(mut error) = result {
+        error.message += &unsaved_note;
+        return Err(error);
+    }
     let batch_folder = running.run_folder();
     if running.status == JobStatus::Cancelled {
-        let mut message = format!(
-            "batch #{id} was cancelled before all {} variation(s) were done; the finished files are in {}",
+        let message = format!(
+            "batch #{id} was cancelled before all {} variation(s) were done; the finished files are in {}{unsaved_note}",
             rows.len(),
             batch_folder.display()
         );
-        if let Some(error) = unsaved {
-            message += &format!(
-                "; {} was not updated ({error}), so `queue start` may run the batch again",
-                queue_path.display()
-            );
-        }
         return Err(CliError::new("cancelled", message));
     }
     if let Some(error) = unsaved {

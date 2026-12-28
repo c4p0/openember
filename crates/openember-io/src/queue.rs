@@ -758,7 +758,11 @@ pub fn request_cancel(queue_path: &Path, id: u64) -> std::io::Result<bool> {
     if matches!(running, Ok(false)) {
         return Ok(false);
     }
-    write_new(&cancel_marker(queue_path, id), "cancel\n")?;
+    // A request that is already there stays: a failed rewrite would lose it.
+    let marker = cancel_marker(queue_path, id);
+    if !fs::symlink_metadata(&marker).is_ok_and(|found| found.is_file()) {
+        write_new(&marker, "cancel\n")?;
+    }
     Ok(running.is_ok())
 }
 
@@ -921,6 +925,10 @@ mod tests {
         assert!(request_cancel(&path, 7).expect("marker"));
         assert!(cancel_requested(&path, 7));
         assert!(!cancel_requested(&path, 8));
+        fs::write(cancel_marker(&path, 7), "first").expect("marker");
+        assert!(request_cancel(&path, 7).expect("marker"));
+        let kept = fs::read_to_string(cancel_marker(&path, 7)).expect("marker");
+        assert_eq!(kept, "first", "a second request replaces nothing");
         // The next run does not get the request of this one.
         drop(lock);
         let _lock = RunLock::take(&path, 7).expect("lock").expect("free");
