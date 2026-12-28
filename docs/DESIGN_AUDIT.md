@@ -113,3 +113,190 @@ The 0.55.0 turn worked on fire physics and look only.
 ## 0.55.2 status (28 December 2026)
 
 All four Spectrum 2 leftovers remain open: second header row split, vendored Source Sans 3 font, viewport strip at 1440x900, Spectrum 2 icons. Not attempted in 0.55.2.
+
+## Order 2: design system foundation and the six desktop crops
+
+This audit is written first, before any fix. It covers the zoomed desktop
+crops 21, 22, 25, 26, 27 and 28 of `ui_spectrum2_dark_1600x1200.png` and the
+web build. The fix for each entry is listed with the file that holds it.
+
+### Crop 21 — Node graph: titles, chips, port labels and summary overprint
+
+Cause in the code (`crates/openember-app/src/graph_canvas/`):
+- `layout.rs` sized the card in graph units (was 200 x 24 header + 18 px rows)
+  while `draw.rs::card` drew every font at a fixed screen size
+  (`theme::FONT_LABEL`, `theme::FONT_SMALL`). Card geometry scaled with zoom,
+  text did not, so below about 0.7 zoom the rows (7-12 px apart) sat under
+  11-14 px text.
+- Port labels were drawn right at `at + 12 px` / `at - 12 px` with no
+  measured width, no reserved label slot and no truncation, so an input and an
+  output label on one row and the title could meet.
+- The summary used `painter.layout` (wrapping, unbounded height) inside a
+  40 px body box, so a long summary (Simulation: "128^3 at 60") wrapped to
+  three or more lines and printed over the port rows.
+- The old card had no tooltip for any shortened text.
+
+### Crop 22 — Viewport tab block: pass strip, camera strip and domain strip collide
+
+Cause in the code (`crates/openember-app/src/viewport_bar.rs`, `camera_bar.rs`):
+- Three overlay rows were placed at hardcoded offsets from the viewport top
+  (`viewport_bar::bar` at y + 6, `camera_bar::bar` at y + 34,
+  `viewport_bar::domain_bar` at y + 62) with a fixed 6 px spacing and an
+  intrinsic height each (egui frame margin 4 + button height). When a row grew
+  (focus ring, density, DPI) it overlapped the next one; the domain row sat
+  on the camera row.
+- The pass strip and domain strip were plain `ui.horizontal` rows inside a
+  `constrain_to(viewport)` Area with no width limit, so the pass list (16
+  passes) and the domain list ran past the right edge instead of scrolling.
+- `ui.spacing_mut().item_spacing.x = 2.0` and frameless buttons with no
+  padding made "Front Back Left Right Top Persp Frame" a single run of text
+  with no gap.
+
+### Crop 25 — Top right of the viewport: "High quality" clipped and covered
+
+Cause in the code:
+- `scene_view.rs::quality_chip` painted `format!("{} quality", label)` at
+  `(max.x - 12, min.y + 46)` — the label is already "High quality", so the
+  text read "High quality quality", and the fixed y = 46 is inside the slot
+  of `viewport_bar::library_button` at `(max.x - 78, min.y + 56)`.
+- Both were un-elided `painter.text` calls, so a long label was cut at the
+  viewport edge with no ellipsis and no reserved rect.
+
+### Crop 26 — Bottom right: "Combined" chip on the pass note line
+
+Cause in the code (`viewport_bar.rs::corner_kind`): the title chip and the
+note line were placed at fixed offsets (`max.y - 40`, then +22) with an
+unmeasured 22 px step; the chip height (font 13 + 6 px padding = about 19 px)
+plus descent can reach the next line, and nothing shortened a long note.
+
+### Crop 27 — Node Info: tabs against "TIMING CONTROL", filter against Reset, plain-text rows
+
+Cause in the code (`crates/openember-app/src/panels.rs`, `node_details.rs`):
+- The header splits by fixed `split_header` heights; the tab row packs the
+  tabs and a right-to-left cluster (filter `TextEdit` hard-sized 130.0,
+  ellipsis button, Reset) in one `horizontal`, with no reserved columns and
+  no measured widths, so the right cluster collides with the next section.
+- `dt` uses a bare `DragValue` and "Substeps 2" the same with no width; the
+  quality rows ("Low 48/1 …") are plain `label`s, not controls, so they do
+  not read as interactive.
+- Not fixed in this turn; blocked on the field-row/tabs wiring in the app.
+
+### Crop 28 — Timeline toolbar: icon/label toggles collide, stray separator
+
+Cause in the code (`crates/openember-app/src/timeline_bar.rs`): the view row
+packs icon+label toggles (`labeled_toggle`: 14 + 5 + text + 12 px wide) and
+`DragValue`s with `item_spacing.x = 4.0` in a fixed-width `child`, with no
+overflow behaviour, and manual `ui.add_space(4.0)` / separators between
+groups. When the row is narrower than its content the right group clips.
+Not fixed in this turn; blocked on the toolbar primitive taking over the row.
+
+### What this turn builds and what it proves
+
+| Item | Where | Proof |
+| --- | --- | --- |
+| Tier 1/2/3 tokens, dark + light, comfortable + compact, motion, reduced motion | `design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css` | `node design/gen-tokens.mjs --check` in CI |
+| Literal gate (no colours / font sizes / px spacing / radii outside generated files) | `design/check-literals.mjs` | CI step "Design tokens and literal gate" |
+| Primitives: elide/elide_lines with tooltip text, Stack, Badge, Section, Button (states), focus ring, field row, slider+number, switch, node card layout | `crates/openember-ui/src/primitives.rs` | `cargo test -p openember-ui` (20 tests, including slot/no-overlap/LOD) |
+| Node card drawn by the primitive (measured rows, zoom-scaled text, ellipsis, LOD below 0.55) | `graph_canvas/layout.rs`, `draw.rs` | `cargo test -p openember-app graph_canvas`; needs a desktop screenshot for the visual check |
+| Viewport overlay rows from tokens; pass strip scrolls; quality chip in its own rect; Library in row 1; corner stack measured | `viewport_bar.rs`, `camera_bar.rs`, `scene_view.rs` | `cargo test -p openember-app`; needs a desktop screenshot |
+| Web workbench at `/workbench` | `web/workbench.html`, `web/src/workbench.css`, `web/src/workbench.js` | tokens only (literal gate); see open items |
+| Audit gate rule | `AGENTS.md`, `docs/ROADMAP.md` | read by every turn |
+
+### Still open (honest list)
+
+- Desktop crops 27 and 28 are not fixed yet: the Node Info header and the
+  timeline toolbar still use the old ad hoc rows (`panels.rs`,
+  `timeline_bar.rs`).
+- No desktop workbench view inside the app yet; the web workbench is the
+  first specimen. A desktop `--view workbench` shot view is next.
+- No re-shot of the desktop app after the node-card and overlay changes:
+  no screenshot could be taken in this environment (no working renderer for
+  the headless browser, no desktop capture in this turn). The visual
+  re-audit of crops 21, 22, 25, 26 is pending that shot.
+- The web app (`index.html` / `app.js`) still has its own panel markup; it
+  has not been rebuilt from the web primitives. Only the workbench page uses
+  the new classes and tokens.
+
+## Order 2, second pass: primitives, workbench evidence, re-audit
+
+### Primitives (all in `crates/openember-ui`)
+
+`primitives.rs`: `elide`, `elide_with`, `elide_lines`, `Stack`, `badge`,
+`section`, `ButtonKind`/`button`, `ring`, `field_row`, `slider_field`,
+`switch`, `node_card_layout`, `fit_columns`, `row_rects`.
+`controls.rs`: `tabs`, `segmented`, `picker`, `combobox`, `checkbox`,
+`tooltip`, `disclosure`, `split_rects`/`split_pane`, `column_widths`/`table`,
+`StatusKind`/`toast`, `dialog`, `scroll_list`, `status_bar`,
+`ToolbarItem`/`ToolbarMode`/`ToolbarSlot`/`toolbar_layout`/`toolbar`.
+`cargo test -p openember-ui --lib`: 25 pass. The toolbar owns overflow: it
+drops labels to icons by priority, then moves the lowest-priority items into
+the overflow button, and never places a slot past the row width (tested at
+six widths from 10 px to 160 px).
+
+### Workbench
+
+- Web: `web/workbench.html` (short `/workbench`), `web/src/workbench.css`,
+  `web/src/workbench.js`.
+- Desktop: `openember --ui-shot <png> --size 1600x1200 --view workbench`
+  (dark), with `OPENEMBER_LIGHT=1` for light. Code: `crates/openember-app/src/workbench.rs`.
+- Screenshots, all taken on this machine from the release build under
+  software Vulkan (lavapipe: `VK_ICD_FILENAMES=/tmp/apt/root/usr/share/vulkan/icd.d/lvp_icd.json`,
+  `LD_LIBRARY_PATH=/tmp/apt/root/usr/lib/x86_64-linux-gnu`):
+  `docs/measurements/workbench-desktop-{dark,light}-{1600x1200,1440x900}.png`.
+- Web workbench screenshots: NOT taken (no browser in this machine, no CI
+  screenshot job added yet).
+- Desktop workbench density: the primitives read the comfortable density
+  constants directly, so the desktop specimen shows comfortable only; the web
+  page has the comfortable/compact switch.
+
+### Re-audit from the new captures (dark, 1600x1200)
+
+Before images are crops of `assets/screenshots/ui_spectrum2_dark_1600x1200.png`;
+after images are crops of the new `docs/measurements/after-desktop-*-dark-1600x1200.png`.
+
+| Crop | Before | After | Result |
+| --- | --- | --- | --- |
+| 21 node card | `before-crop21-node-card.png` | `after-crop21-node-card.png` | Fixed. Header reads title, separator, chip in reserved slots, no overprint; port rows and summary are hidden below zoom 0.55, so nothing overprints. |
+| 22 viewport rows | `before-crop22-viewport-rows.png` | `after-crop22-viewport-rows.png` | Fixed. Pass strip, camera strip and domain strip sit in three reserved rows with density gaps; the pass strip elides its last tab ("Mo…"). |
+| 24 menu bar | `before-crop24-menu-bar.png` | `after-crop24-menu-bar.png` | Fixed. File, Edit and License draw with one button kind and even gaps. |
+| 25 quality / Library | `before-crop25-quality-library.png` | `after-crop25-quality-library.png` | Fixed. The chip reads "High" in its own reserved rect; Library sits in its own row below; nothing is clipped or covered. |
+| 26 "Combined" chip | `before-crop26-corner.png` | `after-crop26-corner.png` | Fixed. Title chip above the note line, measured stack from the corner; the note is elided with the full text in a tooltip. |
+| 27 Node Info | `before-crop27-node-info.png` | `after-crop27-node-info.png` | OPEN. The Reset button still sits under the filter cluster, the tab row touches "TIMING CONTROL", dt/Substeps still use the old rows and Quality is plain text, not a segmented control. Fix needs `controls::tabs`/`segmented`/`slider_field` wired into `panels.rs`. |
+| 28 timeline toolbar | `before-crop28-timeline-toolbar.png` | `after-crop28-timeline-toolbar.png` | Partly fixed. At 1600 px the row is clean and evenly spaced (Snap step, Fit keys, Reset zoom, zoom icons, Loop in, Loop out, loop 0-119). It is not yet on `controls::toolbar`, so its overflow at narrow widths is untested. |
+
+New defects seen in the workbench capture and fixed there: the page frame did
+not fill the window below the content (black band) and the three toolbar
+specimen rows ignored their requested widths. Both fixed in `workbench.rs`
+before the committed shots.
+
+### Still open
+
+- Crop 27 (Node Info) and crop 28 on the toolbar primitive.
+- Web app panels (`index.html`, `app.js`) still use their own markup; not
+  rebuilt on the primitives.
+- Web workbench screenshots and a CI screenshot job.
+- Compact density in the desktop primitives (they read the comfortable
+  constants).
+
+## Order 2, third pass
+
+- Crop 28: the timeline view row is now `controls::toolbar` with priority
+  overflow: Snap step (icon, label and number field in one control, priority
+  9), Fit keys 8, Reset zoom 7, Loop in 6, Loop out 6, Zoom out/in 5, Pan
+  left/right 4. Labels drop to icons first, then the lowest priorities move
+  into the overflow button. The loop range keeps a reserved cell on the right.
+  Test `timeline_toolbar_never_clips_or_overlaps_from_1100_to_1600` in
+  `controls.rs`. Shots: `after-crop28-timeline-toolbar.png` (1600),
+  `after-crop28-timeline-toolbar-1100.png`, `after-crop28-timeline-toolbar-760.png`
+  (icons and overflow).
+- Compact density: `openember_ui::primitives::{set_compact, compact}` switches
+  row heights and gaps; `OPENEMBER_WORKBENCH=compact` selects it for the
+  desktop workbench. Shots: `workbench-desktop-dark-compact-1600x1200.png`,
+  `workbench-desktop-light-compact-1440x900.png`. Test
+  `compact_density_shortens_rows_and_gaps`.
+- Web workbench screenshots: `web/scripts/workbench-shots.mjs` runs in the CI
+  job `workbench-shots` (Playwright Chromium, 1440x900 and 390x844, dark/light,
+  comfortable/compact) and uploads `workbench-web-shots`. Playwright cannot
+  launch in this VM (Chromium crashes on launch/navigation), so the images
+  come from the CI artifact.
+- Still open: crop 27 (Node Info), the web app panel rebuild.

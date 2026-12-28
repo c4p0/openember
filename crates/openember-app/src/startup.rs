@@ -27,6 +27,11 @@ impl State {
         let mut app = Self::assemble(parts)?;
         match view {
             ShotView::Viewport => {}
+            ShotView::Workbench => {
+                app.workbench = true;
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
+            }
             ShotView::Graph => {
                 app.mode = ViewMode::Graph;
                 // A preset named by the capture hook wins over the showcase.
@@ -2193,6 +2198,7 @@ impl State {
             domains: openember_core::DomainRuntime::new(),
             domain_volume: None,
             document_path: None,
+            workbench: false,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             turntable_requested: false,
             timing: crate::timing::Timing::default(),
