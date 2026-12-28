@@ -288,33 +288,14 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     let started = Instant::now();
     let mut running = queue.find(id).cloned().unwrap_or(job);
     let result = super::queue::run_job(&queue_path, &mut running);
-    let edit = EditLock::wait(&queue_path);
-    let saved = load_queue(&queue_path).and_then(|mut latest| {
-        let slot = latest.find_mut(id).ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("job {id} is no longer in it"),
-            )
-        })?;
-        *slot = running.clone();
-        save_queue(&queue_path, &latest)
-    });
-    drop(edit);
+    let saved = super::queue::save_result(&queue_path, &running);
     drop(lock);
     if explicit_queue.is_none() {
         remove_queue(&queue_path, id);
     }
     let unsaved = saved.err().filter(|_| explicit_queue.is_some());
     let unsaved_note = unsaved.as_ref().map_or_else(String::new, |error| {
-        // Without its result, the file offers the batch to the next `queue start`.
-        let again = match error.kind() {
-            std::io::ErrorKind::NotFound => "",
-            _ => ", so `queue start` may run the batch again",
-        };
-        format!(
-            "; {} was not updated ({error}){again}",
-            queue_path.display()
-        )
+        super::queue::unsaved_note(&queue_path, error)
     });
     if let Err(mut error) = result {
         error.message += &unsaved_note;

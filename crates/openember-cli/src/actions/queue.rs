@@ -43,6 +43,31 @@ fn write_queue(path: &Path, queue: &QueueFile) -> Result<(), CliError> {
     save_queue(path, queue).map_err(|error| CliError::io(path, error))
 }
 
+/// Puts the final state of a job in the queue file. An error when the job is
+/// no longer there: it is not put back, as someone took it out.
+pub(crate) fn save_result(path: &Path, job: &QueueJob) -> std::io::Result<()> {
+    let _edit = EditLock::wait(path);
+    let mut latest = load_queue(path)?;
+    let slot = latest.find_mut(job.id).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("job {} is no longer in it", job.id),
+        )
+    })?;
+    *slot = job.clone();
+    save_queue(path, &latest)
+}
+
+/// What to add to the message of a job whose [`save_result`] failed.
+pub(crate) fn unsaved_note(path: &Path, error: &std::io::Error) -> String {
+    // Without its result, the file offers the job to the next `queue start`.
+    let again = match error.kind() {
+        std::io::ErrorKind::NotFound => "",
+        _ => ", so `queue start` may run it again",
+    };
+    format!("; {} was not updated ({error}){again}", path.display())
+}
+
 fn job_json(job: &QueueJob) -> Value {
     serde_json::to_value(job).unwrap_or(Value::Null)
 }
@@ -480,7 +505,7 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
         .map(|job| job.id)
         .collect();
     let mut ran: Vec<u64> = Vec::new();
-    let mut first_failure: Option<String> = None;
+    let mut first_failure: Option<CliError> = None;
     for id in &ids {
         // Held until the final state is in the file, so a reader never takes
         // the job for one that was left behind.
@@ -514,17 +539,25 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
             .cloned()
             .ok_or_else(|| CliError::new("not_found", format!("job {id} is not in the queue")))?;
         let result = run_job(&path, &mut job);
-        let _edit = EditLock::wait(&path);
-        let mut latest = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
-        if let Some(slot) = latest.find_mut(*id) {
-            *slot = job;
+        let unsaved = save_result(&path, &job).err();
+        // A job that was taken out does not stop the others. A file that
+        // cannot be used does.
+        let stop = unsaved
+            .as_ref()
+            .is_some_and(|error| error.kind() != std::io::ErrorKind::NotFound);
+        let failure = match (result, unsaved) {
+            (Err(failed), Some(error)) => Some(CliError::new(
+                "job_failed",
+                failed.message + &unsaved_note(&path, &error),
+            )),
+            (Err(failed), None) => Some(CliError::new("job_failed", failed.message)),
+            (Ok(()), Some(error)) => Some(CliError::io(&path, error)),
+            (Ok(()), None) => None,
+        };
+        if stop && let Some(error) = failure {
+            return Err(error);
         }
-        write_queue(&path, &latest)?;
-        if let Err(error) = result
-            && first_failure.is_none()
-        {
-            first_failure = Some(error.message.clone());
-        }
+        first_failure = first_failure.or(failure);
     }
     let queue = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
     let text = if ran.is_empty() {
@@ -539,8 +572,8 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
         lines.push(format!("queue file: {}", path.display()));
         lines.join("\n")
     };
-    if let Some(message) = first_failure {
-        return Err(CliError::new("job_failed", message));
+    if let Some(error) = first_failure {
+        return Err(error);
     }
     Ok(Output {
         text,

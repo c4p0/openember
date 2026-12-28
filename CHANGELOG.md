@@ -21,8 +21,8 @@ Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/g
   queue goes past a job that another process took.
 - Render queue window: Remove and Retry leave a job alone that another process
   has started again.
-- `variations run --queue` reports an error when it cannot write the result to
-  the queue file.
+- `variations run --queue` and `queue start` report an error when they cannot
+  write a result to the queue file, also when the job is no longer in it.
 - MCP: a queue file with a link beside it is refused, and a cancel request is
   never written through a link.
 

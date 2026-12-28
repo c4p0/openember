@@ -464,3 +464,85 @@ fn workers_on_one_queue_run_every_job_once() {
     assert_eq!(status["counts"]["done"], 8, "{status}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Queues one job per entry of `ends`, runs `queue start`, and calls `change`
+/// while the first job runs and cannot touch the queue file.
+fn start_with_change(root: &Path, ends: &[&str], change: impl FnOnce(&Path)) -> Value {
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root).expect("root");
+    let new = run(root, &["new", "plume.json", "--preset", "plume"], None);
+    assert_eq!(new.status.code(), Some(0));
+    for end in ends {
+        let mut args = vec!["queue", "add", "plume.json", "--queue", "queue.json"];
+        args.extend(["--out", "out", "--resolution", "16x16", "--res", "32"]);
+        args.extend(["--end", end]);
+        assert_eq!(run(root, &args, None).status.code(), Some(0));
+    }
+    let queue = root.join("queue.json");
+    let child = Command::new(binary())
+        .args(["queue", "start", "--queue", "queue.json", "--json"])
+        .current_dir(root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("worker");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !std::fs::read_to_string(&queue).is_ok_and(|text| text.contains("\"running\"")) {
+        assert!(std::time::Instant::now() < deadline, "the job never ran");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let edit = openember_io::EditLock::wait(&queue);
+    change(&queue);
+    drop(edit);
+    json(&child.wait_with_output().expect("wait"))
+}
+
+#[test]
+fn queue_start_says_when_the_queue_file_is_gone() {
+    let root = std::env::temp_dir().join(format!("openember-start-gone-{}", std::process::id()));
+    let value = start_with_change(&root, &["40"], |queue| {
+        std::fs::remove_file(queue).expect("remove");
+    });
+    assert_eq!(value["error"]["code"], "io", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("no longer in it"), "{message}");
+    assert!(!root.join("queue.json").exists(), "no empty queue is left");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn queue_start_goes_on_after_a_job_that_left_the_queue_file() {
+    let root = std::env::temp_dir().join(format!("openember-start-left-{}", std::process::id()));
+    let path = root.join("queue.json");
+    let value = start_with_change(&root, &["40", "1"], |queue| {
+        let mut file = openember_io::load_queue(queue).expect("load");
+        file.jobs.retain(|job| job.id != 1);
+        openember_io::save_queue(queue, &file).expect("save");
+    });
+    assert_eq!(value["error"]["code"], "io", "{value}");
+    let file = openember_io::load_queue(&path).expect("load");
+    let jobs: Vec<_> = file.jobs.iter().map(|job| (job.id, job.status)).collect();
+    assert_eq!(jobs, [(2, openember_io::JobStatus::Done)]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn queue_start_says_that_a_job_failed_and_was_not_saved() {
+    let root = std::env::temp_dir().join(format!("openember-start-both-{}", std::process::id()));
+    let out = root.join("out");
+    let value = start_with_change(&root, &["5000"], |queue| {
+        std::fs::remove_file(queue).expect("remove");
+        std::fs::create_dir_all(queue.join("full")).expect("block");
+        // A file in place of the output folder, so the next frame fails.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !out.is_file() {
+            assert!(std::time::Instant::now() < deadline, "out stays a folder");
+            let _ = std::fs::remove_dir_all(&out);
+            let _ = std::fs::write(&out, "");
+        }
+    });
+    assert_eq!(value["error"]["code"], "job_failed", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("was not updated"), "{message}");
+    let _ = std::fs::remove_dir_all(&root);
+}
