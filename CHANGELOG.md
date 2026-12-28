@@ -2,6 +2,16 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased] - design system foundation
+
+Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.
+
+Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css`), literal gate in CI, base primitives (`crates/openember-ui/src/primitives.rs`), node card and viewport overlay rows rebuilt on them, web workbench at `workbench.html`. Audit in `docs/DESIGN_AUDIT.md` (order 2). Crops 27 and 28 still open.
+
+## [0.55.3] - 2026-12-28
+
+Two-term temperature-to-display curve (body ramp with emission_strength 3.4 campfire / 5.9 plume plus a white gate over T 2.0..2.6, gain 2.5) and soot out of hot cells (cooling 1 - smoothstep(1.8, 2.4, T)). Still: core p99 243/242/241, clipped 0, bright 118,081 (was 141,866), sharpness 5.4 global / 4.7 flame mask (0.55.2: 5.2 / 5.1); five-panel sheet. See `docs/releases/v0.55.3.md`.
+
 ## [0.55.2] - 2026-12-28
 
 Reference screenshot on disk and comparison sheet rebuilt with four real panels; new 256^3 campfire proof (236 s). See `docs/releases/v0.55.2.md`.
