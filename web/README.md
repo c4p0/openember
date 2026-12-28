@@ -13,7 +13,7 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.48.0-web.1 release build is 2,028,022 bytes (1,980.5 KB), SHA-256
+  0.48.0-web.1 release build is 2,028,022 bytes  (1,980.5 KB), SHA-256
   `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78` (0.48.0 core). Live Pages build (CI toolchain, deployed
   2026-12-27T18:07:02Z from `752770d`): 2,027,829 bytes (1,980.3 KB),
   SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`. The 0.47.0-web.1 figures are kept in
@@ -44,19 +44,38 @@ with WebGL.
   frame for the keyed simulation and render values. Both run inside the real
   CPU path.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
-  velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
-  absorption, a key-light shadow march and ACES tone map, driven by the Render
-  node's own look (`exposure`, `emission_strength`, `smoke_absorption`,
-  `scatter_amount`, `ambient_light`, light azimuth/elevation, background
-  colours, vignette, gamma, blackbody ramp position). WebGL 1 (`?gl=1`, or when
-  WebGL 2 is missing) packs the fields into 8-bit slice atlases and runs a
-  fixed 44-step shader.
-- **App:** plain ES modules in `web/src/app.js`, Primer CSS and real Octicons
-  copied into `web/vendor/`, dark/light/auto theme. The page edits the same
+  velocity. WebGL 2 uses RGBA16F 3D textures. Since 0.52.0 the fire is shaded
+  with a Planckian-locus blackbody colour (Krystek fit of CIE xy, XYZ to linear
+  sRGB, radiance scaled by temperature), emission weighted by the fuel reaction
+  rate so the flame front burns where fuel is, a blue chemiluminescence band at
+  the fresh-fuel base, soot absorption separate from emission (hot dense gas
+  darkens the smoke and occludes flame and light), a self-shadow march, and a
+  render-time two-octave curl-noise detail pass driven by the velocity field
+  that warps the sample position before density, temperature and fuel are read.
+  The **Scene** switch (Render node panel, saved as `web.scene`) draws a lit
+  checker ground plane with the real volume shadow, a horizon sky gradient,
+  fog and fire glow behind the plume. It is driven by the Render node's own
+  look (`exposure`, `emission_strength`, `smoke_absorption`, `scatter_amount`,
+  `ambient_light`, light azimuth/elevation, background colours, vignette,
+  gamma) and the ACES/Linear/Reinhard/Filmic tone maps. WebGL 1 (`?gl=1`, or
+  when WebGL 2 is missing) packs the fields into 8-bit slice atlases and runs a
+  fixed 44-step shader with the same blackbody, fuel-weighted emission and soot
+  absorption but no ground plane, sky scene or detail warp.
+- **App:** plain ES modules in `web/src/app.js`, a generated Adobe Spectrum 2
+  token layer (`web/vendor/spectrum2.css`, from `@adobe/spectrum-tokens`
+  15.9.1), S2 component classes, bundled Source Sans 3 / Inter / Source Code
+  Pro fonts, dark/light/auto theme. See `docs/SPECTRUM2.md`. The page edits the same
   `.ember` JSON the desktop app writes; unknown top-level `web` fields are
   ignored by the desktop reader and re-attached on save.
-- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ cells (default 32³ on desktop, 24³ on narrow
-  screens). The wrapper accepts 8³–64³.
+- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ cells. Showcase presets (Campfire
+  Night, Candle, Dusk Smoke, Explosion, Fireball, Jet, Rolling Smoke, New plume)
+  open at **48³** on desktop (110,592 cells, 3.4× the cells of 32³) and 24³ on a
+  phone; a project that stores `web.resolution` keeps that value, and `?res=32`
+  forces a grid for tests or slow machines. The wrapper accepts 8³–64³. The
+  browser cannot match the desktop: this is the CPU reference solver in
+  WebAssembly at up to 64³, not the wgpu GPU solver at 128³–768³, so the
+  EmberGen-style 288³ (4,718,592 voxels) simulation is not possible here, and a
+  software GL adapter still runs Auto quality at 24 steps and half scale.
 - **Renderer quality:** with no hardware GPU (software GL), Auto uses 24
   raymarch steps, one shadow tap and a half-resolution buffer; with a hardware
   GPU it uses 64 steps, two shadow taps and full scale. The details panel can
@@ -83,7 +102,7 @@ with WebGL.
   Delete, Backspace or Remove key deletes it. The key shape shows its
   interpolation (square linear, circle smooth, diamond step).   Emitter and Shape keys use the desktop's shared paths, so one key drives that parameter
   on every node of that kind.
-- **Curve editor** (0.39.0-web.1; **Curves** button or backtick): a Primer
+- **Curve editor** (0.39.0-web.1; **Curves** button or backtick): an S2
   panel under the timeline with one row per animated channel of the selected
   group, the curve sampled from the real Rust timeline, frame grid, playhead
   and loop shading. Drag a key sideways (frame) or up/down (value) as one
@@ -393,9 +412,10 @@ check fails.
 | `web/src/app.js` | State, graph, details panel, playback, exports, status, debug API |
 | `web/src/renderer.js` | WebGL 2 / WebGL 1 volume raymarcher |
 | `web/src/wasm.js` | WASM loader, typed field views and packed RGBA views |
-| `web/src/icons.js` | Octicon paths (Primer Octicons 19.44.0) |
-| `web/src/app.css` | Layout on Primer tokens, custom scrollbars, narrow layout |
-| `web/vendor/` | Primer CSS, Primer primitives, bundled fonts |
+| `web/src/icons.js` | Octicon paths (Primer Octicons 19.44.0, recoloured by S2 tokens) |
+| `web/src/app.css` | Mockup layout and Spectrum 2 component styles, all on `--spectrum-*` tokens |
+| `web/vendor/` | Generated `spectrum2.css` token layer, `fonts.css` and the bundled OFL fonts |
+| `web/scripts/check-spectrum.mjs` | Static Spectrum 2 checks: generated files, no Primer, no hard-coded colour / size / spacing, S2 class on every control |
 | `web/scripts/build-web.mjs` | Copies sources, solver presets and WASM into `web/dist` |
 | `web/scripts/serve-web.mjs` | Dependency-free static server |
 | `web/scripts/check-web.mjs` | Real-browser check and screenshots |

@@ -143,6 +143,10 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
         "project",
         "out",
         "source",
+        "sequence",
+        "frames",
+        "remap",
+        "composite",
         "scale",
         "threshold",
         "offset",
@@ -152,6 +156,12 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
             "import vdb lacks {key}"
         );
     }
+    let schema = &import["inputSchema"]["properties"];
+    assert_eq!(
+        schema["sequence"]["type"], "boolean",
+        "sequence is a switch"
+    );
+    assert!(schema["source"]["description"].as_str().is_some());
 
     let help = openember_core::help_text();
     let help_verbs: Vec<String> = help
@@ -263,6 +273,26 @@ fn a_client_can_make_run_tune_export_and_render() {
     assert_eq!(imported["source"], "density");
     assert_eq!(imported["grid"]["size"], json!([32, 32, 32]));
     assert_eq!(imported["project"], Value::Null);
+
+    let sequenced = client.ok_tool(
+        "import vdb",
+        json!({
+            "file": "vdb_out/scene_0000.vdb",
+            "source": "density",
+            "sequence": true,
+            "frames": "0..1",
+            "remap": "density=temperature,resample=trilinear",
+            "composite": "max",
+        }),
+    );
+    assert_eq!(sequenced["source"], "density");
+    assert_eq!(sequenced["source_grid"], "temperature");
+    assert_eq!(sequenced["resample"], "trilinear");
+    assert_eq!(sequenced["composite"], "max");
+    assert_eq!(sequenced["sequence"]["first_frame"], 0);
+    assert_eq!(sequenced["sequence"]["last_frame"], 1);
+    assert_eq!(sequenced["sequence"]["frames"], 2);
+    assert_eq!(sequenced["sequence"]["detail"].as_array().unwrap().len(), 2);
 
     let still = client.ok_tool(
         "render still",
@@ -428,6 +458,122 @@ fn graph_tree_tool_returns_the_same_tree_as_the_cli() {
     let filtered_nodes = filtered["nodes"].as_array().expect("filtered nodes");
     assert!(!filtered_nodes.is_empty());
     assert!(filtered_nodes.len() <= nodes.len());
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn bench_tool_has_the_schema_and_writes_the_report() {
+    let root = temp_root("bench");
+    let mut client = Client::start(&root);
+    let response = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+
+    let tools = client.request("tools/list", json!({}));
+    let bench = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "bench")
+        .expect("bench tool");
+    assert!(
+        bench["description"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
+    let schema = &bench["inputSchema"]["properties"];
+    for (key, kind) in [
+        ("out-dir", "string"),
+        ("steps", "integer"),
+        ("runs", "integer"),
+        ("only", "string"),
+        ("compare", "string"),
+    ] {
+        assert_eq!(
+            schema[key]["type"], kind,
+            "bench flag {key} has the wrong type: {}",
+            schema[key]
+        );
+        assert!(
+            schema[key]["description"].as_str().is_some(),
+            "bench flag {key} has no description"
+        );
+    }
+    assert_eq!(schema["steps"]["default"], 2);
+    assert_eq!(schema["runs"]["default"], 3);
+
+    let value = client.ok_tool(
+        "bench",
+        json!({"only": "vdb", "runs": 1, "steps": 1, "out-dir": "bench-out"}),
+    );
+    assert_eq!(value["schema"], openember_core::BENCH_SCHEMA);
+    let cases = value["cases"].as_array().expect("bench cases");
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["id"], "vdb_sequence_write");
+    assert_eq!(cases[1]["id"], "vdb_sequence_read");
+    for case in cases {
+        match case["status"].as_str().expect("status") {
+            "measured" => {
+                assert!(case["value"].as_f64().is_some_and(f64::is_finite));
+            }
+            "skipped" => {
+                assert!(case.get("value").is_none());
+                assert!(case["reason"].as_str().is_some_and(|text| !text.is_empty()));
+            }
+            other => panic!("unknown status {other:?}"),
+        }
+    }
+    let report_path = root.join("bench-out").join(openember_core::BENCH_JSON_FILE);
+    let report = openember_core::BenchReport::read_from(&report_path).expect("MCP report file");
+    assert_eq!(report.schema, openember_core::BENCH_SCHEMA);
+    assert!(
+        root.join("bench-out")
+            .join(openember_core::BENCH_MD_FILE)
+            .exists()
+    );
+    // A slower stored baseline makes every measured case faster by a wide
+    // margin, so the MCP compare result has percentages and a pass verdict.
+    let mut baseline = report.clone();
+    for case in &mut baseline.cases {
+        case.value = Some(1.0e9);
+        case.median = Some(1.0e9);
+        case.min = Some(1.0e9);
+        case.max = Some(1.0e9);
+        case.runs = vec![1.0e9];
+    }
+    let base_dir = root.join("bench-base");
+    baseline.write_to_dir(&base_dir).expect("baseline report");
+    let compared = client.ok_tool(
+        "bench",
+        json!({
+            "only": "vdb",
+            "runs": 1,
+            "steps": 1,
+            "out-dir": "bench-out",
+            "compare": "bench-base/bench-report.json",
+        }),
+    );
+    assert_eq!(compared["compare"]["passed"], true);
+    assert_eq!(compared["compare"]["threshold_percent"], 10.0);
+    let entries = compared["compare"]["cases"]
+        .as_array()
+        .expect("compare cases");
+    assert_eq!(entries.len(), 2);
+    for entry in entries {
+        assert_eq!(entry["status"], "faster", "{entry}");
+        assert!(
+            entry["delta_percent"]
+                .as_f64()
+                .is_some_and(|value| value < 0.0)
+        );
+    }
     assert_eq!(client.close(), 0);
     let _ = std::fs::remove_dir_all(&root);
 }

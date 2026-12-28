@@ -737,6 +737,142 @@ XDG_DATA_HOME=/tmp/openember-capture-v041 \
 Use `--view solver` for the Solver panel and prefix
 `OPENEMBER_LIGHT=1` for the light captures.
 
+## v0.52.0 Benchmark compare captures
+
+Six 1440×900 captures were generated from the **release** binary at
+`3a19eabb5` under software Vulkan (Mesa lavapipe on cloud VM `uw5bp8rgty`, no
+hardware GPU) with `--ui-shot assets/screenshots/<file> --size 1440x900 --view
+<name>` and `OPENEMBER_LIGHT=1` for the light theme, using
+`XDG_DATA_HOME=/tmp/openember-capture-v052`. All six were viewed before
+release and their PNG headers read back as 1440×900. The **report** and
+**running** views show the shipped measured report
+`docs/benchmarks/v0.52.0.json` compared with the stored baseline
+`docs/benchmarks/v0.51.0.json`; the empty view shows only the empty state.
+All icons are Octicon SVGs, the panel uses Primer light and dark tokens, and
+no typed glyphs or emoji are used.
+
+- `assets/screenshots/ui_primer_bench-empty_v052_dark_1440x900.png` and
+  `ui_primer_bench-empty_v052_light_1440x900.png`: the Performance window with
+  the **Benchmark** tab active, the **Baseline** row (`bench-baseline.json`,
+  **Load baseline**), **Run benchmark**, and the empty state “No benchmark has
+  run yet”; no values are shown.
+- `assets/screenshots/ui_primer_bench-report_v052_dark_1440x900.png` and
+  `ui_primer_bench-report_v052_light_1440x900.png`: the measured report with
+  baseline `docs/benchmarks/v0.51.0.json` loaded, metadata grid (machine
+  `uw5bp8rgty`, Ubuntu 24.04.5 LTS, CPU, GPU none found, driver none found,
+  commit `3a19eabb5`, 0.52.0, 7 measured / 1 skipped), the clear red **FAIL:
+  4 cases regressed more than 10.0% against the baseline** line, and the case
+  table with full case names, values, the **Compare with baseline** column
+  and the machine/detail column; the viewport row is `skipped` with the
+  no-GPU-adapter reason and its comparison cell is `skipped`.
+- `assets/screenshots/ui_primer_bench-running_v052_dark_1440x900.png` and
+  `ui_primer_bench-running_v052_light_1440x900.png`: a benchmark run in
+  flight, with the **Run benchmark** button disabled, the “Running
+  benchmark…” line and the last report and comparison still shown.
+
+Capture command:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v052 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_bench-report_v052_dark_1440x900.png \
+  --size 1440x900 --view bench-report
+```
+
+Use `--view bench-empty` or `--view bench-running` for the other two views and
+prefix `OPENEMBER_LIGHT=1` for the light captures.
+
+## v0.51.0 Benchmark tab captures
+
+Six 1440×900 captures were generated from the **release** binary at
+`6df14f1b8` under software Vulkan (Mesa lavapipe on cloud VM `uw5bp8rgty`, no
+hardware GPU) with `--ui-shot assets/screenshots/<file> --size 1440x900 --view
+<name>` and `OPENEMBER_LIGHT=1` for the light theme. All six were viewed before
+release and their PNG headers read back as 1440×900. The **report** and
+**running** views load the shipped measured report
+`docs/benchmarks/v0.51.0.json` (VM CPU `uw5bp8rgty`: 7 measured, 1 skipped);
+the empty view shows only the empty state. All icons are Octicon SVGs and the
+panel uses Primer light and dark tokens with no typed glyphs or emoji.
+
+- `assets/screenshots/ui_primer_bench_empty_dark_1440x900.png` and
+  `ui_primer_bench_empty_light_1440x900.png`: the Performance window with the
+  **Benchmark** tab active, **Run benchmark** button and the empty state
+  “No benchmark has run yet”; no values are shown.
+- `assets/screenshots/ui_primer_bench_report_dark_1440x900.png` and
+  `ui_primer_bench_report_light_1440x900.png`: the measured report with the
+  metadata grid (machine `uw5bp8rgty`, Ubuntu 24.04.5 LTS, CPU, GPU none
+  found, driver none found, commit `6df14f1b8`, 0.51.0, 7 measured / 1 skipped)
+  and the case table with each value and the machine name; the viewport row is
+  `skipped` with the no-GPU-adapter reason.
+- `assets/screenshots/ui_primer_bench_running_dark_1440x900.png` and
+  `ui_primer_bench_running_light_1440x900.png`: a benchmark run in flight, with
+  the **Run benchmark** button disabled, the “Running benchmark…” line and the
+  last report still shown.
+
+Capture command:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v051 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_bench_report_dark_1440x900.png \
+  --size 1440x900 --view bench-report
+```
+
+Use `--view bench-empty` or `--view bench-running` for the other two views and
+prefix `OPENEMBER_LIGHT=1` for the light captures.
+
+## v0.50.0 VDB sequence, remap and composite captures
+
+Six 1440×900 headless captures were generated from the **debug** binary under
+software Vulkan (Mesa lavapipe on the cloud VM) with `--ui-shot <path> --size
+1440x900 --view <name>` (`vdb-sequence`, `vdb-remap`, `vdb-composite`) and
+`OPENEMBER_LIGHT=1` for the light theme. All six were viewed before release.
+They use the real three-frame sample in `samples/vdb/sequence/`
+(`fireball_0000.vdb`..`fireball_0002.vdb`, 32³, 0.0675 m voxel, all four
+grids), loaded as one VDB Import node with Sequence on, frames 0–2, padding 4,
+frame 1 or 2 shown, Trilinear resampling, and Composition Max (sequence view)
+or Add (remap and composite views); the Fuel field row is mapped to the file's
+`temperature` grid.
+
+- `assets/screenshots/ui_primer_vdb_sequence_dark_1440x900.png` and
+  `ui_primer_vdb_sequence_light_1440x900.png`: the VDB Import node selected in
+  dark and light, with the node summary (`32×32×32 · density source · scale
+  0.85 · frames 0–2 (3) · trilinear`), the **File sequence** section with
+  Sequence ticked, `3 frame(s) · showing frame 1`, Start frame 0, End frame 2,
+  Frame padding 4 and the Loop / Once / Ping-pong playback selector with
+  Octicons, beside the composed volume in the viewport.
+- `assets/screenshots/ui_primer_vdb_remap_dark_1440x900.png` and
+  `ui_primer_vdb_remap_light_1440x900.png`: the inspector scrolled to
+  **Source and field mapping** (Source Density/Temperature/Fuel; Density field
+  `density` active, Temperature field `temperature` active, Fuel field
+  `temperature` active) and **Resample and composition** (Nearest/Trilinear
+  with Trilinear active; Union/Add/Max with Add active), followed by Scale
+  0.850, Threshold 0.001 and Position offset X, beside the composed volume.
+- `assets/screenshots/ui_primer_vdb_composite_dark_1440x900.png` and
+  `ui_primer_vdb_composite_light_1440x900.png`: the viewport maximized to show
+  the simulation and the added imported sequence volume together.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/v050-shot-home \
+  /tmp/openember-target/debug/openember --ui-shot \
+  assets/screenshots/ui_primer_vdb_sequence_dark_1440x900.png \
+  --size 1440x900 --view vdb-sequence --frame 1
+
+# light: prefix OPENEMBER_LIGHT=1
+# other views: --view vdb-remap --frame 2, --view vdb-composite --frame 2
+```
+
 ## v0.49.0 VDB export, import and viewport captures
 
 Six 1440×900 headless captures were generated from the **debug** binary under

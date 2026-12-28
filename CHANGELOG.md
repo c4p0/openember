@@ -11,6 +11,342 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
   keep each other's changes, and a job runs only once.
 - `variations run` reports an error when its batch is cancelled.
 
+## [0.55.0] - 2026-12-28
+
+Flame-front burn term and near-white core retune. Release notes:
+`docs/releases/v0.55.0.md`; web notes: `docs/releases/web-v0.55.0-web.1.md`.
+
+- **Flame-front burn (physics, CPU and GPU).** Fuel above ignition burns at
+  the base rate times `clamp((T - ignition)/0.5, 0, 4)^2`, clamped to
+  0.25..4x (span 0.5). Base rate 3.0, heat 4.0, smoke 0.5 unchanged.
+- **Look retune** in `scene_campfire` and `scene_plume`: blackbody top
+  5600 K, emission 6.3 (campfire) and 6.8 (plume), soot density 4.0.
+  Plume source fuel 3.0, temperature 1.8, velocity [0, 3.8, 0] at rate 2.2.
+- **New 1280x720 proofs, frame 30**: campfire 128^3 53 s and 256^3 132 s;
+  plume 128^3 79 s and 256^3 208 s (software Vulkan, 4 vCPU).
+  p99 all RGB: campfire 198/140/82 -> 234/230/229 (128^3) and 243/241/237
+  (256^3); plume 102/55/37 -> 229/228/213 (128^3) and 152/120/90 (256^3).
+  Core p99 at 128^3 245/238/233 with 13 clipped pixels at 256^3 252/250/249
+  with 1,162 clipped pixels: the zero-clip white-core target is not met.
+- **Open**: vorticity/curl octave changes, anti-diffusion, ground shadow,
+  reference panel, S2 leftovers, web shader carry-over.
+
+## [0.54.0] - 2026-12-28
+
+Flame shape, sharpness and three-tone proof. Release notes:
+`docs/releases/v0.54.0.md`; web notes: `docs/releases/web-v0.54.0-web.1.md`.
+
+- **Ring emitter shape.** `ShapeKind::Ring` (label "ring", serde `ring`) with
+  `ring_inner`, `ring_width`, `ring_thickness`, `ring_noise`,
+  `ring_noise_scale`, `ring_noise_octaves`, `ring_noise_seed`; seeded
+  multi-octave hash noise tears fuel rate and injection velocity (speed and a
+  lateral lean). First-class in `.ember`, the app Shape panel, the CLI/MCP
+  `node set` path and `docs/EMITTERS.md`.
+- **Presets.** Campfire Ring now emits from one thin annulus (0.34 / 0.07 /
+  0.045 m at y -1.02, noise 0.85, 8 cells, 3 octaves, seed 17); Candle is a
+  disc ring plus a wick column; Scene Plume is a ring disc with strong upward
+  velocity and a low-frequency sway force. All values in `docs/releases/v0.54.0.md`.
+- **Adaptive raymarch.** Primary steps follow the density gradient along the
+  ray: empty-space step up to 4x base (documented maximum), steep sheets down
+  to 0.30x, sample budget 3x base, one probe read. Still proofs at 1280x720,
+  8 samples (128^3) and 6 samples (256^3). Sharpness metric: top-1% edge
+  gradient per 1% of image width 134.1 (old ray settings, same preset) ->
+  144.4 (128^3 new) -> 223.9 (256^3 new); max gradient 379.6 -> 409.8 -> 833.9.
+- **Three-tone rendering.** Blackbody 900-3800 K over temperature 0..4,
+  brightness normalised at `temperature_max_k`, glow gate, soot 0..1 with
+  cooling, blue band at 1.2 +/- 0.6. Scene values: exposure 1.15, emission 2.8,
+  soot 2.0, blue 2.6, detail warp 1.6. 0 white-clipped pixels; 3,124
+  blue-dominant pixels at 256^3. No visible smoke column above the flame yet.
+- **Real 256^3 stills.** Campfire 168 s wall, Scene Plume 154 s wall (154.0 s renderer time) on llvmpipe
+  (software Vulkan, no hardware GPU), frame 30, 1280x720. Four-panel sheet
+  `docs/measurements/proof-comparison-sheet.png` (EmberGen reference is a
+  labelled placeholder: the screenshot is not in the repo).
+- **Web.** Ring shape rows in the Shape panel; 900-3800 K range, cooling soot
+  and blue band in the GL2/GL1 shaders; 1440 dark/light captures refreshed.
+- **Not landed:** the four Spectrum 2 leftovers in `docs/DESIGN_AUDIT.md`
+  (second header row, Source Sans 3 font, viewport strip overflow, S2 icons).
+
+## [0.53.0] — 2026-12-28
+
+OpenEmber 0.53.0 is the render quality release. Fire and smoke now use a
+physical shading model and stand in a real render scene, the showcase presets
+default to 128³ with MacCormack advection and curl-noise sub-grid turbulence,
+the web viewport gets the same shading, and proof images before/after are in
+`docs/measurements/`. Full page: `docs/RENDER-QUALITY.md`; release notes:
+`docs/releases/v0.52.0.md`.
+
+- **Resolution and defaults.** Showcase presets and shipped samples default to
+  128³ (Draft stays 32³); `Resolution::Double` is labelled **Quality** (256³);
+  the grid list shows `128 x 128 x 128 = 2,097,152 voxels · 96.0 MB`; new
+  presets `scene_campfire` (128³) and `scene_plume` (256³), 68 graph presets
+  and 66 catalogue entries. Measured on VM `ca68ikfvwm` (llvmpipe software
+  Vulkan, no hardware GPU): 128³ old defaults 319.5 ms/step; 128³ MacCormack
+  + sub-grid 419.2 ms/step; 256³ device-only 7514.6 ms/step; CPU 4 threads
+  128³ 127.3 ms/step.
+- **Finer flame.** MacCormack advection, vorticity confinement and seeded
+  three-octave curl-noise sub-grid turbulence (0.65 strength, 3.0 cells,
+  3 octaves) on by default; render-time curl detail warp driven by the
+  velocity field (`detail_warp`, default 1.0).
+- **Shading.** Planckian-locus blackbody colour (Krystek fit, XYZ to linear
+  sRGB), fuel-weighted emission, blue reaction band, soot extinction and
+  absorption, luminance-preserving shoulder, volume self-shadowing. New
+  settings: `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`,
+  `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`,
+  `detail_warp` in `.ember`, Render Settings panel, CLI and MCP.
+- **Render scene.** Checker ground, sky and horizon gradient, fog, directional
+  sun with ground shadow catcher and volume shadows, camera field of view;
+  `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a/b`,
+  `scene_horizon`, `scene_fog`, `scene_sun` in `.ember`, Render Settings
+  panel, CLI and MCP; new "Fire model" and "Scene" panel groups; web viewport
+  draws ground and sky.
+- **Image quality.** Jittered accumulated samples, `--ssaa 1..4` (Render node
+  `supersample`, default 2), `--detail 0.25..4.0`, ACES Filmic default for the
+  Scene presets, HDR bloom and non-clipping exposure/gamma. Proof stills
+  (640×360, frame 30, 8 samples, 128³ sim, llvmpipe): before 94.9 s total /
+  15.2 s render; after 19.8 s warm / 2.8 s render (first run after rebuild
+  136.5 s / 121.8 s); Scene Campfire 15.6 s / 1.3 s; Candle Flame 17.1 s /
+  1.5 s; Dusk Smoke 15.7 s / 1.3 s.
+- **Web viewport (0.52.0-web.1).** Blackbody, fuel-weighted emission, blue
+  band, soot absorption and curl detail warp in the WebGL 2 raymarcher (64³
+  cap), ground plane and sky with shadow, Scene toggle in the Render panel,
+  default 48³ desktop / 24³ phone; `check-web.mjs` 141/141 and
+  `check-spectrum.mjs` pass; 1440 captures in `docs/measurements/`.
+- **Proof and honesty.** `docs/measurements/render-quality-{before,after}-campfire-night-f30.png`,
+  `render-quality-scene-campfire-f30.png`,
+  `render-quality-after-{candle-flame,dusk-smoke}-f30.png`; what still
+  differs from EmberGen (sharp 288³ Kutta-order flame tongues, hardware GPU
+  speed) is listed in `docs/RENDER-QUALITY.md`. Not tested: hardware GPU,
+  macOS, Windows, real phones.
+OpenEmber 0.52.0 is the baseline compare and render-farm parity release. It
+makes `openember bench` comparable against a stored report in the CLI, MCP and
+the Performance panel, and closes the open render-farm parity row for Scene
+nodes, particle sprites and CPU-fallback Volume Forces.
+
+- **Benchmark compare in the CLI.** `openember bench --out-dir . --runs 5
+  --compare docs/benchmarks/v0.51.0.json` keeps writing
+  `bench-report.json` and `bench-report.md`, reads the baseline before writing
+  the new report (a same-path baseline is read first, then replaced by the new report; keep a repeatable baseline in its own file), and reports every case
+  as `faster`, `slower`, `new`, `skipped` or `removed` with its signed
+  percentage. A case stays skipped when either report skipped it. A missing
+  or unreadable baseline fails with error code `compare`. The documented
+  threshold is `BENCH_REGRESSION_THRESHOLD_PERCENT = 10.0`: a case slower by
+  more than 10.0% sets `passed: false` and the CLI exits 1 after printing the
+  result; 0.0% counts as faster. The human output adds a `compare | baseline
+  … | threshold 10.0%` header, one line per case, and a final PASS or FAIL
+  line.
+- **MCP `bench`.** The existing `bench` tool schema gains the `compare`
+  argument and the tool result carries the `compare` object (baseline
+  metadata, threshold, counts, passed and each case's classification and
+  percentage); all other flags stay as in 0.51.0.
+- **Performance panel Benchmark tab.** Adds a baseline row with the path,
+  **Load baseline**, **Clear**, the loaded baseline version/date/machine
+  metadata, a clear PASS or FAIL line with both machines, and a **Compare with
+  baseline** column in the report table (for example `+11.8% slower ·
+  regressed`, `−16.9% faster`, `0.0% faster`, `skipped`). The panel reloads a
+  `bench-baseline.json` beside the report on startup. Primer light and dark,
+  Octicon SVGs only, no typed glyphs or emoji.
+- **Render-farm parity closed.** The GPU farm path uses the shared
+  `openember-cli::look_map` and `scene_map` helpers, so Scene-node look,
+  Render and Camera FOV, camera placement, backplate and Volume Lights reach
+  the frame. Particle emitters draw sprites in the GPU Beauty pass and in the
+  CPU fallback. The CPU fallback applies every graph Volume Force each
+  substep and every active emitter's regional force through the shared
+  `openember_graph::volume_forces` port, and draws sprites over its front
+  projection. The CPU fallback remains capped at 32³ and is not a GPU claim.
+  CLI `render`, MCP `render` and the library share the same mapping code.
+- **Tests.** Core compare classification (faster, slower, new, skipped,
+  removed, threshold edge, 0.0%, summary and JSON round trip); CLI compare
+  pass, regression exit 1, skipped case, missing baseline and same-path
+  baseline; MCP schema and compare result; app benchmark state baseline
+  load/clear/comparison and PASS/FAIL panel text; render-farm CPU fallback
+  graph Force and particle sprite integration renders plus mapping tests.
+  `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all --check`
+  pass.
+- **Measured on VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+  8-Core Processor, 4 logical threads, no hardware GPU), report
+  `docs/benchmarks/v0.52.0.json`, commit `3a19eabb5`, generated
+  2026-12-28T01:26:26Z, 8 runs: 256³ step 1598.713 / 1037.184 / 646.214
+  ms/step at 1/2/4 threads; 512³ host memory 2560.000 MiB; viewport skipped
+  (no GPU adapter); sparse 76.876 vs dense 85.645 ms/step at 128³; VDB write
+  8.785 and read 4.987 ms/frame. Against `docs/benchmarks/v0.51.0.json`:
+  512³ memory 0.0% faster, sparse +0.7% slower, VDB write −16.9% faster, VDB
+  read +11.2% slower, 256³ +11.8% / +15.9% / +30.7% slower, viewport skipped
+  in both. The compare gate therefore printed **FAIL: 4 cases regressed more
+  than 10.0%** and exited 1. No CPU solver code changed in this release; the
+  shared VM was noisy (v0.51.0 raw 1-thread range up to 1626.805 ms, v0.52.0
+  raw 1-thread range 1493.804–1985.128 ms), so these are reported as measured
+  and no solver regression or speedup is claimed.
+- **Docs and captures.** New six 1440×900 screenshots (empty, report,
+  running; dark and light) viewed before release; README, CHANGELOG,
+  `docs/ROADMAP.md`, `docs/PERFORMANCE.md`, `docs/MCP.md`,
+  `docs/RENDER-FARM.md`, `docs/SCREENSHOTS.md` and
+  `docs/releases/v0.52.0.md`. The Houdini box and GPU performance boxes stay
+  unticked; the blank rows for Cudic's GPU run and the shipped Houdini kit are
+  unchanged.
+
+## [0.51.0] — 2026-12-27
+
+OpenEmber 0.51.0 is the performance close-out kit. It adds one reproducible
+benchmark command and report so Cudic can run the same suite on his own GPU
+machine, and it lands two measured CPU hot-path improvements.
+
+- **`openember bench` CLI and MCP `bench` tool.** Runs the close-out suite and
+  writes `bench-report.json` (schema `openember-bench-report`, version 1) and
+  `bench-report.md` with machine name, OS, CPU, thread count, GPU model,
+  driver, commit, app version, UTC date and every measured number with its raw
+  runs. Flags: `--out-dir` (default `.`), `--steps` (default 2), `--runs`
+  (default 3, 1 to 20), `--only` (`sim256,memory,viewport,sparse,vdb`). The
+  MCP schema uses `out-dir`, `steps`, `runs`, `only` and returns the report
+  plus `json_file` and `md_file`.
+- **Cases.** 256³ CPU step at 1, 2 and 4 threads; 512³ host volume memory
+  footprint (allocated and touched: 2,560.000 MiB, 20 B/cell); viewport frame
+  time with a GPU timestamp query pair on a real hardware adapter; sparse vs
+  dense at 128³, 4 threads (dense median/min/max in `extra`); VDB sequence
+  write and read of 3 frames at 64³ with density, temperature, fuel and
+  velocity grids, no compression. A case that cannot run is `skipped` with a
+  reason and no number; no placeholder value is written.
+- **Panel.** Performance window (J) has Primer **Profile** and **Benchmark**
+  tabs. Benchmark shows the last report, metadata grid, each case with
+  status/value/machine, **Run benchmark** (disabled while running) and the
+  empty state “No benchmark has run yet”; loads `bench-report.json` from the
+  current folder on startup. Octicon SVGs only, Primer light/dark tokens.
+- **Measured on VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+  8-Core Processor, 4 logical threads, no GPU), report
+  `docs/benchmarks/v0.51.0.json`: 256³ step 1429.950 / 894.945 / 494.348
+  ms/step at 1/2/4 threads; 512³ memory 2560.000 MiB; viewport skipped (no
+  GPU adapter); sparse 76.370 vs dense 85.175 ms/step at 128³; VDB write
+  10.568 and read 4.484 ms/frame. Full raw runs in the report and
+  `docs/PERFORMANCE.md`.
+- **CPU hot paths, before/after on VM CPU `uw5bp8rgty`** (v0.50.0 binary A
+  vs v0.51.0 binary B, ABBA): pressure projection single-pass red-black
+  Jacobi row loop plus interior fast paths in divergence, gradient subtraction
+  and residual restriction — 64³ 9.733 → 6.314 ms per pass (−35.1%), 128³
+  90.602 → 58.787 ms (−35.1%); advection shared eight-corner load and
+  `trilerp` helper — 64³ 7.030 → 6.428 ms (−8.6%), 128³ 59.842 → 55.635 ms
+  (−7.0%, raw ranges overlap). Whole-step CPU time: 1 thread 64³ 33.48 →
+  27.72 ms/step (−17.2%), 1 thread 128³ 295.99 → 247.18 (−16.5%), 4 threads
+  128³ 320.40 → 275.41 (−14.0%; wall 90.00 → 78.58 ms/step). Buoyancy hash
+  skip when the delta is zero is kept but not claimed as a measured speedup.
+- **Tests.** Report schema/validation and JSON/Markdown round trip (8 core
+  tests), CLI flags and report writing (4 integration tests), MCP `bench`
+  schema and report test, panel empty/filled/running state tests, and the
+  skip-with-reason path.
+- **Docs and captures.** `docs/PERFORMANCE.md` (exact Windows/macOS/Linux
+  commands, case definitions, VM CPU table, blank rows for Cudic's GPU run,
+  hot-path method and raw values), `docs/MCP.md` `bench`, README, ROADMAP
+  (Houdini and GPU boxes stay unticked with the missing work named),
+  `docs/SCREENSHOTS.md`, `docs/releases/v0.51.0.md`,
+  `docs/benchmarks/v0.51.0.json`/`.md`, and six viewed 1440×900 captures
+  (Benchmark empty, report and running; dark and light). Version bumped to
+  0.51.0.
+
+## [0.50.0-web.1] — 2026-12-27
+
+The Adobe Spectrum 2 rebuild of OpenEmber Web and the desktop app, together
+with the one-screen layout from 25tonsna's mockup (`openember-layout.png`),
+on the 0.50.0 core.
+
+### Changed
+
+- **Tokens:** generated from the pinned `@adobe/spectrum-tokens` **15.9.1**
+  (Apache-2.0, 2,724 tokens vendored under `design/spectrum-tokens/`).
+  `design/gen-spectrum2.mjs` writes `web/vendor/spectrum2.css` (2,793 custom
+  properties, dark and light, desktop and mobile scales) and
+  `crates/openember-ui/src/spectrum_tokens.rs`; motion values from pinned
+  `@react-spectrum/s2` 1.9.0.
+- **Web:** Primer CSS deleted. `index.html`, `app.css` and `app.js` rebuilt on
+  S2: top bar, left column (node graph above, properties below), big viewport
+  with corner frame, orbit hint and zoom buttons, full-width timeline; dialogs
+  in the S2 dialog shape. Every control is a Spectrum 2 component (Button,
+  ActionButton, Slider + NumberField, Picker, Tabs, Switch, Checkbox,
+  Disclosure, Badge, Toast, InLineAlert, Link, Menu item, Dialog, Tooltip).
+  Fonts: Adobe Clean first (not bundled), then Source Sans 3 (draws where
+  Adobe Clean is missing), then Inter.
+- **Desktop:** `Theme::Spectrum2` default; `primer.rs` and `adopt.rs` deleted;
+  `opencodepers-ui` dependency removed; widgets and Preferences dialog rebuilt
+  to the S2 spec from the generated tokens; new `ui_spectrum2_*` captures.
+- **Checks:** `web/scripts/check-spectrum.mjs` (static: generated files current,
+  no Primer, no hard-coded colour / font size / spacing in `app.css` or the JS
+  styles, S2 class on every control) runs in CI before the browser check; the
+  browser check scans every visible control on desktop and phone (139/139
+  pass). `docs/SPECTRUM2.md`, `docs/DESIGN_AUDIT.md`,
+  `docs/spectrum2-gallery.html` and before/after pictures in
+  `docs/measurements/`.
+## [0.50.0] — 2026-12-27
+
+OpenEmber 0.50.0 is the Houdini round trip and volume polish release. A
+numbered `.vdb` sequence loads as one VDB Import node with a frame range and
+playback, follows the timeline and feeds the solver from the current frame;
+imported grids can be mapped onto the density, temperature and fuel fields;
+foreign voxel sizes resample onto the scene grid with nearest or trilinear
+sampling; and the imported volume composes with the live simulation volume by
+union, add or max. The VDB Import inspector gains the full sequence, mapping,
+resampling and composition controls in Primer light and dark with Octicons
+only. `import vdb` gains `--sequence`, `--frames`, `--remap` and `--composite`
+in the CLI and MCP. The Houdini proof kit ships in `docs/houdini/`; Houdini is
+not installed in this VM, so the kit is not run, the Houdini roadmap box stays
+unticked and no Houdini claim is made. Every frame of a three-frame 32³
+fireball export with all four fields was read back by OpenVDB 14.0.0 Python
+and imported by Blender 4.5.3 LTS with matching numbers. No speed claim is
+made.
+
+### Added
+
+- **VDB sequence import:** `VdbImportParams` gains `sequence`, `first_frame`,
+  `last_frame`, `frame_padding` and `playback` (`MeshPlayback` loop, once,
+  ping-pong); absolute frame timing in `frame_at`, `frame_path` and `path_at`;
+  one node reads a numbered file or `{frame}` template, checks every frame on
+  load and reports a missing frame by number and path. Scrubbing and playback
+  load the current file into the viewport and as a density, temperature or
+  fuel source.
+- **Field mapping and resampling:** `VdbSource` gains `Fuel`; `VdbFieldMap`
+  maps density, temperature and fuel to imported grid names; `VdbResample`
+  (nearest, trilinear) and `VdbComposite` (union, add, max); physical
+  resampling uses the file voxel size, scale and offset with nearest or
+  eight-cell trilinear blending; composition combines with the live solver
+  field after seeding, every step and on reset.
+- **Inspector and Import node:** VDB Import panel sections for File sequence,
+  Source and field mapping, and Resample and composition with Octicon SVGs,
+  loaded frame and voxel size; Import node volume section reads fuel too.
+- **CLI and MCP `import vdb`:** `--sequence`, `--frames start..end|start-end|N`,
+  `--remap nearest|trilinear|target=grid,...`, `--composite union|add|max`,
+  `--source fuel`; sequence inspection reports `scalar_grids`, `source_grid`,
+  `field_map`, `resample`, `composite` and a `sequence` object with per-frame
+  detail; the MCP tool has the same argument names.
+- **Houdini kit:** `docs/houdini/openember_vdb_roundtrip.py` (File SOP VDB
+  read, per-grid name/class/value type/dimensions/voxel size/bounds report,
+  Geometry ROP export back to VDB, JSON report and `.hip` save),
+  `docs/houdini/README.md` and `docs/houdini/HIP_NOTE.md`.
+- **Sample and captures:** `samples/vdb/sequence/` with three 32³ fireball
+  frames and six viewed 1440×900 captures:
+  `ui_primer_vdb_sequence_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_remap_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_composite_{dark,light}_1440x900.png`.
+- **Tests:** `a_sequence_holds_absolute_frame_timing`,
+  `field_mapping_reads_named_grids_and_falls_back_to_the_source_name`,
+  `a_vdb_import_node_round_trips_through_a_project_file`,
+  `resample_nearest_and_trilinear_match_a_known_linear_grid`,
+  `field_mapping_reads_the_chosen_grid_and_fuel_sources_work`,
+  `union_add_and_max_combine_an_import_with_the_sim_volume`,
+  `a_numbered_sequence_loads_as_one_node_and_follows_the_timeline`,
+  `import_vdb_sequence_remap_and_composite_flags_work`, and the MCP
+  `import vdb` schema and sequence call.
+
+### Changed
+
+- The VDB import placement now uses the file voxel size in metres rather
+  than stretching the file across the box, so a foreign voxel size is
+  resampled onto the scene grid.
+- README, ROADMAP (current version 0.50.0; Houdini box unticked) and version
+  bumped to 0.50.0; `web/scripts/check-web.mjs` expects core 0.50.0.
+
+### Not done
+
+- Houdini read-back and re-export were not run: no Houdini is available in
+  this VM. Run `docs/houdini/README.md` on a machine with Houdini before
+  ticking the Houdini box.
+- No solver or render speed number was measured or claimed.
+
 ## [0.49.0] — 2026-12-27
 
 OpenEmber 0.49.0 is the volume round trip release. Export writes one OpenVDB

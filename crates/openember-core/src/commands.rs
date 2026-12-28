@@ -354,7 +354,31 @@ pub const COMMANDS: &[CommandSpec] = &[
                 name: "--source",
                 kind: Some(ArgKind::Text),
                 default: Some("density"),
-                help: "Field the imported scalar grid seeds: density or temperature.",
+                help: "Field the imported scalar grid seeds: density, temperature or fuel.",
+            },
+            FlagSpec {
+                name: "--sequence",
+                kind: None,
+                default: None,
+                help: "Read the file as a numbered .vdb sequence (see --frames).",
+            },
+            FlagSpec {
+                name: "--frames",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Sequence frame range: start..end, start-end, or one number N (N..N).",
+            },
+            FlagSpec {
+                name: "--remap",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Resample or field mapping: nearest, trilinear, or target=grid pairs such as density=temperature,resample=trilinear.",
+            },
+            FlagSpec {
+                name: "--composite",
+                kind: Some(ArgKind::Text),
+                default: Some("union"),
+                help: "How the import combines with the sim volume: union, add or max.",
             },
             FlagSpec {
                 name: "--scale",
@@ -921,6 +945,18 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "Accumulated samples per png or exr frame (default 8).",
             },
             FlagSpec {
+                name: "--ssaa",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Supersampling factor for PNG stills, 1 to 4; the frame renders at N x size and is box-filtered down. Defaults to the Render node supersample (2).",
+            },
+            FlagSpec {
+                name: "--detail",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Ray-march step scale for stills, 0.25 to 4.0 (default 1.0). Lower is faster and coarser.",
+            },
+            FlagSpec {
                 name: "--res",
                 kind: Some(ArgKind::UInt),
                 default: None,
@@ -1417,6 +1453,44 @@ pub const COMMANDS: &[CommandSpec] = &[
             SUBGRID_STRENGTH,
             SUBGRID_SCALE,
             SUBGRID_OCTAVES,
+        ],
+    },
+    CommandSpec {
+        name: "bench",
+        summary: "Run the performance close-out suite, write bench-report.json and bench-report.md, and optionally compare with a baseline report.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out-dir",
+                kind: Some(ArgKind::Path),
+                default: Some("."),
+                help: "Folder for bench-report.json and bench-report.md.",
+            },
+            FlagSpec {
+                name: "--steps",
+                kind: Some(ArgKind::UInt),
+                default: Some("2"),
+                help: "Timed steps per run for the 256^3 and sparse/dense cases.",
+            },
+            FlagSpec {
+                name: "--runs",
+                kind: Some(ArgKind::UInt),
+                default: Some("3"),
+                help: "Timed runs per case (1 to 20).",
+            },
+            FlagSpec {
+                name: "--only",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Comma list of cases: sim256, memory, viewport, sparse, vdb. Default runs all.",
+            },
+            FlagSpec {
+                name: "--compare",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Baseline bench-report.json to compare with; reports each case as faster, slower or new and exits non-zero when a case regresses more than 10%.",
+            },
         ],
     },
     CommandSpec {

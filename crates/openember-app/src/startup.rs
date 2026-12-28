@@ -208,6 +208,9 @@ impl State {
                 app.profiler_note = "Capture started".to_string();
                 app.show_stats = false;
             }
+            ShotView::BenchEmpty => app.shot_bench(0),
+            ShotView::BenchReport => app.shot_bench(1),
+            ShotView::BenchRunning => app.shot_bench(2),
             ShotView::Queue => {
                 app.shot_queue(false, false);
             }
@@ -378,6 +381,9 @@ impl State {
             ShotView::VdbExport => app.shot_vdb_export(),
             ShotView::VdbImport => app.shot_vdb_import(openember_graph::VdbSource::Density, false),
             ShotView::VdbViewport => app.shot_vdb_import(openember_graph::VdbSource::Density, true),
+            ShotView::VdbSequence => app.shot_vdb_polish(0),
+            ShotView::VdbRemap => app.shot_vdb_polish(1),
+            ShotView::VdbComposite => app.shot_vdb_polish(2),
             ShotView::Quality => app.shot_quality(),
             ShotView::Shadows => app.shot_shadows(),
             ShotView::Ramp => app.shot_ramp(),
@@ -1489,6 +1495,115 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// The v0.52.0 Performance panel on its Benchmark tab. View 0 shows the
+    /// empty state, view 1 the current report compared with the v0.51.0
+    /// baseline (PASS line and Compare with baseline column) and view 2 the
+    /// running state with that baseline loaded.
+    fn shot_bench(&mut self, view: u8) {
+        self.profiler_panel_open = true;
+        self.bench.tab = crate::bench_state::BenchTab::Benchmark;
+        self.bench.running = false;
+        self.bench.message = None;
+        let repo = std::fs::canonicalize(crate::mesh_root::repo_root())
+            .unwrap_or_else(|_| crate::mesh_root::repo_root());
+        let path = repo.join("docs/benchmarks/v0.52.0.json");
+        let baseline = repo.join("docs/benchmarks/v0.51.0.json");
+        if view == 0 {
+            self.bench.clear();
+            self.bench.clear_baseline();
+            self.bench.report_path = std::path::PathBuf::from("bench-report.json");
+            self.bench.baseline_text = "bench-baseline.json".to_owned();
+            return;
+        }
+        self.bench.load_from(&path);
+        self.bench.load_baseline_from(&baseline);
+        self.bench.report_path = std::path::PathBuf::from("docs/benchmarks/v0.52.0.json");
+        self.bench.baseline_text = "docs/benchmarks/v0.51.0.json".to_owned();
+        if view == 2 {
+            self.bench.running = true;
+            self.bench.message = None;
+        }
+    }
+
+    /// The v0.50.0 VDB Import inspector for a real numbered sequence: frame
+    /// range, playback, field mapping onto a named grid, trilinear resampling
+    /// and composition with the live simulation volume. View 0 shows the
+    /// sequence and mapping rows, view 1 scrolls to the remap and composition
+    /// controls, view 2 maximizes the viewport to show the composed volume.
+    fn shot_vdb_polish(&mut self, view: u8) {
+        if let Err(error) = self.open_library_preset("vortex_plume") {
+            self.menu.message = Some(error);
+        }
+        if let Some(id) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+            .map(|node| node.id)
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.grid_resolution = 64;
+        }
+        let repo = std::fs::canonicalize(crate::mesh_root::repo_root())
+            .unwrap_or_else(|_| crate::mesh_root::repo_root());
+        let template = repo.join("samples/vdb/sequence/fireball_{frame}.vdb");
+        let mut field_map = openember_graph::VdbFieldMap::default();
+        // Show a real remap: the fuel field reads the file's temperature grid.
+        field_map.set(openember_graph::VdbSource::Fuel, "temperature");
+        let params = openember_graph::VdbImportParams {
+            path: template.to_string_lossy().into_owned(),
+            source: openember_graph::VdbSource::Density,
+            field_map,
+            resample: openember_graph::VdbResample::Trilinear,
+            composite: if view == 0 {
+                openember_graph::VdbComposite::Max
+            } else {
+                openember_graph::VdbComposite::Add
+            },
+            sequence: true,
+            first_frame: 0,
+            last_frame: 2,
+            frame_padding: 4,
+            scale: 0.85,
+            threshold: 0.001,
+            ..Default::default()
+        };
+        let Ok(id) = self
+            .document
+            .graph
+            .add_node(openember_graph::NodeKind::VdbImport(params))
+        else {
+            return;
+        };
+        let root = crate::mesh_root::root_for(self.document_path.as_deref());
+        crate::import_files::load_all(&mut self.document, &root);
+        self.document.name = "vdb_sequence".to_string();
+        self.canvas.selection = vec![id];
+        self.selected_node = Some(id);
+        self.ui.frame = if view == 0 { 1 } else { 2 };
+        self.ui.elapsed = self.ui.frame as f64 * self.ui.sim.dt as f64;
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.details_search.clear();
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = if view == 1 { 420.0 } else { 0.0 };
+        self.ui.playing = false;
+        self.library.settings.splits.graph = 0.26;
+        // Leave the inspector tall enough to show the sequence, field mapping,
+        // resample and composition rows together in the first two views.
+        self.library.settings.splits.top = if view == 0 { 0.10 } else { 0.14 };
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        if view == 2 {
+            self.layout.maximized = Some(crate::layout::Pane::Viewport);
+        }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     /// Opens the grid size list at the top of the Simulation details, for a shot.
     ///
     /// The details column takes most of the height, so the sizes the slab
@@ -2022,10 +2137,8 @@ impl State {
         } else {
             egui::ThemePreference::Dark
         });
-        let mut dark_style = theme.style();
-        openember_ui::adopt::apply(&mut dark_style, false);
-        let mut light_style = openember_ui::theme::light_style();
-        openember_ui::adopt::apply(&mut light_style, true);
+        let dark_style = theme.style();
+        let light_style = openember_ui::theme::light_style();
         egui_ctx.set_style_of(egui::Theme::Dark, dark_style);
         egui_ctx.set_style_of(egui::Theme::Light, light_style);
         let egui_renderer = egui_wgpu::Renderer::new(
@@ -2090,6 +2203,7 @@ impl State {
             profiler: openember_core::Profiler::new(),
             profiler_panel_open: false,
             profiler_note: String::new(),
+            bench: crate::bench_state::BenchState::new(),
             last_ui_ms: 0.0,
             pending_profile: None,
             render_settings_open: false,
@@ -2128,6 +2242,7 @@ impl State {
             interaction_until: None,
         };
         app.apply_preferences();
+        app.bench.load_last();
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;
             app.document.graph.set_render_pass(pass.name());

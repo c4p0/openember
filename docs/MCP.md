@@ -302,29 +302,64 @@ Result fields: `version`, `command`, `ok`, `scene`, `out`, `bytes`,
 
 ### `import vdb`
 
-Inspects a `.vdb` for grid names and statistics, and with `project` adds a
-**VDB Import** source node whose source is Density or Temperature.
+Inspects one `.vdb` file or a numbered sequence for grid names and
+statistics, and with `project` adds a **VDB Import** source node whose source
+is Density, Temperature or Fuel. The argument names are the same as the CLI
+flags in `openember-core`'s command table.
 
 | Argument | Type | Meaning |
 | --- | --- | --- |
-| `file` | string, required | `.vdb` file to read. |
+| `file` | string, required | `.vdb` file to read, or a numbered file / `{frame}` template with `sequence`. |
 | `project` | string | `.ember` project to add the VDB Import node to. Omit to inspect only. |
 | `out` | string | Where to save the edited project; default writes the project in place. |
-| `source` | string | `density` (default) or `temperature`. Temperature needs a temperature grid in the file. |
+| `source` | string | `density` (default), `temperature` or `fuel`. The mapped grid must exist in every file. |
+| `sequence` | boolean | Read the path as a numbered sequence. Without `frames`, a numbered file scans its contiguous numbered neighbours. |
+| `frames` | string | Sequence range `start..end`, `start-end`, or one number `N` meaning `N..N`. Needs `sequence`. |
+| `remap` | string | `nearest` or `trilinear` alone, or comma-separated pairs such as `density=temperature,fuel=temperature,resample=trilinear`. |
+| `composite` | string | `union` (default), `add` or `max`: how the import combines with the live sim volume. |
 | `scale` | number | Import scale (default 1.0). |
 | `threshold` | number | Cells below this stay clear (default 0.0). |
 | `offset` | string | Position offset `x,y,z` in metres (default `0,0,0`). |
 
 Result fields: `version`, `command`, `ok`, `file`, `bytes`, `grid` (`size`,
-`cell_size`), `grids`, `source`, `stats`, `minimum`, `maximum`; with `project`
-also `project`, `out`, `node_id`, `node`, `type`. Example:
+`cell_size`), `grids`, `scalar_grids`, `source`, `source_grid`, `field_map`
+(`density`, `temperature`, `fuel`), `resample`, `composite`, `sequence`
+(`null` for a single file, else `enabled`, `first_frame`, `last_frame`,
+`frames`, `frame_padding`, `files`, `detail` with per-frame `frame`, `file`,
+`bytes`, `grid`, `grids`, `scalar_grids`, `source_grid`, `stats`, `minimum`,
+`maximum`), `stats`, `minimum`, `maximum`; with `project` also `project`,
+`out`, `node_id`, `node`, `type`. Errors for a bad remap field, a missing
+mapped grid or `frames` without `sequence` use the `usage` or `vdb` code and
+name the scalar grids found in the file.
+
+Sequence example (the same call works through the CLI as `openember-cli
+import vdb ...` with the matching flags):
+
+```json
+{
+  "name": "import vdb",
+  "arguments": {
+    "file": "fireball_0000.vdb",
+    "project": "scene.ember",
+    "source": "density",
+    "sequence": true,
+    "frames": "0..2",
+    "remap": "density=temperature,fuel=temperature,resample=trilinear",
+    "composite": "max",
+    "scale": 1.0,
+    "threshold": 0.001,
+    "offset": "0,0,0"
+  }
+}
+```
+
+A single-file example is unchanged:
 
 ```json
 {
   "name": "import vdb",
   "arguments": {
     "file": "fireball_0002.vdb",
-    "project": "scene.ember",
     "source": "density",
     "scale": 1.0,
     "threshold": 0.001,
@@ -340,6 +375,56 @@ reads and writes standalone files. It now also reports and writes the `fuel`
 grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
 accepted grid names and types and how other grids are handled.
 
+## Performance close-out benchmark: `bench` (v0.51.0, baseline compare in v0.52.0)
+
+`bench` runs the same close-out suite as `openember bench` and writes
+`bench-report.json` and `bench-report.md` in `out-dir`. Each case is either
+measured with its real value, min, max, raw runs and machine name, or skipped
+with a reason and no number. The tool result is the report object plus the
+`json_file` and `md_file` paths it wrote.
+
+| Argument | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `out-dir` | string (path) | `.` | Folder for `bench-report.json` and `bench-report.md` |
+| `steps` | integer | `2` | Timed steps per run for the 256³ and sparse/dense cases |
+| `runs` | integer | `3` | Timed runs per case, 1 to 20 |
+| `only` | string | all cases | Comma list of `sim256`, `memory`, `viewport`, `sparse`, `vdb` |
+| `compare` | string (path) | none | Stored `bench-report.json` baseline; adds a `compare` object with every case classified faster, slower or new, its signed percentage and the pass/fail result |
+
+The report schema is `openember-bench-report` version 1. It records machine,
+OS, architecture, CPU, visible threads, GPU, driver, app version, commit (the
+build commit embedded by `openember-core/build.rs`, overridable with
+`OPENEMBER_COMMIT`) and UTC date. Example call:
+
+```json
+{"name": "bench", "arguments": {"out-dir": "bench-out", "runs": 5, "steps": 2}}
+```
+
+A subset call, for example `{"only": "vdb", "runs": 1, "steps": 1}`,
+returns only those cases. On a machine with no hardware GPU adapter the
+viewport case is returned as `status: "skipped"` with its reason and no value;
+all other cases still run. The viewport case requires a real GPU adapter with
+`TIMESTAMP_QUERY`.
+
+With `"compare": "baseline/bench-report.json"` the result also contains
+`compare`: `threshold_percent` (10.0), `passed`, `regressions`, both machines
+and dates, and one `cases` entry per case with `status` (`faster`, `slower`,
+`new`, `skipped` or `removed`), `baseline`, `current`, `delta_percent` (negative
+is faster; absent for new, skipped and removed), `regressed` and a skip reason
+when relevant. A case that either report skipped stays `skipped` with no
+percentage and never fails the gate. `passed` is false only when a measured
+case got slower by more than 10.0%. The CLI prints the same comparison and
+exits non-zero on a failed gate; the MCP tool returns the JSON with
+`compare.passed` false. Example:
+
+```json
+{"name": "bench", "arguments": {"out-dir": "bench-out", "runs": 5, "steps": 2, "compare": "docs/benchmarks/v0.51.0.json"}}
+```
+
+See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands on Windows, macOS
+and Linux, what each case measures, the compare threshold, the VM CPU numbers
+and the blank rows for a hardware GPU run.
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
@@ -352,3 +437,20 @@ The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
 
 The app's Domains tab, viewport picker and save/load path use the same
 `SimulationParams::domains` list and the same `DomainRuntime` as these tools.
+
+## 0.53.0 render quality settings
+
+The `render settings` tool also reads and writes `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`, `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`, `detail_warp`, `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a`, `scene_ground_b`, `scene_ground_colors`, `scene_horizon`, `scene_fog`, `scene_sun` and `supersample`. See [RENDER-QUALITY.md](RENDER-QUALITY.md).
+
+
+## 0.54.0 ring shape and adaptive proofs
+
+The `node` tool (same as the `node` CLI command) handles the new ring shape on
+any Shape node: `kind=ring`, `ring_inner`, `ring_width`, `ring_thickness`,
+`ring_noise`, `ring_noise_scale`, `ring_noise_octaves`, `ring_noise_seed`.
+Example tool arguments: action `set`, project `campfire.ember`, rest
+`Shape kind=ring ring_inner=0.34 ring_width=0.07 ring_thickness=0.045
+ring_noise=0.85 ring_noise_scale=8 ring_noise_octaves=3 ring_noise_seed=17`.
+`render` still proofs: `--detail 1.0`, `--samples 8` or `6` at 1280x720; the
+primary raymarch step is adaptive when the physical fire model is on, with a
+maximum step of 4x the base step.

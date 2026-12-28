@@ -120,10 +120,31 @@ async function layoutScan(page) {
   });
 }
 
+// Spectrum 2 runtime check: every visible interactive control must carry a
+// Spectrum 2 component class (any class starting with "spectrum-").
+async function s2Scan(page) {
+  return page.evaluate(() => {
+    const sel = 'button, a[href], select, input:not([type="hidden"]):not([type="file"]), [role="tab"], [role="switch"], [role="menuitem"]';
+    const bad = [];
+    let count = 0;
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.closest("[hidden]")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      count++;
+      const cls = typeof el.className === "string" ? el.className : "";
+      if (!/(^|\s)spectrum-/.test(cls)) bad.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${cls.trim().split(/\s+/).join(".") || "(no class)"}`);
+    }
+    return { count, bad };
+  });
+}
+
 const PRESETS = ["campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown", "fireball", "jet-afterburner", "rolling-smoke"];
 
 const { server, port } = await startServer(0);
-const base = `http://127.0.0.1:${port}/`;
+// ?res=32 pins the grid for the timing checks; the default showcase grid (48³)
+// is checked on its own fresh page below.
+const base = `http://127.0.0.1:${port}/?res=32`;
 const browser = await chromium.launch({
   args: [
     "--no-sandbox",
@@ -147,7 +168,7 @@ try {
   };
   ok("boots with the Rust/WASM solver and WebGL 2", st0.ready && st0.api === "webgl2" && st0.res === 32 && st0.cells === 32768,
     `api=${st0.api} res=${st0.res} cells=${st0.cells} format=${st0.floatFormat} ${st0.software ? "software GL" : "hardware GL"}`);
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.49.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.55.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -294,7 +315,8 @@ try {
   const probeHigh = await page.evaluate(() => window.__openember.renderNow());
   numbers.quality = { autoBuffer: [probeAuto.canvasWidth, probeAuto.canvasHeight], highBuffer: [probeHigh.canvasWidth, probeHigh.canvasHeight] };
   await qSelect.selectOption("auto");
-  ok("Render quality High raises the canvas buffer and Auto lowers it again", probeHigh.canvasWidth > probeAuto.canvasWidth && probeHigh.canvasWidth >= 1000,
+  ok("Render quality High raises the canvas buffer and Auto lowers it again", probeHigh.canvasWidth > probeAuto.canvasWidth && probeHigh.canvasWidth >= 800, // the viewport is the right ~2/3 column of the mockup layout (about 900 px at 1440)
+
     `buffer ${probeAuto.canvasWidth}x${probeAuto.canvasHeight} → ${probeHigh.canvasWidth}x${probeHigh.canvasHeight}`);
   await page.evaluate(() => window.__openember.renderNow());
 
@@ -441,7 +463,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.49.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.55.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
@@ -559,7 +581,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === "0.48.0-web.1" && hwReport.build.coreVersion === "0.49.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.55.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -1988,7 +2010,7 @@ try {
   await page.waitForTimeout(120);
   const th3 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
   numbers.theme = { cycle: [th0, th1, th2, th3], darkBg: bg0, lightBg: bg1 };
-  ok("theme button cycles dark → light → auto → dark and repaints with Primer tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(13, 17, 23)" && bg1 === "rgb(255, 255, 255)",
+  ok("theme button cycles dark → light → auto → dark and repaints with Spectrum 2 tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(17, 17, 17)" && bg1 === "rgb(255, 255, 255)",
     `modes ${[th0, th1, th2, th3].join(" → ")}; body ${bg0} → ${bg1}`);
   ok("desktop page has no console errors", dErrors.length === 0, dErrors.join(" | ").slice(0, 220));
 
@@ -2070,8 +2092,8 @@ try {
     await wCtx.close();
     return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step64, st64, errors: wErrors };
   };
-  const workerBefore = await workerRun(`${base}?worker=0&autoplay=0`, "main thread");
-  const workerAfter = await workerRun(`${base}?autoplay=0`, "worker");
+  const workerBefore = await workerRun(`${base}&worker=0&autoplay=0`, "main thread");
+  const workerAfter = await workerRun(`${base}&autoplay=0`, "worker");
   const mainPageMode = await page.evaluate(() => window.__openember.status().solver.mode);
   numbers.worker = { before: workerBefore, after: workerAfter };
   ok("the page runs the solver in a Web Worker by default, and ?worker=0 keeps the main-thread path",
@@ -2110,6 +2132,20 @@ try {
     await page.screenshot({ path: path.join(CHECKS, "desktop-light-1440.png"), fullPage: true });
     shots.push("desktop-dark-1440.png", "desktop-light-1440.png");
     numbers.shotDesktop = { probe: pShot, scan: scanD };
+    // Spectrum 2 runtime check on desktop: main page and both dialogs.
+    const s2Desktop = await s2Scan(page);
+    await page.click("#btn-export"); await page.waitForTimeout(150);
+    const s2Export = await s2Scan(page);
+    await page.click('#modal-export .oe-modal-box [data-close="export"]'); await page.waitForTimeout(150);
+    await page.click("#btn-status"); await page.waitForTimeout(150);
+    const s2Status = await s2Scan(page);
+    await page.screenshot({ path: path.join(CHECKS, "desktop-status-1440.png"), fullPage: false });
+    await page.click('#modal-status .oe-modal-box [data-close="status"]'); await page.waitForTimeout(150);
+    const s2Bad = [...new Set([...s2Desktop.bad, ...s2Export.bad, ...s2Status.bad])];
+    numbers.s2 = { desktop: s2Desktop.count, exportDialog: s2Export.count, statusDialog: s2Status.count, bad: s2Bad };
+    ok("every interactive control on desktop and in the export and status dialogs carries a Spectrum 2 component class",
+      s2Bad.length === 0,
+      `${s2Desktop.count} page + ${s2Export.count} export dialog + ${s2Status.count} status dialog controls checked; ${s2Bad.length ? "missing on: " + s2Bad.join(", ") : "all carry spectrum-*"}`);
     ok("desktop 1440 layout: no sideways scroll, no clipped or off-screen text (dark and light)", scanD.scrollWidth <= 1440 && scanD.bodyScrollWidth <= 1440 && scanD.bad.length === 0 && scanD.scrollHeight <= scanD.innerHeight + 2,
       `scrollWidth ${scanD.scrollWidth}/${scanD.innerWidth}, page height ${scanD.scrollHeight}/${scanD.innerHeight}, issues ${scanD.bad.length ? scanD.bad.join(" ; ") : "none"}`);
 
@@ -2145,6 +2181,10 @@ try {
     // export dialog on the phone
     await phone.click("#btn-export");
     const scanPModal = await layoutScan(phone);
+    const s2PhoneDialog = await s2Scan(phone);
+    numbers.s2PhoneDialog = s2PhoneDialog;
+    ok("phone: every interactive control in the export dialog carries a Spectrum 2 component class", s2PhoneDialog.bad.length === 0,
+      `${s2PhoneDialog.count} controls checked; ${s2PhoneDialog.bad.length ? "missing on: " + s2PhoneDialog.bad.join(", ") : "all carry spectrum-*"}`);
     const modalBox = await phone.locator("#modal-export .oe-modal-box").boundingBox();
     await phone.screenshot({ path: path.join(CHECKS, "phone-export-390.png") });
     await phone.click('#modal-export .oe-modal-box [data-close="export"]');
@@ -2157,6 +2197,10 @@ try {
     const detailsVisible = await phone.locator("#panel-details").isVisible();
     const gNodes = await phone.locator("#graph g.g-node").count();
     const scanPGraph = await layoutScan(phone);
+    const s2PhoneMain = await s2Scan(phone);
+    numbers.s2Phone = s2PhoneMain;
+    ok("phone: every interactive control on the page (Parameters and Node graph tabs) carries a Spectrum 2 component class", s2PhoneMain.bad.length === 0,
+      `${s2PhoneMain.count} controls checked; ${s2PhoneMain.bad.length ? "missing on: " + s2PhoneMain.bad.join(", ") : "all carry spectrum-*"}`);
     await phone.screenshot({ path: path.join(CHECKS, "phone-graph-390.png"), fullPage: true });
     ok("phone: Node graph tab swaps panels and draws the 18 nodes", graphVisible && !detailsVisible && gNodes === 18 && scanPGraph.scrollWidth <= 390 && scanPGraph.bad.length === 0,
       `graph visible=${graphVisible}, details visible=${detailsVisible}, nodes drawn=${gNodes}, scrollWidth ${scanPGraph.scrollWidth}/390`);
@@ -2168,6 +2212,10 @@ try {
     const pCurves = await phone.evaluate(() => window.__openember.curves());
     const pCurveButtons = await phone.evaluate(() => ["#tl-copy-key", "#tl-paste-key"].map((sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); return { sel, width: Math.round(r.width), height: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) }; }));
     const scanPCurves = await layoutScan(phone);
+    const s2PhoneCurves = await s2Scan(phone);
+    numbers.s2PhoneCurves = s2PhoneCurves;
+    ok("phone: every interactive control in the curve editor (key list fields and buttons) carries a Spectrum 2 component class", s2PhoneCurves.bad.length === 0,
+      `${s2PhoneCurves.count} controls checked; ${s2PhoneCurves.bad.length ? "missing on: " + s2PhoneCurves.bad.join(", ") : "all carry spectrum-*"}`);
     await phone.screenshot({ path: path.join(CHECKS, "phone-curves-390.png"), fullPage: true });
     ok("phone layout: the curve editor fits 390 px without sideways scroll or clipped text", pCurves.open && pCurves.rows.length >= 2 && pCurves.listRows.length >= 1 && scanPCurves.scrollWidth <= 390 && scanPCurves.bodyScrollWidth <= 390 && scanPCurves.bad.length === 0 && pCurveButtons.every((b) => b.width > 20 && b.height > 20 && b.left >= 0 && b.right <= 390),
       `curve rows ${pCurves.rows.map((r) => r.path).join(", ")}; canvas ${pCurves.w}×${pCurves.h}; Copy/Paste ${pCurveButtons.map((b) => `${b.sel} ${b.width}×${b.height} at ${b.left}–${b.right}`).join(", ")}; scrollWidth ${scanPCurves.scrollWidth}/390, issues ${scanPCurves.bad.length ? scanPCurves.bad.join(" ; ") : "none"}`);
@@ -2179,7 +2227,7 @@ try {
     // ------------------------------------------------------------------ WebGL 1 fallback
     section("WebGL 1 fallback");
     const gErrors = [];
-    const { context: gCtx, page: gl1 } = await boot(browser, `${base}?gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
+    const { context: gCtx, page: gl1 } = await boot(browser, `${base}&gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
     await pause(gl1);
     await gl1.click("#btn-reset");
     await gl1.evaluate(() => window.__openember.stepFrames(60));
@@ -2195,6 +2243,53 @@ try {
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png");
     numbers.screenshots = shots;
+  }
+
+  // ------------------------------------------------------------------ render quality (0.52.0)
+  section("Render quality: blackbody fire, soot, detail warp, scene and showcase grid");
+  {
+    const qErrors = [];
+    const { context: qCtx, page: qPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, qErrors);
+    await pause(qPage);
+    await qPage.evaluate(() => window.__openember.selectNode(18));
+    await qPage.click("#btn-reset");
+    await qPage.evaluate(() => window.__openember.stepFrames(30));
+    await qPage.waitForTimeout(200);
+    const qs = await qPage.evaluate(() => window.__openember.status());
+    const withScene = await qPage.evaluate(() => window.__openember.renderNow());
+    if (WANT_SHOTS) await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-dark.png"), fullPage: true });
+    // Turn the S2 Scene switch off: the sky and floor must go and the image must change.
+    const sceneOff = await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (!el) return false;
+      el.checked = false;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    });
+    await qPage.waitForTimeout(180);
+    const noScene = await qPage.evaluate(() => window.__openember.renderNow());
+    const qOff = await qPage.evaluate(() => window.__openember.status());
+    // Turn it back on for the light screenshot.
+    await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (el) { el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    await qPage.waitForTimeout(180);
+    ok("showcase presets open at 48³ on desktop with the Scene on, and the Scene switch adds the ground and sky",
+      qs.res === 48 && qs.cells === 110592 && qs.web.scene === true && sceneOff && qOff.web.scene === false && withScene.mean !== noScene.mean,
+      `default grid ${qs.res}³ = ${qs.cells} cells; Scene on mean ${withScene.mean} vs off ${noScene.mean}; saved ${qOff.web.scene}`);
+    ok("the blackbody fire shows a warm flame and dark smoke at the showcase grid, with the detail pass on",
+      withScene.warmPixels > 20 && withScene.brightPixels > 30 && withScene.mean > 4 && qErrors.length === 0,
+      `mean ${withScene.mean}, bright ${withScene.brightPixels} px, warm ${withScene.warmPixels} px, console errors ${qErrors.length}`);
+    if (WANT_SHOTS) {
+      if (WANT_SHOTS) await setTheme(qPage, "light");
+      await qPage.waitForTimeout(160);
+      await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-light.png"), fullPage: true });
+    }
+    numbers.renderQuality = { grid: { res: qs.res, cells: qs.cells }, scene: { on: withScene, off: noScene }, errors: qErrors };
+    await qCtx.close();
   }
 } finally {
   await browser.close();

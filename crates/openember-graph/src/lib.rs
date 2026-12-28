@@ -33,6 +33,7 @@ pub mod sample;
 pub mod timeline;
 pub mod turbulence;
 pub mod variations;
+pub mod volume_forces;
 
 pub mod document;
 
@@ -73,7 +74,7 @@ pub use params::{
 };
 pub use params::{
     CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MeshShape, MidiImportParams,
-    MidiTarget, VdbImportParams, VdbSource,
+    MidiTarget, VdbComposite, VdbFieldMap, VdbImportParams, VdbResample, VdbSource,
 };
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
