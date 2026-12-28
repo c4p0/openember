@@ -308,7 +308,10 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 - Prompts: `make a plume` and `make an explosion in a box`, with optional
   `frames` and `resolution` arguments.
 - Safety: no path outside the working folder, the 128³ voxel cap unless
-  `allow-large`, no network and no telemetry.
+  `allow-large`, no network and no telemetry. A queue file with a link beside it
+  is refused. Without `queue`, the queue tools use the default job file of the
+  user who runs the server, which may be outside the folder and shared with the
+  app; set `$OPENEMBER_QUEUE_FILE` to choose another one.
 
 Example prompts:
 

@@ -13,6 +13,7 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 - Render queue window: a change that cannot be saved is undone and reported, the
   result of a job is saved as soon as the file can be written again, and Start
   queue goes past a job that another process took.
+- MCP: a queue file with a link beside it is refused.
 
 ## [0.55.0] - 2026-12-28
 

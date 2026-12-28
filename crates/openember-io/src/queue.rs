@@ -598,6 +598,31 @@ pub fn save_queue(path: &Path, queue: &QueueFile) -> std::io::Result<()> {
     result
 }
 
+/// The first file beside the queue file, `queue.json.<suffix>`, that is a link.
+/// This module makes none, and would write through it to another place.
+pub fn linked_sibling(queue_path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let folder = match queue_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let start = sibling(queue_path, "");
+    let start = start.file_name().unwrap_or_default().as_encoded_bytes();
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name().as_encoded_bytes().starts_with(start)
+            && entry.file_type()?.is_symlink()
+        {
+            return Ok(Some(entry.path()));
+        }
+    }
+    Ok(None)
+}
+
 /// A file beside the queue file: `queue.json.<suffix>`.
 fn sibling(queue_path: &Path, suffix: &str) -> PathBuf {
     let stem = queue_path
@@ -629,7 +654,7 @@ impl RunLock {
             fs::create_dir_all(parent)?;
         }
         let _gate = gate(queue_path);
-        let file = fs::File::create(run_file(queue_path, id))?;
+        let file = lock_file(&run_file(queue_path, id))?;
         if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
             return Ok(None);
         }
@@ -664,8 +689,18 @@ impl EditLock {
     }
 }
 
+/// Opens a file that is only there for its lock. What it holds is left alone,
+/// in case the name leads to another file.
+fn lock_file(path: &Path) -> std::io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+}
+
 fn locked(path: &Path) -> Option<fs::File> {
-    let file = fs::File::create(path).ok()?;
+    let file = lock_file(path).ok()?;
     file.lock().ok()?;
     Some(file)
 }
@@ -874,6 +909,30 @@ mod tests {
         );
         clear_cancel_marker(&path, 7);
         assert!(!cancel_requested(&path, 7));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_never_empties_the_file_it_opens() {
+        let root =
+            std::env::temp_dir().join(format!("openember-queue-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("root");
+        let path = root.join("queue.json");
+        assert_eq!(linked_sibling(&path).expect("read"), None);
+        for suffix in ["lock", "gate", "run-1"] {
+            let other = root.join(format!("other-{suffix}"));
+            fs::write(&other, "keep").expect("write");
+            std::os::unix::fs::symlink(&other, sibling(&path, suffix)).expect("link");
+        }
+        drop(EditLock::wait(&path));
+        drop(RunLock::take(&path, 1).expect("lock").expect("free"));
+        for suffix in ["lock", "gate", "run-1"] {
+            let other = root.join(format!("other-{suffix}"));
+            assert_eq!(fs::read_to_string(&other).expect("read"), "keep");
+        }
+        assert!(linked_sibling(&path).expect("read").is_some());
         let _ = fs::remove_dir_all(&root);
     }
 }
