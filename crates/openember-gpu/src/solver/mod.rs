@@ -95,6 +95,7 @@ struct Uniforms {
     rk4: u32,
     pad_rk4_a: u32,
     pad_rk4_b: u32,
+    pad_rk4_c: u32,
 }
 
 #[repr(C)]
@@ -2459,6 +2460,7 @@ impl GpuSolver {
             rk4: u32::from(p.rk4),
             pad_rk4_a: 0,
             pad_rk4_b: 0,
+            pad_rk4_c: 0,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));

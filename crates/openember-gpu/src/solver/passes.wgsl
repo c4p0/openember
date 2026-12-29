@@ -47,6 +47,7 @@ struct Uniforms {
     rk4: u32,
     pad_rk4_a: u32,
     pad_rk4_b: u32,
+    pad_rk4_c: u32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

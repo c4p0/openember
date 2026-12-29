@@ -93,7 +93,7 @@ mod tests {
         for scheme in AdvectionScheme::ALL {
             assert_eq!(AdvectionScheme::parse(scheme.key()), Some(scheme));
             assert_eq!(
-                AdvectionScheme::from_mac_cormack(scheme.mac_cormack()),
+                AdvectionScheme::from_flags(scheme.mac_cormack(), scheme.rk4()),
                 scheme
             );
         }
