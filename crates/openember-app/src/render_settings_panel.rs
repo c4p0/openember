@@ -6,7 +6,7 @@
 use egui::{RichText, Ui};
 use openember_graph::params::{GroundMaterial, RenderParams};
 use openember_graph::{Document, NodeKind, Pin, PinKind, PinRef, VolumeLightParams};
-use openember_render::{LookSettings, load_sky_hdr};
+use openember_render::{LookSettings, load_sky_hdr_cached};
 use openember_ui::theme;
 
 /// Draws the panel. True when the document or the look changed.
@@ -888,7 +888,7 @@ fn scene_section(ui: &mut Ui, params: &mut RenderParams, project_root: &std::pat
         } else {
             project_root.join(hdr_path)
         };
-        match load_sky_hdr(&hdr_path) {
+        match load_sky_hdr_cached(&hdr_path) {
             Ok(sky) => {
                 ui.label(
                     RichText::new(format!(

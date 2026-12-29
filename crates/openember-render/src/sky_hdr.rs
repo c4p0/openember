@@ -5,7 +5,10 @@
 //! A missing file or a non-Radiance file is a clear error, never a silent
 //! fallback.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use thiserror::Error;
 
@@ -330,6 +333,37 @@ fn rgbe_to_float(rgbe: [u8; 4]) -> [f32; 3] {
         f32::from(rgbe[1]) * scale,
         f32::from(rgbe[2]) * scale,
     ]
+}
+
+/// Loads an HDR once per file version. The viewport calls this every frame,
+/// so a valid file is parsed only when its path, size or modification time
+/// changes; a missing or changed file is still checked and reports its error.
+pub fn load_sky_hdr_cached(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
+    type Entry = (SystemTime, u64, SkyRadiance);
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Entry>>> = OnceLock::new();
+    let key = path.to_path_buf();
+    let metadata = std::fs::metadata(path);
+    let version = metadata
+        .as_ref()
+        .ok()
+        .and_then(|m| Some((m.modified().ok()?, m.len())));
+    if let Some((modified, len)) = version
+        && let Some(cache) = CACHE.get()
+        && let Ok(map) = cache.lock()
+        && let Some((saved_modified, saved_len, sky)) = map.get(&key)
+        && *saved_modified == modified
+        && *saved_len == len
+    {
+        return Ok(*sky);
+    }
+    let sky = load_sky_hdr(path)?;
+    if let Some((modified, len)) = version {
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(mut map) = cache.lock() {
+            map.insert(key, (modified, len, sky));
+        }
+    }
+    Ok(sky)
 }
 
 #[cfg(test)]

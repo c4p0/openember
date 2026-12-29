@@ -242,16 +242,25 @@ impl crate::app::State {
     /// button pans, and the wheel zooms. The left button alone orbits the view,
     /// which `openember_ui::camera` records when no modifier is held.
     pub(crate) fn view_controls(&mut self, viewport: egui::Rect) {
-        let (middle, primary, delta, modifiers, hover, scroll) = self.egui_ctx.input(|input| {
-            (
-                input.pointer.button_down(egui::PointerButton::Middle),
-                input.pointer.button_down(egui::PointerButton::Primary),
-                input.pointer.delta(),
-                input.modifiers,
-                input.pointer.hover_pos().unwrap_or_default(),
-                input.smooth_scroll_delta.y,
-            )
-        });
+        let (middle, primary, delta, modifiers, hover, scroll, released) =
+            self.egui_ctx.input(|input| {
+                (
+                    input.pointer.button_down(egui::PointerButton::Middle),
+                    input.pointer.button_down(egui::PointerButton::Primary),
+                    input.pointer.delta(),
+                    input.modifiers,
+                    input.pointer.hover_pos().unwrap_or_default(),
+                    input.smooth_scroll_delta.y,
+                    input.pointer.primary_released(),
+                )
+            });
+        // The ring picked on the press owns the drag until release, even when
+        // the button is released outside the viewport.
+        let ring_slot = egui::Id::unique("rotation_gizmo_drag");
+        if released {
+            self.egui_ctx
+                .data_mut(|data| data.remove_temp::<u8>(ring_slot));
+        }
         if !viewport.contains(hover) {
             return;
         }
@@ -307,13 +316,7 @@ impl crate::app::State {
         // on the press owns the whole drag; middle-button pan and an active
         // collider drag keep priority, and hidden rings (other tabs or the
         // Performance panel) cannot capture a gesture.
-        let ring_slot = egui::Id::unique("rotation_gizmo_drag");
-        let (pressed, released) = self.egui_ctx.input(|input| {
-            (
-                input.pointer.primary_pressed(),
-                input.pointer.primary_released(),
-            )
-        });
+        let pressed = self.egui_ctx.input(|input| input.pointer.primary_pressed());
         let collider_busy = self.egui_ctx.data(|data| {
             data.get_temp::<u64>(egui::Id::unique("collider_drag"))
                 .is_some()
@@ -321,13 +324,10 @@ impl crate::app::State {
         let rings_visible = self.ui.look.rotation_gizmo > 0
             && self.viewport_tab == crate::app::ViewportTab::Scene
             && !self.profiler_panel_open;
-        if released {
-            self.egui_ctx
-                .data_mut(|data| data.remove_temp::<u8>(ring_slot));
-        }
         if rings_visible
             && primary
             && !middle
+            && !collider_busy
             && !modifiers.alt
             && !modifiers.ctrl
             && !modifiers.command
@@ -339,7 +339,6 @@ impl crate::app::State {
                 .and_then(crate::rotation_gizmo::Axis::from_code);
             if axis.is_none()
                 && pressed
-                && !collider_busy
                 && let Some(picked) = crate::rotation_gizmo::axis_at(
                     self.grid,
                     self.ui.yaw,

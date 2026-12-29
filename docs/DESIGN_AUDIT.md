@@ -359,3 +359,14 @@ gizmo rings use `theme::negative()`, `theme::notice()` and `theme::accent()`,
 the same token layer as the collider and force gizmos. The `materials` desktop
 capture is kept as proof in `docs/measurements/` and produced by CI
 `workbench-shots`.
+
+CodeRabbit review defects fixed before merge: ring picking now shares the
+painting visibility condition (Scene tab, profiler closed), keeps middle-button
+pan and collider drags, captures the axis on press until release (including
+outside the viewport), applies wheel zoom before the ring return, and uses the
+renderer's grid-centred eye with the panned target. The HDR error path resets
+the old bands to fallback values and puts the error in the menu message; the
+HDR loader is cached per file version for the viewport and panel. Scene
+controls now have workbench captures for loaded, empty and error HDR states in
+dark/light and comfortable/compact, and the missing-HDR screenshot is kept in
+the CI artifact.

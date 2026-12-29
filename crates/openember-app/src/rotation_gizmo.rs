@@ -53,10 +53,13 @@ fn frame_camera(grid: Grid, yaw: f32, pitch: f32, zoom: f32, target: [f32; 3]) -
         (nz as f32 - 0.5) * cell,
     );
     let extent = (bounds_max - bounds_min).max_element();
+    // Match the renderer: the base eye sits over the grid centre, and the
+    // active pan target only changes the offset and the look-at point.
+    let center = (bounds_min + bounds_max) * 0.5;
+    let mut camera_position = center + Vec3::new(0.85, 0.55, 1.05) * extent;
+    camera_position.y = camera_position.y.max(bounds_min.y + 0.2 * extent);
     let target = Vec3::from_array(target);
-    let mut position = target + Vec3::new(0.85, 0.55, 1.05) * extent;
-    position.y = position.y.max(bounds_min.y + 0.2 * extent);
-    let offset = (position - target) * zoom.clamp(0.1, 10.0);
+    let offset = (camera_position - target) * zoom.clamp(0.1, 10.0);
     let rotation = Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch);
     let eye = target + rotation.transform_vector3(offset);
     (eye, Mat4::look_at_rh(eye, target, Vec3::Y))

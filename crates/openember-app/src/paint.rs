@@ -68,8 +68,13 @@ impl State {
         {
             let root = crate::mesh_root::root_for(self.document_path.as_deref());
             if let Err(error) = crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
-                // A missing or wrong-format HDR must not leave an old sky on.
+                // A missing or wrong-format HDR must not leave an old sky on
+                // or let the old bands paint when the Scene ground is off.
                 look.sky_hdr_on = 0;
+                look.sky_top = [0.05, 0.09, 0.20];
+                look.sky_horizon = [0.42, 0.30, 0.32];
+                look.sky_bottom = [0.03, 0.03, 0.05];
+                look.sky_strength = 0.0;
                 let message = error.to_string();
                 if self.menu.message.as_deref() != Some(message.as_str()) {
                     self.menu.message = Some(message);

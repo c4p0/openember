@@ -118,7 +118,7 @@ pub fn load_sky_hdr_for(
     } else {
         root.unwrap_or_else(|| std::path::Path::new(".")).join(path)
     };
-    Ok(Some(openember_render::load_sky_hdr(&path)?))
+    Ok(Some(openember_render::load_sky_hdr_cached(&path)?))
 }
 
 /// Applies a loaded sky snapshot to the look.
