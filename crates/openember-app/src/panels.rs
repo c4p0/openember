@@ -772,12 +772,14 @@ impl State {
         }
         self.render_settings_open |= render_settings_open;
         let render_settings_open = &mut self.render_settings_open;
+        let project_root = crate::mesh_root::root_for(self.document_path.as_deref());
         crate::render_settings_panel::window(
             ui.ctx(),
             render_settings_open,
             self.render_settings_scroll,
             document,
             &mut ui_state.look,
+            &project_root,
         );
         queue_ui.open |= queue_open;
         let current_project = self.document_path.clone();

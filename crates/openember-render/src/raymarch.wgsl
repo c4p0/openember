@@ -1153,6 +1153,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let horizon_colour = mix(look.scene_c.rgb, vec3<f32>(0.62, 0.34, 0.18), 0.62);
         scene_sky = mix(scene_sky, horizon_colour, band * 0.70);
         sky = scene_sky;
+        if (look_sky_hdr_on()) {
+            sky = look_sky(direction, input.position.y / max(camera.sky.y, 1.0), camera.sky.x);
+        }
     }
 
     var ground_color = sky;
@@ -1183,6 +1186,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             // of the plane melts into the sky, so the eye never finds an edge.
             let reach = clamp(plane_t / max(extent * 6.0, 1.0e-3), 0.0, 1.0);
             floor_color = mix(floor_color, sky, smoothstep(0.45, 1.0, reach));
+            if (look_ground_shadow_catcher()) {
+                // Shadow catcher: the floor material is invisible; only the
+                // volume's shadow darkens the sky behind the plane.
+                floor_color = sky * contact;
+            }
             ground_color = floor_color;
         }
     } else if ((mode < 5u || mode == 8u)
@@ -1245,6 +1253,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 bounds_min,
                 bounds_max,
             );
+            if (look.ground.x > 0.5 && look_ground_shadow_catcher()) {
+                let shadow = textureSampleLevel(shadow_map, volume_sampler, input.uv, 0.0).r;
+                let contact = look_ground_shadow(0.22 + 0.78 * shadow);
+                ground_color = sky * contact;
+            }
         }
     }
 

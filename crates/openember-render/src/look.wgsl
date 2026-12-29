@@ -1036,6 +1036,14 @@ fn look_scene_on() -> bool {
     return look.scene_a.x > 0.5;
 }
 
+fn look_ground_shadow_catcher() -> bool {
+    return look.fire_c.y > 0.5;
+}
+
+fn look_sky_hdr_on() -> bool {
+    return look.fire_c.w > 0.5;
+}
+
 fn look_filmic(color: vec3<f32>) -> vec3<f32> {
     let x = max(color - vec3<f32>(0.004), vec3<f32>(0.0));
     return clamp(
