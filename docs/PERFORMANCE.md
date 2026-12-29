@@ -1659,5 +1659,9 @@ asserted, and CI `workbench-shots` captures
 `workbench-desktop-materials-1440x900.png` with the `materials` view: Concrete
 ground preset selected, shadow catcher on, sky HDR `assets/samples/sky_dusk.hdr`
 loaded and the rotation gizmo rings shown over the volume. The measurements and
-timings are in `docs/measurements/0.55.3-desktop.2-item5.md`. No hardware GPU,
-display or Unreal result is claimed (this VM has none).
+timings are in `docs/measurements/0.55.3-desktop.2-item5.md`; proof stills are
+`docs/measurements/workbench-desktop-materials-1440x900.png` and
+`docs/measurements/scene-materials-f30-128.png` (539,922 bytes, backend gpu,
+fallback false; the four 128³ stills rendered in 479 s wall time on software
+Vulkan). No hardware GPU, display or Unreal result is claimed (this VM has
+none).
