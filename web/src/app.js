@@ -697,7 +697,8 @@ function applyEdit(mutator, opts = {}) {
     applyProject();
     state.sceneNote = "Grid refused: " + shortError(error);
     showToast("Edit rejected: " + shortError(error), "error");
-    if (opts.structural) { renderGraph(); renderDetails(); }
+    if (opts.structural) renderGraph();
+    renderDetails();
     updateChrome();
     return false;
   }
@@ -1035,8 +1036,8 @@ function zeroStats() {
 // ---------- solver device limits ----------
 function solverLimits() {
   const dl = state.renderer?.deviceLimits?.() || { maxTexture: 2048, deviceMemoryGb: null };
-  const memGb = dl.deviceMemoryGb !== null ? dl.deviceMemoryGb : 4;
-  const budgetGb = Math.min(Math.max(memGb, 1), 8) / 8;
+  const memGb = dl.deviceMemoryGb !== null && dl.deviceMemoryGb > 0 ? dl.deviceMemoryGb : 4;
+  const budgetGb = Math.min(memGb, 8) / 8;
   const memoryBytes = Math.floor(budgetGb * 1024 * 1024 * 1024);
   return {
     maxTexture: dl.maxTexture,
@@ -2679,7 +2680,13 @@ async function saveProject() {
   const p = clone(state.project);
   p.history = { undo: [], redo: [] };
   p.render = { ...(p.render || {}), yaw: +state.camera.yaw.toFixed(5), pitch: +state.camera.pitch.toFixed(5), zoom: +state.camera.zoom.toFixed(5) };
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, app: "openember-web", appVersion: state.build.version };
+  const web = {
+    version: 1, resolution: state.web.resolution, quality: state.web.quality,
+    tonemap: state.web.tonemap, gamma: state.web.gamma, aov: state.web.aov,
+    domainView: state.web.domainView, scene: state.web.scene !== false,
+    bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
+    app: "openember-web", appVersion: state.build.version,
+  };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
   const out = JSON.parse(canonical);
   out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };

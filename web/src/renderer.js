@@ -988,7 +988,15 @@ export class VolumeRenderer {
     let maxTexture = 2048;
     try {
       if (this.isGL2) maxTexture = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) || maxTexture;
-      else maxTexture = Math.max(64, Math.floor((Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048) / 4));
+      else {
+        const max2d = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
+        let best = 8;
+        for (let r = 8; r <= 256; r += 8) {
+          const cols = Math.ceil(Math.sqrt(r));
+          if (cols * r <= max2d) best = r;
+        }
+        maxTexture = best;
+      }
     } catch (err) { /* keep fallback */ }
     const mem = Number(navigator.deviceMemory);
     return { maxTexture, deviceMemoryGb: Number.isFinite(mem) && mem > 0 ? mem : null };
@@ -1141,6 +1149,7 @@ export class VolumeRenderer {
   clearVolume() {
     this.res = 0;
     this.cells = 0;
+    this.resetHistory();
   }
 
   /**
@@ -1172,11 +1181,17 @@ export class VolumeRenderer {
     const up = cross(right, fwd);
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
     const beauty = view === 0;
-    const postOn = this.isGL2 && beauty;
+    const wantPost = this.isGL2 && beauty;
+    if (wantPost) this._ensurePostTargets(this.canvas.width, this.canvas.height);
+    const postOn = wantPost && Boolean(this.postTargets && this.postTargets.ok);
     const useBloom = postOn && look.bloom !== false;
     const useTemporal = postOn && look.temporal !== false;
+    const lookKey = [
+      look.exposure, look.emissionStrength, look.smokeAbsorption, look.scatter, look.ambient,
+      look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
+      ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot, toneMap,
+    ].join(",");
     if (postOn) {
-      this._ensurePostTargets(this.canvas.width, this.canvas.height);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
       gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     } else {
@@ -1251,7 +1266,7 @@ export class VolumeRenderer {
         gl.bindVertexArray(null);
         gl.useProgram(this.program);
       }
-      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom}`);
+      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${lookKey}`);
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);

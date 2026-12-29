@@ -138,13 +138,13 @@ impl Engine {
     fn new(project: Project, resolution: u32) -> Result<Self, String> {
         let res = resolution.max(MIN_RES);
         let limits = current_limits();
+        let needed = grid_bytes(res);
         if res > limits.max_texture {
             return Err(format!(
-                "grid {res}³ exceeds the device max 3D texture size ({} cells per axis)",
+                "grid {res}³ needs {needed} bytes of solver and texture memory and exceeds the device max 3D texture size ({} cells per axis)",
                 limits.max_texture
             ));
         }
-        let needed = grid_bytes(res);
         if needed > limits.memory_bytes as u64 {
             return Err(format!(
                 "grid {res}³ needs {needed} bytes of solver and texture memory; device limit is {} bytes ({BYTES_PER_CELL} bytes/cell)",
@@ -739,7 +739,7 @@ pub extern "C" fn oe_new_project(len: u32, _resolution: u32) -> i32 {
 /// Sets the device limits the page reports: the WebGL max 3D texture size
 /// and the memory ceiling for grid allocation. A zero value keeps the default.
 #[unsafe(no_mangle)]
-pub extern "C" fn oe_set_limits(max_texture: u32, memory_bytes: u32) {
+pub extern "C" fn oe_set_limits(max_texture: u32, memory_bytes: u32) -> i32 {
     let old = current_limits();
     LIMITS.with(|limits| {
         limits.set(DeviceLimits {
@@ -755,6 +755,7 @@ pub extern "C" fn oe_set_limits(max_texture: u32, memory_bytes: u32) {
             },
         })
     });
+    0
 }
 
 /// Bytes a grid needs at the 192 bytes/cell accounting rule.
@@ -1669,9 +1670,10 @@ mod tests {
         oe_set_limits(64, 1_073_741_824);
         let err = Engine::new(project, 72).err().expect("72³ over 64 texture");
         assert!(
-            err.contains("max 3D texture size (64 cells per axis)"),
+            err.contains("needs 71663616 bytes")
+                && err.contains("max 3D texture size (64 cells per axis)"),
             "{err}"
         );
-        oe_set_limits(DEFAULT_MAX_TEXTURE, DEFAULT_MEMORY_BYTES);
+        assert_eq!(oe_set_limits(DEFAULT_MAX_TEXTURE, DEFAULT_MEMORY_BYTES), 0);
     }
 }
