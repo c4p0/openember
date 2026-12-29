@@ -39,6 +39,20 @@ No speedup is claimed: this is a measurement pass of the new web code paths.
 The browser check (131/131) measures playback at 32³ auto quality at
 9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
 
+## 128³ proof stills job (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` builds the `openember` app binary in release and renders
+`assets/samples/campfire-night.ember` and `assets/samples/dusk-smoke.ember` at
+frame 30, 128³ grid, 1280×720, on the runner's software Vulkan adapter
+(llvmpipe, no hardware GPU), then uploads `proof-128/*.png` as artifact
+`proof-stills-128`. In CI run 52454885957 the job rendered
+`campfire-night_0030.png` (1,331,370 bytes) in 237,474 ms and
+`dusk-smoke_0030.png` (603,049 bytes) in 59,850 ms on a software Vulkan
+adapter (no hardware GPU claim); the job now also requires `backend == "gpu"`
+and `fallback == false` from `--json` before upload. The web build also asserts
+that the built `.ember` preset index count matches the repo presets (10: 8
+samples + particle-sparks + twin-domain).
+
 ## Web solver above 64³ and WebGL 2 post pass (CI headless SwiftShader, 2026-12-29)
 
 Run: PR #52 browser check on a GitHub runner, headless Chromium with software

@@ -138,6 +138,58 @@ jobs:
           name: web-checks
           path: web/checks/
 
+  proof-stills-128:
+    name: 128³ proof stills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GPU system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the app binary
+        run: cargo build --release -p openember-app --bin openember
+
+      # Real 128³ GPU renders on software Vulkan (llvmpipe on the runner, no
+      # hardware GPU). The job keeps both stills as the proof-stills-128 artifact.
+      - name: Render 128³ proof stills
+        env:
+          OPENEMBER_CPU: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p proof-128
+          bin=./target/release/openember
+          "$bin" render --json --project assets/samples/campfire-night.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/campfire-night --format png > proof-128/campfire-night.json
+          "$bin" render --json --project assets/samples/dusk-smoke.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/dusk-smoke --format png > proof-128/dusk-smoke.json
+          python3 - <<'PY'
+          import json, pathlib
+          for name in ("campfire-night", "dusk-smoke"):
+              result = json.loads(pathlib.Path(f"proof-128/{name}.json").read_text())
+              assert result["backend"] == "gpu", f"{name}: expected the GPU backend, got {result['backend']} ({result.get('note')})"
+              assert result["fallback"] is False, f"{name}: GPU render fell back to CPU ({result.get('note')})"
+              assert result["frame_count"] == 1 and result["bytes"] > 0, f"{name}: no proof image rendered"
+              print(f"{name}: backend={result['backend']} fallback={result['fallback']} bytes={result['bytes']} files={result['files']}")
+          PY
+          find proof-128 -name '*.png' -size +0c | sort
+
+      - name: Upload 128³ proof stills
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-stills-128
+          path: proof-128/**/*.png
+          if-no-files-found: error
+
   workbench-shots:
     runs-on: ubuntu-latest
     steps:

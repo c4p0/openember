@@ -326,3 +326,14 @@ before the committed shots.
   reads comfortable constants only. Items 4 and 5 (desktop flame sheets/smoke
   column, ground materials, shadow catcher, sky HDR slot, orbit gizmo) are not
   started.
+
+
+## Fifth pass: smaller CI and preset-count items (2026-12-29)
+
+The fifth pass adds no visual surface. `web/scripts/build-web.mjs` now throws
+when the built `.ember` preset index does not match the repo presets (8
+`assets/samples/*.ember` plus `assets/examples/particle-sparks.ember` and
+`web/assets/samples/twin-domain.ember`, 10 total), and CI job
+`proof-stills-128` renders 128³ frame-30 stills of Campfire Night and Dusk
+Smoke at 1280×720 on software Vulkan and keeps them as artifact
+`proof-stills-128`. Items 4 and 5 remain open and are named in ROADMAP.md.
