@@ -377,6 +377,7 @@ impl CpuSolver {
             &mut self.scratch.fuel,
             k,
             p.mac_cormack,
+            p.rk4,
             &self.pool,
         );
         std::mem::swap(&mut vol.velocity, &mut self.scratch.velocity);

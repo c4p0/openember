@@ -112,11 +112,27 @@ pub struct EmitterParams {
     pub visual_scale: f32,
     /// Colour of the drawn shape dot, 0 to 1 per channel.
     pub visual_color: [f32; 3],
+    /// Strength of the thin flame sheet above the reaction zone, 0 to 1.
+    #[serde(default)]
+    pub flame_sheet: f32,
+    /// Upward speed of the flame sheet, in metres per second.
+    #[serde(default = "one")]
+    pub sheet_speed: f32,
+    /// Height of the flame sheet above the emitter shape, in metres.
+    #[serde(default = "sheet_height_default")]
+    pub sheet_height: f32,
+    /// Soot density carried by this emitter, 0 to 2.
+    #[serde(default)]
+    pub soot: f32,
 }
 
 /// Default blend weight of an emitter, for files written before weights.
 fn one() -> f32 {
     1.0
+}
+
+fn sheet_height_default() -> f32 {
+    0.25
 }
 
 impl Default for EmitterParams {
@@ -137,6 +153,10 @@ impl Default for EmitterParams {
             show_shape: false,
             visual_scale: 1.0,
             visual_color: [0.24, 0.52, 0.98],
+            flame_sheet: 0.0,
+            sheet_speed: 1.0,
+            sheet_height: 0.25,
+            soot: 0.0,
         }
     }
 }
