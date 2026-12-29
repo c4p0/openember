@@ -266,8 +266,9 @@ channel is documented in [docs/RENDER.md](RENDER.md).
 ## Volume tools: `export vdb`, `import vdb` and `vdb` (v0.49.0)
 
 The MCP server exposes the VDB commands from the shared command table beside
-the existing tools. Their argument names match the CLI flags exactly (strip
-the leading `--`, replace `-` with `_`).
+the existing tools. Their argument names match the CLI flags with the leading
+`--` removed; multi-word flags keep their hyphens, for example `unit-scale`
+and `up-axis`.
 
 ### `export vdb`
 
@@ -281,12 +282,14 @@ one grid per chosen field (`density`, `temperature`, `fuel`, `velocity`).
 | `fields` | string | Comma-separated `density`, `temperature`, `fuel`, `velocity` or `all`; default all four. Empty or unknown names fail. |
 | `out` | string | Destination folder (default `out`). Files are `<scene_stem>_<frame:04>.vdb` directly in it. A path ending in `.vdb` keeps the single-file form (last frame only). |
 | `compression` | string | `none` (default), `zip` or `blosc`. |
+| `unit-scale` | number or string | Metres per VDB unit stored in the grid transform (default `1.0`; use `0.01` for Unreal centimetres). |
+| `up-axis` | string | `y` (default) or `z`; `z` swaps Y and Z in grid dimensions, indices and velocity. |
 | `res` | integer | Simulation grid resolution. |
 | `allow_large` | boolean | Allow grids above the default size guard, subject to the 512³ limit. |
 
 Result fields: `version`, `command`, `ok`, `scene`, `out`, `bytes`,
-`frame_range`, `frames`, `fields`, `grids`, `grid`, `compression`, `files`,
-`elapsed_ms`. Example:
+`frame_range`, `frames`, `fields`, `grids`, `grid`, `compression`,
+`unit_scale`, `up_axis`, `files`, `elapsed_ms`. Example:
 
 ```json
 {
@@ -372,8 +375,12 @@ A single-file example is unchanged:
 
 The existing `vdb read <file>` and `vdb write <file> --scene <scene>` tool
 reads and writes standalone files. It now also reports and writes the `fuel`
-grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
-accepted grid names and types and how other grids are handled.
+grid alongside `density`, `temperature` and `velocity`. The `vdb` tool takes
+the same `unit-scale` and `up-axis` arguments as `export vdb`: `read`
+multiplies the stored voxel size by `unit-scale` and swaps Y and Z back for
+`z`, and `write` stores `cell_size / unit-scale` with Y and Z swapped for `z`.
+See `docs/VDB.md` for accepted grid names and types and how other grids are
+handled.
 
 ## Performance close-out benchmark: `bench` (v0.51.0, baseline compare in v0.52.0)
 
