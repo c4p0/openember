@@ -2163,40 +2163,30 @@ try {
     bloomOn.post && bloomOn.post.bloom === true && bloomOff.post && bloomOff.post.bloom === false && (bloomOn.hdr === "rgba16f" || bloomOn.hdr === "rgba8") && ((bloomOn.p.mean - bloomOff.p.mean) > 0.1 || (bloomOn.p.max - bloomOff.p.max) > 5),
     `mean ${bloomOff.p.mean} without bloom → ${bloomOn.p.mean} with bloom (max ${bloomOff.p.max} → ${bloomOn.p.max}); post buffer ${bloomOn.hdr}; bloom on/off reported ${bloomOn.post?.bloom}/${bloomOff.post?.bloom}`);
 
-  // Turn bloom back on and prove temporal accumulation blends a change against history.
+  // Turn bloom back on and prove temporal accumulation blends the Scene toggle against history.
   await bloomBox.click({ force: true });
   await page.waitForFunction(() => window.__openember.status().web.bloom === true, null, { timeout: 5000 });
-  const setBgTop = async (hex) => {
-    await page.evaluate((value) => {
-      const el = document.querySelector("#details input[type=color]");
-      el.value = value;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    }, hex);
-    await page.waitForTimeout(150);
-  };
-  const darkHex = "#1a212b";
-  await setBgTop(darkHex);
-  const darkReset = await page.evaluate(() => window.__openember.renderNow());
-  await setBgTop("#ff0000");
-  const redDirect = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, bg: window.__openember.look().bgTop[0] }; });
-  // Put the history back on the dark background, then change to red and render against it.
-  await setBgTop(darkHex);
-  const darkHistory = await page.evaluate(() => window.__openember.renderNow());
-  await setBgTop("#ff0000");
+  const sceneBox = page.locator('.oe-row-toggle:has(label:text-is("Scene (ground and sky)")) input');
+  const sceneOnReset = await page.evaluate(() => window.__openember.renderNow());
+  await sceneBox.click({ force: true });
+  await page.waitForFunction(() => window.__openember.status().web.scene === false, null, { timeout: 5000 });
+  await page.waitForTimeout(150);
   const temporalBlend = await page.evaluate(() => { const p = window.__openember.renderNow({ keepHistory: true }); return { p, post: window.__openember.status().renderPost }; });
+  const sceneOffDirect = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
   const temporalBox = page.locator('.oe-row-toggle:has(label:text-is("Temporal accumulation")) input');
   await temporalBox.scrollIntoViewIfNeeded();
   await temporalBox.click({ force: true });
   await page.waitForFunction(() => window.__openember.status().web.temporal === false, null, { timeout: 5000 });
   await page.waitForTimeout(150);
   const temporalOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
-  numbers.temporal = { dark: darkHistory, redDirect, darkReset, blended: temporalBlend, off: temporalOff };
+  numbers.temporal = { sceneOn: sceneOnReset, sceneOff: sceneOffDirect, blended: temporalBlend, off: temporalOff };
   ok("temporal accumulation blends the previous frame (0.8 history) and its toggle turns it off",
-    temporalBlend.post && temporalBlend.post.temporal === true && temporalBlend.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && redDirect.bg > 0.99 && temporalBlend.p.mean > darkHistory.mean + 1 && temporalBlend.p.mean < redDirect.p.mean - 1 && Math.abs(temporalOff.p.mean - redDirect.p.mean) < 0.5,
-    `dark mean ${darkHistory.mean}, direct red mean ${redDirect.p.mean}, blended (0.8 history) mean ${temporalBlend.p.mean}; temporal off mean ${temporalOff.p.mean} (weight ${temporalBlend.post?.historyWeight}, reported ${temporalBlend.post?.temporal}/${temporalOff.post?.temporal})`);
+    temporalBlend.post && temporalBlend.post.temporal === true && temporalBlend.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && sceneOnReset.mean > sceneOffDirect.p.mean + 2 && temporalBlend.p.mean > sceneOffDirect.p.mean + 1 && temporalBlend.p.mean < sceneOnReset.mean - 1 && Math.abs(temporalOff.p.mean - sceneOffDirect.p.mean) < 0.5,
+    `scene on mean ${sceneOnReset.mean}, direct scene off mean ${sceneOffDirect.p.mean}, blended (0.8 history) mean ${temporalBlend.p.mean}; temporal off mean ${temporalOff.p.mean} (weight ${temporalBlend.post?.historyWeight}, reported ${temporalBlend.post?.temporal}/${temporalOff.post?.temporal})`);
 
-  // Restore the dark background, both toggles on, and save the proof still with both switches visible.
-  await setBgTop(darkHex);
+  // Restore Scene and temporal on, both toggles on, and save the proof still with both switches visible.
+  await sceneBox.click({ force: true });
+  await page.waitForFunction(() => window.__openember.status().web.scene === true, null, { timeout: 5000 });
   await temporalBox.click({ force: true });
   await page.waitForFunction(() => window.__openember.status().web.temporal === true, null, { timeout: 5000 });
   await page.waitForTimeout(150);

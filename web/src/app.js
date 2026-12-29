@@ -1054,11 +1054,6 @@ function applyDeviceLimits() {
   } catch (err) {
     state.limitsError = String((err && err.message) || err);
   }
-  if (state.solver.enabled && state.solver.client) {
-    state.solver.client.call("limits", { raw: solverRaw(), maxTexture: limits.maxTexture, memoryBytes: limits.memoryBytes })
-      .then((r) => { if (state.limits && r && r.limits) state.limits.worker = r.limits; })
-      .catch((err) => workerFailed(err));
-  }
 }
 
 // ---------- solver Web Worker ----------
