@@ -67,7 +67,7 @@ impl State {
                 self.document.graph.node(id).map(|node| &node.kind)
         {
             let root = crate::mesh_root::root_for(self.document_path.as_deref());
-            let hdr_slot = egui::Id::new("sky_hdr_error_message");
+            let hdr_slot = egui::Id::unique("sky_hdr_error_message");
             match crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
                 Ok(_) => {
                     // A fixed or cleared HDR path retires only its own error.
