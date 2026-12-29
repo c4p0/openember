@@ -93,6 +93,8 @@ struct Uniforms {
     wind_z: f32,
     /// Nonzero selects the shared RK4 backtrace for velocity and scalars.
     rk4: u32,
+    pad_rk4_a: u32,
+    pad_rk4_b: u32,
 }
 
 #[repr(C)]
@@ -2455,6 +2457,8 @@ impl GpuSolver {
             wind_y: p.wind[1],
             wind_z: p.wind[2],
             rk4: u32::from(p.rk4),
+            pad_rk4_a: 0,
+            pad_rk4_b: 0,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
