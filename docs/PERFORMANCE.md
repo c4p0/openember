@@ -41,7 +41,7 @@ The browser check (131/131) measures playback at 32³ auto quality at
 
 ## 128³ proof stills job (CI software Vulkan, 2026-12-29)
 
-CI job `proof-stills-128` builds `openember-cli` in release and renders
+CI job `proof-stills-128` builds the `openember` app binary in release and renders
 `assets/samples/campfire-night.ember` and `assets/samples/dusk-smoke.ember` at
 frame 30, 128³ grid, 1280×720, on the runner's software Vulkan adapter
 (llvmpipe, no hardware GPU), then uploads `proof-128/*.png` as artifact
