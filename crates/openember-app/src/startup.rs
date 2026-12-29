@@ -175,7 +175,11 @@ impl State {
                 view.shapes = true;
                 view.camera_gizmo = true;
             }
-            ShotView::Materials => app.shot_materials(),
+            ShotView::Materials => {
+                app.shot_materials();
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
+            }
             ShotView::Import => {
                 app.shot_node("import_fire", "volume", |kind| {
                     matches!(kind, openember_graph::NodeKind::Import(_))

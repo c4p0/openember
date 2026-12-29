@@ -339,7 +339,14 @@ fn rgbe_to_float(rgbe: [u8; 4]) -> [f32; 3] {
 /// so a valid file is parsed only when its path, size or modification time
 /// changes; a missing or changed file is still checked and reports its error.
 pub fn load_sky_hdr_cached(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
-    type Entry = (SystemTime, u64, SkyRadiance);
+    #[derive(Clone, Debug)]
+    enum Cached {
+        Ok(SkyRadiance),
+        Missing,
+        UnsupportedFormat(String),
+        Invalid(String),
+    }
+    type Entry = (SystemTime, u64, Cached);
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Entry>>> = OnceLock::new();
     let key = path.to_path_buf();
     let metadata = std::fs::metadata(path);
@@ -350,22 +357,54 @@ pub fn load_sky_hdr_cached(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
     if let Some((modified, len)) = version
         && let Some(cache) = CACHE.get()
         && let Ok(map) = cache.lock()
-        && let Some((saved_modified, saved_len, sky)) = map.get(&key)
+        && let Some((saved_modified, saved_len, saved)) = map.get(&key)
         && *saved_modified == modified
         && *saved_len == len
     {
-        return Ok(*sky);
+        return match saved {
+            Cached::Ok(sky) => Ok(*sky),
+            Cached::Missing => Err(SkyHdrError::Missing { path: key.clone() }),
+            Cached::UnsupportedFormat(reason) => Err(SkyHdrError::UnsupportedFormat {
+                path: key.clone(),
+                reason: reason.clone(),
+            }),
+            Cached::Invalid(reason) => Err(SkyHdrError::Invalid {
+                path: key.clone(),
+                reason: reason.clone(),
+            }),
+        };
     }
-    let sky = load_sky_hdr(path)?;
-    if let Some((modified, len)) = version {
-        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-        if let Ok(mut map) = cache.lock() {
-            map.insert(key, (modified, len, sky));
+    match load_sky_hdr(path) {
+        Ok(sky) => {
+            if let Some((modified, len)) = version {
+                let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+                if let Ok(mut map) = cache.lock() {
+                    map.insert(key, (modified, len, Cached::Ok(sky)));
+                }
+            }
+            Ok(sky)
+        }
+        Err(error) => {
+            // Deterministic parse/format failures are cached for this file
+            // version; transient I/O errors are retried on the next call.
+            let cached = match &error {
+                SkyHdrError::Missing { .. } => Some(Cached::Missing),
+                SkyHdrError::UnsupportedFormat { reason, .. } => {
+                    Some(Cached::UnsupportedFormat(reason.clone()))
+                }
+                SkyHdrError::Invalid { reason, .. } => Some(Cached::Invalid(reason.clone())),
+                SkyHdrError::Io { .. } => None,
+            };
+            if let (Some(cached), Some((modified, len))) = (cached, version) {
+                let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+                if let Ok(mut map) = cache.lock() {
+                    map.insert(key, (modified, len, cached));
+                }
+            }
+            Err(error)
         }
     }
-    Ok(sky)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
