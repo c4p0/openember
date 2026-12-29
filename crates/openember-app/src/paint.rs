@@ -67,17 +67,33 @@ impl State {
                 self.document.graph.node(id).map(|node| &node.kind)
         {
             let root = crate::mesh_root::root_for(self.document_path.as_deref());
-            if let Err(error) = crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
-                // A missing or wrong-format HDR must not leave an old sky on
-                // or let the old bands paint when the Scene ground is off.
-                look.sky_hdr_on = 0;
-                look.sky_top = [0.05, 0.09, 0.20];
-                look.sky_horizon = [0.42, 0.30, 0.32];
-                look.sky_bottom = [0.03, 0.03, 0.05];
-                look.sky_strength = 0.0;
-                let message = error.to_string();
-                if self.menu.message.as_deref() != Some(message.as_str()) {
-                    self.menu.message = Some(message);
+            let hdr_slot = egui::Id::new("sky_hdr_error_message");
+            match crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
+                Ok(_) => {
+                    // A fixed or cleared HDR path retires only its own error.
+                    let previous = self.egui_ctx.data(|data| data.get_temp::<String>(hdr_slot));
+                    if let Some(previous) = previous {
+                        if self.menu.message.as_deref() == Some(previous.as_str()) {
+                            self.menu.message = None;
+                        }
+                        self.egui_ctx
+                            .data_mut(|data| data.remove_temp::<String>(hdr_slot));
+                    }
+                }
+                Err(error) => {
+                    // A missing or wrong-format HDR must not leave an old sky
+                    // on or let old bands paint when the Scene ground is off.
+                    look.sky_hdr_on = 0;
+                    look.sky_top = [0.05, 0.09, 0.20];
+                    look.sky_horizon = [0.42, 0.30, 0.32];
+                    look.sky_bottom = [0.03, 0.03, 0.05];
+                    look.sky_strength = 0.0;
+                    let message = error.to_string();
+                    if self.menu.message.as_deref() != Some(message.as_str()) {
+                        self.menu.message = Some(message.clone());
+                    }
+                    self.egui_ctx
+                        .data_mut(|data| data.insert_temp(hdr_slot, message));
                 }
             }
         }
