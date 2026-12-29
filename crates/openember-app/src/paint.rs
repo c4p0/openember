@@ -89,11 +89,12 @@ impl State {
                     look.sky_bottom = [0.03, 0.03, 0.05];
                     look.sky_strength = 0.0;
                     let message = error.to_string();
-                    if self.menu.message.as_deref() != Some(message.as_str()) {
+                    let previous = self.egui_ctx.data(|data| data.get_temp::<String>(hdr_slot));
+                    if previous.as_deref() != Some(message.as_str()) {
                         self.menu.message = Some(message.clone());
+                        self.egui_ctx
+                            .data_mut(|data| data.insert_temp(hdr_slot, message));
                     }
-                    self.egui_ctx
-                        .data_mut(|data| data.insert_temp(hdr_slot, message));
                 }
             }
         }
