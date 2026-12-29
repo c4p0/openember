@@ -20,10 +20,10 @@
             0.0,
             0.0
           ],
-          "buoyancy": 1.45,
+          "buoyancy": 1.55,
           "vorticity_confinement": 2.4,
           "smoke_dissipation": 0.03,
-          "temperature_dissipation": 0.65,
+          "temperature_dissipation": 0.35,
           "pressure_iterations": 18,
           "substeps": 4,
           "grid_resolution": 128,
@@ -38,7 +38,7 @@
           ],
           "velocity_damping": 0.0,
           "ambient_temperature": 0.0,
-          "ignition_temperature": 0.35,
+          "ignition_temperature": 0.25,
           "mac_cormack": false,
           "adaptive_substeps": false,
           "burner_holes": 1,
@@ -140,14 +140,14 @@
             0.0
           ],
           "type": "emitter",
-          "fuel": 1.7,
+          "fuel": 2.1,
           "rate": 1.0,
-          "temperature": 0.72,
+          "temperature": 0.95,
           "start_time": 0.0,
           "duration": null,
           "velocity": [
             0.0,
-            1.75,
+            2.0,
             0.0
           ],
           "velocity_rate": 1.5,
@@ -226,9 +226,9 @@
           },
           "weight": 1.0,
           "flame_sheet": 1.0,
-          "sheet_speed": 3.6,
-          "sheet_height": 0.28,
-          "soot": 1.8,
+          "sheet_speed": 4.0,
+          "sheet_height": 0.32,
+          "soot": 2.0,
           "pressure": 0.0,
           "pressure_falloff": 0.0
         },
@@ -242,9 +242,9 @@
           "type": "render",
           "render_resolution": 128,
           "blackbody_ramp_position": 2.3,
-          "emission_strength": 0.12,
-          "ambient_light": 0.015,
-          "exposure": 1.1,
+          "emission_strength": 0.45,
+          "ambient_light": 0.04,
+          "exposure": 1.55,
           "ramp": "blackbody",
           "tonemap": "aces",
           "gamma": 2.2,
@@ -272,7 +272,7 @@
           "shadow_strength": 1.0,
           "self_shadow": true,
           "self_shadow_strength": 1.0,
-          "smoke_absorption": 4.0,
+          "smoke_absorption": 3.6,
           "scattering": true,
           "scatter_amount": 0.6,
           "shadow_steps": 40,
@@ -406,18 +406,18 @@
           "smoke_min_limit": 0.0,
           "smoke_density_clamp": 0.0,
           "smoke_density_scale": 1.0,
-          "key_temperature": 3000.0,
+          "key_temperature": 3200.0,
           "rim_on": true,
           "rim_azimuth": 195.0,
           "rim_elevation": 22.0,
           "rim_temperature": 8000.0,
-          "rim_ratio": 0.25,
+          "rim_ratio": 0.35,
           "stage_on": true,
           "stage_ground": true,
           "stage_ground_color": [
-            0.045,
-            0.05,
-            0.06
+            0.06,
+            0.065,
+            0.08
           ],
           "stage_ground_roughness": 0.88,
           "stage_contact_shadow": 0.9,
@@ -435,26 +435,27 @@
           "scene_on": false,
           "scene_checker": 0.0,
           "scatter_albedo": [
-            0.08,
-            0.075,
-            0.07
+            0.2,
+            0.185,
+            0.17
           ],
           "scatter_color": [
+            0.22,
+            0.18,
+            0.15
+          ],
+          "soot_density": 2.0,
+          "soot_emission": 0.9,
+          "soot_albedo": [
             0.12,
             0.1,
             0.09
           ],
-          "soot_density": 2.4,
-          "soot_emission": 0.35,
-          "soot_albedo": [
-            0.1,
-            0.09,
-            0.08
-          ],
           "smoke_colouring": 1,
           "flames_colouring": 1,
           "physical_fire": true,
-          "fuel_burn_rate": 3.0
+          "fuel_burn_rate": 3.0,
+          "flames_emission_scale": 0
         },
         {
           "id": 5,
@@ -511,10 +512,10 @@
           "type": "directional_light",
           "color": [
             1.0,
-            0.72,
-            0.5
+            0.78,
+            0.58
           ],
-          "intensity": 0.55,
+          "intensity": 0.7,
           "azimuth": 140.0,
           "elevation": 20.0
         },
@@ -589,13 +590,13 @@
           ],
           "type": "volume_shade",
           "albedo": [
-            0.08,
-            0.075,
-            0.07
+            0.2,
+            0.185,
+            0.17
           ],
           "scatter": 1.0,
           "shadow_density": 1.0,
-          "emission_scale": 0.4,
+          "emission_scale": 0.7,
           "steps": 0,
           "jitter": true
         }
@@ -776,7 +777,7 @@
     "camera": {
       "yaw": 0.5235988,
       "pitch": 0.15707964,
-      "zoom": 0.82,
+      "zoom": 0.8,
       "focal_length": 50.0,
       "aperture": 0.0,
       "orthographic": false,
@@ -798,7 +799,7 @@
     "pass_kinds": {},
     "yaw": 0.5235988,
     "pitch": 0.15707964,
-    "zoom": 0.82
+    "zoom": 0.8
   },
   "export": {
     "name": "flame-sheet-soot",
