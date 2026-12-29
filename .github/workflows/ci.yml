@@ -138,6 +138,49 @@ jobs:
           name: web-checks
           path: web/checks/
 
+  proof-stills-128:
+    name: 128³ proof stills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux GPU system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the CLI
+        run: cargo build --release -p openember-cli --bin openember-cli
+
+      # Real 128³ GPU renders on software Vulkan (llvmpipe on the runner, no
+      # hardware GPU). The job keeps both stills as the proof-stills-128 artifact.
+      - name: Render 128³ proof stills
+        env:
+          OPENEMBER_CPU: "0"
+        run: |
+          set -euo pipefail
+          mkdir -p proof-128
+          bin=./target/release/openember-cli
+          "$bin" render assets/samples/campfire-night.ember --frame 30 --res 128 --size 1280x720 --out proof-128/campfire-night-f30-128.png
+          "$bin" render assets/samples/dusk-smoke.ember --frame 30 --res 128 --size 1280x720 --out proof-128/dusk-smoke-f30-128.png
+          find proof-128 -name '*.png' -size +0c | sort
+
+      - name: Upload 128³ proof stills
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-stills-128
+          path: proof-128/*.png
+          if-no-files-found: error
+
   workbench-shots:
     runs-on: ubuntu-latest
     steps:
