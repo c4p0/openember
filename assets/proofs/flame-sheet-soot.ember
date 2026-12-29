@@ -140,17 +140,17 @@
             0.0
           ],
           "type": "emitter",
-          "fuel": 2.3,
+          "fuel": 1.7,
           "rate": 1.0,
-          "temperature": 0.85,
+          "temperature": 0.72,
           "start_time": 0.0,
           "duration": null,
           "velocity": [
             0.0,
-            1.45,
+            1.75,
             0.0
           ],
-          "velocity_rate": 1.35,
+          "velocity_rate": 1.5,
           "shape": {
             "kind": "sphere",
             "size": [
@@ -225,10 +225,10 @@
             ]
           },
           "weight": 1.0,
-          "flame_sheet": 0.85,
-          "sheet_speed": 3.4,
-          "sheet_height": 0.3,
-          "soot": 1.5,
+          "flame_sheet": 1.0,
+          "sheet_speed": 3.6,
+          "sheet_height": 0.28,
+          "soot": 1.8,
           "pressure": 0.0,
           "pressure_falloff": 0.0
         },
@@ -242,26 +242,26 @@
           "type": "render",
           "render_resolution": 128,
           "blackbody_ramp_position": 2.3,
-          "emission_strength": 0.55,
-          "ambient_light": 0.05,
-          "exposure": 2.25,
+          "emission_strength": 0.22,
+          "ambient_light": 0.025,
+          "exposure": 1.35,
           "ramp": "blackbody",
           "tonemap": "aces",
           "gamma": 2.2,
-          "bloom_strength": 0.1,
+          "bloom_strength": 0.08,
           "bloom_threshold": 1.0,
           "dof_focus": 1.0,
           "dof_strength": 0.0,
           "background": "gradient",
           "background_top": [
-            0.1,
-            0.13,
-            0.17
+            0.025,
+            0.035,
+            0.055
           ],
           "background_bottom": [
-            0.03,
-            0.04,
-            0.055
+            0.01,
+            0.012,
+            0.018
           ],
           "lights": [],
           "grade": "look",
@@ -272,11 +272,11 @@
           "shadow_strength": 1.0,
           "self_shadow": true,
           "self_shadow_strength": 1.0,
-          "smoke_absorption": 1.8,
+          "smoke_absorption": 3.2,
           "scattering": true,
           "scatter_amount": 0.9,
           "shadow_steps": 40,
-          "multiple_scattering": 0.3,
+          "multiple_scattering": 0.2,
           "emission_ramp_on": false,
           "emission_source": "temperature",
           "emission_ramp": [
@@ -383,15 +383,15 @@
           "flames_coloring": 0,
           "flames_colour": [
             1.0,
-            0.5,
-            0.1
+            0.45,
+            0.08
           ],
           "flames_translucent": 0,
           "flames_translucent_level": 1.0,
           "flames_translucent_width": 0.5,
           "flames_min_limit": 0.0,
           "flames_density_scale": 1.0,
-          "flames_opacity": 1.0,
+          "flames_opacity": 0.9,
           "render_smoke": 1,
           "smoke_remap_temperature": 0,
           "smoke_remap_min": 0.0,
@@ -399,9 +399,9 @@
           "smoke_remap_ramp": 1.0,
           "smoke_coloring": 0,
           "smoke_colour": [
-            0.66,
-            0.68,
-            0.72
+            0.22,
+            0.21,
+            0.2
           ],
           "smoke_min_limit": 0.0,
           "smoke_density_clamp": 0.0,
@@ -415,11 +415,11 @@
           "stage_on": true,
           "stage_ground": true,
           "stage_ground_color": [
-            0.12,
-            0.135,
-            0.16
+            0.055,
+            0.06,
+            0.075
           ],
-          "stage_ground_roughness": 0.84,
+          "stage_ground_roughness": 0.88,
           "stage_contact_shadow": 0.85,
           "stage_environment": 0.75,
           "camera_on": true,
@@ -442,19 +442,19 @@
           ],
           "type": "skybox",
           "top": [
-            0.1,
-            0.13,
-            0.17
+            0.02,
+            0.03,
+            0.05
           ],
           "horizon": [
-            0.13,
-            0.155,
-            0.19
+            0.05,
+            0.06,
+            0.08
           ],
           "bottom": [
-            0.03,
-            0.04,
-            0.055
+            0.01,
+            0.012,
+            0.018
           ],
           "strength": 1.0,
           "noise": 0.0,
@@ -470,11 +470,11 @@
           "type": "ground",
           "height": -1.2,
           "color": [
-            0.12,
-            0.135,
-            0.16
+            0.08,
+            0.085,
+            0.095
           ],
-          "roughness": 0.84,
+          "roughness": 0.88,
           "receive_shadows": true,
           "soft_edge": 0.6
         },
@@ -488,10 +488,10 @@
           "type": "directional_light",
           "color": [
             1.0,
-            0.45,
-            0.18
+            0.72,
+            0.5
           ],
-          "intensity": 1.05,
+          "intensity": 0.55,
           "azimuth": 140.0,
           "elevation": 20.0
         },
@@ -508,7 +508,7 @@
             0.79,
             1.0
           ],
-          "intensity": 0.04
+          "intensity": 0.02
         },
         {
           "id": 9,
@@ -566,9 +566,9 @@
           ],
           "type": "volume_shade",
           "albedo": [
-            0.88,
-            0.92,
-            0.96
+            0.24,
+            0.23,
+            0.22
           ],
           "scatter": 1.0,
           "shadow_density": 1.0,
@@ -753,7 +753,7 @@
     "camera": {
       "yaw": 0.5235988,
       "pitch": 0.15707964,
-      "zoom": 0.95,
+      "zoom": 0.82,
       "focal_length": 50.0,
       "aperture": 0.0,
       "orthographic": false,
@@ -775,10 +775,10 @@
     "pass_kinds": {},
     "yaw": 0.5235988,
     "pitch": 0.15707964,
-    "zoom": 0.95
+    "zoom": 0.82
   },
   "export": {
-    "name": "dusk-smoke",
+    "name": "flame-sheet-soot",
     "folder": "assets/exports",
     "start": 0,
     "end": 120,
