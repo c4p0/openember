@@ -1748,7 +1748,7 @@ impl State {
         self.library.settings.view.manipulators = true;
         self.library.settings.view.tool = 1; // Rotate
         self.render_settings_open = true;
-        self.render_settings_scroll = Some(1450.0);
+        self.render_settings_scroll = Some(970.0);
         self.library.settings.splits.graph = 0.28;
         self.library.settings.splits.top = 0.24;
         self.library.settings.splits.timeline = 150.0;
