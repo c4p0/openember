@@ -39,6 +39,49 @@ No speedup is claimed: this is a measurement pass of the new web code paths.
 The browser check (131/131) measures playback at 32³ auto quality at
 9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
 
+## Item 4 RK4, flame sheet and soot column (CI software Vulkan, 2026-12-29)
+
+The shared RK4 advection adds four velocity samples per cell per substep plus one
+final field sample; the step coefficient `k` is capped at 0.5 per substep and each RK4
+stage and the final sample are clamped within one cell of the source cell for
+stability and to stay inside the split-slab halo. The CI job `proof-stills-128` renders
+`assets/proofs/flame-sheet-soot.ember` at frame 30, 128³ grid, 1280×720 on the
+runner's software Vulkan adapter and asserts `backend == "gpu"` and
+`fallback == false`. Timings and the committed still are recorded in
+`docs/measurements/0.55.3-desktop.1-item4.md`; no hardware GPU or Unreal result
+was run or claimed.
+
+## 128³ proof stills job (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` builds the `openember` app binary in release and renders
+`assets/samples/campfire-night.ember` and `assets/samples/dusk-smoke.ember` at
+frame 30, 128³ grid, 1280×720, on the runner's software Vulkan adapter
+(llvmpipe, no hardware GPU), then uploads `proof-128/*.png` as artifact
+`proof-stills-128`. In CI run 52454885957 the job rendered
+`campfire-night_0030.png` (1,331,370 bytes) in 237,474 ms and
+`dusk-smoke_0030.png` (603,049 bytes) in 59,850 ms on a software Vulkan
+adapter (no hardware GPU claim); the job now also requires `backend == "gpu"`
+and `fallback == false` from `--json` before upload. The web build also asserts
+that the built `.ember` preset index count matches the repo presets (10: 8
+samples + particle-sparks + twin-domain).
+
+## Web solver above 64³ and WebGL 2 post pass (CI headless SwiftShader, 2026-12-29)
+
+Run: PR #52 browser check on a GitHub runner, headless Chromium with software
+WebGL (ANGLE Vulkan SwiftShader, no hardware GPU), navigator.deviceMemory 16 GB,
+146/146 checks passed. Full record: `docs/measurements/0.55.3-web.1-item3.md`.
+No hardware-GPU claim and no speedup claim.
+
+| Measurement | Result |
+| --- | ---: |
+| Device ceiling | 1,073,741,824 bytes (12.5% of 8 GB cap), max 3D texture 2048 cells/axis, 192 bytes/cell |
+| 72³ (373,248 cells) worker load + one step | 362.7 ms/step |
+| 256³ refusal | needs 3,221,225,472 bytes > 1,073,741,824 bytes; refused before allocation |
+| 32³ worker 64³ one step (worker path) | 254.9 ms solver, 4.2 ms longest main-thread gap |
+| 48³ bloom off / on canvas probe | mean 44.33 / 44.63, max 169.67 / 198.33 (RGBA16F) |
+| 48³ temporal blend frame 50 → 90 | history 44.63, direct 45.76, blended (0.8 history) 44.85, expected 44.86 |
+| Software GL beauty defaults | bloom and temporal off to keep the unchanged 250 ms frame gate; both switches available |
+
 ## Solver performance pass, v0.48.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
@@ -1355,6 +1398,59 @@ field copy and the boundary early-out are listed in `CHANGELOG.md`. No
 hardware GPU was available, so no hardware number is claimed. The 32³ default
 sums and the golden look hash are unchanged.
 
+## Adaptive CFL, turbulence force and emitter curves, v0.53.0 (host `rh0l6v20ah`)
+
+Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
+E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
+hardware GPU** (GPU `none found`, driver `none found`). These are **VM CPU
+numbers**, not hardware GPU numbers. Release build of commit `bec8bacf5`.
+
+Command:
+
+```sh
+openember bench --out-dir /tmp/bench053 --runs 2 --steps 1
+```
+
+The report is committed as `docs/benchmarks/v0.53.0.json` and
+`docs/benchmarks/v0.53.0.md`, generated 2026-12-29T09:23:15Z.
+
+| Case | Status | Median | Min | Max | Machine |
+| --- | --- | ---: | ---: | ---: | --- |
+| 256³ simulation step, 1 thread | measured | 1242.059 ms/step | 1190.603 | 1293.514 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 756.143 ms/step | 692.456 | 819.830 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 532.371 ms/step | 439.600 | 625.142 | `rh0l6v20ah` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `rh0l6v20ah` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `rh0l6v20ah` (no GPU adapter: no GPU adapter was found; install a Vulkan or Metal driver) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 66.880 ms/step | 64.859 | 68.901 | `rh0l6v20ah` (VM CPU) |
+| Dense volume, same case | measured | 65.305 ms/step | 63.317 | 67.293 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 6.166 ms/frame | 6.094 | 6.237 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 3.842 ms/frame | 3.785 | 3.899 | `rh0l6v20ah` (VM CPU) |
+
+The 256³ rows are 2 runs of 1 step each with fixed 1 substep; the shared VM is
+noisy, so use the min–max range with the median. The viewport row is skipped
+because this VM has no hardware GPU. No speedup is claimed.
+
+Adaptive CFL measurement, same machine, same commit, separate command:
+
+```sh
+openember benchmark --backend cpu --res 128 --runs 5 --steps 3 --json
+```
+
+| Setting | Threads | Median ms/step | Min | Max | Substeps used | Peak velocity | Reached CFL |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adaptive, CFL 0.5, max 8 (default) | 1 | 570.408 | — | — | 6 | 2.666 m/s | 0.439 |
+| adaptive, CFL 0.5, max 8 (default) | 2 | 285.563 | — | — | 6 | 2.666 m/s | 0.439 |
+| adaptive, CFL 0.5, max 8 (default) | 4 | 174.761 | 113.533 | 413.720 | 6 | 2.666 m/s | 0.439 |
+
+Additional 4-thread control checks on the same VM (5 runs, 3 steps, ranges
+overlap on the shared VM so no speed claim is made): fixed 8 substeps
+499.428 ms/step (436.883–673.415), adaptive CFL 0.25 max 8 563.610 ms/step
+(410.662–783.385, 8 substeps used, reached CFL 0.333), adaptive CFL 0.5 max 3
+288.623 ms/step (201.767–318.029, 3 substeps used, reached CFL 0.868). The
+substep counts and reached CFL match `ceil(v * dt / (cfl * cell))` clamped to
+`max_substeps`; changing substeps changes the simulated flow, so these rows
+confirm the control, not a solver speed gain.
+
 ## v0.51.0 performance close-out kit
 
 Version 0.51.0 adds one reproducible benchmark command for this machine and for
@@ -1607,3 +1703,56 @@ before release:
 ![The Performance panel Benchmark tab running a fresh benchmark in dark mode](../assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
 
 ![The Performance panel Benchmark tab running a fresh benchmark in light mode](../assets/screenshots/ui_primer_bench_running_light_1440x900.png)
+
+## Scene materials and camera tools proof (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` also renders `assets/proofs/scene-materials.ember` at
+frame 30, 128³, 1280×720 with `backend == "gpu"` and `fallback == false`
+asserted, and CI `workbench-shots` captures
+`workbench-desktop-materials-1440x900.png` with the `materials` view: Concrete
+ground preset selected, shadow catcher on, sky HDR `assets/samples/sky_dusk.hdr`
+loaded and the rotation gizmo rings shown over the volume. The measurements and
+timings are in `docs/measurements/0.55.3-desktop.2-item5.md`; proof stills are
+`docs/measurements/workbench-desktop-materials-1440x900.png` and
+`docs/measurements/scene-materials-f30-128.png` (539,922 bytes, backend gpu,
+fallback false; the four 128³ stills rendered in 479 s wall time on software
+Vulkan). No hardware GPU, display or Unreal result is claimed (this VM has
+none).
+
+## Force falloff shapes, collider handles and curve tools, v0.55.4 (host `rh0l6v20ah`)
+
+Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
+E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
+hardware GPU**. Software Vulkan is llvmpipe (LLVM 20.1.2, 256 bits) through
+Mesa 25.2.8-0ubuntu0.24.04.5; the viewport case is skipped because llvmpipe is
+not a hardware GPU. These are **VM CPU numbers**, not hardware GPU numbers.
+Release build of commit `54b7dbce4`.
+
+Command:
+
+```sh
+openember bench --out-dir /tmp/bench054final --runs 2 --steps 1
+```
+
+The report is committed as `docs/benchmarks/v0.55.4.json` and
+`docs/benchmarks/v0.55.4.md`, generated 2026-12-29T12:20:53Z.
+
+| Case | Status | Median | Min | Max | Machine |
+| --- | --- | ---: | ---: | ---: | --- |
+| 256³ simulation step, 1 thread | measured | 1917.544 ms/step | 1868.769 | 1966.318 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 1291.324 ms/step | 1136.239 | 1446.410 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 709.031 ms/step | 631.507 | 786.554 | `rh0l6v20ah` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `rh0l6v20ah` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `rh0l6v20ah` (llvmpipe software adapter, not a hardware GPU) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 102.874 ms/step | 93.976 | 111.772 | `rh0l6v20ah` (VM CPU) |
+| Dense volume, same case | measured | 79.722 ms/step | 77.748 | 81.696 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 8.442 ms/frame | 8.159 | 8.726 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 5.206 ms/frame | 4.789 | 5.623 | `rh0l6v20ah` (VM CPU) |
+
+The 256³ rows are 2 runs of 1 step each with fixed 1 substep. The shared VM
+was busy during this run (load average about 2.2 on 4 vCPUs), so these values
+are higher than the v0.53.0 report on the same machine; use the min–max range
+with the median, and do not read the difference as a speed change. No speedup
+is claimed. The viewport row is skipped because no hardware GPU adapter is
+present. The v0.55.4 changes add force falloff shapes, collider gizmo handles
+and curve tools; the solver hot path is unchanged.

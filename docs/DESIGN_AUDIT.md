@@ -213,9 +213,7 @@ Not fixed in this turn; blocked on the toolbar primitive taking over the row.
   no screenshot could be taken in this environment (no working renderer for
   the headless browser, no desktop capture in this turn). The visual
   re-audit of crops 21, 22, 25, 26 is pending that shot.
-- The web app (`index.html` / `app.js`) still has its own panel markup; it
-  has not been rebuilt from the web primitives. Only the workbench page uses
-  the new classes and tokens.
+- The web app (`index.html` / `app.js`) now loads the shared primitives and tokens; see the fourth-pass note below.
 
 ## Order 2, second pass: primitives, workbench evidence, re-audit
 
@@ -232,6 +230,17 @@ Not fixed in this turn; blocked on the toolbar primitive taking over the row.
 drops labels to icons by priority, then moves the lowest-priority items into
 the overflow button, and never places a slot past the row width (tested at
 six widths from 10 px to 160 px).
+
+### Export panel: VDB unit scale and up axis (issue #4)
+
+The VDB section gained **Unit scale** and **Up axis** rows. To keep the
+non-resizable Export window at its 340 px width, the long explanation of each
+new control is a hover tooltip, not an inline label that widens the second
+grid column. The unit scale drag is bounded to positive values
+(`0.0001..=1000.0`), and a project file that carries a zero or negative scale
+shows the existing red validation line and disables **Start** through
+`ExportSettings::validate`. The panel was not captured in this VM (no display);
+the desktop panel is not part of the CI web screenshot job.
 
 ### Workbench
 
@@ -261,7 +270,7 @@ after images are crops of the new `docs/measurements/after-desktop-*-dark-1600x1
 | 24 menu bar | `before-crop24-menu-bar.png` | `after-crop24-menu-bar.png` | Fixed. File, Edit and License draw with one button kind and even gaps. |
 | 25 quality / Library | `before-crop25-quality-library.png` | `after-crop25-quality-library.png` | Fixed. The chip reads "High" in its own reserved rect; Library sits in its own row below; nothing is clipped or covered. |
 | 26 "Combined" chip | `before-crop26-corner.png` | `after-crop26-corner.png` | Fixed. Title chip above the note line, measured stack from the corner; the note is elided with the full text in a tooltip. |
-| 27 Node Info | `before-crop27-node-info.png` | `after-crop27-node-info.png` | OPEN. The Reset button still sits under the filter cluster, the tab row touches "TIMING CONTROL", dt/Substeps still use the old rows and Quality is plain text, not a segmented control. Fix needs `controls::tabs`/`segmented`/`slider_field` wired into `panels.rs`. |
+| 27 Node Info | `before-crop27-node-info.png` | CI artifact `workbench-desktop-dark-1440x900.png` | Fixed in code: tab row uses `controls::tabs_with_trailing` with a measured trailing cluster (`controls::filter_field`, icon buttons), Node Info rows use `primitives::section_action`, `primitives::slider_field_actions`, `primitives::field_row_wide`, `primitives::text_line` and `controls::segmented` for Quality, node tabs use `controls::tabs`, and long node names/values elide with tooltips. The desktop workbench specimen (`workbench.rs`) shows the same controls; CI job `workbench-shots` builds the app and uploads `workbench-desktop-shots`. Visual check by eye on the artifact is still the owner's. |
 | 28 timeline toolbar | `before-crop28-timeline-toolbar.png` | `after-crop28-timeline-toolbar.png` | Partly fixed. At 1600 px the row is clean and evenly spaced (Snap step, Fit keys, Reset zoom, zoom icons, Loop in, Loop out, loop 0-119). It is not yet on `controls::toolbar`, so its overflow at narrow widths is untested. |
 
 New defects seen in the workbench capture and fixed there: the page frame did
@@ -271,10 +280,9 @@ before the committed shots.
 
 ### Still open
 
-- Crop 27 (Node Info) and crop 28 on the toolbar primitive.
-- Web app panels (`index.html`, `app.js`) still use their own markup; not
-  rebuilt on the primitives.
-- Web workbench screenshots and a CI screenshot job.
+- Crop 28 on the toolbar primitive (crop 27 is now on the primitives; its desktop workbench capture comes from CI `workbench-shots`).
+- (Done) Web app panels (`index.html`, `app.js`) load the shared primitives and tokens; see the fourth-pass note.
+- (Done) Web workbench screenshots and the CI `workbench-web-shots` job.
 - Compact density in the desktop primitives (they read the comfortable
   constants).
 
@@ -299,4 +307,66 @@ before the committed shots.
   comfortable/compact) and uploads `workbench-web-shots`. Playwright cannot
   launch in this VM (Chromium crashes on launch/navigation), so the images
   come from the CI artifact.
-- Still open: crop 27 (Node Info), the web app panel rebuild.
+- Still open: the web app panel rebuild.
+
+## Order 2, fourth pass (items 1–3)
+
+- Crop 27 (Node Info) landed on the shared primitives in PR #50; web app panels
+  (parameters, node graph, timeline, curves, dialogs and export) landed on the
+  shared web primitives and tokens in PR #51. Static `check-spectrum.mjs`,
+  `design/gen-tokens.mjs --check` and `design/check-literals.mjs` pass; CI
+  `workbench-shots` captures the desktop and web workbench.
+- Item 3 adds two switch rows (HDR bloom, Temporal accumulation) to the Render
+  panel reusing the existing `oe-row-toggle spectrum-Switch` primitive and
+  tokens, with no new colours; the refusal uses the existing scene-note and
+  toast primitives. Browser check `web-hdr-bloom-temporal.png` proves both
+  switches on. The earlier "still open: web app panel rebuild" note is closed
+  by PR #51.
+- Still open from the design order: compact density in the desktop primitives
+  reads comfortable constants only. Items 4 and 5 (desktop flame sheets/smoke
+  column, ground materials, shadow catcher, sky HDR slot, orbit gizmo) are not
+  started.
+
+
+## Fifth pass: smaller CI and preset-count items (2026-12-29)
+
+The fifth pass adds no visual surface. `web/scripts/build-web.mjs` now throws
+when the built `.ember` preset index does not match the repo presets (8
+`assets/samples/*.ember` plus `assets/examples/particle-sparks.ember` and
+`web/assets/samples/twin-domain.ember`, 10 total), and CI job
+`proof-stills-128` renders 128³ frame-30 stills of Campfire Night and Dusk
+Smoke at 1280×720 on software Vulkan and keeps them as artifact
+`proof-stills-128`. Items 4 and 5 remain open and are named in ROADMAP.md.
+
+
+## Sixth pass: item 4 solver and emitter controls (2026-12-29)
+
+Item 4 adds data controls only and changes no shared primitive, token or layout.
+The Emitter panel's Pressure tab gains four token-styled rows: Flame sheet, Sheet
+speed, Sheet height and Soot. The existing desktop workbench screenshot job does
+not yet exercise this Emitter panel, so fresh workbench cases and state captures
+for these four rows remain a named UI follow-up; the proof still for this item is
+the 128³ frame 30 render in `docs/measurements/0.55.3-desktop.1-item4.md`,
+rendered by CI on software Vulkan. No colour literal or new token was added.
+
+## Sixth pass: scene materials and camera tools (item 5, 2026-12-29)
+
+The Render Settings Scene section adds ground material presets, a shadow
+catcher row, a sky HDR path row with loaded/error feedback and a rotation gizmo
+row. Every control uses the existing egui primitives and `theme` tokens; no new
+literal colours, sizes or spacing tokens were added. The viewport rotation
+gizmo rings use `theme::negative()`, `theme::notice()` and `theme::accent()`,
+the same token layer as the collider and force gizmos. The `materials` desktop
+capture is kept as proof in `docs/measurements/` and produced by CI
+`workbench-shots`.
+
+CodeRabbit review defects fixed before merge: ring picking now shares the
+painting visibility condition (Scene tab, profiler closed), keeps middle-button
+pan and collider drags, captures the axis on press until release (including
+outside the viewport), applies wheel zoom before the ring return, and uses the
+renderer's grid-centred eye with the panned target. The HDR error path resets
+the old bands to fallback values and puts the error in the menu message; the
+HDR loader is cached per file version for the viewport and panel. Scene
+controls now have workbench captures for loaded, empty and error HDR states in
+dark/light and comfortable/compact, and the missing-HDR screenshot is kept in
+the CI artifact.

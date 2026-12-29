@@ -32,6 +32,7 @@ fn jet_sim() -> SimulationParams {
         ambient_temperature: 0.0,
         ignition_temperature: 0.0,
         mac_cormack: false,
+        rk4: false,
         adaptive_substeps: true,
         burner_holes: 1,
         burner_spacing: 0.18,
@@ -40,6 +41,11 @@ fn jet_sim() -> SimulationParams {
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
         subgrid_octaves: 1,
+        cfl: 0.5,
+        max_substeps: 2,
+        turbulence_frequency: 0.25,
+        turbulence_octaves: 2,
+        turbulence_time_scale: 1.0,
     }
 }
 

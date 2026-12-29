@@ -51,6 +51,9 @@ pub struct SimulationParams {
     pub ignition_temperature: f32,
     /// Enables the second-order MacCormack advection correction.
     pub mac_cormack: bool,
+    /// Enables the four-stage Runge-Kutta advection scheme.
+    #[serde(default)]
+    pub rk4: bool,
     /// Pick the substep count from the CFL limit; `substeps` is the ceiling.
     pub adaptive_substeps: bool,
     /// Number of burner holes, from 1 to 12.
@@ -69,9 +72,26 @@ pub struct SimulationParams {
     pub subgrid_scale: f32,
     /// Sub-grid turbulence octaves, 1 to 4.
     pub subgrid_octaves: u32,
+    /// Courant number the adaptive substep count holds; 0.5 keeps the rule
+    /// every older release used.
+    pub cfl: f32,
+    /// Most substeps one frame may take when adaptive substepping is on.
+    /// Zero in an older file means the fixed `substeps` value is the cap.
+    #[serde(default = "zero_u32")]
+    pub max_substeps: u32,
+    /// Spatial frequency of the built-in turbulence force, cycles per cell.
+    pub turbulence_frequency: f32,
+    /// Octaves of the built-in turbulence force, 1 to 4.
+    pub turbulence_octaves: u32,
+    /// Time scale of the built-in turbulence force's slow twist and shear.
+    pub turbulence_time_scale: f32,
     /// The ordered simulation domains. Missing in older files.
     #[serde(default)]
     pub domains: Vec<SimDomain>,
+}
+
+fn zero_u32() -> u32 {
+    0
 }
 
 impl Default for SimulationParams {
@@ -110,6 +130,7 @@ impl SimulationParams {
             ambient_temperature: params.ambient_temperature,
             ignition_temperature: params.ignition_temperature,
             mac_cormack: params.mac_cormack,
+            rk4: params.rk4,
             adaptive_substeps: params.adaptive_substeps,
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
@@ -118,6 +139,11 @@ impl SimulationParams {
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
             subgrid_octaves: params.subgrid_octaves,
+            cfl: params.cfl,
+            max_substeps: params.max_substeps,
+            turbulence_frequency: params.turbulence_frequency,
+            turbulence_octaves: params.turbulence_octaves,
+            turbulence_time_scale: params.turbulence_time_scale,
             domains: vec![SimDomain::main(
                 grid_resolution,
                 params.substeps,
@@ -170,7 +196,7 @@ impl SimulationParams {
     fn copy_solver_to(&self, domain: &mut SimDomain) {
         domain.pressure_iterations = self.pressure_iterations;
         domain.projection_relax = self.projection_relax;
-        domain.advection = DomainAdvection::from_mac_cormack(self.mac_cormack);
+        domain.advection = self.advection_scheme();
         domain.subgrid_strength = self.subgrid_strength;
         domain.subgrid_scale = self.subgrid_scale;
         domain.subgrid_octaves = self.subgrid_octaves;
@@ -178,12 +204,17 @@ impl SimulationParams {
 
     /// The advection scheme the node's MacCormack switch names.
     pub fn advection_scheme(&self) -> DomainAdvection {
-        DomainAdvection::from_mac_cormack(self.mac_cormack)
+        if self.rk4 {
+            DomainAdvection::Rk4
+        } else {
+            DomainAdvection::from_mac_cormack(self.mac_cormack)
+        }
     }
 
     /// Sets the advection scheme of the node.
     pub fn set_advection_scheme(&mut self, scheme: DomainAdvection) {
         self.mac_cormack = scheme.mac_cormack();
+        self.rk4 = scheme.key() == "rk4";
     }
 
     /// Sets the pressure iteration count, clamped to 1 through 128. The
@@ -267,6 +298,7 @@ impl SimulationParams {
             velocity_damping: self.velocity_damping,
             pressure_iterations: self.pressure_iterations,
             mac_cormack: self.mac_cormack,
+            rk4: self.rk4,
             turbulence_seed: self.turbulence_seed,
             adaptive_substeps: self.adaptive_substeps,
             burner_holes: self.burner_holes,
@@ -276,6 +308,29 @@ impl SimulationParams {
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
             subgrid_octaves: self.subgrid_octaves,
+            cfl: if self.cfl.is_finite() && self.cfl > 0.0 {
+                self.cfl
+            } else {
+                0.5
+            },
+            max_substeps: if self.max_substeps == 0 {
+                self.substeps.max(1)
+            } else {
+                self.max_substeps.max(1)
+            },
+            turbulence_frequency: if self.turbulence_frequency.is_finite()
+                && self.turbulence_frequency > 0.0
+            {
+                self.turbulence_frequency
+            } else {
+                0.25
+            },
+            turbulence_octaves: self.turbulence_octaves.clamp(1, 4),
+            turbulence_time_scale: if self.turbulence_time_scale.is_finite() {
+                self.turbulence_time_scale.max(0.0)
+            } else {
+                1.0
+            },
         }
     }
 

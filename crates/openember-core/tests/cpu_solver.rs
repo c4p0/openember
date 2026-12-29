@@ -687,3 +687,157 @@ fn a_zero_volume_step_is_an_exact_identity_and_keeps_the_clock() {
         }
     }
 }
+
+#[test]
+fn cfl_uses_its_own_cap_and_reports_peak_velocity_and_reached_cfl() {
+    let grid = make_grid(16, 0.05);
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let params = SimParams {
+        substeps: 2,
+        adaptive_substeps: true,
+        cfl: 0.25,
+        max_substeps: 5,
+        ..SimParams::default()
+    };
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &params).unwrap();
+    assert_eq!(solver.last_substeps(), 5, "clamped to max_substeps");
+    assert!((solver.last_peak_velocity() - 20.0).abs() < 1.0e-3);
+    let expected = 20.0 * (params.dt / 5.0) / 0.05;
+    assert!((solver.last_cfl() - expected).abs() < 1.0e-4);
+
+    let mut slow = make_volume(&grid);
+    for velocity in &mut slow.velocity {
+        velocity[1] = 0.05;
+    }
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut slow, &params).unwrap();
+    assert_eq!(solver.last_substeps(), 1, "a slow scene keeps one substep");
+    assert!((solver.last_peak_velocity() - 0.05).abs() < 1.0e-4);
+
+    let fixed = SimParams {
+        adaptive_substeps: false,
+        substeps: 3,
+        ..params
+    };
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &fixed).unwrap();
+    assert_eq!(
+        solver.last_substeps(),
+        3,
+        "fixed substeps wins when adaptive is off"
+    );
+}
+
+#[test]
+fn turbulence_frequency_octaves_and_time_scale_change_the_flow() {
+    let grid = make_grid(12, 0.1);
+    let base = SimParams {
+        substeps: 1,
+        adaptive_substeps: false,
+        turbulence: 1.0,
+        pressure_iterations: 4,
+        ..SimParams::default()
+    };
+    let step = |params: SimParams| {
+        let mut volume = make_volume(&grid);
+        seed_block(&mut volume, &grid, 4..8, 4..8, 4..8, 1.0, 1.0);
+        let mut solver = CpuSolver::new(grid).unwrap();
+        solver.step(&mut volume, &params).unwrap();
+        assert!(all_finite(&volume));
+        volume.velocity
+    };
+    let legacy = step(base);
+    let default_tuned = step(SimParams {
+        turbulence_frequency: 0.25,
+        turbulence_octaves: 2,
+        turbulence_time_scale: 1.0,
+        ..base
+    });
+    assert_eq!(
+        legacy, default_tuned,
+        "default tuning matches the old field"
+    );
+    let finer = step(SimParams {
+        turbulence_frequency: 0.6,
+        ..base
+    });
+    assert_ne!(
+        legacy, finer,
+        "a different frequency rebuilds the force field"
+    );
+    let fewer = step(SimParams {
+        turbulence_octaves: 1,
+        ..base
+    });
+    assert_ne!(
+        legacy, fewer,
+        "a different octave count rebuilds the force field"
+    );
+    let still = step(SimParams {
+        turbulence_time_scale: 0.0,
+        ..base
+    });
+    assert_ne!(legacy, still, "the time scale changes the animation clock");
+}
+
+#[test]
+fn rk4_advection_moves_scalars_and_stays_finite_with_a_large_dt() {
+    let grid = make_grid(16, 0.1);
+    let params = SimParams {
+        dt: 0.5,
+        substeps: 4,
+        adaptive_substeps: false,
+        mac_cormack: false,
+        rk4: true,
+        cooling: 0.0,
+        density_dissipation: 0.0,
+        velocity_damping: 0.0,
+        turbulence: 0.0,
+        vorticity: 0.0,
+        buoyancy: 0.0,
+        gravity: [0.0; 3],
+        ..SimParams::default()
+    };
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 5..8, 4..7, 5..8, 1.0, 1.0);
+    volume.velocity.fill([0.5, 0.2, 0.0]);
+    for _ in 0..3 {
+        solver
+            .step(&mut volume, &params)
+            .expect("RK4 step succeeds");
+    }
+    assert!(all_finite(&volume), "large dt blew RK4 up");
+    assert!(total(&volume.density) > 0.0, "density vanished");
+    assert!(volume.density.iter().all(|&value| value >= 0.0));
+    assert!(solver.fuel().iter().all(|value| value.is_finite()));
+
+    // The RK4 path is a different advection scheme from Semi-Lagrangian.
+    let mut semi_params = params;
+    semi_params.rk4 = false;
+    let mut semi_solver = CpuSolver::new(grid).expect("solver builds");
+    let mut semi_volume = make_volume(&grid);
+    seed_block(&mut semi_volume, &grid, 5..8, 4..7, 5..8, 1.0, 1.0);
+    semi_volume.velocity.fill([0.5, 0.2, 0.0]);
+    for _ in 0..3 {
+        semi_solver
+            .step(&mut semi_volume, &semi_params)
+            .expect("semi step succeeds");
+    }
+    assert!(
+        volume
+            .density
+            .iter()
+            .zip(&semi_volume.density)
+            .any(|(a, b)| (a - b).abs() > 1.0e-6),
+        "RK4 matched Semi-Lagrangian exactly"
+    );
+}

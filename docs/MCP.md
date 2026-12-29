@@ -266,8 +266,9 @@ channel is documented in [docs/RENDER.md](RENDER.md).
 ## Volume tools: `export vdb`, `import vdb` and `vdb` (v0.49.0)
 
 The MCP server exposes the VDB commands from the shared command table beside
-the existing tools. Their argument names match the CLI flags exactly (strip
-the leading `--`, replace `-` with `_`).
+the existing tools. Their argument names match the CLI flags with the leading
+`--` removed; multi-word flags keep their hyphens, for example `unit-scale`
+and `up-axis`.
 
 ### `export vdb`
 
@@ -281,12 +282,14 @@ one grid per chosen field (`density`, `temperature`, `fuel`, `velocity`).
 | `fields` | string | Comma-separated `density`, `temperature`, `fuel`, `velocity` or `all`; default all four. Empty or unknown names fail. |
 | `out` | string | Destination folder (default `out`). Files are `<scene_stem>_<frame:04>.vdb` directly in it. A path ending in `.vdb` keeps the single-file form (last frame only). |
 | `compression` | string | `none` (default), `zip` or `blosc`. |
+| `unit-scale` | number or string | Metres per VDB unit stored in the grid transform (default `1.0`; use `0.01` for Unreal centimetres). |
+| `up-axis` | string | `y` (default) or `z`; `z` swaps Y and Z in grid dimensions, indices and velocity. |
 | `res` | integer | Simulation grid resolution. |
 | `allow_large` | boolean | Allow grids above the default size guard, subject to the 512³ limit. |
 
 Result fields: `version`, `command`, `ok`, `scene`, `out`, `bytes`,
-`frame_range`, `frames`, `fields`, `grids`, `grid`, `compression`, `files`,
-`elapsed_ms`. Example:
+`frame_range`, `frames`, `fields`, `grids`, `grid`, `compression`,
+`unit_scale`, `up_axis`, `files`, `elapsed_ms`. Example:
 
 ```json
 {
@@ -372,8 +375,12 @@ A single-file example is unchanged:
 
 The existing `vdb read <file>` and `vdb write <file> --scene <scene>` tool
 reads and writes standalone files. It now also reports and writes the `fuel`
-grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
-accepted grid names and types and how other grids are handled.
+grid alongside `density`, `temperature` and `velocity`. The `vdb` tool takes
+the same `unit-scale` and `up-axis` arguments as `export vdb`: `read`
+multiplies the stored voxel size by `unit-scale` and swaps Y and Z back for
+`z`, and `write` stores `cell_size / unit-scale` with Y and Z swapped for `z`.
+See `docs/VDB.md` for accepted grid names and types and how other grids are
+handled.
 
 ## Performance close-out benchmark: `bench` (v0.51.0, baseline compare in v0.52.0)
 
@@ -425,6 +432,40 @@ See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands on Windows, macOS
 and Linux, what each case measures, the compare threshold, the VM CPU numbers
 and the blank rows for a hardware GPU run.
 
+## Adaptive CFL, turbulence force and emitter curves (v0.53.0)
+
+The shared command table adds these inputs to the MCP `run`, `step` and
+`benchmark` tools (and their results carry the reported values):
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `adaptive_substeps` | boolean | Pick each frame's substep count from the CFL rule (on by default). |
+| `no_adaptive_substeps` | boolean | Use the fixed `substeps` count instead. |
+| `cfl` | string number | Courant number the adaptive substep count holds, 0.01 to 2.0 (default 0.5; stability limit 1.0). |
+| `max_substeps` | integer | Most substeps one frame may take when adaptive substepping is on, 1 to 64. |
+| `turbulence_field_strength` | string number | Built-in turbulence force strength, 0 to 100. |
+| `turbulence_field_frequency` | string number | Built-in turbulence spatial frequency in cycles per cell, 0.01 to 4. |
+| `turbulence_field_octaves` | integer | Built-in turbulence octaves, 1 to 4. |
+| `turbulence_field_seed` | integer | Built-in turbulence random seed. |
+| `turbulence_field_time_scale` | string number | Built-in turbulence time scale, 0 to 100. |
+
+`--adaptive-substeps` and `--no-adaptive-substeps` cannot be used together.
+The `step`, `run` and `benchmark` JSON results include `substeps`, `substeps_used`,
+`peak_velocity` and `cfl`; the `solver` object adds `adaptive_substeps`, `cfl`,
+`max_substeps`, `turbulence_frequency`, `turbulence_octaves` and
+`turbulence_time_scale`. The `set` tool accepts `adaptive_substeps`, `cfl`,
+`max_substeps`, `turbulence_frequency`, `turbulence_octaves` and
+`turbulence_time_scale` as `key=value` pairs, and the
+`openember://parameters` resource lists them with defaults.
+
+The Turbulence Force node (`frequency`, `time_scale`, `animated`, `octaves`,
+`strength`, `seed`) and the per-emitter `density_curve` / `temperature_curve`
+fields live in `.ember` project JSON and scene JSON. Projects opened or saved
+with the `open`, `save` and scene tools keep those fields; the MCP server runs
+the same core compiler and solver, so the curves and force fields reach the
+simulation on every tool call. See [docs/SOLVERS.md](SOLVERS.md),
+[docs/TURBULENCE.md](TURBULENCE.md) and [docs/EMITTERS.md](EMITTERS.md).
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
@@ -454,3 +495,34 @@ ring_noise=0.85 ring_noise_scale=8 ring_noise_octaves=3 ring_noise_seed=17`.
 `render` still proofs: `--detail 1.0`, `--samples 8` or `6` at 1280x720; the
 primary raymarch step is adaptive when the physical fire model is on, with a
 maximum step of 4x the base step.
+
+## Falloff shapes, collider handles and curve tools (v0.55.4)
+
+The shared command table adds the `curves` tool beside the existing CLI verb
+and MCP tool set (so `tools/list` stays exactly equal to the CLI command
+table). Its MCP input names use the same flag names as the CLI:
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `project` | string path | `.ember` project file to read or edit. Required. |
+| `emitter` | string | Emitter name or `#id` whose curves are read or edited. Required. |
+| `out` | string path | Save the edited project to a copy instead of in place. |
+| `density-preset` | string | `linear`, `ease-in`, `ease-out` or `pulse`. |
+| `temperature-preset` | string | Same preset names for the temperature curve. |
+| `mirror-density` / `reverse-density` | boolean | Mirror around 1.0 or reverse age on the density curve. |
+| `mirror-temperature` / `reverse-temperature` | boolean | The same two edits on the temperature curve. |
+| `copy-density-from` / `copy-temperature-from` | string | Source emitter name or `#id` to copy that curve from. |
+
+The JSON result carries both curves (`points` with `age` and `value`, plus
+`enabled`), `changed`, `saved` and the emitter name/id. Copy runs before
+preset, and preset before mirror and reverse. An unknown preset returns exit
+code 1 and error code `usage`.
+
+Force falloff shapes are reached through the existing `node` tool:
+`node set project.ember Force falloff_shape=sphere` (or `box`, `cylinder`);
+`node get` and `node list` show the same field, and `.ember` project JSON keeps
+`falloff_shape`. Collider nodes and their handles use the existing `graph tree`
+(section Colliders), `node get/set` and project `open`/`save` tools; all
+collider fields round-trip in `.ember` and scene JSON. The MCP server runs the
+same core compiler and solver, so a box/sphere/cylinder force reaches the
+simulation on the next `run`, `step` or `benchmark` call.

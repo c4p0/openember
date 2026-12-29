@@ -4,6 +4,18 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased] - design system foundation
 
+Item 5: scene materials and camera tools. Render node gains `ground_material` presets (`Studio`, `Concrete`, `Charred`) saved in `.ember`, `shadow_catcher` (floor invisible in beauty, shows only volume shadow over the sky), `sky_hdr` (Radiance `.hdr`/`.rgbe` loader with clear missing and wrong-format errors; fixture `assets/samples/sky_dusk.hdr`), and `rotation_gizmo` (three token-coloured rings on the shared viewport overlay; ring drags orbit with the existing camera sensitivity and pitch clamp). Proof project `assets/proofs/scene-materials.ember` and CI view `materials`; proof stills and measurements in `docs/measurements/`.
+
+Item 4: shared RK4 advection (`AdvectionScheme::Rk4`, `SimParams.rk4`, CLI `--advection rk4`) used by the CPU solver and the desktop GPU shader. Velocity uses a four-stage Runge-Kutta backtrace; density, temperature, fuel and smoke age sample along the same RK4 displacement, with the step coefficient k capped at 0.5 per substep and RK4 stages/samples clamped within one cell of the source cell so a large dt stays stable and split-slab samples stay inside the halo. Emitters gain `flame_sheet`, `sheet_speed`, `sheet_height` and `soot` controls (persisted in `.ember`, shown in the Emitter panel, carried through `EmitterSource` into the shared injection path): the flame sheet is a thin fast upward reaction layer above the source shape, and soot is extra smoke mass carried by the same emitter. Proof project `assets/proofs/flame-sheet-soot.ember` renders frame 30 at 128³ through CI job `proof-stills-128`; proof still and timings are in `docs/measurements/`.
+
+Smaller items: `web/scripts/build-web.mjs` now fails when the built `.ember` preset index does not match the repo presets (all 8 `assets/samples/*.ember` plus `assets/examples/particle-sparks.ember` and `web/assets/samples/twin-domain.ember`, 10 total), and CI job `proof-stills-128` builds the `openember` app binary, renders 128³ Campfire Night and Dusk Smoke frame-30 stills on software Vulkan and uploads them as artifact `proof-stills-128`.
+
+Item 3 web solver above 64³, HDR bloom and temporal accumulation: the Rust web engine checks grids against a device ceiling of 192 bytes/cell capped at 12.5% of reported memory (fallback 4 GB, cap 8 GB) and the WebGL max 3D texture size before allocating, returning the needed bytes for refusals; the UI shows the refusal in the scene note and toast and rolls the grid picker back. Grid choices now run 24³–256³ (72³–256³ above the old cap). WebGL 2 beauty renders through an RGBA16F (RGBA8 fallback) post chain with bright-pass bloom and 0.8-weight temporal accumulation, each with a saved `.ember` switch; camera, resize, look, reset and export changes invalidate history, incomplete targets fall back to direct drawing, and software GL starts both off to keep the 250 ms frame gate. CI browser check: 146/146, including a 72³ worker step (362.7 ms), a 256³ refusal showing 3,221,225,472 bytes vs 1,073,741,824 bytes, bloom/temporal probes and the still `docs/measurements/web-hdr-bloom-temporal.png`; measurement in `docs/measurements/0.55.3-web.1-item3.md`. Items 1 and 2 already landed in PR #50 (crop 27 on primitives) and PR #51 (web panels on primitives); README and `docs/PERFORMANCE.md` record both and item 3.
+
+Crop 27 (Node Info) on the primitives: `controls::tabs_with_trailing` and `controls::filter_field` reserve the filter/icon cluster so tabs elide instead of colliding; Node Info uses `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line` and `controls::segmented` for Quality; node tabs use `controls::tabs`; long node names and values elide with tooltips. Desktop workbench now shows a Node Info specimen, and CI job `workbench-shots` builds the app, captures dark/light comfortable/compact 1440x900 workbench shots (software Vulkan on the runner) and uploads `workbench-desktop-shots`.
+
+Web panels: shared `web/src/primitives.css` extracted from the workbench; `index.html` and `workbench.html` both load `vendor/openember-tokens.css` and `src/primitives.css`; index panel markup and generated buttons/tabs/fields use the primitive classes beside the Spectrum 2 classes (static `check-spectrum.mjs` and `design/check-literals.mjs` pass locally). Web workbench shots stay in `docs/measurements/workbench-web-*.png` from CI `workbench-web-shots`.
+
 Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).
 
 Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.
@@ -27,6 +39,104 @@ Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/g
   may run it. A disk without locks still runs jobs.
 - MCP: a queue file with a link beside it is refused, and a cancel request is
   never written through a link.
+
+## [0.55.4] — 2026-12-29
+
+OpenEmber 0.55.4 adds shaped force falloff with a visible noise domain,
+draggable collider resize handles and curve tools in the curve editor.
+
+- **Force falloff shapes.** Every Force node gains `falloff_shape` with `box`
+  (default, so old files are unchanged), `sphere` (radius `size[0] / 2`) and
+  `cylinder` along Y (radius `size[0] / 2`, height `size[1]`). The shape runs
+  through the shared CPU force port, the graph compiler, the GPU force uniform
+  and shader, and the CPU fallback. The viewport draws the selected force's
+  bounds (box edges, sphere rings or cylinder rings and sides) and a
+  Turbulence Force adds a 3×3×3 noise-domain guide inside the shape. The Force
+  panel has a Falloff shape picker; CLI and MCP expose `node set ...
+  falloff_shape=box|sphere|cylinder`.
+- **Collider gizmo handles.** Selected colliders keep the centre move ring and
+  add resize handles: +X/+Y/+Z extents for a box, radius for a sphere, radius
+  and Y height for a cylinder. `Collider` and `CylinderCollider` share the
+  handles; drags use a ray/axis intersection and clamp sizes to safe ranges.
+  Colliders remain in the node graph outliner and save in `.ember`.
+- **Emitter curve tools.** The Curve editor Emitter curves tab adds Copy and
+  Paste per row plus Copy both curves and Paste both curves, Mirror (`max(0, 2
+  − value)`), Reverse (`1 − age`) and a presets row: Linear, Ease in, Ease out
+  and Pulse. Curves can move between emitters and swap density/temperature.
+  The new `curves` command in the CLI and MCP applies presets, mirror/reverse
+  and cross-emitter copies, with `--out` and `--json`.
+- **Measured VM CPU report.** `docs/benchmarks/v0.55.4.json` on `rh0l6v20ah`
+  (Intel Xeon E-2386G, 4 threads, no hardware GPU; software Vulkan llvmpipe):
+  256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory
+  2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB
+  sequence write 8.442 ms/frame and read 5.206 ms/frame, viewport skipped (no
+  hardware GPU). The shared VM was busy; no speedup is claimed.
+- **Captures and docs.** Six viewed 1440×900 captures in dark and light;
+  updates to README, ROADMAP, `docs/TURBULENCE.md`, `docs/PARTICLES.md`,
+  `docs/EMITTERS.md`, `docs/SOLVERS.md`, `docs/MCP.md`, `docs/SCREENSHOTS.md`,
+  `docs/PERFORMANCE.md` and `docs/releases/v0.55.4.md`.
+
+## [0.53.0] — 2026-12-29 adaptive CFL, turbulence force and emitter curves
+
+OpenEmber 0.53.0 makes the time step adaptive, adds the curl-noise Turbulence
+Force controls and gives every emitter editable density and temperature curves
+over its life.
+
+- **Adaptive CFL substepping.** Both solvers choose each frame's substep count
+  from the peak cell velocity `v` and cell size `h`: `n = ceil(v * dt / (cfl *
+  h))`, clamped to 1 through `max_substeps`. The documented stability limit is
+  Courant number 1.0 (one cell of advection per substep); the default CFL is
+  0.5, matching every earlier release. CFL accepts 0.01 to 2.0, max substeps
+  accepts 1 to 64, and turning **Adaptive substeps** off uses the fixed
+  `substeps` count. The Simulation tab shows all four rows; the CLI `run`,
+  `step` and `benchmark` accept `--adaptive-substeps`,
+  `--no-adaptive-substeps`, `--cfl` and `--max-substeps`, `set` accepts the
+  matching keys, and the shared MCP tools expose the same inputs. Results now
+  report `substeps_used`, `peak_velocity` and the reached `cfl`; the Performance
+  panel adds substeps, peak velocity and reached CFL rows.
+- **Curl-noise Turbulence Force node.** The Turbulence Force inspector gains
+  **Frequency (1/m)** (the older `scale` still loads; frequency wins when set),
+  **Time scale** (evolution time multiplier), **Animated** mode (off freezes
+  the seeded pattern at time zero) and keeps **Strength**, **Octaves**, **Seed**
+  and the turbulence library. The node label reads **Turbulence Force**. The
+  built-in Simulation turbulence field also takes frequency, octaves and time
+  scale through the CLI (`--turbulence-field-strength`, `-frequency`,
+  `-octaves`, `-seed`, `-time-scale`) and `.ember` scene fields.
+- **Per-emitter density and temperature curves.** Each Emitter carries
+  `density_curve` and `temperature_curve`: multi-point curves over normalized
+  age 0 to 1 with a multiplier per point, enabled per curve, linear
+  interpolation, clamped ends and constant-1 defaults. Both curves save in
+  `.ember` and in scenes, scale the solver's density/fuel/temperature injection
+  and the particle puff injection at every step, and are edited in Node Info's
+  **Emission** tab (ramp previews plus **Edit**) and the Primer **Curve editor**
+  **Emitter curves** tab (drag points, double-click add, right-click delete,
+  **Add point**, **Reset to 1**, point labels). Primer light and dark tokens and
+  real Octicon SVGs only; no emoji or typed glyphs.
+- **Tests.** `crates/openember-cli/tests/v053.rs` covers the `0.53.0` version
+  output, adaptive substep stats, the toggle and limits, the turbulence field
+  flags and bad-input errors; `crates/openember-graph/tests/v053.rs` covers the
+  CFL formula, old-file defaults, scene and project round trip, force
+  frequency/time-scale/animated mapping, curve sampling and solver field
+  injection; app UI tests cover the adaptive Simulation tab, Turbulence Force
+  panel and emitter curve rows and curve editor; core, graph and UI test suites
+  pass. `cargo fmt --all -- --check` and
+  `cargo clippy --all-targets -- -D warnings` pass.
+- **Measured on VM CPU `rh0l6v20ah`** (Ubuntu 24.04.5 LTS, Intel Xeon E-2386G
+  3.50 GHz, 4 logical threads, no hardware GPU), report
+  `docs/benchmarks/v0.53.0.json`, commit `bec8bacf5`, generated
+  2026-12-29T09:23:15Z, `openember bench --runs 2 --steps 1`: 256³ step
+  1242.059 / 756.143 / 532.371 ms/step at 1 / 2 / 4 threads (ranges
+  1190.603–1293.514 / 692.456–819.830 / 439.600–625.142); 512³ host memory
+  2560.000 MiB; viewport frame time skipped (no GPU adapter); sparse 66.880 ms
+  vs dense 65.305 ms per step at 128³; VDB write 6.166 and read 3.842 ms per
+  frame. A separate 128³ `benchmark --backend cpu --res 128 --runs 5 --steps 3`
+  run gave 570.408 / 285.563 / 174.761 ms/step at 1 / 2 / 4 threads, 6
+  substeps used of max 8, peak velocity 2.666 m/s, reached CFL 0.439. Shared-VM
+  ranges are noisy; these are VM CPU numbers and no hardware GPU claim or
+  speedup is made.
+- **Screenshots.** Six viewed 1440×900 captures in dark and light in
+  `assets/screenshots/`: adaptive substeps, Turbulence Force and the emitter
+  curve editor. See [docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md).
 
 ## [0.55.3] - 2026-12-28
 

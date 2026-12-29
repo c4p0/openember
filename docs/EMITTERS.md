@@ -1,3 +1,31 @@
+# Emitter density and temperature curves (v0.53.0)
+
+Every Emitter has two multi-point curves over its normalized life:
+`density_curve` and `temperature_curve`. Each curve has `enabled` and a list of
+points `{ age, value }` with age 0 to 1 and a non-negative multiplier value.
+Sampling is linear between points and clamped at the first and last point; an
+empty or disabled curve is a constant multiplier of 1.0, so old files keep
+constant emission.
+
+- **Solver:** each step samples both curves at `normalized_age(time, start_time,
+  duration, span)` and applies the density multiplier to injected density and
+  fuel, and the temperature multiplier to injected temperature. Particle puffs
+  use the same multipliers in `emitter_fields`.
+- **UI:** Node Info → Emitter → **Emission** shows a ramp preview for each curve
+  with an enable box and an **Edit** Octicon button that opens the Primer
+  **Curve editor** on the **Emitter curves** tab. The editor draws both curves
+  over age 0 to 1 and multiplier 0 to 2, with draggable points, double-click to
+  add a point on the graph, right-click a point to delete it, **Add point**,
+  **Reset to 1**, point value labels and the same light and dark Primer tokens
+  and Octicon SVGs as the rest of the window.
+- **Files:** both curves save in `.ember` and scene JSON; a project without
+  them loads with disabled curves and constant 1.0.
+
+Tests: `crates/openember-graph/tests/v053.rs` covers sampling, clamping,
+disabled curves, normalized age, project round trip and solver field injection;
+app tests cover the Emission tab drawing both curve rows and the curve editor
+with multi-point curves.
+
 # Emitter blending weights
 
 Several Emitter and Particle Emitter nodes can feed one Simulation. Each node
@@ -101,3 +129,42 @@ MCP: the `node` tool with the same arguments. The web Shape panel has the same
 Ring rows. Presets that use the ring: Campfire Ring (`campfire_ring`), Scene
 Campfire (`scene_campfire`), Candle (disc ring plus wick column) and Scene
 Plume (`scene_plume`).
+
+## Curve editor tools and presets (v0.55.4)
+
+The Primer **Curve editor → Emitter curves** tab now edits curves across
+emitters as well as points:
+
+- **Clipboard:** the top bar has **Copy both curves** and **Paste both curves**;
+  each curve row has its own **Copy** and **Paste** buttons. The clipboard is
+  kept in the app for the session and stores the exact `EmissionCurve` points
+  and enabled state. Pasting writes an independent copy to the target curve
+  (and enables it), so a curve can be copied from one emitter to another or
+  swapped between density and temperature without touching the source.
+- **Mirror and Reverse:** each row has **Mirror** (value becomes
+  `max(0, 2 − value)`, flipping around the 1.0 multiplier line and never going
+  negative) and **Reverse** (age becomes `1 − age`, reversing the curve over
+  the emitter's life). Both change only that row's curve.
+- **Presets row:** **Linear** (0 → 1), **Ease in** (t²), **Ease out**
+  (1 − (1 − t)²) and **Pulse** (0 → 1 → 0 at ages 0, 0.25, 0.5, 0.75 and 1).
+  A preset replaces that row's curve and enables it. Preset curves are
+  sampled with the same linear interpolation and clamped ends as hand-edited
+  curves, so the solver and particle puffs see the same result.
+
+The CLI and MCP share the new `curves` command:
+
+```sh
+openember curves project.ember Emitter --density-preset pulse \
+  --temperature-preset linear --mirror-temperature --json
+openember curves project.ember "Emitter B" --copy-density-from Emitter \
+  --reverse-density --out copy.ember --json
+```
+
+Flags: `--density-preset <linear|ease-in|ease-out|pulse>`,
+`--temperature-preset <...>`, `--mirror-density`, `--reverse-density`,
+`--mirror-temperature`, `--reverse-temperature`,
+`--copy-density-from <emitter>`, `--copy-temperature-from <emitter>`, `--out`
+and `--json`. Operations apply in a fixed order: copy, preset, mirror, reverse,
+so `--copy ... --reverse` copies first and then reverses. The JSON result
+prints both curves with their points and whether the project was saved; an
+unknown preset exits 1 with error code `usage`.

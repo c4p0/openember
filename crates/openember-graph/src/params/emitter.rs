@@ -69,6 +69,240 @@ impl Mask {
     }
 }
 
+/// One point of an emission curve: `age` is the normalized age from 0 to 1
+/// and `value` multiplies the emitter's density or temperature.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EmissionPoint {
+    /// Normalized age, 0 at start and 1 at the end of the emitter's life.
+    pub age: f32,
+    /// Multiplier at that age. One leaves the emitter's value unchanged.
+    pub value: f32,
+}
+
+impl Default for EmissionPoint {
+    fn default() -> Self {
+        Self {
+            age: 0.0,
+            value: 1.0,
+        }
+    }
+}
+
+impl EmissionPoint {
+    /// A point at `age` with multiplier `value`.
+    pub fn new(age: f32, value: f32) -> Self {
+        Self { age, value }
+    }
+}
+
+/// A multiplier curve over the normalized life of an emitter.
+///
+/// No points, or an unchecked enable box, keeps the constant emission: the
+/// factor is exactly one. Points are linearly interpolated and clamped at the
+/// first and last age, so a file with unsorted points still samples cleanly.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EmissionCurve {
+    /// True when the curve scales emission. Off keeps a constant factor of 1.
+    pub enabled: bool,
+    /// Control points sorted by age on edit; sampling sorts a copy.
+    pub points: Vec<EmissionPoint>,
+}
+
+impl EmissionCurve {
+    /// A flat curve at 1 over the whole life, enabled.
+    pub fn flat() -> Self {
+        Self {
+            enabled: true,
+            points: vec![EmissionPoint::new(0.0, 1.0), EmissionPoint::new(1.0, 1.0)],
+        }
+    }
+
+    /// True when the curve has no control points after cleaning.
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
+    }
+
+    /// Value at `age` in 0..1, ignoring `enabled`. An empty curve is 1.
+    pub fn sample(&self, age: f32) -> f32 {
+        if self.points.is_empty() {
+            return 1.0;
+        }
+        let mut points: Vec<EmissionPoint> = self
+            .points
+            .iter()
+            .map(|point| EmissionPoint {
+                age: if point.age.is_finite() {
+                    point.age.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                value: if point.value.is_finite() {
+                    point.value.max(0.0)
+                } else {
+                    1.0
+                },
+            })
+            .collect();
+        points.sort_by(|a, b| a.age.total_cmp(&b.age));
+        let age = if age.is_finite() {
+            age.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if age <= points[0].age {
+            return points[0].value;
+        }
+        let last = points[points.len() - 1];
+        if age >= last.age {
+            return last.value;
+        }
+        for pair in points.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            if age >= a.age && age <= b.age {
+                let span = b.age - a.age;
+                if span <= 1.0e-6 {
+                    return b.value;
+                }
+                let t = (age - a.age) / span;
+                return a.value + (b.value - a.value) * t;
+            }
+        }
+        last.value
+    }
+
+    /// Multiplier applied to emission at `age`: 1 when disabled or empty.
+    pub fn factor(&self, age: f32) -> f32 {
+        if !self.enabled || self.points.is_empty() {
+            1.0
+        } else {
+            self.sample(age).max(0.0)
+        }
+    }
+
+    /// Reverse the curve over age: every point moves from `age` to `1 - age`.
+    /// The enabled flag is kept. Points keep their multiplier.
+    pub fn reverse(&mut self) {
+        for point in &mut self.points {
+            point.age = 1.0 - point.age.clamp(0.0, 1.0);
+        }
+        self.points
+            .sort_by(|a, b| a.age.total_cmp(&b.age).then(b.value.total_cmp(&a.value)));
+    }
+
+    /// Mirror the multipliers around 1.0: value `v` becomes `max(0, 2 - v)`.
+    /// A rising curve becomes a falling curve and the 1.0 line stays fixed.
+    pub fn mirror(&mut self) {
+        for point in &mut self.points {
+            point.value = (2.0 - point.value).max(0.0);
+        }
+    }
+
+    /// Build a curve from a named preset over age 0 to 1, enabled.
+    pub fn preset(preset: EmissionPreset) -> Self {
+        preset.curve()
+    }
+}
+
+/// Named shapes for an emission curve, used by the curve editor's presets row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmissionPreset {
+    /// Straight line from 0 at age 0 to 1 at age 1.
+    Linear,
+    /// Slow start, fast finish: age squared.
+    EaseIn,
+    /// Fast start, slow finish: one minus (one minus age) squared.
+    EaseOut,
+    /// A single pulse that rises to 1 at the middle and falls to 0.
+    Pulse,
+}
+
+impl EmissionPreset {
+    /// Word used in the UI and the CLI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::EaseIn => "ease in",
+            Self::EaseOut => "ease out",
+            Self::Pulse => "pulse",
+        }
+    }
+
+    /// CLI and MCP name with a hyphen.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::EaseIn => "ease-in",
+            Self::EaseOut => "ease-out",
+            Self::Pulse => "pulse",
+        }
+    }
+
+    /// Every preset, in menu order.
+    pub const ALL: [EmissionPreset; 4] = [Self::Linear, Self::EaseIn, Self::EaseOut, Self::Pulse];
+
+    /// Parses a preset name, with or without the hyphen.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let key = name.trim().to_ascii_lowercase().replace('_', "-");
+        match key.as_str() {
+            "linear" => Some(Self::Linear),
+            "ease-in" | "easein" => Some(Self::EaseIn),
+            "ease-out" | "easeout" => Some(Self::EaseOut),
+            "pulse" => Some(Self::Pulse),
+            _ => None,
+        }
+    }
+
+    /// The enabled curve this preset makes.
+    pub fn curve(self) -> EmissionCurve {
+        let points: Vec<EmissionPoint> = match self {
+            Self::Linear => vec![EmissionPoint::new(0.0, 0.0), EmissionPoint::new(1.0, 1.0)],
+            Self::EaseIn => (0..=4)
+                .map(|step| {
+                    let t = step as f32 / 4.0;
+                    EmissionPoint::new(t, t * t)
+                })
+                .collect(),
+            Self::EaseOut => (0..=4)
+                .map(|step| {
+                    let t = step as f32 / 4.0;
+                    EmissionPoint::new(t, 1.0 - (1.0 - t) * (1.0 - t))
+                })
+                .collect(),
+            Self::Pulse => vec![
+                EmissionPoint::new(0.0, 0.0),
+                EmissionPoint::new(0.25, 0.5),
+                EmissionPoint::new(0.5, 1.0),
+                EmissionPoint::new(0.75, 0.5),
+                EmissionPoint::new(1.0, 0.0),
+            ],
+        };
+        EmissionCurve {
+            enabled: true,
+            points,
+        }
+    }
+}
+
+/// Normalized age of an emitter at `time`: `(time - start) / duration` when a
+/// duration is set, otherwise over `span` seconds (the timeline range), or one
+/// second when no span is known. Clamped to 0..1.
+pub fn normalized_age(time: f32, start_time: f32, duration: Option<f32>, span: f32) -> f32 {
+    let life = match duration {
+        Some(duration) if duration.is_finite() && duration > 0.0 => duration,
+        _ if span.is_finite() && span > 0.0 => span,
+        _ => 1.0,
+    };
+    let age = (time - start_time) / life;
+    if age.is_finite() {
+        age.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 /// Fuel, heat, timing, direction and mask of one source.
 ///
 /// The shape comes from the Shape node linked to the emitter's shape input.
@@ -112,11 +346,33 @@ pub struct EmitterParams {
     pub visual_scale: f32,
     /// Colour of the drawn shape dot, 0 to 1 per channel.
     pub visual_color: [f32; 3],
+    /// Density multiplier over the normalized life of the emitter.
+    #[serde(default)]
+    pub density_curve: EmissionCurve,
+    /// Temperature multiplier over the normalized life of the emitter.
+    #[serde(default)]
+    pub temperature_curve: EmissionCurve,
+    /// Strength of the thin flame sheet above the reaction zone, 0 to 1.
+    #[serde(default)]
+    pub flame_sheet: f32,
+    /// Upward speed of the flame sheet, in metres per second.
+    #[serde(default = "one")]
+    pub sheet_speed: f32,
+    /// Height of the flame sheet above the emitter shape, in metres.
+    #[serde(default = "sheet_height_default")]
+    pub sheet_height: f32,
+    /// Soot density carried by this emitter, 0 to 2.
+    #[serde(default)]
+    pub soot: f32,
 }
 
 /// Default blend weight of an emitter, for files written before weights.
 fn one() -> f32 {
     1.0
+}
+
+fn sheet_height_default() -> f32 {
+    0.25
 }
 
 impl Default for EmitterParams {
@@ -137,6 +393,12 @@ impl Default for EmitterParams {
             show_shape: false,
             visual_scale: 1.0,
             visual_color: [0.24, 0.52, 0.98],
+            density_curve: EmissionCurve::default(),
+            temperature_curve: EmissionCurve::default(),
+            flame_sheet: 0.0,
+            sheet_speed: 1.0,
+            sheet_height: 0.25,
+            soot: 0.0,
         }
     }
 }

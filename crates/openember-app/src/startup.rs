@@ -175,6 +175,11 @@ impl State {
                 view.shapes = true;
                 view.camera_gizmo = true;
             }
+            ShotView::Materials => {
+                app.shot_materials();
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
+            }
             ShotView::Import => {
                 app.shot_node("import_fire", "volume", |kind| {
                     matches!(kind, openember_graph::NodeKind::Import(_))
@@ -406,6 +411,13 @@ impl State {
             ShotView::DomainList => app.shot_domains(2),
             ShotView::DomainOrder => app.shot_domains(3),
             ShotView::DomainBoxes => app.shot_domains(4),
+            ShotView::AdaptiveSubsteps => app.shot_adaptive_substeps(),
+            ShotView::TurbulenceForce => app.shot_turbulence_force(),
+            ShotView::EmitterCurves => app.shot_emitter_curves(),
+            ShotView::EmitterCurveEditor => app.shot_emitter_curve_editor(),
+            ShotView::ForceFalloffShape => app.shot_force_falloff_shape(),
+            ShotView::ColliderHandles => app.shot_collider_handles(),
+            ShotView::EmitterCurveTools => app.shot_emitter_curve_tools(),
             ShotView::Variations => {
                 if std::env::var("OPENEMBER_PRESET").is_err() {
                     let _ = app.open_library_preset("vortex_plume");
@@ -1185,6 +1197,167 @@ impl State {
         self.ui.details_scroll = 0.0;
     }
 
+    /// The v0.53 Simulation tab with CFL and max substeps in view.
+    fn shot_adaptive_substeps(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.adaptive_substeps = true;
+            params.cfl = 0.35;
+            params.max_substeps = 6;
+            params.substeps = 2;
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
+        }
+        self.ui.node_tab = 1;
+        self.details_search.clear();
+        self.details_key_filter = openember_ui::details::KeyFilter::All;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+    }
+
+    /// The v0.53 Turbulence Force node with its curl-noise controls.
+    fn shot_turbulence_force(&mut self) {
+        self.shot_example("assets/examples/nodes/force.ember", |node| {
+            matches!(node, openember_graph::NodeKind::Force(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.kind = openember_graph::ForceKind::Turbulence;
+            params.mode = openember_graph::ForceMode::Both;
+            params.strength = 3.2;
+            params.frequency = 0.5;
+            params.time_scale = 1.5;
+            params.animated = true;
+            params.octaves = 3;
+            params.seed = 42;
+            params.size = [2.2, 2.2, 2.2];
+            params.falloff = 0.65;
+            params.position = [0.0, 0.1, 0.0];
+            params.mask = openember_graph::ChannelMask::velocity_only();
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// The v0.53 Emitter Emission tab with both ramps enabled.
+    fn shot_emitter_curves(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Emitter(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Emitter(params) = &mut node.kind
+        {
+            params.density_curve = openember_graph::EmissionCurve {
+                enabled: true,
+                points: vec![
+                    openember_graph::EmissionPoint::new(0.0, 0.2),
+                    openember_graph::EmissionPoint::new(0.35, 0.9),
+                    openember_graph::EmissionPoint::new(0.7, 0.6),
+                    openember_graph::EmissionPoint::new(1.0, 0.0),
+                ],
+            };
+            params.temperature_curve = openember_graph::EmissionCurve {
+                enabled: true,
+                points: vec![
+                    openember_graph::EmissionPoint::new(0.0, 0.3),
+                    openember_graph::EmissionPoint::new(0.2, 1.0),
+                    openember_graph::EmissionPoint::new(0.6, 0.8),
+                    openember_graph::EmissionPoint::new(1.0, 0.1),
+                ],
+            };
+            params.show_shape = true;
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+        self.mode = ViewMode::Graph;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+    }
+
+    /// The v0.53 curve editor on the selected emitter's emission curves.
+    fn shot_emitter_curve_editor(&mut self) {
+        self.shot_emitter_curves();
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        self.timeline_ui.curve_emitter = Some(id.0);
+        self.timeline_ui.curve_emitter_mode = true;
+        self.timeline_ui.curve_emitter_selected = Some((0, 1));
+        self.timeline_ui.curve_open = true;
+    }
+
+    /// The v0.54 Turbulence force with a cylinder falloff shape, its bounds
+    /// and the noise domain guide drawn in the viewport.
+    fn shot_force_falloff_shape(&mut self) {
+        self.shot_turbulence_force();
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.falloff_shape = openember_graph::ForceFalloffShape::Cylinder;
+            params.size = [2.6, 2.4, 2.6];
+            params.falloff = 0.45;
+            params.strength = 3.6;
+            params.frequency = 0.7;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        // General rows end at Octaves and Seed; Falloff Shape sits below them.
+        self.ui.details_scroll = 235.0;
+    }
+
+    /// The v0.54 collider gizmo with its drag handles and the outliner tree.
+    fn shot_collider_handles(&mut self) {
+        self.shot_collider_rows();
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Collider(params) = &mut node.kind
+        {
+            params.kind = openember_graph::ColliderKind::Box;
+            params.size = [1.8, 1.0, 1.8];
+            params.position = [0.0, 0.45, 0.0];
+            params.rotation = [0.0, 0.0, 0.0];
+            params.preview = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.graph_tree_open = true;
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// The v0.54 curve editor with the preset row and curve tool buttons.
+    fn shot_emitter_curve_tools(&mut self) {
+        self.shot_emitter_curve_editor();
+        self.timeline_ui.curve_emitter_clip[1] = Some(openember_graph::EmissionPreset::curve(
+            openember_graph::EmissionPreset::Pulse,
+        ));
+    }
+
     /// Opens the Collider example on its Physics tab with the remaining rows.
     fn shot_collider_rows(&mut self) {
         self.shot_example("assets/examples/nodes/collider.ember", |kind| {
@@ -1715,6 +1888,49 @@ impl State {
     /// Opens a preset and picks the first node of a kind, for a headless shot.
     /// A filter is typed into the node details, so its rows sit at the top of
     /// the panel instead of under the scene groups.
+    /// Scene materials and camera tools: the Concrete ground preset, shadow
+    /// catcher on, a loaded Radiance sky HDR path and the rotation gizmo.
+    fn shot_materials(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        if let Some(render_id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(render_id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.scene_on = true;
+            params.ground_material = openember_graph::GroundMaterial::Concrete;
+            params.scene_ground_a = params.ground_material.color_a();
+            params.scene_ground_b = params.ground_material.color_b();
+            params.scene_checker = params.ground_material.checker();
+            params.shadow_catcher = true;
+            params.sky_hdr = match std::env::var("OPENEMBER_MATERIALS_STATE").as_deref() {
+                Ok("empty") => String::new(),
+                Ok("error") => "assets/samples/missing-sky.hdr".to_string(),
+                _ => "assets/samples/sky_dusk.hdr".to_string(),
+            };
+            params.rotation_gizmo = true;
+            params.stage_ground = false;
+            params.exposure = 1.4;
+            params.bloom_strength = 0.2;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.viewport_tab = crate::app::ViewportTab::Scene;
+        self.library.settings.view.bounds = true;
+        self.library.settings.view.shapes = true;
+        self.library.settings.view.camera_gizmo = true;
+        self.library.settings.view.manipulators = true;
+        self.library.settings.view.tool = 1; // Rotate
+        self.render_settings_open = true;
+        self.render_settings_scroll = Some(970.0);
+        self.library.settings.splits.graph = 0.28;
+        self.library.settings.splits.top = 0.24;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
     /// The 0.37.0 render quality shot: a smoke preset with a Volumetric
     /// Light wired in, and the Render Settings panel open or closed.
     /// The v0.46.0 render shots: the Render node's Render tab with the new
