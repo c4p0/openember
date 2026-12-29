@@ -39,6 +39,23 @@ No speedup is claimed: this is a measurement pass of the new web code paths.
 The browser check (131/131) measures playback at 32³ auto quality at
 9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
 
+## Web solver above 64³ and WebGL 2 post pass (CI headless SwiftShader, 2026-12-29)
+
+Run: PR #52 browser check on a GitHub runner, headless Chromium with software
+WebGL (ANGLE Vulkan SwiftShader, no hardware GPU), navigator.deviceMemory 16 GB,
+146/146 checks passed. Full record: `docs/measurements/0.55.3-web.1-item3.md`.
+No hardware-GPU claim and no speedup claim.
+
+| Measurement | Result |
+| --- | ---: |
+| Device ceiling | 1,073,741,824 bytes (12.5% of 8 GB cap), max 3D texture 2048 cells/axis, 192 bytes/cell |
+| 72³ (373,248 cells) worker load + one step | 362.7 ms/step |
+| 256³ refusal | needs 3,221,225,472 bytes > 1,073,741,824 bytes; refused before allocation |
+| 32³ worker 64³ one step (worker path) | 254.9 ms solver, 4.2 ms longest main-thread gap |
+| 48³ bloom off / on canvas probe | mean 44.33 / 44.63, max 169.67 / 198.33 (RGBA16F) |
+| 48³ temporal blend frame 50 → 90 | history 44.63, direct 45.76, blended (0.8 history) 44.85, expected 44.86 |
+| Software GL beauty defaults | bloom and temporal off to keep the unchanged 250 ms frame gate; both switches available |
+
 ## Solver performance pass, v0.48.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

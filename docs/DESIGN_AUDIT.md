@@ -308,3 +308,21 @@ before the committed shots.
   launch in this VM (Chromium crashes on launch/navigation), so the images
   come from the CI artifact.
 - Still open: the web app panel rebuild.
+
+## Order 2, fourth pass (items 1–3)
+
+- Crop 27 (Node Info) landed on the shared primitives in PR #50; web app panels
+  (parameters, node graph, timeline, curves, dialogs and export) landed on the
+  shared web primitives and tokens in PR #51. Static `check-spectrum.mjs`,
+  `design/gen-tokens.mjs --check` and `design/check-literals.mjs` pass; CI
+  `workbench-shots` captures the desktop and web workbench.
+- Item 3 adds two switch rows (HDR bloom, Temporal accumulation) to the Render
+  panel reusing the existing `oe-row-toggle spectrum-Switch` primitive and
+  tokens, with no new colours; the refusal uses the existing scene-note and
+  toast primitives. Browser check `web-hdr-bloom-temporal.png` proves both
+  switches on. The earlier "still open: web app panel rebuild" note is closed
+  by PR #51.
+- Still open from the design order: compact density in the desktop primitives
+  reads comfortable constants only. Items 4 and 5 (desktop flame sheets/smoke
+  column, ground materials, shadow catcher, sky HDR slot, orbit gizmo) are not
+  started.
