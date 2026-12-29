@@ -169,8 +169,17 @@ jobs:
           set -euo pipefail
           mkdir -p proof-128
           bin=./target/release/openember
-          "$bin" render --project assets/samples/campfire-night.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/campfire-night --format png
-          "$bin" render --project assets/samples/dusk-smoke.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/dusk-smoke --format png
+          "$bin" render --json --project assets/samples/campfire-night.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/campfire-night --format png > proof-128/campfire-night.json
+          "$bin" render --json --project assets/samples/dusk-smoke.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/dusk-smoke --format png > proof-128/dusk-smoke.json
+          python3 - <<'PY'
+          import json, pathlib
+          for name in ("campfire-night", "dusk-smoke"):
+              result = json.loads(pathlib.Path(f"proof-128/{name}.json").read_text())
+              assert result["backend"] == "gpu", f"{name}: expected the GPU backend, got {result['backend']} ({result.get('note')})"
+              assert result["fallback"] is False, f"{name}: GPU render fell back to CPU ({result.get('note')})"
+              assert result["frame_count"] == 1 and result["bytes"] > 0, f"{name}: no proof image rendered"
+              print(f"{name}: backend={result['backend']} fallback={result['fallback']} bytes={result['bytes']} files={result['files']}")
+          PY
           find proof-128 -name '*.png' -size +0c | sort
 
       - name: Upload 128³ proof stills
