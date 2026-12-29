@@ -42,8 +42,9 @@ The browser check (131/131) measures playback at 32³ auto quality at
 ## Item 4 RK4, flame sheet and soot column (CI software Vulkan, 2026-12-29)
 
 The shared RK4 advection adds four velocity samples per cell per substep plus one
-final field sample; the step is clamped to `k <= 0.5` cells per substep for
-stability. The CI job `proof-stills-128` renders
+final field sample; the step coefficient `k` is capped at 0.5 per substep and each RK4
+stage and the final sample are clamped within one cell of the source cell for
+stability and to stay inside the split-slab halo. The CI job `proof-stills-128` renders
 `assets/proofs/flame-sheet-soot.ember` at frame 30, 128³ grid, 1280×720 on the
 runner's software Vulkan adapter and asserts `backend == "gpu"` and
 `fallback == false`. Timings and the committed still are recorded in

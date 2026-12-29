@@ -459,11 +459,16 @@ fn sample_velocity(p: vec3<f32>) -> vec3<f32> {
 // half a cell per stage so a large dt cannot blow it up.
 fn rk4_backtrace(p: vec3<f32>) -> vec3<f32> {
     let kk = min(u.k, 0.5);
+    let lo = p - vec3<f32>(1.0);
+    let hi = p + vec3<f32>(1.0);
     let v1 = sample_velocity(p);
-    let v2 = sample_velocity(p - 0.5 * kk * v1);
-    let v3 = sample_velocity(p - 0.5 * kk * v2);
-    let v4 = sample_velocity(p - kk * v3);
-    return p - (kk / 6.0) * (v1 + 2.0 * v2 + 2.0 * v3 + v4);
+    let p2 = clamp(p - 0.5 * kk * v1, lo, hi);
+    let v2 = sample_velocity(p2);
+    let p3 = clamp(p - 0.5 * kk * v2, lo, hi);
+    let v3 = sample_velocity(p3);
+    let p4 = clamp(p - kk * v3, lo, hi);
+    let v4 = sample_velocity(p4);
+    return clamp(p - (kk / 6.0) * (v1 + 2.0 * v2 + 2.0 * v3 + v4), lo, hi);
 }
 
 fn sample_rho_limited(p: vec3<f32>) -> Bounded {
@@ -680,7 +685,10 @@ fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
-    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
+    var back = p - v * u.k;
+    if (u.rk4 != 0u) {
+        back = rk4_backtrace(p);
+    }
     if (u.rk4 != 0u) {
         let sampled = sample_rho_temp(back);
         rho_dst[slab_address(i)] = sampled.x;
@@ -710,7 +718,10 @@ fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
-    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
+    var back = p - v * u.k;
+    if (u.rk4 != 0u) {
+        back = rk4_backtrace(p);
+    }
     if (u.rk4 != 0u) {
         fuel_dst[slab_address(i)] = sample_fuel(back);
     } else if (u.mac != 0u) {
@@ -739,7 +750,10 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
     let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
-    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
+    var back = p - v * u.k;
+    if (u.rk4 != 0u) {
+        back = rk4_backtrace(p);
+    }
     age_dst[slab_address(i)] = max(sample_age(back), 0.0) + u.dt;
 }
 

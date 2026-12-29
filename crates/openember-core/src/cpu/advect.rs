@@ -48,30 +48,37 @@ pub(crate) fn advect(
                     ];
                     if rk4 {
                         let p = [x as f32, y as f32, z as f32];
+                        let stage = |q: [f32; 3]| {
+                            [
+                                q[0].clamp(p[0] - 1.0, p[0] + 1.0),
+                                q[1].clamp(p[1] - 1.0, p[1] + 1.0),
+                                q[2].clamp(p[2] - 1.0, p[2] + 1.0),
+                            ]
+                        };
                         let v1 = sample_vector(velocity, d, p);
-                        let p2 = [
+                        let p2 = stage([
                             p[0] - 0.5 * rk4_k * v1[0],
                             p[1] - 0.5 * rk4_k * v1[1],
                             p[2] - 0.5 * rk4_k * v1[2],
-                        ];
+                        ]);
                         let v2 = sample_vector(velocity, d, p2);
-                        let p3 = [
+                        let p3 = stage([
                             p[0] - 0.5 * rk4_k * v2[0],
                             p[1] - 0.5 * rk4_k * v2[1],
                             p[2] - 0.5 * rk4_k * v2[2],
-                        ];
+                        ]);
                         let v3 = sample_vector(velocity, d, p3);
-                        let p4 = [
+                        let p4 = stage([
                             p[0] - rk4_k * v3[0],
                             p[1] - rk4_k * v3[1],
                             p[2] - rk4_k * v3[2],
-                        ];
+                        ]);
                         let v4 = sample_vector(velocity, d, p4);
-                        back = [
+                        back = stage([
                             p[0] - rk4_k / 6.0 * (v1[0] + 2.0 * v2[0] + 2.0 * v3[0] + v4[0]),
                             p[1] - rk4_k / 6.0 * (v1[1] + 2.0 * v2[1] + 2.0 * v3[1] + v4[1]),
                             p[2] - rk4_k / 6.0 * (v1[2] + 2.0 * v2[2] + 2.0 * v3[2] + v4[2]),
-                        ];
+                        ]);
                         out_velocity[o] = sample_vector(velocity, d, back);
                         out_density[o] = sample_scalar(density, d, back);
                         out_temperature[o] = sample_scalar(temperature, d, back);

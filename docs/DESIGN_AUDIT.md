@@ -343,7 +343,8 @@ Smoke at 1280×720 on software Vulkan and keeps them as artifact
 
 Item 4 adds data controls only and changes no shared primitive, token or layout.
 The Emitter panel's Pressure tab gains four token-styled rows: Flame sheet, Sheet
-speed, Sheet height and Soot. The desktop workbench screenshot job remains the
-visual gate; the proof still for this item is the 128³ frame 30 render in
-`docs/measurements/0.55.3-desktop.1-item4.md`, rendered by CI on software Vulkan.
-No colour literal or new token was added.
+speed, Sheet height and Soot. The existing desktop workbench screenshot job does
+not yet exercise this Emitter panel, so fresh workbench cases and state captures
+for these four rows remain a named UI follow-up; the proof still for this item is
+the 128³ frame 30 render in `docs/measurements/0.55.3-desktop.1-item4.md`,
+rendered by CI on software Vulkan. No colour literal or new token was added.
