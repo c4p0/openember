@@ -40,6 +40,10 @@ fn source(id: u64, fuel: f32, temperature: f32, weight: f32, shape: ShapeParams)
         weight,
         pressure: 0.0,
         pressure_falloff: 0.0,
+        flame_sheet: 0.0,
+        sheet_speed: 1.0,
+        sheet_height: 0.25,
+        soot: 0.0,
     }
 }
 

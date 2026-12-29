@@ -39,6 +39,17 @@ No speedup is claimed: this is a measurement pass of the new web code paths.
 The browser check (131/131) measures playback at 32³ auto quality at
 9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
 
+## Item 4 RK4, flame sheet and soot column (CI software Vulkan, 2026-12-29)
+
+The shared RK4 advection adds four velocity samples per cell per substep plus one
+final field sample; the step is clamped to `k <= 0.5` cells per substep for
+stability. The CI job `proof-stills-128` renders
+`assets/proofs/flame-sheet-soot.ember` at frame 30, 128³ grid, 1280×720 on the
+runner's software Vulkan adapter and asserts `backend == "gpu"` and
+`fallback == false`. Timings and the committed still are recorded in
+`docs/measurements/0.55.3-desktop.1-item4.md`; no hardware GPU or Unreal result
+was run or claimed.
+
 ## 128³ proof stills job (CI software Vulkan, 2026-12-29)
 
 CI job `proof-stills-128` builds the `openember` app binary in release and renders

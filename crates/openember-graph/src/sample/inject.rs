@@ -81,6 +81,11 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
                 high[axis] = high[axis].max(max[axis]);
             }
         }
+        if emitter.flame_sheet > 0.0 {
+            let sheet_y = emitter.shape.position[1] + emitter.sheet_height.max(0.0);
+            low[1] = low[1].min(sheet_y - 0.08);
+            high[1] = high[1].max(sheet_y + 0.08);
+        }
     }
     // The puffs of every particle emitter and burst, placed from their own
     // age, so the same frame always gives the same cloud.
@@ -376,6 +381,35 @@ fn cell_source(
                 let push = emitter.pressure * falloff * w;
                 for (channel, slot) in target.iter_mut().enumerate() {
                     *slot += direction[channel] * push;
+                }
+            }
+        }
+        // Soot: extra dark smoke mass carried with the same emitter controls.
+        if emitter.soot > 0.0 {
+            density += emitter.soot.clamp(0.0, 2.0) * fuel * w * own_mask * gain * 0.65;
+        }
+        // Flame sheet: a thin horizontal reaction layer above the source. It
+        // uses the same reaction solver; the sheet only shapes where fuel and
+        // heat enter, with a fast upward velocity.
+        if emitter.flame_sheet > 0.0 && cells.is_empty() {
+            let sheet_y = emitter.shape.position[1] + emitter.sheet_height.max(0.0);
+            let thickness = (cell_size * 0.9).max(0.025);
+            let vertical = (1.0 - (point[1] - sheet_y).abs() / thickness).clamp(0.0, 1.0);
+            if vertical > 0.0 {
+                let flat = [point[0], emitter.shape.position[1], point[2]];
+                let cover_sheet = shape::weight(&emitter.shape, flat);
+                if cover_sheet > 0.0 {
+                    let sw = cover_sheet * vertical * emitter.flame_sheet.clamp(0.0, 1.0) * blend;
+                    let speed = emitter.sheet_speed.max(0.0);
+                    let wobble = 0.85
+                        + 0.15 * ((time * 13.0 + jitter(cell, 21) * std::f32::consts::TAU).sin());
+                    density += fuel * sw * own_mask * 0.55;
+                    heat += emitter.temperature.max(0.0) * heat_gain * sw * own_mask * 1.35;
+                    target[1] += speed * sw * own_mask * wobble;
+                    target[0] += (jitter(cell, 22) - 0.5) * speed * 0.18 * sw;
+                    target[2] += (jitter(cell, 23) - 0.5) * speed * 0.18 * sw;
+                    sum += sw;
+                    weight = weight.max((cover_sheet * vertical).min(1.0));
                 }
             }
         }

@@ -44,6 +44,7 @@ struct Uniforms {
     wind_x: f32,
     wind_y: f32,
     wind_z: f32,
+    rk4: u32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -449,6 +450,19 @@ fn sample_velocity(p: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(ax, ay, az);
 }
 
+// Shared RK4 backtrace used by every advected field. Velocity is sampled at
+// four stages, and the same displacement carries density, temperature, fuel
+// and age so scalars stay consistent with the velocity. The step is clamped to
+// half a cell per stage so a large dt cannot blow it up.
+fn rk4_backtrace(p: vec3<f32>) -> vec3<f32> {
+    let kk = min(u.k, 0.5);
+    let v1 = sample_velocity(p);
+    let v2 = sample_velocity(p - 0.5 * kk * v1);
+    let v3 = sample_velocity(p - 0.5 * kk * v2);
+    let v4 = sample_velocity(p - kk * v3);
+    return p - (kk / 6.0) * (v1 + 2.0 * v2 + 2.0 * v3 + v4);
+}
+
 fn sample_rho_limited(p: vec3<f32>) -> Bounded {
     let c = cell_coordinates(p);
     let b = base_index(c);
@@ -584,9 +598,15 @@ fn advect_velocity_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let out = slab_address(i);
     let v = vec3<f32>(vx_src[out], vy_src[out], vz_src[out]);
-    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
+    var back = p - v * u.k;
     var result = vec3<f32>(0.0);
-    if (u.mac != 0u) {
+    if (u.rk4 != 0u) {
+        back = rk4_backtrace(p);
+        let sampled = sample_velocity_fuel(back);
+        result = sampled.xyz;
+        fuel_dst[out] = sampled.w;
+    } else if (u.mac != 0u) {
         let first = sample_velocity_limited(back);
         let rewind = back + first.value * u.k;
         let second = sample_velocity(rewind);
@@ -618,9 +638,15 @@ fn advect_velocity_fuel_clamped(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let out = slab_address(i);
     let v = vec3<f32>(vx_src[out], vy_src[out], vz_src[out]);
-    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
+    var back = p - v * u.k;
     var result = vec3<f32>(0.0);
-    if (u.mac != 0u) {
+    if (u.rk4 != 0u) {
+        back = rk4_backtrace(p);
+        let sampled = sample_velocity_fuel(back);
+        result = sampled.xyz;
+        fuel_dst[out] = sampled.w;
+    } else if (u.mac != 0u) {
         let first = sample_velocity_limited(back);
         let rewind = back + first.value * u.k;
         let second = sample_velocity(rewind);
@@ -650,8 +676,13 @@ fn advect_scalars(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
-    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
-    if (u.mac != 0u) {
+    let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
+    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
+    if (u.rk4 != 0u) {
+        let sampled = sample_rho_temp(back);
+        rho_dst[slab_address(i)] = sampled.x;
+        temp_dst[slab_address(i)] = sampled.y;
+    } else if (u.mac != 0u) {
         let first = sample_rho_limited(back);
         let rewind = back + sample_velocity_limited(back).value * u.k;
         let second = sample_rho(rewind);
@@ -675,8 +706,11 @@ fn advect_fuel(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
-    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
-    if (u.mac != 0u) {
+    let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
+    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
+    if (u.rk4 != 0u) {
+        fuel_dst[slab_address(i)] = sample_fuel(back);
+    } else if (u.mac != 0u) {
         let first = sample_fuel_limited(back);
         let rewind = back + sample_velocity_limited(back).value * u.k;
         let second = sample_fuel(rewind);
@@ -701,7 +735,8 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let v = vec3<f32>(vx_src[slab_address(i)], vy_src[slab_address(i)], vz_src[slab_address(i)]);
-    let back = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z)) - v * u.k;
+    let p = vec3<f32>(f32(gid.x), f32(gid.y), f32(gid.z));
+    let back = select(p - v * u.k, rk4_backtrace(p), u.rk4 != 0u);
     age_dst[slab_address(i)] = max(sample_age(back), 0.0) + u.dt;
 }
 
