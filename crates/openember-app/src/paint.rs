@@ -67,7 +67,14 @@ impl State {
                 self.document.graph.node(id).map(|node| &node.kind)
         {
             let root = crate::mesh_root::root_for(self.document_path.as_deref());
-            let _ = crate::look_map::apply_sky_hdr(params, Some(&root), &mut look);
+            if let Err(error) = crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
+                // A missing or wrong-format HDR must not leave an old sky on.
+                look.sky_hdr_on = 0;
+                let message = error.to_string();
+                if self.menu.message.as_deref() != Some(message.as_str()) {
+                    self.menu.message = Some(message);
+                }
+            }
         }
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         // Timeline camera keys win over the static Camera-node lens/placement.
@@ -191,7 +198,9 @@ impl State {
                 points,
                 &scene,
             ));
-            if self.ui.look.rotation_gizmo > 0 {
+            if self.ui.look.rotation_gizmo > 0
+                && self.viewport_tab == crate::app::ViewportTab::Scene
+            {
                 jobs.extend(crate::rotation_gizmo::jobs(
                     &self.egui_ctx,
                     self.grid,
@@ -199,6 +208,7 @@ impl State {
                     self.ui.pitch,
                     self.ui.zoom,
                     points,
+                    self.document.camera.target,
                 ));
             }
             jobs.extend(crate::force_gizmo::jobs(

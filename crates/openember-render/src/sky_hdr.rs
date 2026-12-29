@@ -174,28 +174,27 @@ fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
         )));
     }
     cursor = end + 1;
-    let mut rows: Vec<Vec<[f32; 3]>> = Vec::with_capacity(height as usize);
-    for _ in 0..height {
-        let row = read_scanline(bytes, &mut cursor, width)?;
-        rows.push(row);
-    }
     let third = (height / 3).max(1);
     let mut bands = [[0.0f64; 3]; 3];
     let mut counts = [0u32; 3];
-    for (y, row) in rows.iter().enumerate() {
-        let band = if y < third as usize {
+    // Decode one row at a time and fold it into its band; only the nine band
+    // sums are kept, not every decoded pixel.
+    for y in 0..height {
+        let row = read_scanline(bytes, &mut cursor, width)?;
+        let band = if y < third {
             0
-        } else if y >= (height as usize).saturating_sub(third as usize) {
+        } else if y >= height.saturating_sub(third) {
             2
         } else {
             1
         };
-        for pixel in row {
+        for pixel in &row {
             for c in 0..3 {
                 bands[band][c] += f64::from(pixel[c]);
             }
         }
         counts[band] += width;
+        drop(row);
     }
     let average = |band: usize| -> [f32; 3] {
         let n = f64::from(counts[band].max(1));
@@ -205,9 +204,25 @@ fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
             (bands[band][2] / n) as f32,
         ]
     };
-    let top = average(0);
-    let horizon = average(1);
-    let bottom = average(2);
+    // Empty bands (one- or two-row images) take the nearest populated band.
+    let populated = |band: usize| counts[band] > 0;
+    let nearest = |band: usize| -> [f32; 3] {
+        if populated(band) {
+            return average(band);
+        }
+        for distance in 1..3 {
+            if band >= distance && populated(band - distance) {
+                return average(band - distance);
+            }
+            if band + distance < 3 && populated(band + distance) {
+                return average(band + distance);
+            }
+        }
+        [0.0; 3]
+    };
+    let top = nearest(0);
+    let horizon = nearest(1);
+    let bottom = nearest(2);
     if !top
         .iter()
         .chain(horizon.iter())

@@ -70,7 +70,7 @@ pub fn window(
                 ui_changed |= self_shadow_section(ui, &mut render);
                 ui_changed |= scattering_section(ui, &mut render);
                 ui_changed |= fire_section(ui, &mut render);
-                ui_changed |= scene_section(ui, &mut render);
+                ui_changed |= scene_section(ui, &mut render, project_root);
                 ui_changed |= ramps_section(ui, &mut render);
                 ui_changed |= motion_blur_section(ui, &mut render);
                 ui_changed |= tone_section(ui, &mut render);
@@ -833,7 +833,7 @@ fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
 
 /// 0.52.0: the render scene. Checker ground, sky and horizon, fog and a
 /// directional sun that shadows the smoke onto the floor.
-fn scene_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+fn scene_section(ui: &mut Ui, params: &mut RenderParams, project_root: &std::path::Path) -> bool {
     section(
         ui,
         "sun",
@@ -886,7 +886,7 @@ fn scene_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
         let hdr_path = if hdr_path.is_absolute() {
             hdr_path.to_path_buf()
         } else {
-            crate::mesh_root::root_for(None).join(hdr_path)
+            project_root.join(hdr_path)
         };
         match load_sky_hdr(&hdr_path) {
             Ok(sky) => {

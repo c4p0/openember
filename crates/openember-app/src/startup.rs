@@ -1732,7 +1732,11 @@ impl State {
             params.scene_ground_b = params.ground_material.color_b();
             params.scene_checker = params.ground_material.checker();
             params.shadow_catcher = true;
-            params.sky_hdr = "assets/samples/sky_dusk.hdr".to_string();
+            params.sky_hdr = if std::env::var("OPENEMBER_MATERIALS_ERROR").is_ok_and(|v| v == "1") {
+                "assets/samples/missing-sky.hdr".to_string()
+            } else {
+                "assets/samples/sky_dusk.hdr".to_string()
+            };
             params.rotation_gizmo = true;
             params.stage_ground = false;
             params.exposure = 1.4;

@@ -87,13 +87,11 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
 /// from the Render node to the renderer look.
 fn apply_scene_material(look: &mut LookSettings, params: &RenderParams) {
     let material = params.ground_material;
-    // Studio is the default preset, so old projects keep their custom floor
-    // colours and checker contrast. Concrete and Charred apply their own look.
+    // Studio is the default preset. Concrete and Charred set their own
+    // roughness, but colours and checker contrast stay as saved: the panel
+    // writes the preset defaults when the selection changes, so explicit
+    // edits after that are not replaced on every look mapping.
     if material != openember_graph::params::GroundMaterial::Studio {
-        look.scene_ground_a = material.color_a();
-        look.scene_ground_b = material.color_b();
-        look.scene_checker = material.checker();
-        look.ground_color = material.color_a();
         look.ground_roughness = material.roughness();
     }
     look.ground_shadow_catcher = u32::from(params.shadow_catcher);
@@ -106,15 +104,13 @@ fn apply_scene_material(look: &mut LookSettings, params: &RenderParams) {
 
 /// Loads the Render node's sky HDR slot into the look. An empty path does
 /// nothing. A missing or wrong-format file is returned as a clear error.
-pub fn apply_sky_hdr(
+pub fn load_sky_hdr_for(
     params: &RenderParams,
     root: Option<&std::path::Path>,
-    look: &mut LookSettings,
-) -> Result<bool, openember_render::SkyHdrError> {
+) -> Result<Option<openember_render::SkyRadiance>, openember_render::SkyHdrError> {
     let text = params.sky_hdr.trim();
     if text.is_empty() {
-        look.sky_hdr_on = 0;
-        return Ok(false);
+        return Ok(None);
     }
     let path = std::path::PathBuf::from(text);
     let path = if path.is_absolute() {
@@ -122,12 +118,36 @@ pub fn apply_sky_hdr(
     } else {
         root.unwrap_or_else(|| std::path::Path::new(".")).join(path)
     };
-    let sky = openember_render::load_sky_hdr(&path)?;
-    look.sky_top = sky.top;
-    look.sky_horizon = sky.horizon;
-    look.sky_bottom = sky.bottom;
-    look.sky_strength = 1.0;
-    look.sky_hdr_on = 1;
+    Ok(Some(openember_render::load_sky_hdr(&path)?))
+}
+
+/// Applies a loaded sky snapshot to the look.
+pub fn set_sky_hdr(look: &mut LookSettings, sky: Option<openember_render::SkyRadiance>) {
+    match sky {
+        Some(sky) => {
+            look.sky_top = sky.top;
+            look.sky_horizon = sky.horizon;
+            look.sky_bottom = sky.bottom;
+            look.sky_strength = 1.0;
+            look.sky_hdr_on = 1;
+        }
+        None => look.sky_hdr_on = 0,
+    }
+}
+
+/// Loads the Render node's sky HDR slot into the look. An empty path does
+/// nothing. A missing or wrong-format file is returned as a clear error.
+pub fn apply_sky_hdr(
+    params: &RenderParams,
+    root: Option<&std::path::Path>,
+    look: &mut LookSettings,
+) -> Result<bool, openember_render::SkyHdrError> {
+    if params.sky_hdr.trim().is_empty() {
+        look.sky_hdr_on = 0;
+        return Ok(false);
+    }
+    let sky = load_sky_hdr_for(params, root)?;
+    set_sky_hdr(look, sky);
     Ok(true)
 }
 

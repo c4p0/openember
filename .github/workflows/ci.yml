@@ -213,6 +213,10 @@ jobs:
         run: |
           ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-1440x900.png --size 1440x900 --view workbench
           ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-1440x900.png --size 1440x900 --view materials
+          OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-light-1440x900.png --size 1440x900 --view materials
+          OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-dark-compact-1440x900.png --size 1440x900 --view materials
+          OPENEMBER_LIGHT=1 OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-light-compact-1440x900.png --size 1440x900 --view materials
+          OPENEMBER_MATERIALS_ERROR=1 ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-error-1440x900.png --size 1440x900 --view materials
           OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-1440x900.png --size 1440x900 --view workbench
           OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-compact-1440x900.png --size 1440x900 --view workbench
           OPENEMBER_LIGHT=1 OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-compact-1440x900.png --size 1440x900 --view workbench
