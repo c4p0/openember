@@ -426,6 +426,59 @@ void main() {
   outColor = vec4(col, 1.0);
 }`;
 
+
+// HDR bloom and temporal accumulation passes (WebGL 2).
+const POST_BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uThreshold;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb;
+  float l = max(c.r, max(c.g, c.b));
+  float k = max(l - uThreshold, 0.0) / max(l, 0.0001);
+  outColor = vec4(c * k, 1.0);
+}`;
+const POST_BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb * 0.227027;
+  c += texture(uTex, vUv + uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUv - uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUv + uDir * 3.2308).rgb * 0.070270;
+  c += texture(uTex, vUv - uDir * 3.2308).rgb * 0.070270;
+  outColor = vec4(c, 1.0);
+}`;
+const POST_ACCUM_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uHistory;
+uniform float uHistoryWeight;
+out vec4 outColor;
+void main() {
+  vec3 current = texture(uScene, vUv).rgb;
+  vec3 history = texture(uHistory, vUv).rgb;
+  outColor = vec4(mix(current, history, uHistoryWeight), 1.0);
+}`;
+const POST_FINAL_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomOn;
+uniform float uBloomStrength;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uScene, vUv).rgb + texture(uBloom, vUv).rgb * uBloomOn * uBloomStrength;
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
+
 const VERT_GL1 = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -730,6 +783,7 @@ export class VolumeRenderer {
       gl.vertexAttribDivisor(2, 1);
       gl.bindVertexArray(null);
       gl.bindVertexArray(this.vao);
+      this._setupPost();
       this.fields3d = null;
       this.vel3d = null;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -768,6 +822,178 @@ export class VolumeRenderer {
     this.aPos = gl.getAttribLocation(this.program, "aPos");
   }
 
+  _setupPost() {
+    const gl = this.gl;
+    this.postVao = gl.createVertexArray();
+    const hdr = gl.getExtension("EXT_color_buffer_float");
+    this.postFormat = hdr ? gl.RGBA16F : gl.RGBA8;
+    this.postType = hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+    this.postPrograms = {
+      bright: buildProgram(gl, VERT_GL2, POST_BRIGHT_FS),
+      blur: buildProgram(gl, VERT_GL2, POST_BLUR_FS),
+      accum: buildProgram(gl, VERT_GL2, POST_ACCUM_FS),
+      final: buildProgram(gl, VERT_GL2, POST_FINAL_FS),
+    };
+    this.postUniforms = {};
+    for (const [name, program] of Object.entries(this.postPrograms)) {
+      const map = {};
+      const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < count; i++) {
+        const info = gl.getActiveUniform(program, i);
+        map[info.name] = gl.getUniformLocation(program, info.name);
+      }
+      this.postUniforms[name] = map;
+    }
+    this.postTargets = null;
+    this.historyReset = true;
+    this.historyValid = false;
+    this.lastPost = { bloom: false, temporal: false, hdrFormat: hdr ? "rgba16f" : "rgba8", historyWeight: 0 };
+  }
+
+  _createPostTarget(w, h, format, type) {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, gl.RGBA, type, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, fbo, w, h, ok };
+  }
+
+  _deletePostTargets() {
+    const gl = this.gl;
+    const T = this.postTargets;
+    if (!T) return;
+    for (const target of [T.scene, T.hist[0], T.hist[1], T.bloom[0], T.bloom[1]]) {
+      if (target) { gl.deleteTexture(target.tex); gl.deleteFramebuffer(target.fbo); }
+    }
+    this.postTargets = null;
+  }
+
+  _ensurePostTargets(w, h) {
+    if (this.postTargets && this.postTargets.w === w && this.postTargets.h === h) return;
+    this._deletePostTargets();
+    const bw = Math.max(2, Math.floor(w / 2));
+    const bh = Math.max(2, Math.floor(h / 2));
+    const build = (format, type) => {
+      const scene = this._createPostTarget(w, h, format, type);
+      const hist = [this._createPostTarget(w, h, format, type), this._createPostTarget(w, h, format, type)];
+      const bloom = [this._createPostTarget(bw, bh, format, type), this._createPostTarget(bw, bh, format, type)];
+      return { w, h, bw, bh, scene, hist, bloom, bloomIndex: 0, histIndex: 0, ok: scene.ok && hist.every((t) => t.ok) && bloom.every((t) => t.ok) };
+    };
+    let T = build(this.postFormat, this.postType);
+    if (!T.ok && this.postFormat !== this.gl.RGBA8) {
+      for (const target of [T.scene, T.hist[0], T.hist[1], T.bloom[0], T.bloom[1]]) { this.gl.deleteTexture(target.tex); this.gl.deleteFramebuffer(target.fbo); }
+      this.postFormat = this.gl.RGBA8;
+      this.postType = this.gl.UNSIGNED_BYTE;
+      T = build(this.postFormat, this.postType);
+    }
+    this.postTargets = T;
+    this.historyReset = true;
+    this.historyValid = false;
+  }
+
+  resetHistory() {
+    this.historyReset = true;
+  }
+
+  _finishPost(width, height, look, bloom, temporal, cameraKey) {
+    const gl = this.gl;
+    const T = this.postTargets;
+    const U = this.postUniforms;
+    const key = `${cameraKey},${width},${height}`;
+    if (this._postCamKey !== key) { this.historyReset = true; this._postCamKey = key; }
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.postVao);
+    let finalTex = T.scene.tex;
+    let historyWeight = 0;
+    if (temporal) {
+      const cur = T.histIndex;
+      const next = 1 - cur;
+      const target = T.hist[next];
+      const weight = (this.historyReset || !this.historyValid) ? 0 : 0.8;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.postPrograms.accum);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.scene.tex);
+      gl.uniform1i(U.accum.uScene, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, T.hist[cur].tex);
+      gl.uniform1i(U.accum.uHistory, 1);
+      gl.uniform1f(U.accum.uHistoryWeight, weight);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      T.histIndex = next;
+      this.historyValid = true;
+      this.historyReset = false;
+      finalTex = target.tex;
+      historyWeight = weight;
+    } else {
+      this.historyValid = false;
+    }
+    let bloomTex = T.scene.tex;
+    if (bloom) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[0].fbo);
+      gl.viewport(0, 0, T.bw, T.bh);
+      gl.useProgram(this.postPrograms.bright);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, finalTex);
+      gl.uniform1i(U.bright.uTex, 0);
+      gl.uniform1f(U.bright.uThreshold, 0.55);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // Horizontal blur: bloom[0] -> bloom[1].
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[1].fbo);
+      gl.viewport(0, 0, T.bw, T.bh);
+      gl.useProgram(this.postPrograms.blur);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.bloom[0].tex);
+      gl.uniform1i(U.blur.uTex, 0);
+      gl.uniform2f(U.blur.uDir, 1 / T.bw, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // Vertical blur: bloom[1] -> bloom[0].
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[0].fbo);
+      gl.useProgram(this.postPrograms.blur);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.bloom[1].tex);
+      gl.uniform2f(U.blur.uDir, 0, 1 / T.bh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      bloomTex = T.bloom[0].tex;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(this.postPrograms.final);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, finalTex);
+    gl.uniform1i(U.final.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+    gl.uniform1i(U.final.uBloom, 1);
+    gl.uniform1f(U.final.uBloomOn, bloom ? 1 : 0);
+    gl.uniform1f(U.final.uBloomStrength, Math.max(0, Math.min(2, Number(look.bloomStrength ?? 0.65))));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    this.lastPost = { bloom, temporal, hdrFormat: this.postFormat === gl.RGBA16F ? "rgba16f" : "rgba8", historyWeight, width, height };
+  }
+
+  /** Device limits reported by the WebGL context and the browser. */
+  deviceLimits() {
+    const gl = this.gl;
+    let maxTexture = 2048;
+    try {
+      if (this.isGL2) maxTexture = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) || maxTexture;
+      else maxTexture = Math.max(64, Math.floor((Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048) / 4));
+    } catch (err) { /* keep fallback */ }
+    const mem = Number(navigator.deviceMemory);
+    return { maxTexture, deviceMemoryGb: Number.isFinite(mem) && mem > 0 ? mem : null };
+  }
+
   /** Sets the drawing buffer size in pixels. */
   resize(width, height) {
     const w = Math.max(2, Math.round(width));
@@ -777,6 +1003,7 @@ export class VolumeRenderer {
       this.canvas.height = h;
     }
     this.gl.viewport(0, 0, w, h);
+    this.historyReset = true;
   }
 
   _make3DTexture(internalFormat) {
@@ -944,6 +1171,18 @@ export class VolumeRenderer {
     const right = normalize(cross(fwd, [0, 1, 0]));
     const up = cross(right, fwd);
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const beauty = view === 0;
+    const postOn = this.isGL2 && beauty;
+    const useBloom = postOn && look.bloom !== false;
+    const useTemporal = postOn && look.temporal !== false;
+    if (postOn) {
+      this._ensurePostTargets(this.canvas.width, this.canvas.height);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
 
     const az = ((look.lightAzimuth ?? -38) * Math.PI) / 180;
     const el = ((look.lightElevation ?? 46) * Math.PI) / 180;
@@ -1012,6 +1251,7 @@ export class VolumeRenderer {
         gl.bindVertexArray(null);
         gl.useProgram(this.program);
       }
+      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom}`);
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);
