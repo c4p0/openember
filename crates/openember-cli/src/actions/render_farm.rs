@@ -172,6 +172,10 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
     let started = Instant::now();
     let mut config = build_config(parsed)?;
     config.grid_override = grid.or(config.grid_override);
+    // A missing or wrong-format sky HDR slot is a hard error before any step.
+    let mut sky_look = openember_render::LookSettings::default();
+    crate::look_map::apply_sky_hdr(&config.compiled.render, Some(&config.root), &mut sky_look)
+        .map_err(|error| CliError::new("sky", error.to_string()))?;
     let json_mode = parsed.switch("--json");
     let started_frames = config.targets.len();
     std::fs::create_dir_all(&config.out_dir)
@@ -1228,6 +1232,7 @@ impl GpuRunner {
         // shade, tone curve and volume lights), so the farm matches the app.
         let mut look = crate::look_map::look_from(&compiled.render);
         crate::scene_map::apply(&config.project.document.graph, &mut look);
+        let _ = crate::look_map::apply_sky_hdr(&compiled.render, Some(&config.root), &mut look);
         look.pass = pass.id();
         look.quality = 1;
         // Camera keys of a sequence or job drive the camera, so the saved

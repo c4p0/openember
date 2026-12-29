@@ -328,6 +328,9 @@ pub(crate) enum ShotView {
     Menu,
     /// The Scene tab with the bounds, the shapes and the camera gizmo on.
     Overlays,
+    /// Scene materials and camera tools: Concrete ground, shadow catcher,
+    /// loaded sky HDR and the rotation gizmo.
+    Materials,
     /// The node graph with the node tree and the minimap.
     Tree,
     /// The node details with a filter typed and two override states set.

@@ -63,6 +63,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "tip" => ShotView::Tip,
                     "menu" => ShotView::Menu,
                     "overlays" => ShotView::Overlays,
+                    "materials" => ShotView::Materials,
                     "tree" => ShotView::Tree,
                     "filters" => ShotView::Filters,
                     "commands" => ShotView::Commands,

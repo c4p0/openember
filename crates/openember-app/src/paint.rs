@@ -62,6 +62,13 @@ impl State {
         // ramp edit shows without reloading the scene.
         let mut look = self.ui.look;
         crate::scene_map::apply(&self.document.graph, &mut look);
+        if let Some(id) = crate::render_sync::render_node(&self.document)
+            && let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(id).map(|node| &node.kind)
+        {
+            let root = crate::mesh_root::root_for(self.document_path.as_deref());
+            let _ = crate::look_map::apply_sky_hdr(params, Some(&root), &mut look);
+        }
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         // Timeline camera keys win over the static Camera-node lens/placement.
         let timeline = self.document.timeline.clone();
@@ -184,6 +191,16 @@ impl State {
                 points,
                 &scene,
             ));
+            if self.ui.look.rotation_gizmo > 0 {
+                jobs.extend(crate::rotation_gizmo::jobs(
+                    &self.egui_ctx,
+                    self.grid,
+                    self.ui.yaw,
+                    self.ui.pitch,
+                    self.ui.zoom,
+                    points,
+                ));
+            }
             jobs.extend(crate::force_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,

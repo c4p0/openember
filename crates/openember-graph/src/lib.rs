@@ -78,9 +78,9 @@ pub use params::{
 };
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
-    ForceKind, ForceMode, ForceParams, GridRow, GridSettings, Hole, HoleKind, LightParams,
-    MAX_LIGHTS, Mask, MaskChannel, MaskKind, MaskShape, Quality, RenderParams, ShapeKind,
-    ShapeParams, SimulationParams, VolumeMaskParams, role_index,
+    ForceKind, ForceMode, ForceParams, GridRow, GridSettings, GroundMaterial, Hole, HoleKind,
+    LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind, MaskShape, Quality, RenderParams,
+    ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams, role_index,
 };
 pub use params::{
     ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,

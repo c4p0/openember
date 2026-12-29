@@ -1650,3 +1650,14 @@ before release:
 ![The Performance panel Benchmark tab running a fresh benchmark in dark mode](../assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
 
 ![The Performance panel Benchmark tab running a fresh benchmark in light mode](../assets/screenshots/ui_primer_bench_running_light_1440x900.png)
+
+## Scene materials and camera tools proof (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` also renders `assets/proofs/scene-materials.ember` at
+frame 30, 128³, 1280×720 with `backend == "gpu"` and `fallback == false`
+asserted, and CI `workbench-shots` captures
+`workbench-desktop-materials-1440x900.png` with the `materials` view: Concrete
+ground preset selected, shadow catcher on, sky HDR `assets/samples/sky_dusk.hdr`
+loaded and the rotation gizmo rings shown over the volume. The measurements and
+timings are in `docs/measurements/0.55.3-desktop.2-item5.md`. No hardware GPU,
+display or Unreal result is claimed (this VM has none).

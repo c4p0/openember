@@ -15,6 +15,7 @@ mod look_math;
 mod noise;
 mod pass;
 mod pressure;
+mod sky_hdr;
 
 pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
@@ -29,6 +30,7 @@ pub use look::{
 pub use noise::source_noise;
 pub use pass::Pass;
 pub use pressure::{divergence, pressure_scale};
+pub use sky_hdr::{SkyHdrError, SkyRadiance, load_sky_hdr};
 pub use sprites::{SpriteInstance, SpriteScale};
 
 /// Samples a paused still accumulates before it stops.

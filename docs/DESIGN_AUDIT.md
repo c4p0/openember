@@ -348,3 +348,14 @@ not yet exercise this Emitter panel, so fresh workbench cases and state captures
 for these four rows remain a named UI follow-up; the proof still for this item is
 the 128³ frame 30 render in `docs/measurements/0.55.3-desktop.1-item4.md`,
 rendered by CI on software Vulkan. No colour literal or new token was added.
+
+## Sixth pass: scene materials and camera tools (item 5, 2026-12-29)
+
+The Render Settings Scene section adds ground material presets, a shadow
+catcher row, a sky HDR path row with loaded/error feedback and a rotation gizmo
+row. Every control uses the existing egui primitives and `theme` tokens; no new
+literal colours, sizes or spacing tokens were added. The viewport rotation
+gizmo rings use `theme::negative()`, `theme::notice()` and `theme::accent()`,
+the same token layer as the collider and force gizmos. The `materials` desktop
+capture is kept as proof in `docs/measurements/` and produced by CI
+`workbench-shots`.

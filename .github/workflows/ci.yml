@@ -172,9 +172,10 @@ jobs:
           "$bin" render --json --project assets/samples/campfire-night.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/campfire-night --format png > proof-128/campfire-night.json
           "$bin" render --json --project assets/samples/dusk-smoke.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/dusk-smoke --format png > proof-128/dusk-smoke.json
           "$bin" render --json --project assets/proofs/flame-sheet-soot.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/flame-sheet-soot --format png > proof-128/flame-sheet-soot.json
+          "$bin" render --json --project assets/proofs/scene-materials.ember --frame 30 --res 128 --resolution 1280x720 --out proof-128/scene-materials --format png > proof-128/scene-materials.json
           python3 - <<'PY'
           import json, pathlib
-          for name in ("campfire-night", "dusk-smoke", "flame-sheet-soot"):
+          for name in ("campfire-night", "dusk-smoke", "flame-sheet-soot", "scene-materials"):
               result = json.loads(pathlib.Path(f"proof-128/{name}.json").read_text())
               assert result["backend"] == "gpu", f"{name}: expected the GPU backend, got {result['backend']} ({result.get('note')})"
               assert result["fallback"] is False, f"{name}: GPU render fell back to CPU ({result.get('note')})"
@@ -211,6 +212,7 @@ jobs:
       - name: Capture the desktop workbench (dark/light, comfortable/compact, 1440x900)
         run: |
           ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-1440x900.png --size 1440x900 --view workbench
+          ./target/release/openember --ui-shot docs/measurements/workbench-desktop-materials-1440x900.png --size 1440x900 --view materials
           OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-1440x900.png --size 1440x900 --view workbench
           OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-compact-1440x900.png --size 1440x900 --view workbench
           OPENEMBER_LIGHT=1 OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-compact-1440x900.png --size 1440x900 --view workbench

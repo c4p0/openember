@@ -299,6 +299,30 @@ impl crate::app::State {
                 }
             }
         }
+        // The rotation gizmo rings orbit the camera like a left drag on the
+        // viewport, with the same sensitivity and pitch clamp.
+        if primary
+            && !modifiers.alt
+            && !modifiers.ctrl
+            && !modifiers.command
+            && !modifiers.shift
+            && delta != egui::Vec2::ZERO
+            && self.ui.look.rotation_gizmo > 0
+            && let Some(axis) = crate::rotation_gizmo::axis_at(
+                self.grid,
+                self.ui.yaw,
+                self.ui.pitch,
+                self.ui.zoom,
+                viewport,
+                hover - delta,
+            )
+        {
+            let (yaw, pitch) =
+                crate::rotation_gizmo::drag_orbit(axis, delta, self.ui.yaw, self.ui.pitch);
+            self.ui.yaw = yaw;
+            self.ui.pitch = pitch;
+            return;
+        }
         if scroll != 0.0 {
             self.zoom_by((-scroll * 0.0015).exp());
         }

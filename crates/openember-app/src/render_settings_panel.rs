@@ -4,9 +4,9 @@
 //! the same undo and redo history as the node graph.
 
 use egui::{RichText, Ui};
-use openember_graph::params::RenderParams;
+use openember_graph::params::{GroundMaterial, RenderParams};
 use openember_graph::{Document, NodeKind, Pin, PinKind, PinRef, VolumeLightParams};
-use openember_render::LookSettings;
+use openember_render::{LookSettings, load_sky_hdr};
 use openember_ui::theme;
 
 /// Draws the panel. True when the document or the look changed.
@@ -16,6 +16,7 @@ pub fn window(
     scroll_offset: Option<f32>,
     document: &mut Document,
     look: &mut LookSettings,
+    project_root: &std::path::Path,
 ) -> bool {
     if !*open {
         return false;
@@ -90,6 +91,7 @@ pub fn window(
                 *look = crate::look_map::look_from(&render);
                 crate::scene_map::apply(&document.graph, look);
                 crate::look_map::apply_render_settings(look, &render);
+                let _ = crate::look_map::apply_sky_hdr(&render, Some(project_root), look);
                 changed = true;
             }
         });
@@ -840,6 +842,75 @@ fn scene_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
     );
     let mut changed = false;
     changed |= bool_row(ui, "Scene on", &mut params.scene_on);
+    // Ground material preset: three looks, saved in the Render node.
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Ground material")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        for material in GroundMaterial::ALL {
+            let active = params.ground_material == material;
+            if ui.selectable_label(active, material.label()).clicked() && !active {
+                params.ground_material = material;
+                params.scene_ground_a = material.color_a();
+                params.scene_ground_b = material.color_b();
+                params.scene_checker = material.checker();
+                changed = true;
+            }
+        }
+    });
+    changed |= bool_row(ui, "Shadow catcher", &mut params.shadow_catcher);
+    changed |= bool_row(ui, "Rotation gizmo", &mut params.rotation_gizmo);
+    // Sky HDR slot: a real file path with a clear error line under it.
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Sky HDR")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        let mut path = params.sky_hdr.clone();
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut path)
+                .desired_width(theme::SPACE_8 * 30.0)
+                .hint_text("path/to/sky.hdr"),
+        );
+        if response.changed() {
+            params.sky_hdr = path;
+            changed = true;
+        }
+    });
+    let hdr_text = params.sky_hdr.trim().to_owned();
+    if !hdr_text.is_empty() {
+        let hdr_path = std::path::Path::new(&hdr_text);
+        let hdr_path = if hdr_path.is_absolute() {
+            hdr_path.to_path_buf()
+        } else {
+            crate::mesh_root::root_for(None).join(hdr_path)
+        };
+        match load_sky_hdr(&hdr_path) {
+            Ok(sky) => {
+                ui.label(
+                    RichText::new(format!(
+                        "HDR loaded: {}x{} bands top [{:.2}, {:.2}, {:.2}] horizon [{:.2}, {:.2}, {:.2}]",
+                        sky.width,
+                        sky.height,
+                        sky.top[0], sky.top[1], sky.top[2],
+                        sky.horizon[0], sky.horizon[1], sky.horizon[2],
+                    ))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+                );
+            }
+            Err(error) => {
+                ui.label(
+                    RichText::new(error.to_string())
+                        .size(theme::FONT_SMALL)
+                        .color(theme::negative()),
+                );
+            }
+        }
+    }
     let mut checker = params.scene_checker;
     let mut ground_size = params.scene_ground_size;
     if pair(

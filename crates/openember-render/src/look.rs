@@ -677,6 +677,13 @@ pub struct LookSettings {
     pub scene_horizon: f32,
     /// Sun shadow strength the floor receives from the volume, 0 to 1.
     pub scene_sun: f32,
+    /// True draws the floor only as a shadow catcher: its shadow darkens the
+    /// sky and the floor material itself is invisible.
+    pub ground_shadow_catcher: u32,
+    /// True lets the viewport draw and drag the rotation gizmo.
+    pub rotation_gizmo: u32,
+    /// True draws the sky from the loaded HDR bands instead of the gradient.
+    pub sky_hdr_on: u32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -1020,6 +1027,9 @@ impl LookSettings {
             scene_ground_b: [0.07, 0.07, 0.08],
             scene_horizon: 0.12,
             scene_sun: 1.0,
+            ground_shadow_catcher: 0,
+            rotation_gizmo: 0,
+            sky_hdr_on: 0,
         }
     }
 
@@ -1255,6 +1265,9 @@ impl LookSettings {
             scene_ground_b: [0.07, 0.07, 0.08],
             scene_horizon: 0.12,
             scene_sun: 1.0,
+            ground_shadow_catcher: 0,
+            rotation_gizmo: 0,
+            sky_hdr_on: 0,
         }
     }
 
@@ -1277,7 +1290,12 @@ impl LookSettings {
             self.temperature_max_k
                 .max(self.temperature_min_k.max(300.0)),
         ]);
-        out[at + 8..at + 12].copy_from_slice(&[self.detail_warp.clamp(0.0, 4.0), 0.0, 0.0, 0.0]);
+        out[at + 8..at + 12].copy_from_slice(&[
+            self.detail_warp.clamp(0.0, 4.0),
+            f32::from(u8::from(self.ground_shadow_catcher > 0)),
+            0.0,
+            f32::from(u8::from(self.sky_hdr_on > 0)),
+        ]);
         out[at + 12..at + 16].copy_from_slice(&[
             self.scene_on as f32,
             self.scene_checker.clamp(0.0, 1.0),

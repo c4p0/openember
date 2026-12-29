@@ -80,6 +80,55 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.scene_ground_b = params.scene_ground_b;
     look.scene_horizon = params.scene_horizon;
     look.scene_sun = params.scene_sun;
+    apply_scene_material(look, params);
+}
+
+/// Applies the ground material preset, shadow catcher and rotation gizmo rows
+/// from the Render node to the renderer look.
+fn apply_scene_material(look: &mut LookSettings, params: &RenderParams) {
+    let material = params.ground_material;
+    // Studio is the default preset, so old projects keep their custom floor
+    // colours and checker contrast. Concrete and Charred apply their own look.
+    if material != openember_graph::params::GroundMaterial::Studio {
+        look.scene_ground_a = material.color_a();
+        look.scene_ground_b = material.color_b();
+        look.scene_checker = material.checker();
+        look.ground_color = material.color_a();
+        look.ground_roughness = material.roughness();
+    }
+    look.ground_shadow_catcher = u32::from(params.shadow_catcher);
+    if params.shadow_catcher {
+        look.ground_on = 1;
+        look.ground_shadows = 1;
+    }
+    look.rotation_gizmo = u32::from(params.rotation_gizmo);
+}
+
+/// Loads the Render node's sky HDR slot into the look. An empty path does
+/// nothing. A missing or wrong-format file is returned as a clear error.
+pub fn apply_sky_hdr(
+    params: &RenderParams,
+    root: Option<&std::path::Path>,
+    look: &mut LookSettings,
+) -> Result<bool, openember_render::SkyHdrError> {
+    let text = params.sky_hdr.trim();
+    if text.is_empty() {
+        look.sky_hdr_on = 0;
+        return Ok(false);
+    }
+    let path = std::path::PathBuf::from(text);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.unwrap_or_else(|| std::path::Path::new(".")).join(path)
+    };
+    let sky = openember_render::load_sky_hdr(&path)?;
+    look.sky_top = sky.top;
+    look.sky_horizon = sky.horizon;
+    look.sky_bottom = sky.bottom;
+    look.sky_strength = 1.0;
+    look.sky_hdr_on = 1;
+    Ok(true)
 }
 
 /// The look the viewport draws for one Render node.
@@ -265,6 +314,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.scene_ground_b = params.scene_ground_b;
     look.scene_horizon = params.scene_horizon;
     look.scene_sun = params.scene_sun;
+    apply_scene_material(&mut look, params);
     look.self_shadow_steps = params.self_shadow_steps;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
