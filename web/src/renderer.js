@@ -991,7 +991,7 @@ export class VolumeRenderer {
       else {
         const max2d = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
         let best = 8;
-        for (let r = 8; r <= 256; r += 8) {
+        for (let r = 8; r <= 256; r++) {
           const cols = Math.ceil(Math.sqrt(r));
           if (cols * r <= max2d) best = r;
         }

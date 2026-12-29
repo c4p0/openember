@@ -2151,21 +2151,28 @@ try {
   }
   await page.evaluate(() => window.__openember.stepFrames(50));
   await page.waitForTimeout(300);
+  const switchBox = (label) => page.locator(`.oe-row-toggle:has(label:text-is("${label}")) input`);
+  const setSwitch = async (label, key, want) => {
+    const box = switchBox(label);
+    const cur = await page.evaluate((k) => window.__openember.status().web[k], key);
+    if (cur === want) return;
+    await box.scrollIntoViewIfNeeded();
+    await box.click({ force: true });
+    await page.waitForFunction(({ k, w }) => window.__openember.status().web[k] === w, { k: key, w: want }, { timeout: 5000 });
+    await page.waitForTimeout(150);
+  };
+  await setSwitch("HDR bloom", "bloom", true);
   const bloomOn = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost, hdr: window.__openember.status().rendererHdr }; });
-  const bloomBox = page.locator('.oe-row-toggle:has(label:text-is("HDR bloom")) input');
-  await bloomBox.scrollIntoViewIfNeeded();
-  await bloomBox.click({ force: true });
-  await page.waitForFunction(() => window.__openember.status().web.bloom === false, null, { timeout: 5000 });
-  await page.waitForTimeout(150);
+  await setSwitch("HDR bloom", "bloom", false);
   const bloomOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
   numbers.bloom = { on: bloomOn.p, postOn: bloomOn.post, hdr: bloomOn.hdr, off: bloomOff.p, postOff: bloomOff.post };
   ok("HDR bloom toggles on/off and the canvas gets brighter with it on",
     bloomOn.post && bloomOn.post.bloom === true && bloomOff.post && bloomOff.post.bloom === false && (bloomOn.hdr === "rgba16f" || bloomOn.hdr === "rgba8") && ((bloomOn.p.mean - bloomOff.p.mean) > 0.1 || (bloomOn.p.max - bloomOff.p.max) > 5),
     `mean ${bloomOff.p.mean} without bloom → ${bloomOn.p.mean} with bloom (max ${bloomOff.p.max} → ${bloomOn.p.max}); post buffer ${bloomOn.hdr}; bloom on/off reported ${bloomOn.post?.bloom}/${bloomOff.post?.bloom}`);
 
-  // Turn bloom back on and prove temporal accumulation blends a new simulation frame with history.
-  await bloomBox.click({ force: true });
-  await page.waitForFunction(() => window.__openember.status().web.bloom === true, null, { timeout: 5000 });
+  // Turn bloom and temporal back on and prove temporal accumulation blends a new simulation frame with history.
+  await setSwitch("HDR bloom", "bloom", true);
+  await setSwitch("Temporal accumulation", "temporal", true);
   const frameBefore = await page.evaluate(() => window.__openember.renderNow());
   const frameAfter = await page.evaluate(async () => {
     await window.__openember.stepFrames(40);
@@ -2175,24 +2182,19 @@ try {
     const frame = window.__openember.status().frame;
     return { blend, post, direct, frame };
   });
-  const temporalBox = page.locator('.oe-row-toggle:has(label:text-is("Temporal accumulation")) input');
-  await temporalBox.scrollIntoViewIfNeeded();
-  await temporalBox.click({ force: true });
-  await page.waitForFunction(() => window.__openember.status().web.temporal === false, null, { timeout: 5000 });
-  await page.waitForTimeout(150);
+  await setSwitch("Temporal accumulation", "temporal", false);
   const temporalOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
   numbers.temporal = { before: frameBefore, after: frameAfter, off: temporalOff };
   const spread = Math.abs(frameAfter.direct.mean - frameBefore.mean);
   const lo = Math.min(frameBefore.mean, frameAfter.direct.mean);
   const hi = Math.max(frameBefore.mean, frameAfter.direct.mean);
+  const expectedBlend = 0.8 * frameBefore.mean + 0.2 * frameAfter.direct.mean;
   ok("temporal accumulation blends the previous frame (0.8 history) and its toggle turns it off",
-    frameAfter.post && frameAfter.post.temporal === true && frameAfter.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && spread > 1 && frameAfter.blend.mean > lo + 0.5 && frameAfter.blend.mean < hi - 0.5 && Math.abs(temporalOff.p.mean - frameAfter.direct.mean) < 0.5,
-    `frame ${frameAfter.frame}: history mean ${frameBefore.mean}, direct new mean ${frameAfter.direct.mean}, blended (0.8 history) mean ${frameAfter.blend.mean}; temporal off mean ${temporalOff.p.mean} (weight ${frameAfter.post?.historyWeight}, reported ${frameAfter.post?.temporal}/${temporalOff.post?.temporal})`);
+    frameAfter.post && frameAfter.post.temporal === true && frameAfter.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && spread > 0.5 && frameAfter.blend.mean > lo + 0.05 && frameAfter.blend.mean < hi - 0.05 && Math.abs(frameAfter.blend.mean - expectedBlend) < 0.5 && Math.abs(temporalOff.p.mean - frameAfter.direct.mean) < 0.5,
+    `frame ${frameAfter.frame}: history mean ${frameBefore.mean}, direct new mean ${frameAfter.direct.mean}, blended (0.8 history) mean ${frameAfter.blend.mean} (expected ${expectedBlend.toFixed(2)}); temporal off mean ${temporalOff.p.mean} (weight ${frameAfter.post?.historyWeight}, reported ${frameAfter.post?.temporal}/${temporalOff.post?.temporal})`);
 
   // Restore temporal on, both toggles on, and save the proof still with both switches visible.
-  await temporalBox.click({ force: true });
-  await page.waitForFunction(() => window.__openember.status().web.temporal === true, null, { timeout: 5000 });
-  await page.waitForTimeout(150);
+  await setSwitch("Temporal accumulation", "temporal", true);
   await page.evaluate(() => window.__openember.renderNow());
   await page.locator('.oe-row-toggle:has(label:text-is("Temporal accumulation"))').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);

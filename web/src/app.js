@@ -446,7 +446,7 @@ function detailsForRender(node) {
   h += colorRow(node, "background_bottom", "Bottom colour");
   h += `</div>`;
   h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Browser solver and render</div>`;
-  h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver.</p>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver. On software GL (no GPU) HDR bloom and temporal accumulation start off to keep the interactive frame budget; turn them on with the switches below.</p>`;
   const rid = addBinding({
     kind: "select", label: "Grid resolution", rerender: false,
     get: () => String(state.web.resolution),
@@ -2466,8 +2466,8 @@ async function adoptProject(project, { presetId = null, description = "", title 
     aov: AOVS.includes(project.web?.aov) ? project.web.aov : "beauty",
     domainView: Number.isFinite(Number(project.web?.domainView)) ? clamp(Math.round(Number(project.web.domainView)), 0, 255) : 0,
     scene: project.web?.scene !== false,
-    bloom: project.web?.bloom !== false,
-    temporal: project.web?.temporal !== false,
+    bloom: project.web?.bloom !== undefined ? project.web.bloom !== false : !state.renderer?.software,
+    temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
   };
   syncWeb();
   state.view = AOV_TABS[state.web.aov] ?? 0;
