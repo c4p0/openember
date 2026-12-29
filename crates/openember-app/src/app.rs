@@ -496,6 +496,24 @@ pub(crate) enum ShotView {
     DomainList,
     /// The v0.44.0 composite with the domain order changed.
     DomainOrder,
+    /// The v0.53 Simulation tab with the CFL and max substeps controls.
+    AdaptiveSubsteps,
+    /// The v0.53 Turbulence Force inspector with strength, frequency, time
+    /// scale, octaves and seed.
+    TurbulenceForce,
+    /// The v0.53 Emitter Emission tab with both ramp previews.
+    EmitterCurves,
+    /// The v0.53 curve editor showing an emitter's density and temperature curves.
+    EmitterCurveEditor,
+    /// The v0.54 Turbulence force with a cylinder falloff shape, its bounds
+    /// and the noise domain guide in the viewport.
+    ForceFalloffShape,
+    /// The v0.54 collider gizmo with its move and axis resize handles and the
+    /// outliner Colliders tree open.
+    ColliderHandles,
+    /// The v0.54 curve editor with the preset row, copy/paste and
+    /// mirror/reverse controls.
+    EmitterCurveTools,
 }
 
 /// What one drawn frame asked the app to do.

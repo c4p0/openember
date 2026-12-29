@@ -210,6 +210,42 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
 }
 
 #[test]
+fn the_run_tool_exposes_substep_and_turbulence_field_arguments() {
+    let root = temp_root("v055");
+    let mut client = Client::start(&root);
+    client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    let tools = client.request("tools/list", json!({}));
+    let run = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "run")
+        .expect("run tool");
+    let properties = &run["inputSchema"]["properties"];
+    for key in [
+        "no-adaptive-substeps",
+        "cfl",
+        "max-substeps",
+        "turbulence-field-strength",
+        "turbulence-field-frequency",
+        "turbulence-field-octaves",
+        "turbulence-field-seed",
+        "turbulence-field-time-scale",
+    ] {
+        assert!(properties.get(key).is_some(), "missing run argument {key}");
+    }
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
 fn a_client_can_make_run_tune_export_and_render() {
     let root = temp_root("job");
     let mut client = Client::start(&root);
@@ -354,9 +390,12 @@ fn a_client_can_make_run_tune_export_and_render() {
     let params = client.request("resources/read", json!({"uri": "openember://params"}));
     let text = params["result"]["contents"][0]["text"].as_str().unwrap();
     let schema: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(schema["count"], 28);
+    assert_eq!(schema["count"], 34);
     assert_eq!(schema["defaults"]["buoyancy"], 1.0);
     assert_eq!(schema["defaults"]["burner_holes"], 1);
+    assert_eq!(schema["defaults"]["cfl"], 0.5);
+    assert_eq!(schema["defaults"]["max_substeps"], 8);
+    assert_eq!(schema["defaults"]["turbulence_frequency"], 0.25);
 
     let current = client.request("resources/read", json!({"uri": "openember://scene"}));
     let current: Value =
@@ -594,6 +633,68 @@ fn bench_tool_has_the_schema_and_writes_the_report() {
                 .is_some_and(|value| value < 0.0)
         );
     }
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn curves_tool_edits_emitter_curves_over_stdio() {
+    let root = temp_root("curves");
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/nodes/emitter.ember");
+    std::fs::copy(&source, root.join("emitter.ember")).expect("copy example");
+    let mut client = Client::start(&root);
+    client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "curves-test", "version": "0.0.0"},
+        }),
+    );
+    let tools = client.request("tools/list", json!({}));
+    let curves = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "curves")
+        .expect("curves tool");
+    let properties = curves["inputSchema"]["properties"]
+        .as_object()
+        .expect("curves schema");
+    for key in [
+        "project",
+        "emitter",
+        "density-preset",
+        "temperature-preset",
+        "mirror-density",
+        "reverse-density",
+        "copy-density-from",
+    ] {
+        assert!(properties.contains_key(key), "curves schema lacks {key}");
+    }
+    let result = client.ok_tool(
+        "curves",
+        json!({
+            "project": "emitter.ember",
+            "emitter": "Emitter",
+            "density-preset": "pulse",
+            "mirror-temperature": true,
+        }),
+    );
+    assert_eq!(result["changed"], true);
+    assert_eq!(result["density"]["points"].as_array().unwrap().len(), 5);
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("emitter.ember")).expect("saved project"),
+    )
+    .expect("saved json");
+    let node = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "Emitter")
+        .expect("emitter node");
+    assert_eq!(node["density_curve"]["points"].as_array().unwrap().len(), 5);
     assert_eq!(client.close(), 0);
     let _ = std::fs::remove_dir_all(&root);
 }

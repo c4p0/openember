@@ -6,7 +6,9 @@
 //! falloff are shared by every kind.
 
 use egui::{RichText, Ui};
-use openember_graph::{ForceFalloff, ForceKind, ForceMode, Graph, NodeId, NodeKind};
+use openember_graph::{
+    ForceFalloff, ForceFalloffShape, ForceKind, ForceMode, Graph, NodeId, NodeKind,
+};
 use openember_ui::theme;
 
 /// Draws the selected Force node's settings. True when one was edited.
@@ -133,8 +135,19 @@ pub(crate) fn force_panel(
         ForceKind::Turbulence => {
             changed |= library_changed;
             changed |= number(ui, "Strength", &mut params.strength);
-            changed |= number(ui, "Scale", &mut params.scale);
-            changed |= number(ui, "Animation speed", &mut params.speed);
+            let mut frequency = params.effective_frequency();
+            if number(ui, "Frequency (1/m)", &mut frequency) {
+                params.frequency = frequency.clamp(0.01, 100.0);
+                changed = true;
+            }
+            changed |= number(ui, "Time scale", &mut params.time_scale);
+            if ui
+                .checkbox(&mut params.animated, "Animated")
+                .on_hover_text("Evolve the curl-noise field over time; off keeps a steady field")
+                .changed()
+            {
+                changed = true;
+            }
             changed |= count(ui, "Octaves", &mut params.octaves);
             changed |= count(ui, "Seed", &mut params.seed);
         }
@@ -297,6 +310,35 @@ fn falloff_rows(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ForcePara
                 }
             });
     });
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Falloff shape")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        egui::ComboBox::from_id_salt(("force_falloff_shape", id.to_string()))
+            .selected_text(params.falloff_shape.label())
+            .show_ui(ui, |ui| {
+                for shape in ForceFalloffShape::ALL {
+                    if ui
+                        .selectable_label(params.falloff_shape == shape, shape.label())
+                        .on_hover_text(match shape {
+                            ForceFalloffShape::Box => {
+                                "A box of Size; the bounds are drawn in the viewport"
+                            }
+                            ForceFalloffShape::Sphere => "A sphere with radius Size X / 2",
+                            ForceFalloffShape::Cylinder => {
+                                "A cylinder along Y with radius Size X / 2 and height Size Y"
+                            }
+                        })
+                        .clicked()
+                    {
+                        params.falloff_shape = shape;
+                        changed = true;
+                    }
+                }
+            });
+    });
     changed
 }
 
@@ -382,4 +424,49 @@ fn axes(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
         changed |= number(ui, &format!("{label} {axis}"), item);
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turbulence_force_panel_draws_frequency_time_scale_animated_and_octaves() {
+        let mut graph = Graph::default();
+        let force = graph
+            .add_node(NodeKind::Force(openember_graph::ForceParams {
+                kind: ForceKind::Turbulence,
+                strength: 3.2,
+                frequency: 0.5,
+                time_scale: 1.5,
+                animated: false,
+                octaves: 3,
+                seed: 42,
+                ..openember_graph::ForceParams::default()
+            }))
+            .expect("force");
+        let mut timeline = openember_graph::Timeline::default();
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(420.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut result = context.run_ui(input, |ui| {
+                assert!(!force_panel(ui, force, &mut graph, &mut timeline, 0, 0));
+            });
+            result.textures_delta.clear();
+        }
+        let NodeKind::Force(params) = &graph.node(force).expect("node").kind else {
+            panic!("force kind");
+        };
+        assert_eq!(params.kind, ForceKind::Turbulence);
+        assert_eq!(params.octaves, 3);
+        assert_eq!(params.seed, 42);
+        assert!(!params.animated);
+        assert!((params.effective_frequency() - 0.5).abs() < 1e-6);
+    }
 }

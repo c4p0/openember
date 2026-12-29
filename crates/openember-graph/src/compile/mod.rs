@@ -58,6 +58,10 @@ pub struct EmitterSource {
     pub pressure: f32,
     /// Distance in metres beyond the shape where the pressure fades to zero.
     pub pressure_falloff: f32,
+    /// Density multiplier over the emitter's normalized life.
+    pub density_curve: crate::params::EmissionCurve,
+    /// Temperature multiplier over the emitter's normalized life.
+    pub temperature_curve: crate::params::EmissionCurve,
     /// Thin flame sheet strength above the reaction zone, 0 to 1.
     pub flame_sheet: f32,
     /// Upward speed of the flame sheet, metres per second.
@@ -323,6 +327,8 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 } else {
                     0.0
                 },
+                density_curve: params.density_curve.clone(),
+                temperature_curve: params.temperature_curve.clone(),
                 flame_sheet: if params.flame_sheet.is_finite() {
                     params.flame_sheet.clamp(0.0, 1.0)
                 } else {

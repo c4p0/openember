@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.54.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.54.0)
+[![Release](https://img.shields.io/badge/release-v0.55.4-blue)](https://github.com/opencodepers/openember/releases/tag/v0.55.4)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.54.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.55.4. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -70,7 +70,15 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > in the Performance panel, and measured CPU hot-path work. The v0.52.0 release
 > adds baseline compare (`bench --compare base.json`) in the CLI, MCP and the
 > Benchmark tab, and closes the render-farm parity row: Scene-node look,
-> particle sprites and full CPU-fallback Force parity all reach the frame.
+> particle sprites and full CPU-fallback Force parity all reach the frame. The
+> v0.53.0 release adds adaptive CFL substepping with a CFL number and max
+> substeps, the curl-noise Turbulence Force node with scale, octaves, strength,
+> evolution time and animated mode, and editable multi-point per-emitter density
+> and temperature curves in the solver, CLI, MCP and Primer curve editor.
+> The v0.55.4 release adds box, sphere and cylinder force falloff shapes with
+> viewport bounds and a noise-domain guide, draggable collider resize handles,
+> and curve copy/paste, mirror/reverse and Linear, Ease in, Ease out and Pulse
+> presets in the emitter curve editor, CLI and MCP.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -238,10 +246,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.54.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.54.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.54.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.54.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.55.4-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -432,6 +440,122 @@ The six 1440×900 captures (empty, report, running; dark and light) are listed
 in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
 [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md) and
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Force falloff shapes, collider gizmo handles and curve tools (0.55.4)
+
+Version 0.55.4 adds three follow-ons on top of main 0.55.3 and the v0.53.0 line.
+
+**Force falloff shapes.** Every Force node has a **Falloff shape** row: **box**
+(default, old files load as box), **sphere** (radius `size[0] / 2`) and
+**cylinder** along Y (radius `size[0] / 2`, height `size[1]`). The shape runs
+through the shared CPU force port, the graph compiler, the GPU force uniform
+and shader, and the CPU fallback used by the render farm. The viewport draws
+the selected force's bounds in the accent colour, and a Turbulence Force adds a
+3×3×3 noise-domain guide inside the shape. The CLI and MCP reach it through
+`node set <project> <node> falloff_shape=box|sphere|cylinder`.
+
+**Collider gizmo handles.** A selected collider keeps its centre move ring and
+adds resize handles: +X, +Y and +Z extents for a box, radius for a sphere, and
+radius plus Y height for a cylinder. `Collider` and `CylinderCollider` share
+the handles; drags use a ray/axis intersection, clamp sizes to safe ranges, and
+save in `.ember`. Colliders remain in the Node Graph outliner.
+
+**Emitter curve tools.** The Primer Curve editor → Emitter curves tab adds
+**Copy** and **Paste** on each row plus **Copy both curves** and **Paste both
+curves**, **Mirror** (`max(0, 2 − value)`), **Reverse** (`1 − age`) and a
+presets row: **Linear**, **Ease in**, **Ease out** and **Pulse**. The new
+`curves` command in the CLI and MCP applies presets, mirror/reverse and
+cross-emitter copies with `--out` and `--json`; the MCP tool is generated from
+the shared command table.
+
+**Measured VM CPU numbers.** Report `docs/benchmarks/v0.55.4.json` on the cloud
+VM `rh0l6v20ah` (Intel Xeon E-2386G, 4 logical threads, 15 GiB, no hardware
+GPU; software Vulkan llvmpipe LLVM 20.1.2 through Mesa 25.2.8): 256³
+1917.544 / 1291.324 / 709.031 ms/step at 1 / 2 / 4 threads, 512³ memory
+2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB
+sequence write 8.442 ms/frame and read 5.206 ms/frame, viewport skipped (no
+hardware GPU adapter). The shared VM was busy during the run; these are VM CPU
+numbers, not a speed comparison, and no speedup is claimed.
+
+![The Turbulence Force inspector in Primer dark with Falloff shape Cylinder, cylinder bounds and the noise guide in the viewport](assets/screenshots/ui_primer_force_falloff_shape_dark_1440x900.png)
+
+![The Turbulence Force inspector in Primer light with Falloff shape Cylinder, cylinder bounds and the noise guide in the viewport](assets/screenshots/ui_primer_force_falloff_shape_light_1440x900.png)
+
+![The collider box in Primer dark with move and resize handles and its inspector](assets/screenshots/ui_primer_collider_handles_dark_1440x900.png)
+
+![The collider box in Primer light with move and resize handles and its inspector](assets/screenshots/ui_primer_collider_handles_light_1440x900.png)
+
+![The Primer Curve editor in dark mode with curve tools and the presets row](assets/screenshots/ui_primer_emitter_curve_tools_dark_1440x900.png)
+
+![The Primer Curve editor in light mode with curve tools and the presets row](assets/screenshots/ui_primer_emitter_curve_tools_light_1440x900.png)
+
+The six 1440×900 captures are listed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
+[docs/releases/v0.55.4.md](docs/releases/v0.55.4.md).
+
+## Adaptive CFL, turbulence force and emitter curves (0.53.0)
+
+Version 0.53.0 makes the solver time step adaptive and gives the artist direct
+control of the turbulence field and of each emitter's life curve.
+
+**Adaptive CFL substepping.** Each frame the CPU and GPU solvers measure the
+peak cell velocity `v` (m/s) and choose the substep count `n = ceil(v * dt /
+(cfl * cell_size))`, clamped to 1 through `max_substeps`. The stability limit
+is a Courant number of 1.0: with CFL at or below 1.0 the advection distance in
+one substep is at most one cell, so the scheme stays stable. The default CFL is
+0.5, the value every earlier release used; CFL accepts 0.01 to 2.0 and max
+substeps accepts 1 to 64. Turning **Adaptive substeps** off uses the fixed
+`substeps` count. The Simulation tab shows the toggle, CFL number, max
+substeps and fixed substeps; the CLI `run`, `step` and `benchmark` accept
+`--adaptive-substeps`, `--no-adaptive-substeps`, `--cfl` and `--max-substeps`
+(and `set` accepts the matching `key=value` pairs); the MCP tools expose the
+same flags; results report `substeps_used`, `peak_velocity` and the reached
+`cfl`.
+
+**Curl-noise Turbulence Force node.** The Turbulence Force inspector and the
+built-in turbulence field add **Strength**, **Frequency (1/m)** (scale is the
+old metres-per-feature value and still loads; frequency wins when set),
+**Time scale** (evolution time multiplier), **Animated** mode (off freezes
+the seeded field at time zero) and **Octaves** (1 to 4), with the seed and
+the turbulence library kept. The graph labels the node **Turbulence Force**.
+
+**Per-emitter density and temperature curves.** Every Emitter has a
+`density_curve` and a `temperature_curve`: multi-point curves over normalized
+life (age 0 to 1, multiplier 0 to 2 or higher), enabled per curve, saved in
+`.ember` with defaults that keep constant emission. The solver samples them at
+every step for the injected density, fuel and temperature, and particle puffs
+use the same multipliers. In Node Info the **Emission** tab shows both ramp
+previews with **Edit** buttons; the Primer **Curve editor** gains an **Emitter
+curves** tab with draggable points, double-click add, right-click delete,
+**Add point**, **Reset to 1**, point value labels and the same light and dark
+Primer tokens and Octicon-only controls as the rest of the window.
+
+Measured on **VM CPU `rh0l6v20ah`** (Ubuntu 24.04.5 LTS, Intel Xeon E-2386G
+3.50 GHz, 4 logical threads, **no hardware GPU**; report
+`docs/benchmarks/v0.53.0.json`, commit `bec8bacf5`, generated
+2026-12-29T09:23:15Z): `openember bench --runs 2 --steps 1` gives 256³ step
+1242.059 / 756.143 / 532.371 ms/step at 1 / 2 / 4 threads, 512³ host memory
+2560.000 MiB, viewport frame time skipped (no GPU adapter), sparse 66.880 ms
+vs dense 65.305 ms per step at 128³, and VDB write 6.166 / read 3.842 ms per
+frame. A separate 128³ adaptive-CFL run of `openember benchmark --backend cpu
+--res 128 --runs 5 --steps 3` gave 570.408 / 285.563 / 174.761 ms/step at
+1 / 2 / 4 threads with 6 substeps used of max 8, peak velocity 2.666 m/s and
+reached CFL 0.439. These are VM CPU numbers, not hardware GPU numbers; the
+shared VM ranges are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+![The Simulation tab in Primer dark with Adaptive substeps on, CFL number 0.35 and Max substeps 6](assets/screenshots/ui_primer_adaptive_substeps_dark_1440x900.png)
+
+![The Simulation tab in Primer light with Adaptive substeps on, CFL number 0.35 and Max substeps 6](assets/screenshots/ui_primer_adaptive_substeps_light_1440x900.png)
+
+![The Turbulence Force inspector in Primer dark over the graph and viewport](assets/screenshots/ui_primer_turbulence_force_dark_1440x900.png)
+
+![The Turbulence Force inspector in Primer light over the graph and viewport](assets/screenshots/ui_primer_turbulence_force_light_1440x900.png)
+
+![The Primer Curve editor showing four-point density and temperature emitter curves in dark mode](assets/screenshots/ui_primer_emitter_curve_editor_dark_1440x900.png)
+
+![The Primer Curve editor showing four-point density and temperature emitter curves in light mode](assets/screenshots/ui_primer_emitter_curve_editor_light_1440x900.png)
+
+The six 1440×900 captures are listed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
+[docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md).
 
 ## Performance close-out kit (0.51.0)
 
@@ -913,6 +1037,8 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Force falloff shapes, collider gizmo handles and curve tools, 0.55.4.** Every Force node gains `falloff_shape` with `box` (default, old files unchanged), `sphere` (radius `size[0] / 2`) and `cylinder` along Y (radius `size[0] / 2`, height `size[1]`), wired through the shared CPU force port, graph compiler, GPU force uniform/shader and CPU fallback; the viewport draws shaped bounds and a 3×3×3 noise-domain guide for Turbulence Force, the Force panel has a Falloff shape picker, and CLI/MCP `node set` writes it. Selected colliders gain draggable move and resize handles (+X/+Y/+Z extents for a box, radius for a sphere, radius and Y height for a cylinder) shared by Collider and CylinderCollider, with ray/axis picking and clamped sizes. The emitter Curve editor adds per-row and both-curves Copy/Paste, Mirror, Reverse and Linear/Ease in/Ease out/Pulse presets, and the new `curves` command in the CLI and MCP applies presets, mirror/reverse and cross-emitter copies with `--out` and `--json`. Six viewed 1440×900 captures dark and light; measured VM CPU report `docs/benchmarks/v0.55.4.json` on `rh0l6v20ah`: 256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory 2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB 8.442 / 5.206 ms/frame, viewport skipped (no hardware GPU); shared VM busy, no speedup claim. See [docs/releases/v0.55.4.md](docs/releases/v0.55.4.md).
+- **Adaptive CFL, turbulence force and emitter curves, 0.53.0.** Adaptive CFL substepping picks each frame's substep count from peak velocity and cell size, capped by max substeps, with the toggle, CFL number and max substeps in the UI, CLI (`--adaptive-substeps`, `--no-adaptive-substeps`, `--cfl`, `--max-substeps`) and MCP; stability holds for CFL at or below 1.0 and the default is 0.5. The Turbulence Force node adds Frequency (1/m), Time scale, Animated mode and Octaves beside strength and seed. Every emitter gains editable multi-point density and temperature curves over normalized life, sampled by the solver and particle spawns, saved in `.ember` and edited in the Primer curve editor with Octicons only. Measured VM CPU report `docs/benchmarks/v0.53.0.json` on `rh0l6v20ah`: 256³ 1242.059 / 756.143 / 532.371 ms/step at 1/2/4 threads, 512³ memory 2560.000 MiB, sparse 66.880 ms/step at 128³, VDB 6.166/3.842 ms/frame, viewport skipped (no GPU); 128³ adaptive CFL 570.408 / 285.563 / 174.761 ms/step with 6 substeps used. Six viewed 1440×900 captures; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
 - **Item 4: RK4 advection, flame sheets and soot columns.** Shared RK4 advection runs in the CPU solver and desktop GPU shader (velocity RK4, scalars on the same RK4 displacement, step coefficient k capped at 0.5 per substep and each RK4 stage/sample clamped within one cell of the source cell). Emitters have `flame_sheet`, `sheet_speed`, `sheet_height` and `soot` controls saved in `.ember`; proof project `assets/proofs/flame-sheet-soot.ember` renders frame 30 at 128³ on software Vulkan in CI. See [docs/measurements/0.55.3-desktop.1-item4.md](docs/measurements/0.55.3-desktop.1-item4.md).
 - **Item 5: scene materials and camera tools.** Ground materials have three selectable presets (`Studio`, `Concrete`, `Charred`), saved in `.ember` on the Render node. The shadow catcher floor is invisible in the beauty render and keeps only the volume shadow over the sky. The Sky HDR slot loads a Radiance `.hdr` file (real RGBE reader) and reports a clear error for a missing file or wrong format. The viewport rotation gizmo draws three token-coloured rings around the volume and ring drags orbit the camera with the same sensitivity and pitch clamp as left-drag orbit. Proof: `docs/measurements/workbench-desktop-materials-1440x900.png` (Scene rows, HDR load, rotation rings), `docs/measurements/scene-materials-f30-128.png` (shadow-catcher beauty, frame 30, 128³, software Vulkan CI) and `docs/measurements/0.55.3-desktop.2-item5.md`.
 - **CI preset count and 128³ proof stills.** The web build fails if the `.ember` preset index does not match the repo presets (8 samples, `particle-sparks`, `twin-domain`; 10 total). CI job `proof-stills-128` renders 128³ Campfire Night and Dusk Smoke frame-30 stills at 1280×720 on software Vulkan and keeps them as artifact `proof-stills-128`.
@@ -1380,6 +1506,8 @@ The plan to EmberGen parity is one checkbox per item in
 hardware GPU performance boxes (30 fps at 256³ and 60 fps viewport at 256³)
 stay open until Cudic's GPU measures them. The follow-up pieces:
 
+- [x] Force falloff shapes with viewport bounds and noise guide, collider gizmo drag/resize handles and curve copy/paste, mirror/reverse and presets (0.55.4; [docs/releases/v0.55.4.md](docs/releases/v0.55.4.md))
+- [x] Adaptive CFL substepping, curl-noise Turbulence Force controls and per-emitter density/temperature curves (0.53.0; [docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md))
 - [x] Particle Lighting and Cast Shadows toggles (0.29.0; [docs/releases/v0.29.0.md](docs/releases/v0.29.0.md))
 - [x] Mesh collider triangle collision for puffs (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Particle unfreeze rows wired to solver and saved in `.ember` (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))

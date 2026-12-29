@@ -158,6 +158,60 @@ const PROJECTION_RELAX: FlagSpec = FlagSpec {
     default: None,
     help: "Projection relaxation per Jacobi sweep, 0.1 to 1.0.",
 };
+const ADAPTIVE_SUBSTEPS: FlagSpec = FlagSpec {
+    name: "--adaptive-substeps",
+    kind: None,
+    default: None,
+    help: "Pick each frame's substep count from the adaptive CFL rule.",
+};
+const NO_ADAPTIVE_SUBSTEPS: FlagSpec = FlagSpec {
+    name: "--no-adaptive-substeps",
+    kind: None,
+    default: None,
+    help: "Use the fixed substep count instead of the adaptive CFL rule.",
+};
+const CFL: FlagSpec = FlagSpec {
+    name: "--cfl",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Courant number the adaptive substep count holds, 0.01 to 2.0 (default 0.5).",
+};
+const MAX_SUBSTEPS: FlagSpec = FlagSpec {
+    name: "--max-substeps",
+    kind: Some(ArgKind::UInt),
+    default: None,
+    help: "Most substeps one frame may take when adaptive substepping is on, 1 to 64.",
+};
+const TURBULENCE_FIELD_STRENGTH: FlagSpec = FlagSpec {
+    name: "--turbulence-field-strength",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Built-in turbulence force strength in metres per second squared, 0 to 100.",
+};
+const TURBULENCE_FIELD_FREQUENCY: FlagSpec = FlagSpec {
+    name: "--turbulence-field-frequency",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Built-in turbulence force spatial frequency in cycles per cell, 0.01 to 4.",
+};
+const TURBULENCE_FIELD_OCTAVES: FlagSpec = FlagSpec {
+    name: "--turbulence-field-octaves",
+    kind: Some(ArgKind::UInt),
+    default: None,
+    help: "Built-in turbulence force octaves, 1 to 4.",
+};
+const TURBULENCE_FIELD_SEED: FlagSpec = FlagSpec {
+    name: "--turbulence-field-seed",
+    kind: Some(ArgKind::UInt),
+    default: None,
+    help: "Built-in turbulence force random seed.",
+};
+const TURBULENCE_FIELD_TIME_SCALE: FlagSpec = FlagSpec {
+    name: "--turbulence-field-time-scale",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Built-in turbulence force time scale, 0 to 100 (default 1).",
+};
 
 /// Every command the CLI accepts, in help order.
 pub const COMMANDS: &[CommandSpec] = &[
@@ -230,6 +284,15 @@ pub const COMMANDS: &[CommandSpec] = &[
             SUBGRID_STRENGTH,
             SUBGRID_SCALE,
             SUBGRID_OCTAVES,
+            ADAPTIVE_SUBSTEPS,
+            NO_ADAPTIVE_SUBSTEPS,
+            CFL,
+            MAX_SUBSTEPS,
+            TURBULENCE_FIELD_STRENGTH,
+            TURBULENCE_FIELD_FREQUENCY,
+            TURBULENCE_FIELD_OCTAVES,
+            TURBULENCE_FIELD_SEED,
+            TURBULENCE_FIELD_TIME_SCALE,
         ],
     },
     CommandSpec {
@@ -259,6 +322,15 @@ pub const COMMANDS: &[CommandSpec] = &[
             },
             RES,
             ALLOW_LARGE,
+            ADAPTIVE_SUBSTEPS,
+            NO_ADAPTIVE_SUBSTEPS,
+            CFL,
+            MAX_SUBSTEPS,
+            TURBULENCE_FIELD_STRENGTH,
+            TURBULENCE_FIELD_FREQUENCY,
+            TURBULENCE_FIELD_OCTAVES,
+            TURBULENCE_FIELD_SEED,
+            TURBULENCE_FIELD_TIME_SCALE,
         ],
     },
     CommandSpec {
@@ -1203,6 +1275,85 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "curves",
+        summary: "List or edit the density and temperature curves of an emitter in an .ember project: presets, mirror, reverse and copy from another emitter.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to read or edit.",
+            },
+            ArgSpec {
+                name: "emitter",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "Emitter name or #id whose curves are read or edited.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save the edited project here instead of in place.",
+            },
+            FlagSpec {
+                name: "--density-preset",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Replace the density curve with linear, ease-in, ease-out or pulse.",
+            },
+            FlagSpec {
+                name: "--temperature-preset",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Replace the temperature curve with linear, ease-in, ease-out or pulse.",
+            },
+            FlagSpec {
+                name: "--mirror-density",
+                kind: None,
+                default: None,
+                help: "Mirror density multipliers around 1.0.",
+            },
+            FlagSpec {
+                name: "--reverse-density",
+                kind: None,
+                default: None,
+                help: "Reverse the density curve over age.",
+            },
+            FlagSpec {
+                name: "--mirror-temperature",
+                kind: None,
+                default: None,
+                help: "Mirror temperature multipliers around 1.0.",
+            },
+            FlagSpec {
+                name: "--reverse-temperature",
+                kind: None,
+                default: None,
+                help: "Reverse the temperature curve over age.",
+            },
+            FlagSpec {
+                name: "--copy-density-from",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Copy the density curve from another emitter name or #id.",
+            },
+            FlagSpec {
+                name: "--copy-temperature-from",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Copy the temperature curve from another emitter name or #id.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "node",
         summary: "List a project's nodes, read one node parameter, or set any node parameter by name and save the .ember project.",
         args: &[
@@ -1477,6 +1628,15 @@ pub const COMMANDS: &[CommandSpec] = &[
             SUBGRID_STRENGTH,
             SUBGRID_SCALE,
             SUBGRID_OCTAVES,
+            ADAPTIVE_SUBSTEPS,
+            NO_ADAPTIVE_SUBSTEPS,
+            CFL,
+            MAX_SUBSTEPS,
+            TURBULENCE_FIELD_STRENGTH,
+            TURBULENCE_FIELD_FREQUENCY,
+            TURBULENCE_FIELD_OCTAVES,
+            TURBULENCE_FIELD_SEED,
+            TURBULENCE_FIELD_TIME_SCALE,
         ],
     },
     CommandSpec {
@@ -1734,7 +1894,25 @@ pub const PARAMETERS: &[ParamSpec] = &[
         name: "substeps",
         kind: "u32",
         default: "8",
-        help: "Substep ceiling for the CFL rule.",
+        help: "Fixed substep count when adaptive substepping is off.",
+    },
+    ParamSpec {
+        name: "adaptive_substeps",
+        kind: "bool",
+        default: "true",
+        help: "Pick each frame's substep count from the CFL rule.",
+    },
+    ParamSpec {
+        name: "cfl",
+        kind: "f32",
+        default: "0.5",
+        help: "Courant number the adaptive substep count holds, 0.01 to 2.0.",
+    },
+    ParamSpec {
+        name: "max_substeps",
+        kind: "u32",
+        default: "8",
+        help: "Most substeps one frame may take when adaptive substepping is on, 1 to 64.",
     },
     ParamSpec {
         name: "buoyancy",
@@ -1789,6 +1967,24 @@ pub const PARAMETERS: &[ParamSpec] = &[
         kind: "f32",
         default: "0.0",
         help: "Turbulence force strength.",
+    },
+    ParamSpec {
+        name: "turbulence_frequency",
+        kind: "f32",
+        default: "0.25",
+        help: "Built-in turbulence spatial frequency in cycles per cell, 0.01 to 4.",
+    },
+    ParamSpec {
+        name: "turbulence_octaves",
+        kind: "u32",
+        default: "2",
+        help: "Built-in turbulence octaves, 1 to 4.",
+    },
+    ParamSpec {
+        name: "turbulence_time_scale",
+        kind: "f32",
+        default: "1.0",
+        help: "Built-in turbulence time scale, 0 to 100.",
     },
     ParamSpec {
         name: "velocity_damping",
