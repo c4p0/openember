@@ -697,7 +697,8 @@ function applyEdit(mutator, opts = {}) {
     applyProject();
     state.sceneNote = "Grid refused: " + shortError(error);
     showToast("Edit rejected: " + shortError(error), "error");
-    if (opts.structural) { renderGraph(); renderDetails(); updateChrome(); }
+    if (opts.structural) { renderGraph(); renderDetails(); }
+    updateChrome();
     return false;
   }
   const now = performance.now();
@@ -1053,9 +1054,9 @@ function applyDeviceLimits() {
   } catch (err) {
     state.limitsError = String((err && err.message) || err);
   }
-  if (state.solver.enabled) {
-    solverPost("limits", { maxTexture: limits.maxTexture, memoryBytes: limits.memoryBytes })
-      .then(() => { if (state.limits) state.limits.worker = true; })
+  if (state.solver.enabled && state.solver.client) {
+    state.solver.client.call("limits", { raw: solverRaw(), maxTexture: limits.maxTexture, memoryBytes: limits.memoryBytes })
+      .then((r) => { if (state.limits && r && r.limits) state.limits.worker = r.limits; })
       .catch((err) => workerFailed(err));
   }
 }

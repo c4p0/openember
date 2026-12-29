@@ -82,9 +82,7 @@ async function handle({ id, cmd, args = {} }) {
     if (!engine) throw new Error("the solver worker is not loaded yet");
     if (cmd === "limits") {
       engine.setLimits(Number(args.maxTexture) || 0, Number(args.memoryBytes) || 0);
-      const { out, transfer } = snapshot(0, 0, false, false);
-      out.limits = { maxTexture: engine.maxTextureLimit(), memoryBytes: engine.memoryLimit(), bytesPerCell: 192 };
-      post(id, out, transfer);
+      post(id, { ok: true, limits: { maxTexture: engine.maxTextureLimit(), memoryBytes: engine.memoryLimit(), bytesPerCell: 192 } });
       return;
     }
     if (cmd === "load") {

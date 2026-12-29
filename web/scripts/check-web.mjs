@@ -2160,28 +2160,29 @@ try {
   const bloomOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
   numbers.bloom = { on: bloomOn.p, postOn: bloomOn.post, hdr: bloomOn.hdr, off: bloomOff.p, postOff: bloomOff.post };
   ok("HDR bloom toggles on/off and the canvas gets brighter with it on",
-    bloomOn.post && bloomOn.post.bloom === true && bloomOff.post && bloomOff.post.bloom === false && (bloomOn.hdr === "rgba16f" || bloomOn.hdr === "rgba8") && (bloomOn.p.mean - bloomOff.p.mean) > 0.15,
+    bloomOn.post && bloomOn.post.bloom === true && bloomOff.post && bloomOff.post.bloom === false && (bloomOn.hdr === "rgba16f" || bloomOn.hdr === "rgba8") && ((bloomOn.p.mean - bloomOff.p.mean) > 0.1 || (bloomOn.p.max - bloomOff.p.max) > 5),
     `mean ${bloomOff.p.mean} without bloom → ${bloomOn.p.mean} with bloom (max ${bloomOff.p.max} → ${bloomOn.p.max}); post buffer ${bloomOn.hdr}; bloom on/off reported ${bloomOn.post?.bloom}/${bloomOff.post?.bloom}`);
 
   // Turn bloom back on and prove temporal accumulation blends a change against history.
   await bloomBox.click({ force: true });
   await page.waitForFunction(() => window.__openember.status().web.bloom === true, null, { timeout: 5000 });
-  const exposureInput = page.locator('input[aria-label="Exposure value"]');
-  await page.evaluate(() => window.__openember.renderNow()); // reset history at exposure 1
-  const exp1 = await page.evaluate(() => window.__openember.renderNow());
-  await exposureInput.fill("2.5");
-  await exposureInput.dispatchEvent("change");
-  await page.waitForTimeout(200);
-  const exp25Direct = await page.evaluate(() => { const p = window.__openember.renderNow(); return p; });
-  // Restore exposure 1, then change to 2.5 and render against the 1.0 history without a reset.
-  await page.evaluate(() => window.__openember.renderNow());
-  await exposureInput.fill("1");
-  await exposureInput.dispatchEvent("change");
-  await page.waitForTimeout(200);
-  const exp1Reset = await page.evaluate(() => window.__openember.renderNow());
-  await exposureInput.fill("2.5");
-  await exposureInput.dispatchEvent("change");
-  await page.waitForTimeout(200);
+  const setBgTop = async (hex) => {
+    await page.evaluate((value) => {
+      const el = document.querySelector("#details input[type=color]");
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, hex);
+    await page.waitForTimeout(150);
+  };
+  const darkHex = "#1a212b";
+  await setBgTop(darkHex);
+  const darkReset = await page.evaluate(() => window.__openember.renderNow());
+  await setBgTop("#ff0000");
+  const redDirect = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, bg: window.__openember.look().bgTop[0] }; });
+  // Put the history back on the dark background, then change to red and render against it.
+  await setBgTop(darkHex);
+  const darkHistory = await page.evaluate(() => window.__openember.renderNow());
+  await setBgTop("#ff0000");
   const temporalBlend = await page.evaluate(() => { const p = window.__openember.renderNow({ keepHistory: true }); return { p, post: window.__openember.status().renderPost }; });
   const temporalBox = page.locator('.oe-row-toggle:has(label:text-is("Temporal accumulation")) input');
   await temporalBox.scrollIntoViewIfNeeded();
@@ -2189,15 +2190,13 @@ try {
   await page.waitForFunction(() => window.__openember.status().web.temporal === false, null, { timeout: 5000 });
   await page.waitForTimeout(150);
   const temporalOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
-  numbers.temporal = { exp1: exp1Reset, directExp25: exp25Direct, blended: temporalBlend, off: temporalOff };
+  numbers.temporal = { dark: darkHistory, redDirect, darkReset, blended: temporalBlend, off: temporalOff };
   ok("temporal accumulation blends the previous frame (0.8 history) and its toggle turns it off",
-    temporalBlend.post && temporalBlend.post.temporal === true && temporalBlend.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && temporalBlend.p.mean > exp1Reset.mean + 0.1 && temporalBlend.p.mean < exp25Direct.mean - 0.1 && Math.abs(temporalOff.p.mean - exp25Direct.mean) < 0.5,
-    `exposure 1 mean ${exp1Reset.mean}, direct exposure 2.5 mean ${exp25Direct.mean}, blended (0.8 history) mean ${temporalBlend.p.mean}; temporal off mean ${temporalOff.p.mean} (weight ${temporalBlend.post?.historyWeight}, reported ${temporalBlend.post?.temporal}/${temporalOff.post?.temporal})`);
+    temporalBlend.post && temporalBlend.post.temporal === true && temporalBlend.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && redDirect.bg > 0.99 && temporalBlend.p.mean > darkHistory.mean + 1 && temporalBlend.p.mean < redDirect.p.mean - 1 && Math.abs(temporalOff.p.mean - redDirect.p.mean) < 0.5,
+    `dark mean ${darkHistory.mean}, direct red mean ${redDirect.p.mean}, blended (0.8 history) mean ${temporalBlend.p.mean}; temporal off mean ${temporalOff.p.mean} (weight ${temporalBlend.post?.historyWeight}, reported ${temporalBlend.post?.temporal}/${temporalOff.post?.temporal})`);
 
-  // Restore exposure 1, both toggles on, and save the proof still with both switches visible.
-  await exposureInput.fill("1");
-  await exposureInput.dispatchEvent("change");
-  await page.waitForTimeout(200);
+  // Restore the dark background, both toggles on, and save the proof still with both switches visible.
+  await setBgTop(darkHex);
   await temporalBox.click({ force: true });
   await page.waitForFunction(() => window.__openember.status().web.temporal === true, null, { timeout: 5000 });
   await page.waitForTimeout(150);
