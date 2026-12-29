@@ -213,9 +213,7 @@ Not fixed in this turn; blocked on the toolbar primitive taking over the row.
   no screenshot could be taken in this environment (no working renderer for
   the headless browser, no desktop capture in this turn). The visual
   re-audit of crops 21, 22, 25, 26 is pending that shot.
-- The web app (`index.html` / `app.js`) still has its own panel markup; it
-  has not been rebuilt from the web primitives. Only the workbench page uses
-  the new classes and tokens.
+- The web app (`index.html` / `app.js`) now loads the shared primitives and tokens; see the fourth-pass note below.
 
 ## Order 2, second pass: primitives, workbench evidence, re-audit
 
@@ -283,9 +281,8 @@ before the committed shots.
 ### Still open
 
 - Crop 28 on the toolbar primitive (crop 27 is now on the primitives; its desktop workbench capture comes from CI `workbench-shots`).
-- Web app panels (`index.html`, `app.js`) still use their own markup; not
-  rebuilt on the primitives.
-- Web workbench screenshots and a CI screenshot job.
+- (Done) Web app panels (`index.html`, `app.js`) load the shared primitives and tokens; see the fourth-pass note.
+- (Done) Web workbench screenshots and the CI `workbench-web-shots` job.
 - Compact density in the desktop primitives (they read the comfortable
   constants).
 
