@@ -169,8 +169,8 @@ jobs:
           set -euo pipefail
           mkdir -p proof-128
           bin=./target/release/openember-cli
-          "$bin" render assets/samples/campfire-night.ember --frame 30 --res 128 --size 1280x720 --out proof-128/campfire-night-f30-128.png
-          "$bin" render assets/samples/dusk-smoke.ember --frame 30 --res 128 --size 1280x720 --out proof-128/dusk-smoke-f30-128.png
+          "$bin" render still assets/samples/campfire-night.ember --frame 30 --res 128 --size 1280x720 --out proof-128/campfire-night-f30-128.png
+          "$bin" render still assets/samples/dusk-smoke.ember --frame 30 --res 128 --size 1280x720 --out proof-128/dusk-smoke-f30-128.png
           find proof-128 -name '*.png' -size +0c | sort
 
       - name: Upload 128³ proof stills
