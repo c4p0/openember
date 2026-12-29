@@ -308,11 +308,10 @@ impl crate::app::State {
         // collider drag keep priority, and hidden rings (other tabs or the
         // Performance panel) cannot capture a gesture.
         let ring_slot = egui::Id::unique("rotation_gizmo_drag");
-        let (pressed, released, collider_drag) = self.egui_ctx.input(|input| {
+        let (pressed, released) = self.egui_ctx.input(|input| {
             (
                 input.pointer.primary_pressed(),
                 input.pointer.primary_released(),
-                input.pointer.any_down(),
             )
         });
         let collider_busy = self.egui_ctx.data(|data| {
@@ -338,8 +337,10 @@ impl crate::app::State {
                 .egui_ctx
                 .data(|data| data.get_temp::<u8>(ring_slot))
                 .and_then(crate::rotation_gizmo::Axis::from_code);
-            if axis.is_none() && pressed && !collider_busy {
-                if let Some(picked) = crate::rotation_gizmo::axis_at(
+            if axis.is_none()
+                && pressed
+                && !collider_busy
+                && let Some(picked) = crate::rotation_gizmo::axis_at(
                     self.grid,
                     self.ui.yaw,
                     self.ui.pitch,
@@ -347,13 +348,12 @@ impl crate::app::State {
                     viewport,
                     hover,
                     self.document.camera.target,
-                ) {
-                    axis = Some(picked);
-                    self.egui_ctx
-                        .data_mut(|data| data.insert_temp(ring_slot, picked.code()));
-                }
+                )
+            {
+                axis = Some(picked);
+                self.egui_ctx
+                    .data_mut(|data| data.insert_temp(ring_slot, picked.code()));
             }
-            let _ = collider_drag;
             if let Some(axis) = axis
                 && delta != egui::Vec2::ZERO
             {
